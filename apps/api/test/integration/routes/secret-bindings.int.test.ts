@@ -3,6 +3,7 @@ import {
   ApiKeyList,
   CreatedApiKey,
   ErrorBody,
+  ProductionRunResponse,
   SecretBindingList,
   TriggerResponse,
 } from '@relay/contract';
@@ -185,6 +186,59 @@ describe('per-tenant secret bindings (production, RELAY_SECRET_BINDINGS)', () =>
     const plainRun = await runRow(h, TriggerResponse.parse(JSON.parse(plain.body)).run_id);
     expect(plainRun?.secret_binding).toBeNull();
     expect(plainRun?.required_features).toEqual(['secret_refs']);
+  });
+
+  it("REQ-384: a member reads a tenant run's binding by name, an API key never does, and an untenanted run has none", async () => {
+    const start = async (key: string) => {
+      const res = await send(
+        h,
+        'POST',
+        '/workflows/wf_pay/trigger',
+        { input: {} },
+        {
+          authorization: `Bearer ${key}`,
+        },
+      );
+      expect(res.statusCode, res.body).toBe(202);
+      return TriggerResponse.parse(JSON.parse(res.body)).run_id;
+    };
+    const read = async (url: string, headers: Record<string, string> = AUTH) => {
+      const res = await send(h, 'GET', url, undefined, headers);
+      expect(res.statusCode, res.body).toBe(200);
+      return ProductionRunResponse.parse(JSON.parse(res.body));
+    };
+    const acmeRun = await start(acmeKey);
+    const binding = { tenant: 'acme', aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' } };
+    expect((await read(`/runs/${acmeRun}`)).secret_binding).toEqual(binding);
+    expect((await read(`/runs/${acmeRun}?steps=summary`)).secret_binding).toEqual(binding);
+    // A key with runs:read, even the tenant's own, learns neither the tenant nor its names.
+    for (const key of [acmeKey, globexKey, plainKey]) {
+      const res = await send(h, 'GET', `/runs/${acmeRun}`, undefined, {
+        authorization: `Bearer ${key}`,
+      });
+      expect(res.body).not.toContain('STRIPE_KEY_ACME');
+      expect(res.body).not.toContain('"secret_binding"');
+    }
+    const plainRun = await read(`/runs/${await start(plainKey)}`);
+    expect(plainRun).not.toHaveProperty('secret_binding');
+  });
+
+  it('REQ-384: a binding row is never shown where the flag is off, so the strict graded run still parses', async () => {
+    const graded = await startApi({ database: h.tdb });
+    try {
+      const run = await h.tdb.pool.query<{ id: string }>(
+        `SELECT id FROM runs WHERE secret_binding IS NOT NULL LIMIT 1`,
+      );
+      const id = run.rows[0]?.id ?? '';
+      expect(id).not.toBe('');
+      for (const url of [`/runs/${id}`, `/runs/${id}?steps=summary`]) {
+        const res = await graded.app.inject({ method: 'GET', url, headers: AUTH });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.body).not.toContain('secret_binding');
+      }
+    } finally {
+      await graded.close();
+    }
   });
 
   it('REQ-384: once any tenant binds a name, a tenant without a binding for it is refused 422 and no run exists', async () => {

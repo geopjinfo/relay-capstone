@@ -6,6 +6,7 @@ import {
   checkDraft,
   connectionNamer,
   describeChanges,
+  describeCache,
   describeRequires,
   draftOf,
   emptyStep,
@@ -512,10 +513,15 @@ function RouteEditor(props: {
       {
         onSuccess: (change) => {
           const requirement = describeRequires(props.route?.requires, change.route.requires);
+          const cache = describeCache(
+            props.route?.cache === true && !props.route.retired,
+            change.route.cache === true,
+          );
           props.onSaved([
             `Saved ${change.route.alias} as version ${String(change.route.version)}.`,
             ...describeChanges(change, props.name),
             ...(requirement === null ? [] : [requirement]),
+            ...(cache === null ? [] : [cache]),
           ]);
         },
         onError: (error) => {
@@ -621,6 +627,22 @@ function RouteEditor(props: {
           No data retention
         </label>
       </fieldset>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={draft.cache === true}
+          aria-describedby={`${id}-cache-hint`}
+          onChange={(e) => {
+            const cache = e.target.checked;
+            setDraft((d) => ({ ...d, cache }));
+          }}
+        />
+        Answer repeat calls from the cache
+      </label>
+      <p id={`${id}-cache-hint`} className={HINT}>
+        Only calls at temperature 0 from workflows that also turned the cache on, never a repair.
+        Each version keeps its own answers.
+      </p>
       <ol className="m-0 grid list-none gap-2 p-0" aria-label="Steps">
         {draft.steps.map((step, index) => (
           <StepRow
@@ -721,6 +743,9 @@ function RouteCard(props: {
         )}
         {requiresText(route.requires) !== 'None' && (
           <p className="m-0 text-sm">Data requirements: {requiresText(route.requires)}</p>
+        )}
+        {route.cache === true && (
+          <p className="m-0 text-sm">Repeat calls may be answered from the cache.</p>
         )}
         <Steps route={route} name={props.name} />
         <div className="flex flex-wrap gap-2">

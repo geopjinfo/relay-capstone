@@ -71,6 +71,10 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `secret_bindings` is needed by a run whose trigger bound a tenant's secrets in place of the
  * names its definition uses (REQ-384) and guards RELAY_SECRET_BINDINGS: an older worker would
  * send the workspace's default secret instead of the tenant's.
+ * `concurrency_keys` is needed by a run whose job carries a concurrency key and guards
+ * RELAY_CONCURRENCY_KEYS (REQ-264): only a worker with the keyed claim keeps a key under its limit.
+ * `throttle_keys` is needed by a run whose job carries a throttle and guards RELAY_THROTTLE_KEYS
+ * (REQ-266): only a worker that counts starts may admit it.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -105,6 +109,8 @@ export const ENGINE_FEATURES = [
   'retrieve_step',
   'ai_cache',
   'secret_bindings',
+  'concurrency_keys',
+  'throttle_keys',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -165,6 +171,10 @@ export function requiredFeatures(run: {
   readonly secretAliases?: Readonly<Record<string, string>>;
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
+  /** The run's job carries a concurrency key (REQ-264). */
+  readonly concurrencyKey?: boolean;
+  /** The run's job carries a throttle (REQ-266). */
+  readonly throttleKey?: boolean;
   readonly snapshot?: Pick<
     WorkflowDefinition,
     'on_failure' | 'trigger' | 'guards' | 'ai_routes' | 'ai_cache'
@@ -194,6 +204,8 @@ export function requiredFeatures(run: {
     needs.push('failure_routing');
   }
   if (run.priorityCredit === true) needs.push('priority_credit');
+  if (run.concurrencyKey === true) needs.push('concurrency_keys');
+  if (run.throttleKey === true) needs.push('throttle_keys');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
   }

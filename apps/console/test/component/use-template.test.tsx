@@ -391,3 +391,80 @@ describe('REQ-344: credential fields in the use-template form', () => {
     });
   });
 });
+
+describe('REQ-345: using a template saved in this workspace', () => {
+  const URL_FIELD = '/nodes/1/params/url';
+  const TO_FIELD = '/nodes/3/params/to';
+  const MASKED_URL = 'https://crm.example.test/leads?api_key=[Redacted]';
+
+  /** The lead template as a member saved it: part of the URL and a whole recipient stripped. */
+  function saved(): TemplateDetail {
+    const nodes = LEADS.definition.nodes.map((n, i) =>
+      i === 1
+        ? { ...n, params: { ...n.params, url: MASKED_URL } }
+        : i === 3
+          ? { ...n, params: { ...n.params, to: '[Redacted]' } }
+          : n,
+    );
+    return {
+      ...LEADS,
+      id: 'saved-leads',
+      source: 'workspace',
+      fields: [
+        { label: 'Webhook secret', pointer: '/trigger/secret' },
+        { label: `Value for ${URL_FIELD}`, pointer: URL_FIELD },
+        { label: `Value for ${TO_FIELD}`, pointer: TO_FIELD },
+        { label: `Value for ${CRM}`, pointer: CRM },
+      ],
+      definition: { ...LEADS.definition, nodes },
+    };
+  }
+
+  it('REQ-345: a partly masked string is prefilled and must lose the marker; a stripped non-header value is a hidden value with no stored-secret choice', async () => {
+    const user = userEvent.setup();
+    const { sent } = await openWizard('saved-leads', {
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: ['RELAY_TEMPLATES', 'RELAY_SECRETS'].map((name) => ({
+            name,
+            value: true,
+            source: 'env',
+            graded: 'forced_off',
+            description: 'f',
+          })),
+        }),
+      'GET /templates/saved-leads': () => json(200, saved()),
+    });
+    const url = screen.getByRole('textbox', { name: `Value for ${URL_FIELD}` });
+    expect(url).toHaveValue(MASKED_URL);
+    const to = screen.getByLabelText('Value (hidden as you type)');
+    expect(to).toHaveAttribute('type', 'password');
+    expect(to).toHaveAccessibleDescription('The value this template stripped when it was saved.');
+    // Only the header keeps the stored-secret choice.
+    expect(screen.getAllByRole('radio', { name: 'Use a stored secret' })).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(url).toHaveAttribute('aria-invalid', 'true');
+    expect(url).toHaveAccessibleDescription('Replace [Redacted] with the real value.');
+    expect(to).toHaveAccessibleDescription(
+      'The value this template stripped when it was saved. Enter the value.',
+    );
+    expect(sent).toEqual([]);
+
+    await user.clear(url);
+    await user.type(url, 'https://crm.example.test/leads?api_key=k-123');
+    await user.type(to, '#sales');
+    await user.type(screen.getByLabelText(/Header value/), 'Bearer crm-token-123');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Draft created' });
+    expect(JSON.parse(sent[0]?.body ?? 'null')).toMatchObject({
+      values: {
+        [URL_FIELD]: 'https://crm.example.test/leads?api_key=k-123',
+        [TO_FIELD]: '#sales',
+        [CRM]: 'Bearer crm-token-123',
+      },
+    });
+  });
+});

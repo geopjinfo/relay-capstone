@@ -308,6 +308,10 @@ export function declaredFeatures(on: {
   readonly enforceLimits: boolean;
   /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
   readonly retryPolicies?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: this worker claims with the keyed claim (REQ-264). */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: this worker's keyed claim counts throttled starts (REQ-266). */
+  readonly throttleKeys?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -324,6 +328,12 @@ export function declaredFeatures(on: {
     ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
     ...(on.aiCache === true ? (['ai_cache'] as const) : []),
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
+    // Only the keyed claim honours a key's limit, so only a worker using it may take keyed runs.
+    ...(on.concurrencyKeys === true ? (['concurrency_keys'] as const) : []),
+    // The keyed claim admits a throttled job only when counting is on, so it needs both.
+    ...(on.concurrencyKeys === true && on.throttleKeys === true
+      ? (['throttle_keys'] as const)
+      : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -708,9 +718,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     mcp: mcpOn,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
+    concurrencyKeys: config.concurrencyKeys,
+    throttleKeys: config.throttleKeys,
     extensionNodeTypes,
   });
-  const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
+  const leases = createLeaseService(
+    uow,
+    { ...config.lease, features, ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}) },
+    { log: logger, metrics },
+  );
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).
   const presence =

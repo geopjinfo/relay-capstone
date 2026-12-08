@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
 import { createDb, createRepositories, DEFAULT_WORKSPACE_ID, type WorkflowRecord } from '@relay/db';
-import { loadCatalog, loadCatalogs, operationKey } from '@relay/engine';
+import { CheckCache, loadCatalog, loadCatalogs, operationKey } from '@relay/engine';
 import { auditSourceOf } from '../../../src/lib/audit-source.js';
 import type { Actor } from '../../../src/lib/permissions.js';
 import { createSecurityEvents } from '../../../src/observability/security-events.js';
@@ -628,6 +628,108 @@ it('REQ-494: publish reads pinned operations before its transaction, at most 30,
       ['invalid_operation', 'nodes.0.params.operation'],
     ]);
     expect(publish).not.toHaveBeenCalled();
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('REQ-494: publish compiles nothing inside its transaction even after other publishes evict its checks (#538)', async () => {
+  const db = createDb(new Pool());
+  try {
+    const now = new Date(0);
+    const call = (i: number, next: string | null) => ({
+      id: `c${String(i)}`,
+      type: 'call_operation',
+      params: { integration: `I${String(i)}`, version: 1, operation: 'op', method: 'GET' },
+      next,
+    });
+    const record: WorkflowRecord = {
+      id: 'wf_evict',
+      name: 'Evict',
+      description: null,
+      status: 'draft',
+      definition: {
+        id: 'wf_evict',
+        name: 'Evict',
+        trigger: { type: 'manual' },
+        entry: 'c0',
+        limits: { max_steps: 50 },
+        nodes: [call(0, 'c1'), call(1, 'c2'), call(2, null)],
+      },
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+      publishedVersion: null,
+    };
+    const repositories = createRepositories(db);
+    vi.spyOn(repositories.workflows, 'get').mockResolvedValue(record);
+    const publish = vi
+      .spyOn(repositories.workflows, 'publish')
+      .mockResolvedValue({ kind: 'changed' });
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    // A cache of two: this publish's six distinct checks never all fit, as under load.
+    let inTransaction = false;
+    let compiledInTransaction = 0;
+    class CountingCache extends CheckCache {
+      override get(check: unknown) {
+        if (inTransaction) compiledInTransaction += 1;
+        return super.get(check);
+      }
+    }
+    const cache = new CountingCache(2);
+    const service = createWorkflowService({
+      uow: {
+        transaction: async (fn) => {
+          // Another publish fills the shared cache between the pre-read and this transaction.
+          cache.get({ type: 'string', title: 'other a' });
+          cache.get({ type: 'string', title: 'other b' });
+          inTransaction = true;
+          try {
+            return await fn(repositories);
+          } finally {
+            inTransaction = false;
+          }
+        },
+      },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      operationCheckCache: cache,
+      operationReads: (pins) =>
+        Promise.resolve(
+          new Map(
+            pins.map((p) => [
+              operationKey(p.integration, 1, 'op'),
+              {
+                method: 'get',
+                paramsCheck: { type: 'object', title: `${p.integration} params` },
+                outputCheck: { title: `${p.integration} output` },
+              },
+            ]),
+          ),
+        ),
+      pageKey: () => null,
+    });
+    const actor: Actor = {
+      kind: 'session',
+      sessionId: 'ses_test',
+      userId: 'usr_test',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'admin',
+      grants: new Map(),
+      caps: new Map(),
+    };
+    const result = await service.publish(
+      record.id,
+      pino({ level: 'silent' }),
+      auditSourceOf(actor, null, null),
+      actor,
+      '192.0.2.1',
+    );
+    // Validation passed and the write was reached; the stubbed write answers 'changed'.
+    expect(result.ok ? null : result.error.code).toBe('workflow_changed');
+    expect(publish).toHaveBeenCalled();
+    expect(compiledInTransaction).toBe(0);
   } finally {
     await db.destroy();
   }

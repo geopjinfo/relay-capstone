@@ -24,3 +24,4 @@ export declare function rasterise(size: number): Uint8Array;
 export declare function png(size: number): Buffer;
 export declare function faviconIco(): Buffer;
 export declare function brandFiles(): Map<string, Buffer>;
+export declare function readCurrent(file: string): Buffer;

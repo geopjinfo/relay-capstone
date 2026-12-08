@@ -8,8 +8,10 @@ import type {
   RunPageKey,
   RunRepository,
   RecoveryRepository,
+  RetryPolicyRepository,
   RunState,
   OpenRetry,
+  SecretBinding,
   RunSummary,
   StepRecord,
   StepRepository,
@@ -35,11 +37,18 @@ export interface RunTrace {
   readonly parentRun?: ChildRunLink;
   /** The runs this run's call_workflow steps started (REQ-285); production only, absent when none. */
   readonly childRuns?: readonly ChildRunView[];
+  /** The tenant binding pinned at trigger (REQ-384); production with the flag, members only. */
+  readonly secretBinding?: SecretBinding;
+}
+
+/** An open retry with the attempts its step gets in all (REQ-369 part two). */
+export interface RunListRetry extends OpenRetry {
+  readonly maxAttempts: number;
 }
 
 /** A run list row; `retry` is read only when the request asks (production, REQ-369). */
 export interface RunListRow extends RunSummary {
-  readonly retry?: OpenRetry | null;
+  readonly retry?: RunListRetry | null;
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -65,7 +74,14 @@ export interface RunStep {
 
 export interface RunService {
   /** `summary` reads the steps without their I/O columns (REQ-227). */
-  get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
+  get(
+    runId: string,
+    opts?: {
+      readonly summary?: boolean;
+      /** False for an API key: a key reads runs, not which tenant's secrets they sent (D-1804). */
+      readonly showSecretBinding?: boolean;
+    },
+  ): Promise<Result<RunTrace>>;
   getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
   /** The version a run executes and the one its workflow serves now (REQ-374). */
@@ -98,6 +114,8 @@ export interface RunRepositories {
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  /** Read only with node retry policies on (RELAY_RETRY_POLICIES), for a retry's cap. */
+  readonly retryPolicies?: Pick<RetryPolicyRepository, 'pinnedFor'>;
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly childRuns?: Pick<ChildRunRepository, 'parentOf' | 'childrenOf'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -119,7 +137,14 @@ export function createRunService(deps: {
   /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
   /** Production with RELAY_SUBWORKFLOWS: a run's trace links its parent and child runs (REQ-285). */
+  /**
+   * How many attempts a waiting step gets in all (REQ-369 part two): the worker's own rule, and
+   * whether node policies (RELAY_RETRY_POLICIES) can override it, as the retries card reads them.
+   */
+  readonly retryCap?: { readonly workerMaxAttempts: number; readonly nodePolicies: boolean };
   readonly runLinks?: boolean;
+  /** Production with RELAY_SECRET_BINDINGS (REQ-384): a run's tenant binding can be shown. */
+  readonly secretBindings?: boolean;
 }): RunService {
   return {
     get: (runId, opts) =>
@@ -144,6 +169,11 @@ export function createRunService(deps: {
           ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
           ...(parentRun == null ? {} : { parentRun }),
           ...(childRuns.length === 0 ? {} : { childRuns }),
+          ...(deps.secretBindings === true &&
+          opts?.showSecretBinding === true &&
+          run.secretBinding !== undefined
+            ? { secretBinding: run.secretBinding }
+            : {}),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
         });
       }),
@@ -204,8 +234,23 @@ export function createRunService(deps: {
         const retries = await repos.runs.openRetries(
           page.runs.filter((r) => r.status === 'running').map((r) => r.id),
         );
+        const capped = new Map<string, RunListRetry>();
+        for (const [runId, open] of retries) {
+          // One read per waiting run on the page, and only with node policies on.
+          let pinned: { readonly maxAttempts: number } | null = null;
+          if (deps.retryCap?.nodePolicies === true) {
+            // Falling back to the worker rule here would show a cap the retries card contradicts.
+            if (repos.retryPolicies === undefined)
+              throw new Error('run service has node retry policies on but no policy repository');
+            pinned = await repos.retryPolicies.pinnedFor(runId, open.nodeId);
+          }
+          const maxAttempts = pinned?.maxAttempts ?? deps.retryCap?.workerMaxAttempts;
+          if (maxAttempts === undefined)
+            throw new Error('run service lists retries without a retry cap');
+          capped.set(runId, { ...open, maxAttempts });
+        }
         return ok({
-          runs: page.runs.map((r) => ({ ...r, retry: retries.get(r.id) ?? null })),
+          runs: page.runs.map((r) => ({ ...r, retry: capped.get(r.id) ?? null })),
           nextCursor: page.next === null ? null : encodeRunCursor(page.next),
         });
       });

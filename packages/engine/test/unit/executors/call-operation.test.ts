@@ -543,6 +543,22 @@ describe('call_operation (REQ-494 part three)', () => {
     expect(cache.get('not a schema')).toEqual({ ok: false });
   });
 
+  it('REQ-494: a pinned set keeps its compiled checks after the shared cache evicts them (#538)', () => {
+    const cache = new CheckCache(2);
+    const pinned = cache.pin([{ type: 'string' }, { type: 'number' }]);
+    const s = pinned.get({ type: 'string' });
+    const n = pinned.get({ type: 'number' });
+    // Another caller fills the shared cache, pushing both out.
+    cache.get({ type: 'boolean' });
+    cache.get({ type: 'integer' });
+    expect(cache.get({ type: 'string' })).not.toBe(s);
+    expect(pinned.get({ type: 'string' })).toBe(s);
+    expect(pinned.get({ type: 'number' })).toBe(n);
+    // A check outside the set still answers, through the cache.
+    expect(pinned.get({ type: 'null' }).ok).toBe(true);
+    expect(cache.pin(['not a schema']).get('not a schema')).toEqual({ ok: false });
+  });
+
   it('REQ-494: a run with a call_operation step needs call_operation_step', () => {
     expect(
       requiredFeatures({

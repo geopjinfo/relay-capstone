@@ -157,6 +157,10 @@ export interface NewRun {
   readonly connectionPins?: Readonly<Record<string, number>>;
   /** Its job will carry priority credit (REQ-265), so only a credit-aware worker may claim it. */
   readonly priorityCredit?: boolean;
+  /** The run's job carries a concurrency key (REQ-264): only the keyed claim may take it. */
+  readonly concurrencyKey?: boolean;
+  /** The run's job carries a throttle (REQ-266): only a throttle-counting worker may take it. */
+  readonly throttleKey?: boolean;
   /** A signed-in person's manual trigger (REQ-214). */
   readonly triggeredByUserId?: string | null;
   /** The schedule occurrence a `schedule` run fires for (REQ-233); required for that type only. */

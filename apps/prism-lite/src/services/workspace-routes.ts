@@ -98,6 +98,7 @@ export function createWorkspaceRoutes({ repo, models }: Deps) {
         input.steps,
         input.expectedVersion,
         input.requires,
+        input.cache,
       );
       return outcome.kind === 'ok' ? changeOf(outcome) : outcome;
     },

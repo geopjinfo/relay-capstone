@@ -388,6 +388,10 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: a trigger may set `concurrency` (REQ-264). */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: a trigger may set `throttle` (REQ-266). */
+  readonly throttleKeys?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
@@ -446,6 +450,8 @@ export function createWorkflowService(deps: {
    * workspace (REQ-475, D-1665). Publish refuses a missing one.
    */
   readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
+  /** The compiled-check cache publishes share; the process-wide one unless a test passes its own. */
+  readonly operationCheckCache?: CheckCache;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -507,6 +513,8 @@ export function createWorkflowService(deps: {
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
+    concurrencyKeys: deps.concurrencyKeys === true,
+    throttleKeys: deps.throttleKeys === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     aiRoutes: deps.aiRoutes === true,
@@ -539,14 +547,15 @@ export function createWorkflowService(deps: {
     }
     if (pins.size === 0) return withMcp;
     const operations = await reads([...pins.values()]);
-    // Compile here, outside publish's transaction: a large check takes most of a second (#466),
-    // and the cache holds every one this publish read, so validation then only looks them up.
+    // Compile here, outside publish's transaction: a large check takes most of a second (#466).
+    // Validation gets this publish's own compiled set, so another publish evicting them from the
+    // shared cache meanwhile can't make it compile inside the transaction (#538).
+    const checks: unknown[] = [];
     for (const op of operations.values()) {
-      if (op === null) continue;
-      operationChecks.get(op.paramsCheck);
-      operationChecks.get(op.outputCheck);
+      if (op !== null) checks.push(op.paramsCheck, op.outputCheck);
     }
-    return { ...withMcp, operations, operationChecks };
+    const shared = deps.operationCheckCache ?? operationChecks;
+    return { ...withMcp, operations, operationChecks: shared.pin(checks) };
   };
 
   /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */

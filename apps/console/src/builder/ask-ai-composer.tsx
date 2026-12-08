@@ -42,6 +42,13 @@ export function fromCustom(prompt: string, tag: string): PromptParts {
   return { instructions, inputs: [...new Set(paths)].slice(0, 50), tag };
 }
 
+/** The hash a `{"$prompt": hash}` registry reference names, or null for any other prompt. */
+function savedPromptOf(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const hash: unknown = Reflect.get(raw, '$prompt');
+  return typeof hash === 'string' ? hash : null;
+}
+
 /**
  * The "Ask AI" composer (REQ-321): instructions, fenced inputs and answer fields, written into
  * the step's own `prompt` and `output_schema`. A prompt or schema it didn't write shows in the
@@ -66,6 +73,7 @@ export function AskAiComposer(props: {
   const [picking, setPicking] = useState(false);
   const raw = node.params?.['prompt'];
   const prompt = typeof raw === 'string' ? raw : '';
+  const saved = savedPromptOf(raw);
   const parts = parsePrompt(prompt, tag);
   const answers = answersOf(node.params?.['output_schema']);
   const writePrompt = (next: PromptParts): void => {
@@ -79,7 +87,13 @@ export function AskAiComposer(props: {
       <h4 id={`${id}-ask`} className="m-0 text-sm">
         What to ask
       </h4>
-      {parts === null ? (
+      {saved !== null ? (
+        // Composing here would replace the registry version with inline text (REQ-282).
+        <p className="m-0 text-xs text-fg-muted">
+          This step uses a saved prompt, <code className="font-mono">{saved.slice(0, 12)}</code>.
+          The builder keeps the reference as it is; a new version comes from the prompts API.
+        </p>
+      ) : parts === null ? (
         <>
           {props.customPrompt}
           <p className="m-0 text-xs text-fg-muted">

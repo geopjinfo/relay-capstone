@@ -30,6 +30,7 @@ import {
   createApprovalPolicyRepository,
   createApprovalRepository,
   createAiRunKeyRepository,
+  createSecretReader,
   createSecretRepository,
   createConnectionGrantRepository,
   createConnectionRepository,
@@ -134,6 +135,9 @@ import {
   createOpsController,
 } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
+import { createWaitReasonController } from './controllers/wait-reason-controller.js';
+import { createWaitReasonService } from './services/wait-reason-service.js';
+import { waitReasonRoutes } from './routes/wait-reason-routes.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
@@ -316,6 +320,8 @@ import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
 import { createAiInsightService, type AiInsightService } from './services/ai-insight-service.js';
+import { createInsightWorder } from './services/insight-wording-service.js';
+import type { RouteChat } from './lib/insight-wording.js';
 import {
   createAiInsightDigestService,
   createInsightDigestSweeper,
@@ -599,6 +605,8 @@ export interface Wiring {
   readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
+  /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
+  readonly routeChat?: RouteChat;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
@@ -1138,6 +1146,9 @@ export function wireApi(w: Wiring): WiredApi {
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
+  // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
+  const throttleKeysOn = concurrencyKeysOn && flagOn(flags.flags, 'RELAY_THROTTLE_KEYS');
   // Production only: the graded profile forces it off, and its routes are production routes.
   const intakeHoldOn = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_INTAKE_HOLD');
   const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
@@ -1148,6 +1159,8 @@ export function wireApi(w: Wiring): WiredApi {
     workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
+    concurrencyKeys: concurrencyKeysOn,
+    throttleKeys: throttleKeysOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     aiRoutes: flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS'),
@@ -1339,6 +1352,8 @@ export function wireApi(w: Wiring): WiredApi {
     connections: connectionsOn,
     ...(secretBindingsOn ? { secretBindings: true } : {}),
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
+    ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
+    ...(throttleKeysOn ? { throttleKeys: true } : {}),
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
@@ -1854,6 +1869,15 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  // Workspace templates (REQ-345): their own routes, and a second source for the gallery.
+  const workspaceTemplates =
+    workspaceTemplatesOn && templateStore !== undefined
+      ? createWorkspaceTemplateService({
+          uow,
+          sandbox,
+          builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
+        })
+      : undefined;
   // ai steps on the real model, through the workspace's routes (REQ-338); config refuses the flag
   // without the gateway and provider connections.
   const sandboxLive =
@@ -1893,6 +1917,8 @@ export function wireApi(w: Wiring): WiredApi {
           sandbox,
           workflows,
           flagOn: (name) => flagOn(flags.flags, name),
+          // Saved workspace templates join the same gallery (REQ-345 part two).
+          ...(workspaceTemplates === undefined ? {} : { workspace: workspaceTemplates }),
         });
   const examplesOn = production && flagOn(flags.flags, 'RELAY_EXAMPLES');
   if (examplesOn && templateService === undefined) {
@@ -2019,12 +2045,35 @@ export function wireApi(w: Wiring): WiredApi {
     }),
     hooks,
   );
+  // The config refuses the wording flag without the gateway and secrets; main.ts passes both then.
+  const insightWorder =
+    insightService !== undefined &&
+    flagOn(flags.flags, 'RELAY_AI_INSIGHTS_WORDING') &&
+    w.routeChat !== undefined &&
+    w.secretCipher !== undefined
+      ? createInsightWorder({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+              runKeys: createAiRunKeyRepository(ex, DEFAULT_SCOPE),
+              secretReads: createSecretReader(ex),
+            }),
+            hooks,
+          ),
+          cipher: w.secretCipher,
+          chat: w.routeChat,
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          log: w.logger,
+        })
+      : undefined;
   const insightDigests: InsightDigestSweeper | undefined =
     insightService === undefined
       ? undefined
       : createInsightDigestSweeper({
           uow: digestUow,
           insights: insightService,
+          ...(insightWorder === undefined ? {} : { worder: insightWorder }),
           workspaceId: DEFAULT_SCOPE.workspaceId,
           everyMs: INSIGHT_DIGEST_SWEEP_MS,
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
@@ -2379,6 +2428,8 @@ export function wireApi(w: Wiring): WiredApi {
           ...(priorityOn
             ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
             : {}),
+          ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
+          ...(throttleKeysOn ? { throttleKeys: true } : {}),
           ...(admissionOn
             ? {
                 admission: {
@@ -2521,18 +2572,8 @@ export function wireApi(w: Wiring): WiredApi {
           ]
         : []),
       // Workspace templates (REQ-345): production with RELAY_WORKSPACE_TEMPLATES only.
-      ...(workspaceTemplatesOn && templateStore !== undefined
-        ? [
-            workspaceTemplateRoutes(
-              createWorkspaceTemplateController(
-                createWorkspaceTemplateService({
-                  uow,
-                  sandbox,
-                  builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
-                }),
-              ),
-            ),
-          ]
+      ...(workspaceTemplates !== undefined
+        ? [workspaceTemplateRoutes(createWorkspaceTemplateController(workspaceTemplates))]
         : []),
       hierarchyRoutes(
         createHierarchyController(
@@ -2663,10 +2704,20 @@ export function wireApi(w: Wiring): WiredApi {
             uow: recoveryUow ?? uow,
             pageKey: toRunPageKey,
             runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
+            secretBindings: secretBindingsOn,
+            // The same rule the retries card explains (REQ-386), so the list and card agree.
+            retryCap: {
+              workerMaxAttempts: retryPolicy(w.retryRule ?? WORKER_RETRY_DEFAULTS).maxAttempts,
+              nodePolicies: retryUow !== undefined,
+            },
           }),
         ),
         production,
       ),
+      // REQ-382: only where keyed claims exist, so graded and flag-off apis have no such route.
+      ...(production && concurrencyKeysOn
+        ? [waitReasonRoutes(createWaitReasonController(createWaitReasonService({ uow })))]
+        : []),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
       // REQ-386: explains a step's retries from the trace; production only, like the run version.
       ...(production

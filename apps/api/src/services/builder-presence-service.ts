@@ -50,15 +50,30 @@ type Repos = {
 const principalOf = (s: AuditSource): string =>
   s.actorId === null ? s.actorType : `${s.actorType}:${s.actorId}`;
 
+// The tables' CHECK, in characters as Postgres counts them: a longer email or key name would
+// fail the insert with a 500, so the label shown is cut instead (issue #617).
+const MAX_LABEL = 320;
+const clipLabel = (label: string): string => {
+  // Code points, not graphemes: that is what length() and the CHECK count.
+  let count = 0;
+  let keep = 0;
+  for (const ch of label) {
+    count += 1;
+    if (count > MAX_LABEL) return `${label.slice(0, keep)}…`;
+    if (count < MAX_LABEL) keep += ch.length;
+  }
+  return label;
+};
+
 async function presenceOf(repos: Repos, s: AuditSource): Promise<Presence> {
   const principal = principalOf(s);
   if (s.actorType === 'user' && s.actorId !== null) {
     const user = await repos.users.get(s.actorId);
-    return { principal, label: user?.email ?? 'A signed-in user' };
+    return { principal, label: clipLabel(user?.email ?? 'A signed-in user') };
   }
   if (s.actorType === 'api_key' && s.actorId !== null) {
     const key = await repos.apiKeys.get(s.actorId);
-    return { principal, label: key === null ? 'An API key' : `API key ${key.name}` };
+    return { principal, label: clipLabel(key === null ? 'An API key' : `API key ${key.name}`) };
   }
   return { principal, label: s.actorType === 'demo_token' ? 'Demo token' : 'Relay' };
 }
@@ -95,7 +110,7 @@ export function createBuilderPresenceService(deps: {
         const told =
           view.takenFromYou && (await repos.builderPresence.acknowledge(id, me.principal));
         await repos.builderPresence.touch(id, me, view.lock?.yours === true);
-        // Read again so a first heartbeat lists the caller too.
+        // Read again so a first heartbeat lists the caller too (unless 50 others sort before it).
         const seen = await viewOf(repos, id, me.principal);
         return ok({ ...seen, takenFromYou: told });
       }),

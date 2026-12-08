@@ -82,7 +82,12 @@ export const AiInsights = z.strictObject({
     ),
   summary: z.strictObject({
     text: z.string(),
-    source: z.enum(['template']).describe('Written from the facts above by a fixed template'),
+    source: z
+      .enum(['template', 'model'])
+      .describe(
+        "template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts",
+      ),
+    route: z.string().optional().describe('The route that worded it, with source model'),
   }),
 });
 export type AiInsights = z.infer<typeof AiInsights>;

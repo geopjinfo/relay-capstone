@@ -16,6 +16,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RunController } from '../controllers/run-controller.js';
+import { actorOf } from './auth-prehandler.js';
 import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
@@ -83,7 +84,14 @@ export function runRoutes(controller: RunController, production = false): RouteR
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.get(req.params.runId, req.query.steps === 'summary')),
+        sendResult(
+          reply,
+          await controller.get(
+            req.params.runId,
+            req.query.steps === 'summary',
+            actorOf(req)?.kind !== 'api_key',
+          ),
+        ),
     );
     // Production only (REQ-374): its own route, so the strict v1 run shape stays as it is.
     if (production) {

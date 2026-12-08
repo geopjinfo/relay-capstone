@@ -509,11 +509,14 @@ async function frameTimes(page: Page, act: () => Promise<void>): Promise<number[
 
 // Headless Chromium paces requestAnimationFrame to a 60 Hz clock, so 16.7 ms is the floor and a
 // longer gap is a frame the main thread missed. Measured at a 16.7 ms median and 58 to 60 fps while
-// panning and zooming 200 steps; releasing a pan costs one 70 to 170 ms frame, when the canvas
-// redraws the cards now in view (D-1737).
+// panning and zooming 200 steps, with no frame over 17 ms when a pan lets go (D-1737, D-1738).
 const FRAME_MEDIAN_MS = 17.5;
 const MIN_FPS = 55;
-const RELEASE_MS = 200;
+// One missed frame at most: the pointer up and the pan's last paint can land a vsync apart.
+const RELEASE_FRAME_MS = 34;
+// Dropping a card selects its step and draws its settings: an interaction, so the INP "good" line
+// the size test uses. Measured at 70 to 80 ms once cards keep their measured size (D-1738).
+const DROP_MS = 200;
 
 function frameStats(gaps: readonly number[]): { median: number; fps: number; longest: number } {
   const sorted = [...gaps].sort((a, b) => a - b);
@@ -525,21 +528,66 @@ function frameStats(gaps: readonly number[]): { median: number; fps: number; lon
   };
 }
 
+/** A point on the canvas with no card, edge or control on it, so a press there pans. */
+async function emptySpot(page: Page): Promise<{ x: number; y: number }> {
+  const spot = await page.evaluate(() => {
+    const pane = document.querySelector('.react-flow__pane');
+    if (pane === null) return null;
+    const r = pane.getBoundingClientRect();
+    for (let y = r.top + 40; y < r.bottom - 40; y += 20) {
+      for (let x = r.left + 40; x < r.right - 160; x += 20) {
+        if (document.elementFromPoint(x, y) === pane) return { x, y };
+      }
+    }
+    return null;
+  });
+  if (spot === null) throw new Error('no empty spot on the canvas');
+  return spot;
+}
+
+/** Counts cards React Flow adds to the page while `act` runs. */
+async function cardsAdded(page: Page, act: () => Promise<void>): Promise<number> {
+  await page.evaluate(() => {
+    window.__added = 0;
+    window.__watch?.disconnect();
+    window.__watch = new MutationObserver((list) => {
+      for (const m of list) {
+        for (const n of m.addedNodes) {
+          if (n instanceof HTMLElement && n.classList.contains('react-flow__node')) {
+            window.__added = (window.__added ?? 0) + 1;
+          }
+        }
+      }
+    });
+    const canvas = document.querySelector('.react-flow__nodes');
+    if (canvas !== null) window.__watch.observe(canvas, { childList: true, subtree: true });
+  });
+  await act();
+  return page.evaluate(() => {
+    window.__watch?.disconnect();
+    return window.__added ?? -1;
+  });
+}
+
+declare global {
+  interface Window {
+    __added?: number;
+    __watch?: MutationObserver;
+  }
+}
+
 describe('a 200-step workflow on the canvas (REQ-332, G7b)', () => {
-  it('REQ-332, REQ-326: panning and zooming 200 steps holds about 60 fps, and letting go of a pan stays under 200 ms', async () => {
+  it('REQ-332, REQ-326: panning and zooming 200 steps holds about 60 fps, letting go of a pan included', async () => {
     await createChain('wf_builder_fps', 200);
     const opened = await openBuilder('wf_builder_fps');
     const { page } = opened;
     try {
       await expect.poll(() => page.locator('[data-step-row]').count()).toBe(200);
-      const box = await page.locator('.react-flow__pane').boundingBox();
-      if (box === null) throw new Error('the canvas has no pane');
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
+      const { x, y } = await emptySpot(page);
       await page.mouse.move(x, y);
       await page.mouse.down();
       const pan = await frameTimes(page, async () => {
-        for (let i = 1; i <= 60; i++) await page.mouse.move(x - i * 4, y - i * 2);
+        for (let i = 1; i <= 60; i++) await page.mouse.move(x + i * 4, y + i * 2);
       });
       const release = await frameTimes(page, async () => {
         await page.mouse.up();
@@ -560,7 +608,49 @@ describe('a 200-step workflow on the canvas (REQ-332, G7b)', () => {
       expect(zoomed.median, report).toBeLessThanOrEqual(FRAME_MEDIAN_MS);
       expect(panned.fps, report).toBeGreaterThanOrEqual(MIN_FPS);
       expect(zoomed.fps, report).toBeGreaterThanOrEqual(MIN_FPS);
-      expect(frameStats(release).longest, report).toBeLessThanOrEqual(RELEASE_MS);
+      expect(frameStats(release).longest, report).toBeLessThanOrEqual(RELEASE_FRAME_MS);
+      // A pan selects nothing, so no step's settings opened behind it.
+      expect(await page.locator('.react-flow__node.selected').count()).toBe(0);
+      await expectClean(opened);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  it('REQ-332, REQ-326: dropping a card among 200 steps draws no card out of view and stays under 200 ms', async () => {
+    await createChain('wf_builder_drop', 200);
+    const opened = await openBuilder('wf_builder_drop');
+    const { page } = opened;
+    try {
+      await expect.poll(() => page.locator('[data-step-row]').count()).toBe(200);
+      // The canvas opens fitted round the middle, so take a step card that is drawn.
+      const id = await page
+        .locator('.react-flow__node[data-id^="s"]')
+        .nth(2)
+        .getAttribute('data-id');
+      const card = page.locator(`.react-flow__node[data-id="${id ?? ''}"]`);
+      const at = await card.boundingBox();
+      if (at === null) throw new Error(`card ${String(id)} is not drawn`);
+      const drawnBefore = await page.locator('.react-flow__node').count();
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      for (let i = 1; i <= 20; i++) {
+        await page.mouse.move(at.x + at.width / 2 + i * 6, at.y + at.height / 2 + i * 3);
+      }
+      let drop: number[] = [];
+      const added = await cardsAdded(page, async () => {
+        drop = await frameTimes(page, async () => {
+          await page.mouse.up();
+          await page.waitForTimeout(300);
+        });
+      });
+      // Before D-1738 a drop drew every card for a frame: about 180 added, 70 to 170 ms.
+      expect(added).toBe(0);
+      expect(frameStats(drop).longest, JSON.stringify(frameStats(drop))).toBeLessThanOrEqual(
+        DROP_MS,
+      );
+      expect(await page.locator('.react-flow__node').count()).toBe(drawnBefore);
+      await expect.poll(async () => (await card.boundingBox())?.x).not.toBe(at.x);
       await expectClean(opened);
     } finally {
       await page.close();

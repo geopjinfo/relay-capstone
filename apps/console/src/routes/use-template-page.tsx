@@ -389,6 +389,8 @@ function CredentialInput(props: {
   const { field: f, id } = props;
   const stored = f.source === 'secret';
   const header = (f.pointer.split('/').at(-1) ?? '').replaceAll('~1', '/').replaceAll('~0', '~');
+  // A saved template can strip a value that isn't a header (a query parameter, say; REQ-345).
+  const isHeader = f.header !== false;
   const hint = `${id}-hint`;
   const input = {
     id,
@@ -404,7 +406,7 @@ function CredentialInput(props: {
   return (
     <fieldset className="grid gap-1 border-0 p-0">
       <legend className="text-sm font-medium">{f.label}</legend>
-      {props.secrets && (
+      {props.secrets && isHeader && (
         <div className="flex flex-wrap gap-3 text-sm">
           <label className="flex items-center gap-2">
             <input
@@ -437,7 +439,7 @@ function CredentialInput(props: {
         </label>
       ) : (
         <label className={LABEL}>
-          Header value (hidden as you type)
+          {isHeader ? 'Header value (hidden as you type)' : 'Value (hidden as you type)'}
           {/* A vendor's token, not a console password: keep password managers from saving or
           generating one. */}
           <input
@@ -451,9 +453,11 @@ function CredentialInput(props: {
         </label>
       )}
       <span id={hint} className="text-xs font-normal text-fg-muted">
-        {stored
-          ? `The secret holds the whole ${header} header value, as the service expects it.`
-          : `The whole ${header} header value, as the service expects it.`}
+        {!isHeader
+          ? 'The value this template stripped when it was saved.'
+          : stored
+            ? `The secret holds the whole ${header} header value, as the service expects it.`
+            : `The whole ${header} header value, as the service expects it.`}
       </span>
       {props.problemNode}
     </fieldset>

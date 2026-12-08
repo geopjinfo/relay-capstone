@@ -82,6 +82,7 @@ export const SUCCESS_STATUS = {
   getRun: 200,
   getRunVersion: 200,
   acknowledgeRun: 200,
+  getRunWaitReason: 200,
   listRuns: 200,
   getStats: 200,
   getWorkflowStats: 200,

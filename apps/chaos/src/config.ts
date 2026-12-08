@@ -38,6 +38,11 @@ export const GATE_ENV_SCHEMA = z.object({
   CHAOS_GATE_HOST: z.string().min(1).default('0.0.0.0'),
   CHAOS_GATE_PORT: int(1, 65_535).default(8_097),
   DOCKER_SOCKET: z.string().min(1).default('/var/run/docker.sock'),
+  // Only containers of this compose project are targets, so a second stack on the same Docker
+  // daemon is out of reach. Compose sets it from COMPOSE_PROJECT_NAME.
+  CHAOS_GATE_PROJECT: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+  // When the last kill happened, kept on a volume so a restarted gate still waits out the gap.
+  CHAOS_GATE_STATE_FILE: z.string().min(1).optional(),
   // REQ-491: one kill per 30 s across every visitor; tests may shorten it, never below 1 s.
   CHAOS_KILL_GAP_MS: int(1_000, 3_600_000).default(30_000),
   // REQ-490: a killed worker comes back after this, 0 for never.

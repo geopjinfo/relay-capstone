@@ -61,6 +61,16 @@ jobs:
       - name: Install Chromium for the browser tests
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
+        env:
+          RELAY_SHOTS_OUT: ${{ runner.temp }}/console-shots
+      # The landing page's console screenshots as this run took them, light and dark (REQ-398).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: console-shots
+          path: ${{ runner.temp }}/console-shots/
+          if-no-files-found: warn
+          retention-days: 14
       - run: pnpm req:coverage
       # Engine floor, stricter than the overall one (D-083, D-264); ci-local.sh runs the same script.
       - run: pnpm coverage:engine

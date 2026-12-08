@@ -653,6 +653,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     let legs: readonly Leg[] | undefined;
     let routeVersion: number | undefined;
+    // A workspace route's own opt-in (REQ-422 part three); workspace models without a route stay out.
+    let routeCache = false;
     if (workspaceId === undefined) {
       legs = chainFor(alias, deps.catalog?.routes)?.map((target) => ({
         target,
@@ -670,6 +672,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         throw new PrismError('model_not_allowed', `route ${alias}${which} is not live`);
       }
       routeVersion = route.version;
+      routeCache = route.cache === true;
       legs = await routeLegs(workspaceId, route, schema !== undefined, reservationId);
       if (legs.length === 0) {
         throw new PrismError('upstream_unavailable', `route ${alias} has no usable step`);
@@ -714,7 +717,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // is a sample, and serving it twice would hide that (REQ-280).
     const ttlMs = config.cacheTtlMs ?? 0;
     const cacheHash =
-      !viaConnection &&
+      (!viaConnection || routeCache) &&
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
@@ -724,7 +727,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       req.cacheScope !== null &&
       req.stream !== true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, alias, maxTokens, req.body, req.cacheScope)
+        ? cacheKey(
+            key.id,
+            // The version is in the key, so a route's new steps never get its old answers.
+            routeVersion === undefined ? alias : `${alias}@${String(routeVersion)}`,
+            maxTokens,
+            req.body,
+            req.cacheScope,
+          )
         : undefined;
     // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
     const replayHash =
@@ -763,7 +773,15 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     if (cacheHash !== undefined) {
       row.cache = 'miss';
-      const hit = await lookup(cacheHash, key.id);
+      const stored = await lookup(cacheHash, key.id);
+      // A route's step the operator has since disabled or re-tagged out of its requirements is
+      // skipped on a call, so its stored answers are too (REQ-420, REQ-422).
+      const hit =
+        stored !== undefined &&
+        (routeVersion === undefined ||
+          chain.some((t) => t.provider === stored.provider && t.model === stored.model))
+          ? stored
+          : undefined;
       if (hit !== undefined) {
         row.provider = hit.provider;
         row.model = hit.model;
@@ -773,7 +791,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         row.cache = 'hit';
         return {
           status: 200,
-          headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+          headers: {
+            ...prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+            ...(routeVersion === undefined
+              ? {}
+              : { 'x-prism-route-version': String(routeVersion) }),
+          },
           body: hit.body,
         };
       }

@@ -26,6 +26,10 @@ export function useBootFlagsQuery(): UseQueryResult<FlagsResponse> {
     queryKey: queryKeys.flags(),
     queryFn: async ({ signal }) => FlagsResponse.parse((await getFlags(client, signal)).body),
     retry: false,
+    // A page that mounts after a failed read shows that failure with its own Try again, instead
+    // of a second read nobody asked for: under load the shell's later readers raced the first
+    // answer and doubled the call (D-1739).
+    retryOnMount: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
@@ -119,6 +123,11 @@ export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The worker and the limits sweeper enforce the timeout and AI token caps only with `RELAY_ENFORCE_LIMITS` on (REQ-234). */
+export function limitsEnforced(boot: FlagsResponse | undefined): boolean {
+  return boot?.flags.some(({ name, value }) => name === 'RELAY_ENFORCE_LIMITS' && value) === true;
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -208,6 +217,19 @@ export function useApprovalReceiptsOn(signedIn: boolean): boolean {
     signedIn &&
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_APPROVAL_RECEIPTS' && value)
+  );
+}
+
+/**
+ * Whether run detail asks why a queued run waits (REQ-382): production with
+ * `RELAY_CONCURRENCY_KEYS` on, from the cache like Recover above.
+ */
+export function useWaitReasonOn(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_CONCURRENCY_KEYS' && value)
   );
 }
 

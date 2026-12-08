@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source c331d2102b13c74c1e3d1d48bfbd478c462d6048fe400cdac5414f37cf7a050b, body ea5f77f42705eb78c689622c25827bc9fedfef725deb7e0b5a171bfe6805c84d.
+// Stamp: source 0bc3f5baf4aa6e1e5e006b0847b59d392ca2372d73bb8bf811914365c8745a75, body a995290dfecba715435149ba78c324176c42d8a7e4a39abcac2d0411efa79ea2.
 
 export interface paths {
   '/admin/features': {
@@ -32232,11 +32232,13 @@ export interface paths {
                   }
               )[];
               summary: {
+                /** @description The route that worded it, with source model */
+                route?: string;
                 /**
-                 * @description Written from the facts above by a fixed template
+                 * @description template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts
                  * @enum {string}
                  */
-                source: 'template';
+                source: 'template' | 'model';
                 text: string;
               };
               /**
@@ -33175,11 +33177,13 @@ export interface paths {
                       }
                   )[];
                   summary: {
+                    /** @description The route that worded it, with source model */
+                    route?: string;
                     /**
-                     * @description Written from the facts above by a fixed template
+                     * @description template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts
                      * @enum {string}
                      */
-                    source: 'template';
+                    source: 'template' | 'model';
                     text: string;
                   };
                   /**
@@ -39807,6 +39811,8 @@ export interface paths {
           content: {
             'application/json': {
               alias: string;
+              /** @enum {boolean} */
+              cache?: true;
               /** Format: date-time */
               createdAt: string;
               requires?: {
@@ -40550,6 +40556,8 @@ export interface paths {
               alias: string;
               versions: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
@@ -41408,6 +41416,8 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
+            /** @enum {boolean} */
+            cache?: true;
             evidence?: {
               /** @description A run on this route at the version the change replaces */
               base_run: string;
@@ -41498,6 +41508,8 @@ export interface paths {
               previousVersion: number | null;
               route: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
@@ -42849,6 +42861,8 @@ export interface paths {
               previousVersion: number | null;
               route: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
@@ -92512,6 +92526,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -92521,6 +92539,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -92562,6 +92585,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -92728,6 +92757,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -92737,6 +92770,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -92778,6 +92816,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -135548,6 +135592,8 @@ export interface paths {
                 retry: {
                   /** @description Attempts of this step that have failed so far */
                   failed_attempts: number;
+                  /** @description Attempts the step gets in all: its node policy pinned at run start, else the worker rule (REQ-369) */
+                  max_attempts: number;
                   /**
                    * Format: date-time
                    * @description When the next attempt may start
@@ -136225,6 +136271,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -136234,6 +136284,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -136275,6 +136330,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -136441,6 +136502,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -136450,6 +136515,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -136491,6 +136561,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -148363,6 +148439,739 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/runs/{runId}/wait-reason': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Why a due run isn't being claimed, worked out now: its concurrency key's other runs hold every lease the limit allows. waiting is null when nothing holds it back. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          runId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              waiting: {
+                /** @description The run's concurrency key as stored (a key over 200 characters is its SHA-256) */
+                key: string;
+                /** @enum {string} */
+                kind: 'concurrency_key';
+                /** @description The key's other runs that hold a lease now; at or over the limit */
+                leased: number;
+                limit: number;
+              } | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/sandbox/simulate': {
     parameters: {
       query?: never;
@@ -148458,6 +149267,10 @@ export interface paths {
               };
               trigger: {
                 catch_up?: string;
+                concurrency?: {
+                  key: string;
+                  limit: number;
+                };
                 cron?: string;
                 dedupe?: boolean;
                 overlap?: string;
@@ -148466,6 +149279,11 @@ export interface paths {
                 /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                 signature_scheme?: string;
                 signing_secret?: string;
+                throttle?: {
+                  key: string;
+                  limit: number;
+                  period_seconds: number;
+                };
                 timezone?: string;
                 type: string;
               };
@@ -149871,6 +150689,10 @@ export interface paths {
               };
               trigger: {
                 catch_up?: string;
+                concurrency?: {
+                  key: string;
+                  limit: number;
+                };
                 cron?: string;
                 dedupe?: boolean;
                 overlap?: string;
@@ -149879,6 +150701,11 @@ export interface paths {
                 /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                 signature_scheme?: string;
                 signing_secret?: string;
+                throttle?: {
+                  key: string;
+                  limit: number;
+                  period_seconds: number;
+                };
                 timezone?: string;
                 type: string;
               };
@@ -180730,7 +181557,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples. `q`, `trigger` and `uses` narrow the list. */
+    /** @description The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples; then, with RELAY_WORKSPACE_TEMPLATES, the templates saved in the caller's workspace (`source: workspace`, REQ-345). `q`, `trigger` and `uses` narrow the list. */
     get: {
       parameters: {
         query?: {
@@ -180776,6 +181603,11 @@ export interface paths {
                   /** @description One paragraph on what the template shows */
                   story: string;
                 } | null;
+                /**
+                 * @description Set on a template a member saved in this workspace (REQ-345); absent on the ones the deployment ships
+                 * @enum {string}
+                 */
+                source?: 'workspace';
                 step_count: number;
                 /** @description Each node type the template uses, once, sorted */
                 step_types: string[];
@@ -181694,6 +182526,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -181703,6 +182539,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -181745,6 +182586,11 @@ export interface paths {
                 /** @description One paragraph on what the template shows */
                 story: string;
               } | null;
+              /**
+               * @description Set on a template a member saved in this workspace (REQ-345); absent on the ones the deployment ships
+               * @enum {string}
+               */
+              source?: 'workspace';
               step_count: number;
               /** @description Each node type the template uses, once, sorted */
               step_types: string[];
@@ -182684,6 +183530,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -182693,6 +183543,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -185668,7 +186523,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The template's thumbnail, an SVG drawn from its definition at build time. */
+    /** @description The template's thumbnail, an SVG drawn from its definition: at build time for a checked-in template, on request for a workspace one. */
     get: {
       parameters: {
         query?: never;
@@ -198953,6 +199808,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -198961,6 +199820,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -199044,6 +199908,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -199053,6 +199921,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -200409,6 +201282,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -200418,6 +201295,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -201204,6 +202086,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -201212,6 +202098,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -201295,6 +202186,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -201304,6 +202199,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -207171,6 +208071,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -207180,6 +208084,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -211471,6 +212380,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -211480,6 +212393,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -232522,6 +233440,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -232530,6 +233452,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -234069,6 +234996,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -234077,6 +235008,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -234185,6 +235121,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -234194,6 +235134,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -235693,6 +236638,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -235702,6 +236651,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -260733,6 +261687,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -260742,6 +261700,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -260839,6 +261802,9 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -268493,6 +269459,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -268502,6 +269472,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -269452,6 +270427,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -269460,6 +270439,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -270967,6 +271951,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -270976,6 +271964,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -272492,6 +273485,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -272501,6 +273498,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -273991,6 +274993,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -273999,6 +275005,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -277960,6 +278971,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -277969,6 +278984,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -278066,6 +279086,9 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -279467,6 +280490,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -279476,6 +280503,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -279573,6 +280605,9 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */

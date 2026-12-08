@@ -91,6 +91,14 @@ describe('ai route service (REQ-415 part three)', () => {
     expect(h.scopes).toEqual([WS]);
   });
 
+  it('REQ-422: a save with the cache on passes it to the gateway and its audit row says so', async () => {
+    const h = harness({ kind: 'ok', body: { ...SAVED, route: { ...version(2), cache: true } } });
+    const input = { steps: [step], cache: true as const };
+    expect((await h.service.save(WS, 'smart', input, SOURCE)).ok).toBe(true);
+    expect(h.route).toHaveBeenCalledWith(WS, { operation: 'save', alias: 'smart', input });
+    expect(h.rows[0]?.summary).toMatchObject({ version: 2, cache: true });
+  });
+
   it('REQ-415: retiring is audited as a change to a retired version', async () => {
     const h = harness({
       kind: 'ok',

@@ -6,7 +6,7 @@ import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import { agentTurnSchema } from '../executors/agent.js';
 import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
-import { CheckCache, paramsProblem } from '../executors/call-operation.js';
+import { CheckCache, paramsProblem, type CheckLookup } from '../executors/call-operation.js';
 import { KNOWLEDGE_BASE_NAME, retrieveParamsProblem } from '../executors/retrieve.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import {
@@ -302,6 +302,94 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
       `priority must be one of ${TRIGGER_PRIORITIES.join(', ')}`,
     );
   }
+}
+
+export const CONCURRENCY_LIMIT_MAX = 1000;
+export const CONCURRENCY_KEY_MAX_CHARS = 200;
+
+// REQ-264, D-1694: a concurrency key is a queue rule, so it needs the flag, and under graded it is
+// off. The key is read once when the run starts, before any step has run, so only trigger.body
+// paths can be in it.
+function checkConcurrency(
+  def: WorkflowDefinition,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const { concurrency } = def.trigger;
+  if (concurrency === undefined) return;
+  if (options.concurrencyKeys !== true) {
+    issues.error(
+      'unknown_trigger_config',
+      'trigger.concurrency',
+      'concurrency needs RELAY_CONCURRENCY_KEYS',
+    );
+    return;
+  }
+  const { key, limit } = concurrency;
+  if (!Number.isInteger(limit) || limit < 1 || limit > CONCURRENCY_LIMIT_MAX) {
+    issues.error(
+      'invalid_param_type',
+      'trigger.concurrency.limit',
+      `limit must be an integer from 1 to ${String(CONCURRENCY_LIMIT_MAX)}`,
+    );
+  }
+  checkQueueKey(key, 'trigger.concurrency.key', issues);
+}
+
+/** A concurrency or throttle key: 1..200 characters, literal or trigger.body paths only. */
+function checkQueueKey(key: string, path: string, issues: IssueList): void {
+  if (key.trim() === '' || key.length > CONCURRENCY_KEY_MAX_CHARS) {
+    issues.error(
+      'invalid_param_type',
+      path,
+      `key must be 1 to ${String(CONCURRENCY_KEY_MAX_CHARS)} characters`,
+    );
+    return;
+  }
+  for (const ref of templateReferences(key)) {
+    if (ref.kind === 'trigger') continue;
+    issues.error(
+      'invalid_template',
+      path,
+      ref.kind === 'not_a_path'
+        ? `template ${ref.raw} is not a path lookup`
+        : `template ${ref.raw} must start with trigger.body: the key is read before any step runs`,
+    );
+  }
+}
+
+export const THROTTLE_LIMIT_MAX = 10_000;
+export const THROTTLE_PERIOD_SECONDS_MAX = 86_400;
+
+// REQ-266, D-1697: like concurrency, a queue rule behind its flag. The window is whole seconds,
+// one second to a day, so the bucket's millisecond period fits an integer column.
+function checkThrottle(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const { throttle } = def.trigger;
+  if (throttle === undefined) return;
+  if (options.throttleKeys !== true) {
+    issues.error(
+      'unknown_trigger_config',
+      'trigger.throttle',
+      'throttle needs RELAY_THROTTLE_KEYS',
+    );
+    return;
+  }
+  const { key, limit, period_seconds: period } = throttle;
+  if (!Number.isInteger(limit) || limit < 1 || limit > THROTTLE_LIMIT_MAX) {
+    issues.error(
+      'invalid_param_type',
+      'trigger.throttle.limit',
+      `limit must be an integer from 1 to ${String(THROTTLE_LIMIT_MAX)}`,
+    );
+  }
+  if (!Number.isInteger(period) || period < 1 || period > THROTTLE_PERIOD_SECONDS_MAX) {
+    issues.error(
+      'invalid_param_type',
+      'trigger.throttle.period_seconds',
+      `period_seconds must be an integer from 1 to ${String(THROTTLE_PERIOD_SECONDS_MAX)}`,
+    );
+  }
+  checkQueueKey(key, 'trigger.throttle.key', issues);
 }
 
 /** An ai step's masking rules (REQ-571): real paths under the template roots, known patterns. */
@@ -1476,8 +1564,8 @@ export interface ValidateOptions {
    * read nothing (graded, the flag off, the simulator) changes nothing.
    */
   readonly knowledgeBases?: ReadonlyMap<string, boolean>;
-  /** Compiled params checks, shared across publishes; a new cache per call without it. */
-  readonly operationChecks?: CheckCache;
+  /** Compiled checks for this call's operations; a new cache per call without it. */
+  readonly operationChecks?: CheckLookup;
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
@@ -1510,6 +1598,10 @@ export interface ValidateOptions {
   readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>> | 'unread';
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: a trigger may set `concurrency` (REQ-264). */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: a trigger may set `throttle` (REQ-266). */
+  readonly throttleKeys?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
   /** RELAY_AI_CACHE: a definition may set `ai_cache` (REQ-422). */
@@ -1564,6 +1656,8 @@ export function validateDefinition(
     checkSigning(def, options, issues);
     checkSchedule(def, options, issues);
     checkPriority(def, options, issues);
+    checkConcurrency(def, options, issues);
+    checkThrottle(def, options, issues);
   }
 
   const byId = new Map<string, number>();

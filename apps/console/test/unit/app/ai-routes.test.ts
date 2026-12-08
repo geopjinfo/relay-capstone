@@ -3,6 +3,7 @@ import type { EvalRun } from '@relay/contract';
 import type { RouteChange, RouteStep, RouteVersion } from '../../../src/api/ai-settings.js';
 import {
   checkDraft,
+  describeCache,
   describeChanges,
   describeRequires,
   draftOf,
@@ -222,6 +223,18 @@ describe('REQ-415: route editor helpers', () => {
     expect(checked.ok && checked.input.requires).toEqual(requires);
     const plain = checkDraft(draftOf(version({})), 1);
     expect(plain.ok && 'requires' in plain.input).toBe(false);
+  });
+
+  it('REQ-422: an edit keeps the cache opt-in, sends it only when on, and a change gets its own line', () => {
+    const d = draftOf(version({ cache: true }));
+    expect(d.cache).toBe(true);
+    const on = checkDraft(d, 1);
+    expect(on.ok && on.input.cache).toBe(true);
+    const off = checkDraft({ ...d, cache: false }, 1);
+    expect(off.ok && 'cache' in off.input).toBe(false);
+    expect(describeCache(false, true)).toBe('Cache: now answers repeat calls.');
+    expect(describeCache(true, false)).toBe('Cache: turned off.');
+    expect(describeCache(true, true)).toBeNull();
   });
 
   it('REQ-415: lists live routes by name before retired ones', () => {

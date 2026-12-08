@@ -65,7 +65,7 @@ export function createExampleService(deps: {
           skipped.push(templateId);
           continue;
         }
-        if (!deps.templates.get(templateId).ok) {
+        if (!(await deps.templates.get(templateId)).ok) {
           unavailable.push(templateId);
           continue;
         }
