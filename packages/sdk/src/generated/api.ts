@@ -75463,6 +75463,16 @@ export interface paths {
                 when_to_use: string;
               };
             };
+            events?: {
+              [key: string]:
+                | {
+                    /** @description Becomes the wait_event step output payload */
+                    payload?: {
+                      [key: string]: unknown;
+                    };
+                  }
+                | 'timeout';
+            };
             http?: {
               [key: string]: {
                 body?: unknown;
