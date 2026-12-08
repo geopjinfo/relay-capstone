@@ -92,10 +92,20 @@ async function openRefund(routes: Record<string, Responder>, source: Workflow = 
 
 describe('builder Undo with (REQ-583 part two)', () => {
   it('REQ-583: adding an undo saves and publishes the handler first, then the workflow routed to it', async () => {
+    // The handler as the server keeps it, so the builder reads back what it wrote.
+    let kept: Workflow | null = null;
     const { user, section, calls } = await openRefund({
-      [`GET /workflows/${HANDLER}`]: () => apiError(404, 'not_found', 'no workflow'),
-      'POST /workflows': (call) => json(201, asWorkflow(bodyOf(call), 'draft')),
-      [`POST /workflows/${HANDLER}/publish`]: () => json(200, { ...workflow, id: HANDLER }),
+      [`GET /workflows/${HANDLER}`]: () =>
+        kept === null ? apiError(404, 'not_found', 'no workflow') : json(200, kept),
+      'POST /workflows': (call) => {
+        kept = asWorkflow(bodyOf(call), 'draft');
+        return json(201, kept);
+      },
+      [`POST /workflows/${HANDLER}/publish`]: () => {
+        if (kept === null) return apiError(404, 'not_found', 'no workflow');
+        kept = { ...kept, status: 'published' };
+        return json(200, kept);
+      },
       [`PUT /workflows/${WF}`]: (call) => json(200, asWorkflow(bodyOf(call), 'draft')),
       [`POST /workflows/${WF}/publish`]: () => json(200, workflow),
     });
@@ -136,6 +146,12 @@ describe('builder Undo with (REQ-583 part two)', () => {
     expect(undo?.params).toMatchObject({ action: 'cancel_refund' });
     expect(handler.nodes.map((n) => n.id)).toContain('undo_approve_issue_refund');
     expect(bodyOf(writes[2]).on_failure).toEqual({ workflow_id: HANDLER });
+    // The published undo stays in the panel, and nothing is left to publish.
+    expect(await within(section).findByText('Undone with: order_action')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(again).getByText('No changes since the saved definition.')).toBeVisible();
+    expect(within(again).queryByText(/undo handler/)).toBeNull();
   });
 
   it('REQ-583: undos saved in the handler read back into the step, and removing the last one drops the routing', async () => {

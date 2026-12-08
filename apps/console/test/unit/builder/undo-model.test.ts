@@ -38,6 +38,7 @@ const REFUND: UndoAction = {
     url: 'https://pay.example.test/charges/{{nodes.charge.output.body.id}}',
   },
 };
+const ROUTED: WorkflowDefinition = { ...SOURCE, on_failure: { workflow_id: 'wf_order_undo' } };
 const needsApproval = (type: string): boolean => type === 'order_action';
 
 const MAIL_FIX: UndoAction = {
@@ -68,31 +69,39 @@ describe('undo actions in the builder (REQ-583 part two)', () => {
 
   it('REQ-583: undos are offered only with failure routing on and no other handler in the way', () => {
     const none = { kind: 'loaded', workflow: null } as const;
-    expect(undoModeOf(SOURCE, undefined, false, none, needsApproval)).toEqual({ kind: 'off' });
-    expect(undoModeOf(SOURCE, undefined, true, { kind: 'loading' }, needsApproval)).toEqual({
+    expect(undoModeOf(SOURCE, SOURCE, false, none, needsApproval)).toEqual({ kind: 'off' });
+    expect(undoModeOf(SOURCE, SOURCE, true, { kind: 'loading' }, needsApproval)).toEqual({
       kind: 'loading',
     });
-    expect(undoModeOf(SOURCE, undefined, true, { kind: 'failed' }, needsApproval)).toEqual({
+    expect(undoModeOf(SOURCE, SOURCE, true, { kind: 'failed' }, needsApproval)).toEqual({
       kind: 'failed',
     });
     // The catalog decides which undos ask first, so nothing is read before it loads.
-    expect(undoModeOf(SOURCE, undefined, true, none, null)).toEqual({ kind: 'loading' });
-    expect(undoModeOf(SOURCE, undefined, true, none, needsApproval)).toEqual({
+    expect(undoModeOf(SOURCE, SOURCE, true, none, null)).toEqual({ kind: 'loading' });
+    expect(undoModeOf(SOURCE, SOURCE, true, none, needsApproval)).toEqual({
       kind: 'ours',
       handlerId: 'wf_order_undo',
       saved: {},
       handler: null,
     });
     // Another workflow already handles failures: leave it alone.
-    expect(undoModeOf(SOURCE, 'wf_alerts', true, none, needsApproval)).toEqual({
+    expect(
+      undoModeOf(
+        SOURCE,
+        { ...SOURCE, on_failure: { workflow_id: 'wf_alerts' } },
+        true,
+        none,
+        needsApproval,
+      ),
+    ).toEqual({
       kind: 'other',
       handlerId: 'wf_alerts',
     });
     // Our handler, compiled: its undos are what the builder starts from.
     const handler = stored(compiled({ charge: REFUND }));
     const mode = undoModeOf(
-      SOURCE,
-      'wf_order_undo',
+      ROUTED,
+      ROUTED,
       true,
       { kind: 'loaded', workflow: handler },
       needsApproval,
@@ -100,7 +109,44 @@ describe('undo actions in the builder (REQ-583 part two)', () => {
     expect(mode).toMatchObject({ kind: 'ours', saved: { charge: REFUND }, handler });
     // Not routed to it: the handler is idle and its undos aren't in force.
     expect(
-      undoModeOf(SOURCE, undefined, true, { kind: 'loaded', workflow: handler }, needsApproval),
+      undoModeOf(SOURCE, SOURCE, true, { kind: 'loaded', workflow: handler }, needsApproval),
+    ).toMatchObject({ kind: 'ours', saved: {} });
+    // After a publish the saved source routes to the handler while the edit history never held
+    // that on_failure: the saved routing decides, so the undos stay.
+    expect(
+      undoModeOf(ROUTED, SOURCE, true, { kind: 'loaded', workflow: handler }, needsApproval),
+    ).toMatchObject({ kind: 'ours', saved: { charge: REFUND } });
+    // A handler just written from the edit, before the source itself is saved, is still ours.
+    const added: WorkflowDefinition = {
+      ...SOURCE,
+      nodes: [
+        {
+          id: 'charge',
+          type: 'http_request',
+          params: { method: 'POST', url: 'https://pay.example.test/charges' },
+          next: 'refund_mail',
+        },
+        { id: 'refund_mail', type: 'notify', params: { message: 'refunded' }, next: 'mail' },
+        ...SOURCE.nodes.slice(1),
+      ],
+    };
+    const fresh = compileUndoHandler(
+      added,
+      { refund_mail: MAIL_FIX },
+      {
+        id: 'wf_order_undo',
+        requiresApproval: needsApproval,
+      },
+    );
+    if (!fresh.ok) throw new Error(fresh.reason);
+    expect(
+      undoModeOf(
+        SOURCE,
+        added,
+        true,
+        { kind: 'loaded', workflow: stored(fresh.definition, false) },
+        needsApproval,
+      ),
     ).toMatchObject({ kind: 'ours', saved: {} });
   });
 
@@ -108,8 +154,8 @@ describe('undo actions in the builder (REQ-583 part two)', () => {
     const handler = compiled({ charge: REFUND, mail: MAIL_FIX });
     const edited = (definition: ReturnType<typeof compiled>) =>
       undoModeOf(
-        SOURCE,
-        'wf_order_undo',
+        ROUTED,
+        ROUTED,
         true,
         { kind: 'loaded', workflow: stored(definition) },
         needsApproval,
@@ -211,8 +257,8 @@ describe('undo actions in the builder (REQ-583 part two)', () => {
     ).toEqual({ kind: 'unchanged' });
     expect(
       undoModeOf(
-        SOURCE,
-        'wf_order_undo',
+        ROUTED,
+        ROUTED,
         true,
         { kind: 'loaded', workflow: stored(handler) },
         needsApproval,

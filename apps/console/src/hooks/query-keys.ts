@@ -17,7 +17,7 @@ export const queryKeys = {
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
-  /** A source's undo handler (REQ-583), or null when none has its id; under workflows. */
+  /** A source's undo handler (REQ-583), or null when none has its id. Its own writes refresh it. */
   undoHandler: (handlerId: string) => ['undo-handler', handlerId] as const,
   workflowPages: () => ['workflow-pages'] as const,
   /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */

@@ -29,11 +29,12 @@ export function useUndoHandler(handlerId: string | null): HandlerRead {
   // One object per answer, so what the editor derives from it isn't redone every render.
   return useMemo(
     () =>
-      isError
-        ? { kind: 'failed' }
-        : data === undefined
-          ? { kind: 'loading' }
-          : { kind: 'loaded', workflow: data },
+      // A refresh that fails after a write keeps the last answer rather than hiding the undos.
+      data !== undefined
+        ? { kind: 'loaded', workflow: data }
+        : isError
+          ? { kind: 'failed' }
+          : { kind: 'loading' },
     [isError, data],
   );
 }

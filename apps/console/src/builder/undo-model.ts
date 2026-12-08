@@ -64,20 +64,21 @@ export type UndoMode =
 
 /**
  * What the builder may do about undos for this source, given its flags and the handler read.
- * `saved` is the source as last saved: a handler counts as ours only when compiling its undos
- * against it gives the handler back, so a hand edit that reads back cleanly (a reordered chain,
- * a template reaching outside failed_run) is still left alone.
+ * `saved` is the source as last saved and `present` the edit. A handler counts as ours only when
+ * compiling its read-back undos against either gives it back, so a hand edit that still reads
+ * back (a reordered chain, a template reaching outside failed_run) is left alone, while a
+ * handler just written from the edit, ahead of the source's own save, stays ours.
  */
 export function undoModeOf(
   saved: WorkflowDefinition,
-  /** Where the edited definition sends failures now. */
-  routedTo: string | undefined,
+  present: WorkflowDefinition,
   failureRouting: boolean,
   handler: HandlerRead,
   requiresApproval: RequiresApproval,
 ): UndoMode {
   const handlerId = handlerIdFor(saved.id);
   if (!failureRouting || handlerId === null) return { kind: 'off' };
+  const routedTo = present.on_failure?.workflow_id;
   if (routedTo !== undefined && routedTo !== handlerId)
     return { kind: 'other', handlerId: routedTo };
   if (handler.kind !== 'loaded') return { kind: handler.kind };
@@ -86,13 +87,17 @@ export function undoModeOf(
   const stored = handler.workflow.definition;
   const read = readUndoHandler(stored);
   if (!read.ok) return { kind: 'edited', handlerId };
-  const again = compileUndoHandler(saved, read.undos, { id: handlerId, requiresApproval });
-  if (!again.ok || shape(again.definition) !== shape(stored)) return { kind: 'edited', handlerId };
+  const gives = (source: WorkflowDefinition): boolean => {
+    const again = compileUndoHandler(source, read.undos, { id: handlerId, requiresApproval });
+    return again.ok && shape(again.definition) === shape(stored);
+  };
+  if (!gives(saved) && !gives(present)) return { kind: 'edited', handlerId };
   return {
     kind: 'ours',
     handlerId,
-    // A handler the source doesn't route to is idle; its undos aren't in force.
-    saved: routedTo === handlerId ? read.undos : {},
+    // What runs is the saved source: its undos are in force only while it routes to the handler.
+    // The edit's on_failure to our handler is derived from the undos, so it isn't consulted.
+    saved: saved.on_failure?.workflow_id === handlerId ? read.undos : {},
     handler: handler.workflow,
   };
 }

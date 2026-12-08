@@ -189,10 +189,9 @@ export function BuilderEditor(props: {
         : (type: string) => catalogNodes.find((n) => n.type === type)?.requires_approval ?? true,
     [catalogNodes],
   );
-  const routedTo = present.on_failure?.workflow_id;
   const undoMode = useMemo(
-    () => undoModeOf(saved, routedTo, failureRouting, handlerRead, requiresApproval),
-    [saved, routedTo, failureRouting, handlerRead, requiresApproval],
+    () => undoModeOf(saved, present, failureRouting, handlerRead, requiresApproval),
+    [saved, present, failureRouting, handlerRead, requiresApproval],
   );
   const [undoEdits, setUndoEdits] = useState<Readonly<Record<string, UndoAction>> | null>(null);
   const undos = useMemo(() => {
