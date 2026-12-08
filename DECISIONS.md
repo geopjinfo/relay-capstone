@@ -5734,3 +5734,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
 - **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
 
+
+## D-1739 A failed flags read is not asked again when another page mounts
+- **Date:** 2026-12-08
+- **Decision:** the console's boot flags query (`useBootFlagsQuery`) sets `retryOnMount: false` beside its `retry: false`. A page that mounts after the read failed gets the cached failure. The pages that need the flags (New workflow, Describe it) already show it with a Try again that calls `refetch()`, which still reads again.
+- **Why:** issue #845. The hook was documented as asked once per session and never retried, but TanStack Query's `retryOnMount` defaults to true, so any reader mounting after a failure fired `/ops/flags` again. Under load more of the shell mounts after the 503 lands, which made the REQ-241 "no retry" test see two calls. A test that opens `#/new` after the failure reproduced it every time: three calls before the change, one after.
+- **Trade-off:** a page opened after a brief flags outage shows the failure until someone presses Try again or the session restarts, instead of quietly asking again. The badge stays a hint, and an explicit retry is what the REQ-241 rule asks for.
