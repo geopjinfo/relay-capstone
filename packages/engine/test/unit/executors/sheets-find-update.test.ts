@@ -70,6 +70,16 @@ const read = (values: unknown[] | undefined, range = "'Leads'!A1:Z1000") => ({
   body: { range, majorDimension: 'ROWS', ...(values === undefined ? {} : { values }) },
   replayed: false,
 });
+const grid = (rowCount: number, title = 'Leads') => ({
+  status: 200,
+  body: {
+    sheets: [
+      { properties: { title: 'Other', gridProperties: { rowCount: 5 } } },
+      { properties: { title, gridProperties: { rowCount } } },
+    ],
+  },
+  replayed: false,
+});
 const find = (match: unknown, more: Record<string, unknown> = {}) => ({
   auth: AUTH,
   spreadsheet_id: SHEET_ID,
@@ -95,6 +105,7 @@ describe('sheets_find_rows step', () => {
     expect(step.isSideEffect).toBe(false);
     expect(step.idempotencyKey).toBeNull();
     const client = new FakeSideEffectClient().answer(
+      grid(1000),
       read([
         ['Name', 'Email', 'Score'],
         ['Ada', 'ada@example.com', 42, true],
@@ -104,7 +115,10 @@ describe('sheets_find_rows step', () => {
       ]),
     );
     const result = await sheetsFindRowsExecutor({ client }).execute(opened(step), ctx);
-    const sent = client.requests[0];
+    expect(client.requests[0]?.url).toBe(
+      `${BASE}?fields=${encodeURIComponent('sheets.properties(title,gridProperties.rowCount)')}`,
+    );
+    const sent = client.requests[1];
     expect(sent?.method).toBe('GET');
     expect(sent?.idempotencyKey).toBeUndefined();
     expect(sent?.headers).toEqual({ authorization: 'Bearer ya29.test' });
@@ -123,14 +137,15 @@ describe('sheets_find_rows step', () => {
     });
   });
 
-  it('REQ-473: first_row and last_column set the scan, "" matches an empty or missing cell, and truncated says the scan was full', async () => {
-    const values = Array.from({ length: 1000 }, (_, i) => (i === 3 ? ['x'] : ['x', 'done']));
-    const client = new FakeSideEffectClient().answer(read(values));
+  it('REQ-473: first_row and last_column set the scan, "" matches an empty or missing cell, and truncated says the grid goes on past the block', async () => {
+    const values = Array.from({ length: 10 }, (_, i) => (i === 3 ? ['x'] : ['x', 'done']));
+    // Sheets left the blank rows after row 11 out; the grid says the tab goes on to row 5000.
+    const client = new FakeSideEffectClient().answer(grid(5000), read(values));
     const result = await sheetsFindRowsExecutor({ client }).execute(
       opened(planned(find({ A: 'x', B: '' }, { first_row: 2, last_column: 'D', limit: 5 }))),
       ctx,
     );
-    const url = new URL(client.requests[0]?.url ?? '');
+    const url = new URL(client.requests[1]?.url ?? '');
     expect(decodeURIComponent(url.pathname)).toBe(
       `/v4/spreadsheets/${SHEET_ID}/values/'Leads'!A2:D1001`,
     );
@@ -142,6 +157,7 @@ describe('sheets_find_rows step', () => {
 
   it('REQ-473: near misses never use up the limit, and an empty tab lists nothing', async () => {
     const client = new FakeSideEffectClient().answer(
+      grid(1000),
       read([['open'], ['Open '], [true], ['Open'], ['Open']]),
     );
     expect(
@@ -152,21 +168,29 @@ describe('sheets_find_rows step', () => {
     ).toMatchObject({ output: { count: 1, truncated: true, rows: [{ row: 4 }] } });
     // A block that ends at the grid's last row has nothing past it to miss.
     const atEnd = new FakeSideEffectClient().answer(
+      grid(1200),
       read(Array.from({ length: 1000 }, () => ['x'])),
     );
     expect(
       await sheetsFindRowsExecutor({ client: atEnd }).execute(
-        opened(planned(find({ A: 'y' }, { first_row: 9_999_001 }))),
+        opened(planned(find({ A: 'y' }, { first_row: 201 }))),
         ctx,
       ),
     ).toMatchObject({ output: { count: 0, truncated: false } });
-    expect(decodeURIComponent(atEnd.requests[0]?.url ?? '')).toContain(
-      "'Leads'!A9999001:Z10000000",
-    );
+    expect(decodeURIComponent(atEnd.requests[1]?.url ?? '')).toContain("'Leads'!A201:Z1200");
     const empty = await sheetsFindRowsExecutor({
-      client: new FakeSideEffectClient().answer(read(undefined)),
+      client: new FakeSideEffectClient().answer(grid(1000), read(undefined)),
     }).execute(opened(planned(find({ A: 'Open' }))), ctx);
     expect(empty).toMatchObject({ output: { count: 0, truncated: false, rows: [] } });
+    // A first_row past the grid has no rows to read, so the block isn't asked for.
+    const past = new FakeSideEffectClient().answer(grid(100));
+    expect(
+      await sheetsFindRowsExecutor({ client: past }).execute(
+        opened(planned(find({ A: 'y' }, { first_row: 200 }))),
+        ctx,
+      ),
+    ).toMatchObject({ kind: 'succeeded', output: { count: 0, truncated: false } });
+    expect(past.requests).toHaveLength(1);
   });
 
   it('REQ-473: a bad match, scan or limit sends nothing, and a failed read is retried like any read', async () => {
@@ -214,12 +238,32 @@ describe('sheets_find_rows step', () => {
     for (const body of ['x', { values: [] }, { range: 'r', values: 'x' }])
       expect(
         await sheetsFindRowsExecutor({
-          client: new FakeSideEffectClient().answer({ status: 200, body, replayed: false }),
+          client: new FakeSideEffectClient().answer(grid(1000), {
+            status: 200,
+            body,
+            replayed: false,
+          }),
         }).execute(opened(planned(find({ A: 1 }))), ctx),
       ).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+    // The grid answer must name the tab with a row count; a missing tab is the author's mistake.
+    for (const [body, code] of [
+      ['x', 'upstream_invalid_response'],
+      [{ sheets: [{ properties: { title: 'Leads' } }] }, 'upstream_invalid_response'],
+      [{ sheets: ['x'] }, 'invalid_params'],
+    ] as const)
+      expect(
+        await sheetsFindRowsExecutor({
+          client: new FakeSideEffectClient().answer({ status: 200, body, replayed: false }),
+        }).execute(opened(planned(find({ A: 1 }))), ctx),
+      ).toMatchObject({ kind: 'failed', error: { code } });
+    const renamed = await sheetsFindRowsExecutor({
+      client: new FakeSideEffectClient().answer(grid(10, 'Renamed')),
+    }).execute(opened(planned(find({ A: 1 }))), ctx);
+    expect(renamed).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
+    expect(renamed.kind === 'failed' ? renamed.error.message : '').toContain('no tab');
     // A row that isn't a list reads as empty, and odd cells are left out of the output.
     const odd = await sheetsFindRowsExecutor({
-      client: new FakeSideEffectClient().answer(read(['x', ['', null, { a: 1 }, 'k']])),
+      client: new FakeSideEffectClient().answer(grid(1000), read(['x', ['', null, { a: 1 }, 'k']])),
     }).execute(opened(planned(find({ A: '' }))), ctx);
     expect(odd).toMatchObject({
       output: {

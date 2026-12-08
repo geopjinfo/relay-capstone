@@ -67,6 +67,8 @@ class Client implements SideEffectClient {
   };
   // The step row as the send saw it: the dispatching checkpoint must already hold the key.
   readonly atSend: unknown[] = [];
+  /** Answers given before `answer`, in order. */
+  readonly queue: OutboundResponse[] = [];
   readonly dispatchingAtSend: number[] = [];
   async send(req: OutboundRequest): Promise<OutboundResponse> {
     this.sent.push(req);
@@ -83,7 +85,7 @@ class Client implements SideEffectClient {
     const fail = this.fail;
     this.fail = null;
     if (fail !== null) throw fail;
-    return this.answer;
+    return this.queue.shift() ?? this.answer;
   }
 }
 let client = new Client();
@@ -282,6 +284,11 @@ afterAll(async () => {
 describe('sheets find and update through the worker', () => {
   it('REQ-473: a find reads with the pinned token, sends no step key and stores only the reference', async () => {
     const v = await put('sheets_token', { type: 'bearer', secrets: { token: 'ya29Secret.1' } });
+    client.queue.push({
+      status: 200,
+      body: { sheets: [{ properties: { title: 'Tickets', gridProperties: { rowCount: 1000 } } }] },
+      replayed: false,
+    });
     client.answer = {
       status: 200,
       body: { range: "'Tickets'!A1:Z1000", values: [['Ticket'], ['T-42', 'open']] },
@@ -291,12 +298,13 @@ describe('sheets find and update through the worker', () => {
     const { step, run } = await runOnce(runId);
     expect(step?.error).toBeNull();
     expect(run?.status).toBe('succeeded');
-    expect(client.sent).toHaveLength(1);
-    expect(client.sent[0]?.method).toBe('GET');
+    expect(client.sent).toHaveLength(2);
+    expect(client.sent[1]?.method).toBe('GET');
+    expect(client.sent[1]?.url).toContain('/values/');
     expect(client.sent[0]?.headers).toEqual({ authorization: 'Bearer ya29Secret.1' });
     expect(client.sent[0]?.idempotencyKey).toBeUndefined();
     // A read writes no dispatching checkpoint: no step row is dispatching at the send.
-    expect(client.dispatchingAtSend).toEqual([0]);
+    expect(client.dispatchingAtSend).toEqual([0, 0]);
     expect(JSON.stringify(step?.resolved_input)).not.toContain('ya29Secret');
     const row = await db.pool.query<{ idempotency_key: string | null; output: unknown }>(
       'SELECT idempotency_key, output FROM steps WHERE run_id = $1',
@@ -355,7 +363,7 @@ describe('sheets find and update through the worker', () => {
       secrets: { token: 'ya29Other' },
       origins: ['https://docs.google.com:443'],
     });
-    const runId = await trigger(post('other_token_2', 'sheets_find_rows'), { other_token_2: v });
+    const runId = await trigger(post('other_token_2'), { other_token_2: v });
     const { step, run } = await runOnce(runId);
     expect(step?.error?.code).toBe('destination_blocked');
     expect(run?.status).toBe('failed');

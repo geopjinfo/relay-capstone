@@ -114,6 +114,23 @@ const quotedTab = (sheet: string): string => `'${sheet.replaceAll("'", "''")}'`;
 const spreadsheetUrl = (id: string): string =>
   `${FIRST_PARTY_ORIGINS.sheets_find_rows}/v4/spreadsheets/${encodeURIComponent(id)}`;
 
+const GRID_FIELDS = 'sheets.properties(title,gridProperties.rowCount)';
+
+/** The tab's row count from spreadsheets.get; null when no tab has that title, undefined when
+ * the answer isn't the shape asked for. */
+function gridRows(body: unknown, sheet: string): number | null | undefined {
+  const sheets = isRecord(body) ? body['sheets'] : undefined;
+  if (!Array.isArray(sheets)) return undefined;
+  for (const item of sheets) {
+    const props = isRecord(item) ? item['properties'] : undefined;
+    if (!isRecord(props) || props['title'] !== sheet) continue;
+    const grid = props['gridProperties'];
+    const rows = isRecord(grid) ? grid['rowCount'] : undefined;
+    return typeof rows === 'number' && Number.isInteger(rows) && rows >= 0 ? rows : undefined;
+  }
+  return null;
+}
+
 const isCell = (v: unknown): v is Cell =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 
@@ -121,9 +138,9 @@ const isCell = (v: unknown): v is Cell =>
  * Lists the rows of a tab whose cells equal `match` (REQ-473 part five, D-1661). A read: no step
  * key, retried like any read. Sheets can't filter by value, so the step reads SHEETS_SCAN_ROWS rows
  * from first_row, as unformatted values, and compares every cell exactly. `truncated` says more
- * rows may match than are listed: more matched than `limit`, or the block's last row holds data,
- * so the tab goes on past it. Sheets leaves blank rows at the end of a block out of its answer, so
- * data that resumes after them can't be seen from here.
+ * rows may match than are listed: more matched than `limit`, or the tab's grid goes on past the
+ * block. It reads the grid's size first, since Sheets leaves blank rows at the end of a block out
+ * of its answer and the answer alone can't tell a short tab from a gap.
  */
 export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -151,12 +168,42 @@ export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): Node
       const width = columnNumber(last);
       if (match.wanted.some(([column]) => column > width))
         return refused('invalid_params', `match names a column past last_column ${last}`);
-      const end = Math.min(first + SHEETS_SCAN_ROWS - 1, SHEETS_ROW_LIMIT);
-      const range = `${quotedTab(parts.sheet)}!A${String(first)}:${last}${String(end)}`;
       // Unformatted, so a number reads as a number and a currency cell as its amount.
       const query =
         'majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
       try {
+        // The tab's grid size first: a few hundred bytes that say whether rows exist past the block.
+        const sized = await deps.client.send(
+          {
+            method: 'GET',
+            url: `${spreadsheetUrl(parts.id)}?fields=${encodeURIComponent(GRID_FIELDS)}`,
+            headers: { authorization: credential },
+          },
+          ctx.signal,
+        );
+        const rowCount = gridRows(sized.body, parts.sheet);
+        if (rowCount === undefined)
+          return {
+            ...refused(
+              'upstream_invalid_response',
+              'Sheets answered without the tabs and their sizes',
+            ),
+            attempts: [sentRecord(sized, 'upstream_invalid_response')],
+          };
+        if (rowCount === null)
+          return {
+            ...refused('invalid_params', 'the spreadsheet has no tab with that title'),
+            attempts: [sentRecord(sized)],
+          };
+        if (first > rowCount)
+          return {
+            kind: 'succeeded',
+            output: { rows: [], count: 0, truncated: false },
+            next: nextOf(step),
+            attempts: [sentRecord(sized)],
+          };
+        const end = Math.min(first + SHEETS_SCAN_ROWS - 1, rowCount);
+        const range = `${quotedTab(parts.sheet)}!A${String(first)}:${last}${String(end)}`;
         const response = await deps.client.send(
           {
             method: 'GET',
@@ -169,16 +216,15 @@ export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): Node
         if (!isRecord(body) || typeof body['range'] !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Sheets answered without the range read'),
-            attempts: [sentRecord(response, 'upstream_invalid_response')],
+            attempts: [sentRecord(sized), sentRecord(response, 'upstream_invalid_response')],
           };
         // Sheets leaves values out for an empty range, and trailing empty cells out of each row.
         const values = body['values'] ?? [];
         if (!Array.isArray(values))
           return {
             ...refused('upstream_invalid_response', 'Sheets answered with values not a list'),
-            attempts: [sentRecord(response, 'upstream_invalid_response')],
+            attempts: [sentRecord(sized), sentRecord(response, 'upstream_invalid_response')],
           };
-        const blockFull = values.length >= SHEETS_SCAN_ROWS && end < SHEETS_ROW_LIMIT;
         const rows: unknown[] = [];
         let matched = 0;
         for (const [i, raw] of values.entries()) {
@@ -192,12 +238,13 @@ export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): Node
             if (isCell(cell)) cells.push([columnLetters(c + 1), cell]);
           rows.push({ row: first + i, values: Object.fromEntries(cells) });
         }
-        const truncated = blockFull || matched > limit;
+        // Rows past the block exist whenever the grid goes on past it; blank ones may flag it too.
+        const truncated = end < rowCount || matched > limit;
         return {
           kind: 'succeeded',
           output: { rows, count: rows.length, truncated },
           next: nextOf(step),
-          attempts: [sentRecord(response)],
+          attempts: [sentRecord(sized), sentRecord(response)],
         };
       } catch (err) {
         return sendFailure(err);

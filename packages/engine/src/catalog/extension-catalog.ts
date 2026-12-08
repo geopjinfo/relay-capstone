@@ -546,7 +546,7 @@ export const EXTENSION_CATALOG_FILE: {
       }),
       output: Object.freeze({ rows: 'array', count: 'number', truncated: 'boolean' }),
       notes:
-        "Each row is {row, values}, with row its number on the tab and values keyed by column letter. Sheets cannot filter by value, so the step reads 1,000 rows from first_row as unformatted values (numbers as numbers, dates as shown) and compares each cell exactly: text compares case and all, and a number never equals its text. truncated is true when more rows matched than limit, or the block's last row holds data so the tab goes on past it; data that resumes after blank rows at the end of the block is not seen. A tab too wide for the answer cap fails the step; set last_column lower. A first_row past the tab's grid fails the step (400).",
+        "Each row is {row, values}, with row its number on the tab and values keyed by column letter. Sheets cannot filter by value, so the step reads 1,000 rows from first_row as unformatted values (numbers as numbers, dates as shown) and compares each cell exactly: text compares case and all, and a number never equals its text. It reads the tab's grid size first (one small request), so truncated is true when more rows matched than limit or the tab goes on past the block; a tab with many blank rows past its data can report truncated with nothing left to find. A first_row past the grid lists nothing, a missing tab fails the step, and a tab too wide for the answer cap fails it too; set last_column lower.",
     }),
     Object.freeze({
       type: 'sheets_update_row',
