@@ -19,6 +19,7 @@ import {
   BUILDER_DRAFT_BODY_BYTES,
   BUILDER_UI_BODY_BYTES,
   EMPTY_BODY_BYTES,
+  SMALL_BODY_BYTES,
 } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
@@ -169,6 +170,7 @@ export function builderRoutes(controller: BuilderController): RouteRegistrar {
     app.post(
       '/workflows/:workflowId/builder/draft/compile',
       {
+        bodyLimit: SMALL_BODY_BYTES,
         schema: {
           tags: ['builder'],
           description:

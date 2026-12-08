@@ -15,6 +15,8 @@ import {
   type AiResponse,
 } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
+import { recordedLabelOf } from '../../../src/compiler-provider.js';
+import { labelledCompile } from '../../../src/services/compile-binding.js';
 import type { CompileFn } from '../../../src/services/compile-service.js';
 import { AUTH, catalogJson, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -25,43 +27,55 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 const SECRET = 'whsec_describe_1';
 const catalog = loadCatalog(catalogJson);
 
-let answer: (req: AiRequest) => string = () => '';
+let answer: (req: AiRequest) => string | Promise<string> = () => '';
+let modelCalls = 0;
 const ai: AiProvider = {
-  complete(request: AiRequest): Promise<AiResponse> {
-    return Promise.resolve({
-      text: answer(request),
+  async complete(request: AiRequest): Promise<AiResponse> {
+    modelCalls += 1;
+    return {
+      text: await answer(request),
       usage: { prompt: 1, completion: 1 },
       model: request.model,
       finishReason: 'stop',
-    });
+    };
   },
 };
-const bound: CompileFn = (description, identity) =>
-  compile(description, {
-    ai,
-    catalog,
-    model: 'test-model',
-    maxTokens: 2048,
-    timeoutMs: 5_000,
-    identity,
-  });
+const RECORDED = 'Recorded on openai/gpt-6-luna, 2026-12-01';
+const replay: AiProvider = {
+  async complete(request, signal) {
+    return { ...(await ai.complete(request, signal)), meta: { 'x-relay-recorded': RECORDED } };
+  },
+};
+const boundTo =
+  (model: AiProvider): CompileFn =>
+  (description, identity) =>
+    compile(description, {
+      ai: model,
+      catalog,
+      model: 'test-model',
+      maxTokens: 2048,
+      timeoutMs: 5_000,
+      identity,
+    });
+const bound = boundTo(ai);
 
+const COMPILED_WORKFLOW = {
+  trigger: { type: 'webhook' },
+  entry: 'tell',
+  limits: { max_steps: 10 },
+  nodes: [
+    {
+      id: 'tell',
+      type: 'notify',
+      params: { channel: 'chat', to: '#support', message: 'Order {{trigger.body.id}}' },
+      next: null,
+    },
+  ],
+};
 const COMPILED = JSON.stringify({
   kind: 'workflow',
   explanation: 'Tell support about each order.',
-  workflow: {
-    trigger: { type: 'webhook' },
-    entry: 'tell',
-    limits: { max_steps: 10 },
-    nodes: [
-      {
-        id: 'tell',
-        type: 'notify',
-        params: { channel: 'chat', to: '#support', message: 'Order {{trigger.body.id}}' },
-        next: null,
-      },
-    ],
-  },
+  workflow: COMPILED_WORKFLOW,
 });
 const REFUSAL = JSON.stringify({
   kind: 'refusal',
@@ -72,20 +86,25 @@ const REFUSAL = JSON.stringify({
 let on: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
+let rec: ApiHarness;
 beforeAll(async () => {
-  [on, off, graded] = await Promise.all([
+  [on, off, graded, rec] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production' }, compile: bound }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi({ compile: bound }),
+    startApi({
+      env: { RELAY_PROFILE: 'production' },
+      compile: (d, id) => labelledCompile(replay, recordedLabelOf, (seen) => boundTo(seen)(d, id)),
+    }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([on.close(), off.close(), graded.close()]);
+  await Promise.all([on.close(), off.close(), graded.close(), rec.close()]);
 });
 
 const call = (
   h: ApiHarness,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   url: string,
   opts: { payload?: unknown; ifMatch?: string; secret?: string } = {},
 ) =>
@@ -109,6 +128,26 @@ const readDraft = async (h: ApiHarness, id: string) =>
   );
 const readWorkflow = async (h: ApiHarness, id: string) =>
   Workflow.parse(JSON.parse((await call(h, 'GET', `/workflows/${id}`)).body));
+const versionsOf = async (h: ApiHarness, id: string): Promise<unknown> =>
+  JSON.parse((await call(h, 'GET', `/workflows/${id}/versions`)).body);
+const runCount = async (h: ApiHarness, id: string) =>
+  (
+    await h.db
+      .selectFrom('runs')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('workflow_id', '=', id)
+      .executeTakeFirstOrThrow()
+  ).n;
+const storedDraft = async (h: ApiHarness, id: string): Promise<string> =>
+  JSON.stringify(
+    (
+      await h.db
+        .selectFrom('workflow_builder_drafts')
+        .select('definition')
+        .where('workflow_id', '=', id)
+        .executeTakeFirstOrThrow()
+    ).definition,
+  );
 const errorCode = (body: string): string => ErrorBody.parse(JSON.parse(body)).error.code;
 const fire = (h: ApiHarness, id: string, secret = SECRET) =>
   h.app.inject({
@@ -145,6 +184,7 @@ describe('describe into a builder draft (REQ-562)', () => {
   it('REQ-562: the compiled draft lands in the builder draft only; the published workflow keeps serving', async () => {
     await published(on, 'wf_desc_pin');
     const before = await readWorkflow(on, 'wf_desc_pin');
+    const versionsBefore = await versionsOf(on, 'wf_desc_pin');
     answer = () => COMPILED;
 
     const res = await describeInto(on, 'wf_desc_pin', '0');
@@ -165,6 +205,8 @@ describe('describe into a builder draft (REQ-562)', () => {
     expect(body.commit_unpublishes).toBe(true);
 
     expect(await readWorkflow(on, 'wf_desc_pin')).toEqual(before);
+    expect(await versionsOf(on, 'wf_desc_pin')).toEqual(versionsBefore);
+    expect(await runCount(on, 'wf_desc_pin')).toBe('0');
     expect((await fire(on, 'wf_desc_pin')).statusCode).toBe(202);
   });
 
@@ -213,7 +255,7 @@ describe('describe into a builder draft (REQ-562)', () => {
     expect((await readDraft(on, 'wf_desc_rev')).draft?.revision).toBe(2);
   });
 
-  it('REQ-562: a refusal answers 200 and writes no draft', async () => {
+  it('REQ-562: a refusal answers 200 and writes no draft, leaving an open one as it was', async () => {
     await published(on, 'wf_desc_refuse');
     answer = () => REFUSAL;
     const res = await describeInto(on, 'wf_desc_refuse', '0');
@@ -222,14 +264,26 @@ describe('describe into a builder draft (REQ-562)', () => {
       'salesforce update',
     ]);
     expect((await readDraft(on, 'wf_desc_refuse')).draft).toBeNull();
+
+    answer = () => COMPILED;
+    expect((await describeInto(on, 'wf_desc_refuse', '0')).statusCode).toBe(200);
+    const open = await readDraft(on, 'wf_desc_refuse');
+    answer = () => REFUSAL;
+    expect((await describeInto(on, 'wf_desc_refuse', '1')).statusCode).toBe(200);
+    expect(await readDraft(on, 'wf_desc_refuse')).toEqual(open);
   });
 
-  it('REQ-562: a broken answer is 422 compile_failed and a failed model call 502, with no draft', async () => {
-    await published(on, 'wf_desc_fail');
+  it('REQ-562: an answer still broken after the repairs is 422 compile_failed, with no draft', async () => {
+    await published(on, 'wf_desc_broken');
     answer = () => '{"kind":"workflow"}';
-    const broken = await describeInto(on, 'wf_desc_fail', '0');
+    const broken = await describeInto(on, 'wf_desc_broken', '0');
     expect(broken.statusCode).toBe(422);
     expect(errorCode(broken.body)).toBe('compile_failed');
+    expect((await readDraft(on, 'wf_desc_broken')).draft).toBeNull();
+  });
+
+  it('REQ-562: a failed model call is 502 compile_upstream_failed, with no draft', async () => {
+    await published(on, 'wf_desc_fail');
     answer = () => {
       throw new UpstreamError('upstream_timeout', 'transient', 'model call timed out');
     };
@@ -257,6 +311,64 @@ describe('describe into a builder draft (REQ-562)', () => {
     expect(res.statusCode).toBe(404);
     expect(errorCode(res.body)).toBe('feature_disabled');
     await published(graded, 'wf_desc_graded');
-    expect((await describeInto(graded, 'wf_desc_graded', '0')).statusCode).toBe(404);
+    const absent = await describeInto(graded, 'wf_desc_graded', '0');
+    expect(absent.statusCode).toBe(404);
+    expect(absent.body).not.toContain('feature_disabled');
+  });
+
+  it('REQ-562: the id, name and secret come from the server, never from the model', async () => {
+    await published(on, 'wf_desc_evil');
+    answer = () =>
+      JSON.stringify({
+        kind: 'workflow',
+        explanation: 'x',
+        id: 'wf_evil',
+        name: 'Evil',
+        workflow: {
+          ...COMPILED_WORKFLOW,
+          id: 'wf_evil',
+          name: 'Evil',
+          trigger: { type: 'webhook', secret: 'whsec_from_the_model_123' },
+        },
+      });
+    expect((await describeInto(on, 'wf_desc_evil', '0')).statusCode).toBe(200);
+    const stored = await storedDraft(on, 'wf_desc_evil');
+    expect(stored).not.toContain('wf_evil');
+    expect(stored).not.toContain('Evil');
+    expect(stored).not.toContain('whsec_from_the_model_123');
+    expect(stored).toContain('"name":"Describe wf_desc_evil"');
+    expect(stored).toContain(`"secret":"${REDACTED}"`);
+  });
+
+  it('REQ-562: a stale revision is refused before the model is called', async () => {
+    await published(on, 'wf_desc_early');
+    answer = () => COMPILED;
+    expect((await describeInto(on, 'wf_desc_early', '0')).statusCode).toBe(200);
+    const calls = modelCalls;
+    const stale = await describeInto(on, 'wf_desc_early', '0');
+    expect(stale.statusCode).toBe(409);
+    expect(errorCode(stale.body)).toBe('revision_conflict');
+    expect(modelCalls).toBe(calls);
+  });
+
+  it('REQ-562: a workflow changed during the model call is 409 workflow_changed, with no draft', async () => {
+    await published(on, 'wf_desc_race');
+    answer = async () => {
+      const renamed = { ...def('wf_desc_race'), name: 'Renamed meanwhile' };
+      const put = await call(on, 'PUT', '/workflows/wf_desc_race', { payload: renamed });
+      expect(put.statusCode).toBe(200);
+      return COMPILED;
+    };
+    const res = await describeInto(on, 'wf_desc_race', '0');
+    expect(res.statusCode).toBe(409);
+    expect(errorCode(res.body)).toBe('workflow_changed');
+    expect((await readDraft(on, 'wf_desc_race')).draft).toBeNull();
+  });
+
+  it('REQ-562: a replayed answer says when and on which model it was recorded', async () => {
+    await published(rec, 'wf_desc_rec');
+    answer = () => COMPILED;
+    const res = await describeInto(rec, 'wf_desc_rec', '0');
+    expect(DescribedDraftResponse.parse(res.json()).recorded).toBe(RECORDED);
   });
 });

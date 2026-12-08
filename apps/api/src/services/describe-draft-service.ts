@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { REDACTED } from '@relay/contract';
-import { assertNever, UpstreamError } from '@relay/engine';
+import { assertNever, UpstreamError, type WorkflowDefinition } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { BuilderDraftView, BuilderService } from './builder-service.js';
@@ -38,8 +38,7 @@ export interface DescribeDraftService {
 
 export function createDescribeDraftService(deps: {
   readonly compile: CompileFn;
-  readonly builder: Pick<BuilderService, 'get' | 'saveDraft'>;
-  /** Tests pass a fixed one; otherwise a fresh webhook secret is drawn per call. */
+  readonly builder: Pick<BuilderService, 'get' | 'getDraft' | 'saveDraft'>;
   readonly newSecret?: () => string;
 }): DescribeDraftService {
   const newSecret = deps.newSecret ?? (() => `whsec_${randomBytes(24).toString('base64url')}`);
@@ -48,6 +47,16 @@ export function createDescribeDraftService(deps: {
       const current = await deps.builder.get(workflowId);
       if (!current.ok) return current;
       const wf = current.value.workflow.definition;
+      // Checked before the model is paid for; the save checks it again.
+      const open = await deps.builder.getDraft(workflowId);
+      if (!open.ok) return open;
+      const at = open.value.draft?.revision ?? 0;
+      if (at !== expected) {
+        return fail(
+          'revision_conflict',
+          `The builder draft of ${workflowId} is at revision ${String(at)}, not ${String(expected)}`,
+        );
+      }
       // The draft keeps the workflow's id and name. A secret it already has is left redacted, so
       // commit puts the stored one back and a webhook sender's secret keeps working.
       const identity = {
@@ -81,22 +90,32 @@ export function createDescribeDraftService(deps: {
             result.errors.map((e) => ({ code: e.code, path: e.path, message: e.message })),
           );
         case 'workflow': {
-          // An empty layout: the canvas places nodes it has no position for.
+          const { trigger, dropped } = keepTriggerSettings(wf.trigger, result.definition.trigger);
+          // An empty layout: the canvas places nodes it has no position for. `basedOn` refuses a
+          // save over a workflow that changed during the model call, whose name or secret the
+          // draft would otherwise put back on commit.
           const saved = await deps.builder.saveDraft(
             workflowId,
             {
-              definition: { ...result.definition },
+              definition: { ...result.definition, trigger },
               ui: { schema: 1, nodes: {}, notes: [], groups: [] },
             },
             expected,
             source,
+            wf,
           );
           if (!saved.ok) return saved;
           return ok({
             kind: 'draft',
             view: saved.value,
             explanation: result.explanation,
-            warnings: result.warnings,
+            warnings:
+              dropped.length === 0
+                ? result.warnings
+                : [
+                    ...result.warnings,
+                    `The trigger is now ${trigger.type}, so its ${wf.trigger.type} settings (${dropped.join(', ')}) were not kept`,
+                  ],
             ...recorded,
           });
         }
@@ -105,4 +124,21 @@ export function createDescribeDraftService(deps: {
       }
     },
   };
+}
+
+type Trigger = WorkflowDefinition['trigger'];
+
+/**
+ * The model only chooses the trigger type (and a schedule's cron). Everything else the workflow
+ * set on the same type, such as webhook signing and dedupe or a schedule's timezone, is kept, so
+ * describing new steps never weakens how the trigger is checked. Settings of another type can't
+ * apply and are named instead.
+ */
+export function keepTriggerSettings(
+  stored: Trigger,
+  compiled: Trigger,
+): { readonly trigger: Trigger; readonly dropped: readonly string[] } {
+  if (stored.type === compiled.type) return { trigger: { ...stored, ...compiled }, dropped: [] };
+  const dropped = Object.keys(stored).filter((k) => k !== 'type' && k !== 'secret');
+  return { trigger: compiled, dropped };
 }

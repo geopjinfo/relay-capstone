@@ -42,12 +42,16 @@ export interface BuilderService {
   ): Promise<Result<BuilderUiView>>;
   /** The autosave copy (REQ-314), or null; reading it never touches the workflow. */
   getDraft(workflowId: string): Promise<Result<BuilderDraftView>>;
-  /** Replaces the autosave copy at revision `expected` (0 starts one). Never writes the workflow. */
+  /**
+   * Replaces the autosave copy at revision `expected` (0 starts one). Never writes the workflow.
+   * With `basedOn`, a workflow whose definition no longer equals it is 409 `workflow_changed`.
+   */
   saveDraft(
     workflowId: string,
     draft: { readonly definition: Record<string, unknown>; readonly ui: WorkflowUi },
     expected: number,
     source: AuditSource,
+    basedOn?: unknown,
   ): Promise<Result<BuilderDraftView>>;
   /**
    * Makes the draft the workflow's definition and layout in one transaction, through PUT
@@ -198,10 +202,16 @@ export function createBuilderService(deps: {
         if (wf === null) return notFound<BuilderDraftView>(id);
         return ok(draftView(await repos.builderDrafts.get(id), wf));
       }),
-    saveDraft: (id, draft, expected, source) =>
+    saveDraft: (id, draft, expected, source, basedOn) =>
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound<BuilderDraftView>(id);
+        if (basedOn !== undefined && definitionSha(basedOn) !== definitionSha(wf.definition)) {
+          return fail<BuilderDraftView>(
+            'workflow_changed',
+            `Workflow ${id} changed while this draft was being made; make it again`,
+          );
+        }
         if (utf8.encode(JSON.stringify(draft.definition)).length > DRAFT_DEFINITION_MAX_BYTES) {
           return fail<BuilderDraftView>(
             'payload_too_large',
