@@ -154,6 +154,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    workflow_test_cases: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],

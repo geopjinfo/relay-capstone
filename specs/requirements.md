@@ -3239,6 +3239,13 @@ Part one (D-1654):
 - A case with `expect` passes only when every key it names holds, whatever the run's end; a case without it passes when the run ends `succeeded` or `stopped`, as before.
 - `relay test --fixtures` prints one `expected <key>: ...` line per mismatch and then `passed` or `failed` when the file has `expect`, and exits 0 only when it passes. `relay preview` adds the same lines to the case and counts the case as passed or failed by the same rule.
 
+Part two (D-1655), production profile only:
+
+- `PUT /workflows/{id}/test-cases/{name}` with `{case, revision?}` saves one case, where `case` is exactly a case file (fixtures plus optional `expect`, no `definition`) and `name` is its file name without `.json` (1 to 100 letters, digits, `_` or `-`). `revision: 0` creates only, the revision read replaces only that one, and none writes whatever is there; another revision is 409 `revision_conflict`. A workflow keeps at most 20 cases (`relay preview`'s cap): a new 21st is 409 `test_case_limit_reached`. A case is at most 64 KiB of JSON (413). Unknown keys are `invalid_request`.
+- `GET /workflows/{id}/test-cases` lists the cases by name, each as the case file it was saved as with its revision; `DELETE /workflows/{id}/test-cases/{name}` removes one (404 when there is none). Deleting the workflow deletes its cases.
+- `POST /workflows/{id}/test-cases/run` simulates every saved case against the workflow's stored definition with the same checker as `relay test`, and answers `passed`, `failed` and per case `status` (`passed`, `failed`, or `invalid` when the case or the definition can't run), the mismatch lines, the end status and the steps run. Nothing is sent and nothing is stored. A full simulator is 429 for the whole call.
+- Reads and runs take `workflows:read`, writes take `workflows:write`. No run, worker or hook reads a case. The graded profile serves none of these routes.
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.

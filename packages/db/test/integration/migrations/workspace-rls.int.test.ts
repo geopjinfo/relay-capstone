@@ -47,6 +47,8 @@ const TENANT_TABLES = [
   'workflow_ui',
   'workflow_builder_drafts',
   'workflow_samples',
+  // Saved workflow test cases (REQ-337).
+  'workflow_test_cases',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
   'run_recoveries',
@@ -270,6 +272,12 @@ beforeAll(async () => {
     `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
      VALUES ('ws_default', $1, 'smp_home', 'trigger', 'home', '{}', now() + interval '1 day'),
             ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
+    [homeWf, otherWf],
+  );
+  // And a saved test case in each (REQ-337).
+  await db.pool.query(
+    `INSERT INTO workflow_test_cases (workspace_id, workflow_id, name, body)
+     VALUES ('ws_default', $1, 'home', '{}'), ('ws_other', $2, 'other', '{}')`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).

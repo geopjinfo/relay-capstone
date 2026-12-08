@@ -81,6 +81,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
   'PUT /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/test-cases': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  // Simulates with fakes only, like /sandbox/simulate.
+  'POST /workflows/:workflowId/test-cases/run': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.

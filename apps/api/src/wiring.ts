@@ -258,6 +258,9 @@ import { builderRoutes } from './routes/builder-routes.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
+import { testCaseRoutes } from './routes/test-case-routes.js';
+import { createTestCaseController } from './controllers/test-case-controller.js';
+import { createTestCaseService } from './services/test-case-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -1539,6 +1542,16 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(createBuilderController(builderService, describeService)),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
+          testCaseRoutes(
+            createTestCaseController(
+              createTestCaseService({
+                uow,
+                sandbox,
+                catalog: w.catalog,
+                extension: w.extension ?? null,
+              }),
+            ),
+          ),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),

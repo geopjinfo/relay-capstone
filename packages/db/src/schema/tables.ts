@@ -671,6 +671,18 @@ export interface WorkflowSamplesTable {
   expires_at: ColumnType<Date, Date | string, Date | string>;
 }
 
+/** Saved workflow test cases (REQ-337): one `relay/tests/<workflowId>/<name>.json` each. */
+export interface WorkflowTestCasesTable {
+  workspace_id: string;
+  workflow_id: string;
+  name: string;
+  body: Json;
+  revision: Defaulted<number>;
+  updated_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -984,6 +996,7 @@ export interface Database {
   workflow_ui: WorkflowUiTable;
   workflow_builder_drafts: WorkflowBuilderDraftsTable;
   workflow_samples: WorkflowSamplesTable;
+  workflow_test_cases: WorkflowTestCasesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

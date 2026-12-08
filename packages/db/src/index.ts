@@ -518,3 +518,9 @@ export {
   type ProjectMove,
   type Renamed,
 } from './repositories/hierarchy-repository.js';
+export {
+  createTestCaseRepository,
+  type TestCaseRepository,
+  type TestCaseRow,
+  type TestCaseSave,
+} from './repositories/test-case-repository.js';
