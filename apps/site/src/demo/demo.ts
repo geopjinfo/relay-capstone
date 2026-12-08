@@ -191,6 +191,7 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     hint.textContent = '';
     render();
     caption.textContent = CAPTIONS[id];
+    moment.textContent = id === 'triage' ? 'Try an injection' : 'Restart worker';
     say('Loading');
     let loaded: Showcase;
     try {
@@ -269,7 +270,9 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     () => {
       const id = location.hash.slice(1);
       // Picking a tab sets the hash itself; only a link to another tab switches.
-      if (isShowcaseId(id) && id !== selectedId) void select(id, 'start');
+      if (!isShowcaseId(id) || id === selectedId) return;
+      if (typeof root.scrollIntoView === 'function') root.scrollIntoView();
+      void select(id, 'start');
     },
     { signal },
   );
