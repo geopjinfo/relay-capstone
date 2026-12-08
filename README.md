@@ -157,7 +157,7 @@ const expenses = defineWorkflow({
 const { valid, errors } = await checkDefinition(relay, expenses);
 ```
 
-`/workflows/validate` is served under the production profile only, and `checkDefinition` throws `RelayApiError` on any status other than 200, unlike the client's own calls. [packages/sdk/examples/pack-seeds.ts](packages/sdk/examples/pack-seeds.ts) writes the four pack seeds this way, and a test holds them equal to the JSON.
+`/workflows/validate` is served under the production profile only, and `checkDefinition` throws `RelayApiError` on any status other than 200, unlike the client's own calls. To use the SDK in a project outside this repo, `pnpm sdk:pack` writes a tarball to `dist/sdk` that any package manager installs; see [packages/sdk/README.md](packages/sdk/README.md). [packages/sdk/examples/pack-seeds.ts](packages/sdk/examples/pack-seeds.ts) writes the four pack seeds this way, and a test holds them equal to the JSON.
 
 In production, owners and admins manage the roster under **Settings → Admin → Access → Members and roles**. Only owners can change ownership. Invitations bind a role to an email for 24 hours and return a token once. The recipient accepts through the API with a session from a verified OIDC sign-in. See [Workspace invitations in the runbook](docs/RUNBOOK.md#workspace-invitations).
 
