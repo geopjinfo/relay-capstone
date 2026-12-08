@@ -10,6 +10,7 @@ import { json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 import { initialsOf } from '../../src/builder/presence-bar.js';
+import { beatKind, EDITING_MS } from '../../src/builder/use-presence.js';
 
 const WF = 'wf_support_triage';
 const EXPIRES = '2026-12-08T10:00:30.000Z';
@@ -55,6 +56,21 @@ async function openBuilder(options: { on?: boolean; routes?: Record<string, Resp
   return { ...view, user: userEvent.setup() };
 }
 
+const rowsOf = () => [
+  ...screen.getByRole('region', { name: 'Steps' }).querySelectorAll<HTMLElement>('[data-step-row]'),
+];
+
+async function deleteStep(user: ReturnType<typeof userEvent.setup>, id: string): Promise<void> {
+  const before = rowsOf().length;
+  rowsOf()
+    .find((b) => within(b).queryByText(id, { selector: 'code' }))
+    ?.focus();
+  await user.keyboard('{Enter}{Delete}');
+  await waitFor(() => {
+    expect(rowsOf()).toHaveLength(before - 1);
+  });
+}
+
 const sent = (calls: Recorded[], method: string, tail: string) =>
   calls.filter((c) => c.method === method && c.path.endsWith(tail));
 
@@ -75,7 +91,9 @@ describe('builder presence and soft lock (REQ-330)', () => {
     const { user, calls } = await openBuilder({
       routes: {
         [`PUT /workflows/${WF}/builder/lock`]: (c) => {
-          took = c.body?.includes('"take_over":true') === true;
+          const taking = c.body?.includes('"take_over":true') === true;
+          took ||= taking;
+          if (!taking) return json(200, answer());
           return json(
             200,
             answer({
@@ -91,12 +109,14 @@ describe('builder presence and soft lock (REQ-330)', () => {
         'ana.lee@example.com is editing this workflow. Changes you make now may overwrite theirs.',
       ),
     ).toBeInTheDocument();
+    // The lock is soft: editing goes on while Ana holds it.
+    await deleteStep(user, 'notify_customer');
     await user.click(screen.getByRole('button', { name: 'Take over editing' }));
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Take over editing' })).not.toBeInTheDocument();
     });
     expect(took).toBe(true);
-    expect(sent(calls, 'PUT', '/builder/lock')).toHaveLength(1);
+    expect(sent(calls, 'PUT', '/builder/lock').length).toBeGreaterThanOrEqual(2);
   });
 
   it('REQ-330: an edit claims the lock at once, without taking it over', async () => {
@@ -110,12 +130,7 @@ describe('builder presence and soft lock (REQ-330)', () => {
     await waitFor(() => {
       expect(sent(calls, 'PUT', '/builder/presence')).toHaveLength(1);
     });
-    const pane = screen.getByRole('region', { name: 'Steps' });
-    const row = [...pane.querySelectorAll<HTMLElement>('[data-step-row]')].find((b) =>
-      within(b).queryByText('notify_customer', { selector: 'code' }),
-    );
-    row?.focus();
-    await user.keyboard('{Enter}{Delete}');
+    await deleteStep(user, 'notify_customer');
     await waitFor(() => {
       expect(sent(calls, 'PUT', '/builder/lock')).toHaveLength(1);
     });
@@ -144,18 +159,94 @@ describe('builder presence and soft lock (REQ-330)', () => {
     });
   });
 
-  it('REQ-330: leaving the builder tells the api, and nothing is sent with the flag off', async () => {
+  it('REQ-330: leaving the builder or closing the page tells the api', async () => {
     const { calls, unmount } = await openBuilder();
     await screen.findByRole('list', { name: 'Also here:' });
-    unmount();
+    window.dispatchEvent(new Event('pagehide'));
     await waitFor(() => {
       expect(sent(calls, 'DELETE', '/builder/presence')).toHaveLength(1);
     });
+    unmount();
+    await waitFor(() => {
+      expect(sent(calls, 'DELETE', '/builder/presence')).toHaveLength(2);
+    });
+  });
 
-    const off = await openBuilder({ on: false });
+  it('REQ-330: with the flag off the builder sends no presence call and shows nothing', async () => {
+    const { calls } = await openBuilder({ on: false });
     await screen.findByRole('toolbar', { name: 'Edit' });
-    expect(off.calls.filter((c) => c.path.includes('/builder/'))).toEqual([]);
+    expect(calls.filter((c) => c.path.includes('/builder/'))).toEqual([]);
     expect(screen.queryByText('Also here:')).not.toBeInTheDocument();
+  });
+
+  it('REQ-330: an api error hides the bar instead of showing stale avatars', async () => {
+    let beats = 0;
+    await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/builder/presence`]: () => {
+          beats += 1;
+          return beats === 1
+            ? json(200, answer({ heartbeat_seconds: 1 }))
+            : json(500, { error: { code: 'internal', message: 'down' } });
+        },
+      },
+    });
+    await screen.findByRole('list', { name: 'Also here:' });
+    await waitFor(
+      () => {
+        expect(screen.queryByText('Also here:')).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByText(/is editing this workflow/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-330: beats every heartbeat_seconds the api names', async () => {
+    const { calls } = await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/builder/presence`]: () =>
+          json(200, answer({ heartbeat_seconds: 1 })),
+      },
+    });
+    await waitFor(
+      () => {
+        expect(sent(calls, 'PUT', '/builder/presence').length).toBeGreaterThanOrEqual(3);
+      },
+      { timeout: 4_000 },
+    );
+  });
+
+  it('REQ-330: a beat extends the lock while the last edit is under 25 seconds old, then only heartbeats', () => {
+    expect(beatKind(100_000, null, true, false)).toBe('presence');
+    expect(beatKind(100_000, 100_000 - EDITING_MS + 1, true, false)).toBe('lock');
+    expect(beatKind(100_000, 100_000 - EDITING_MS, true, false)).toBe('presence');
+    expect(beatKind(100_000, null, true, true)).toBe('lock');
+    // A viewer the api refused the lock to stays a viewer.
+    expect(beatKind(100_000, 100_000, false, true)).toBe('presence');
+  });
+
+  it('REQ-330: the take-over notice ends when the lock ends', async () => {
+    let beats = 0;
+    await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/builder/presence`]: () => {
+          beats += 1;
+          return json(
+            200,
+            beats === 1
+              ? answer({ taken_from_you: true, heartbeat_seconds: 1 })
+              : answer({ lock: null, heartbeat_seconds: 1 }),
+          );
+        },
+      },
+    });
+    expect(await screen.findByText(/took over editing/)).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/took over editing/)).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
   });
 
   it('REQ-330: avatars take two letters from an email or a key name', () => {

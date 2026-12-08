@@ -513,7 +513,11 @@ export function BuilderEditor(props: {
 
   return (
     <div className="grid gap-3" onKeyDown={onBuilderKey}>
-      <PresenceBar presence={presence.presence} onTakeOver={presence.takeOver} />
+      <PresenceBar
+        enabled={presence.enabled}
+        presence={presence.presence}
+        onTakeOver={presence.takeOver}
+      />
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button

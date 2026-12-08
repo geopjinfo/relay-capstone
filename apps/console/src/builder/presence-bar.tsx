@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import type { BuilderPresence } from '@relay/contract';
 import { Button } from '../components/button.js';
 
@@ -16,6 +16,7 @@ export function initialsOf(label: string): string {
  * holds the lock and can take it over; nothing here stops a save.
  */
 export function PresenceBar(props: {
+  readonly enabled: boolean;
   readonly presence: BuilderPresence | null;
   readonly onTakeOver: () => void;
 }): JSX.Element | null {
@@ -28,18 +29,20 @@ export function PresenceBar(props: {
   if (seen !== presence) {
     setSeen(presence);
     if (presence?.taken_from_you === true && theirs !== null) setTakenBy(theirs);
-    else if (theirs === null) setTakenBy(null);
+    // Back to the caller, ended, or passed on to someone else: the old notice no longer holds.
+    else if (theirs !== takenBy) setTakenBy(null);
   }
-  if (presence === null) return null;
-  const others = presence.viewers.filter((v) => !v.you);
+  const labelId = useId();
+  if (!props.enabled) return null;
+  const others = presence?.viewers.filter((v) => !v.you) ?? [];
   return (
     <div className="grid gap-2">
       {others.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span id="presence-label">Also here:</span>
-          <ul aria-labelledby="presence-label" className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {others.map((v) => (
-              <li key={v.label} className="flex items-center gap-1">
+          <span id={labelId}>Also here:</span>
+          <ul aria-labelledby={labelId} className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {others.map((v, i) => (
+              <li key={`${String(i)}:${v.label}`} className="flex items-center gap-1">
                 <span
                   aria-hidden="true"
                   title={v.label}
@@ -56,6 +59,7 @@ export function PresenceBar(props: {
           </ul>
         </div>
       )}
+      {/* Always there while the flag is on, so a warning that arrives is announced. */}
       <div aria-live="polite" className="empty:hidden">
         {theirs !== null && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-warning-solid bg-warning-subtle p-2 text-sm text-warning-text">

@@ -54,6 +54,8 @@ export interface RequestOptions {
   idempotencyKey?: string;
   /** The answer is NDJSON (`POST /sandbox/simulate`): the body is one parsed value per line. */
   ndjson?: boolean;
+  /** Lets the request outlive a closing page (`fetch` keepalive), for a goodbye such as REQ-330's. */
+  keepalive?: boolean;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -159,6 +161,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
           headers,
           signal,
           ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+          ...(options.keepalive === true ? { keepalive: true } : {}),
         });
         text = await response.text();
       } catch (cause) {

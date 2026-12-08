@@ -225,10 +225,11 @@ export async function putBuilderLock(
   ).body;
 }
 
-/** The tab is closing: drop out of the list and let go of the lock. */
+/** The tab is closing: drop out of the list and let go of the lock. Outlives the page. */
 export async function leaveBuilder(client: ApiClient, workflowId: string): Promise<void> {
   await client.request<null>(`/workflows/${seg(workflowId)}/builder/presence`, {
     method: 'DELETE',
+    keepalive: true,
   });
 }
 
