@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useView, type View } from '../app/view.js';
 import { ILLUSTRATION_CAPTIONS, type IllustrationSubject } from '../copy/copy.js';
+import { ILLUSTRATION_LAYERS } from './illustration-layers.js';
 import devApprovals from '../illustrations/developer/approvals.svg';
 import devRuns from '../illustrations/developer/runs.svg';
 import devWorkflows from '../illustrations/developer/workflows.svg';
@@ -22,8 +23,10 @@ export const ILLUSTRATIONS: Readonly<Record<View, Readonly<Record<IllustrationSu
 export function Illustration(props: { subject: IllustrationSubject }): JSX.Element {
   const view = useView();
   const file = ILLUSTRATIONS[view][props.subject];
+  // Only the Simple view has a caption; without one a figure is announced with nothing in it.
+  const Frame = view === 'simple' ? 'figure' : 'div';
   return (
-    <figure className="mx-auto mb-3" data-illustration={`${view}/${props.subject}`}>
+    <Frame className="mx-auto mb-3" data-illustration={`${view}/${props.subject}`}>
       <svg
         viewBox="0 0 160 96"
         width="160"
@@ -32,14 +35,15 @@ export function Illustration(props: { subject: IllustrationSubject }): JSX.Eleme
         focusable="false"
         className="mx-auto"
       >
-        <use href={`${file}#ink`} className="text-border-strong" />
-        <use href={`${file}#accent`} className="text-accent" />
+        {ILLUSTRATION_LAYERS.map((layer) => (
+          <use key={layer.id} href={`${file}#${layer.id}`} className={layer.className} />
+        ))}
       </svg>
       {view === 'simple' && (
         <figcaption className="mt-2 text-sm text-fg-muted">
           {ILLUSTRATION_CAPTIONS[props.subject]}
         </figcaption>
       )}
-    </figure>
+    </Frame>
   );
 }

@@ -26,6 +26,8 @@ describe('empty-state illustrations (REQ-306)', () => {
     ]);
     expect(container.querySelector('figcaption')).toBeNull();
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // A figure with nothing readable in it would still be announced as an empty "figure".
+    expect(screen.queryByRole('figure')).toBeNull();
   });
 
   it('REQ-306: Simple view draws the friendlier file with its sentence-case caption', () => {
@@ -37,6 +39,11 @@ describe('empty-state illustrations (REQ-306)', () => {
     ]);
     expect(container.querySelector('figcaption')).toHaveTextContent(
       ILLUSTRATION_CAPTIONS.approvals,
+    );
+    expect(screen.getByRole('figure')).toHaveTextContent(ILLUSTRATION_CAPTIONS.approvals);
+    // Sentence-case sans text, never the mono or small-caps label styles.
+    expect(container.querySelector('figcaption')?.className).not.toMatch(
+      /mono|label-caps|uppercase/,
     );
   });
 
@@ -53,18 +60,22 @@ describe('empty-state illustrations (REQ-306)', () => {
     }
   });
 
-  it('REQ-306: a teaching empty state shows its drawing and keeps the same text and links', async () => {
+  it('REQ-306: every teaching empty state shows its drawing above the concept, same text and links', async () => {
     for (const view of ['developer', 'simple'] as const) {
       document.documentElement.dataset.view = view;
-      const { unmount } = render(<TeachingEmptyState copy={EMPTY_STATES.pendingApprovals} />);
-      const empty = screen.getByRole('region', { name: 'No pending approvals' });
-      expect(empty.querySelector('[data-illustration]')).toHaveAttribute(
-        'data-illustration',
-        `${view}/approvals`,
-      );
-      expect(screen.getAllByRole('link')).toHaveLength(2);
-      expect(await axeViolations(empty)).toEqual([]);
-      unmount();
+      for (const copy of Object.values(EMPTY_STATES)) {
+        const { unmount } = render(<TeachingEmptyState copy={copy} />);
+        const empty = screen.getByRole('region', { name: copy.title });
+        const art = empty.querySelector('[data-illustration]');
+        expect(art).toHaveAttribute('data-illustration', `${view}/${copy.illustration}`);
+        const concept = screen.getByText(copy.concept);
+        expect(
+          art !== null && art.compareDocumentPosition(concept) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(screen.getAllByRole('link')).toHaveLength(2);
+        expect(await axeViolations(empty)).toEqual([]);
+        unmount();
+      }
     }
   });
 });

@@ -29,6 +29,10 @@ describe('illustration files (REQ-306)', () => {
         expect(layer(svg, 'ink')).not.toBe('');
         expect(layer(svg, 'accent')).not.toBe('');
         expect(svg).not.toMatch(/<style|\sstyle=|<script|\son[a-z]+=|href=|<image|<foreignObject/i);
+        // No reference out of the file, no entity tricks and no link, in any attribute.
+        expect(svg).not.toMatch(/url\(|<!DOCTYPE|<!ENTITY|<a[\s>]|&[a-z]+;|xlink:/i);
+        // Exactly the two layers, with no group nested inside either one.
+        expect(svg.match(/<g\b/g)).toHaveLength(2);
       }
     }
   });
