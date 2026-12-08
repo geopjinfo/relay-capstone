@@ -454,7 +454,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_PROMPT_REGISTRY',
     description:
-      "Prompt registry: /ai/prompts keeps a workspace's prompts as versions addressed by their sha256, an ai or agent node's prompt may be {\"$prompt\": \"<sha256>\"}, and publish freezes the text into the version (REQ-282)",
+      'Prompt registry: /ai/prompts keeps a workspace\'s prompts as versions addressed by their sha256, an ai or agent node\'s prompt may be {"$prompt": "<sha256>"}, and publish freezes the text into the version (REQ-282)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
