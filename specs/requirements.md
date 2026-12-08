@@ -3233,6 +3233,17 @@ Depends on REQ-287 (policies and expiry). Decision D-1571. Part two sends remind
 - The gate's expiry (REQ-287 part three) is the end of the escalation chain: past it, the sweep's next pass (every 15 s) rejects the gate as the system and the run ends `cancelled` with `approval_expired`; until that pass, named and backup approvers can still decide, as with any expiry.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
+### REQ-488 part two: reminders and escalation notices (v2 Should, G11, GR)
+
+Depends on part one and the notification channels of REQ-440 (Slack, Teams) and REQ-463 (email). Decision D-1572.
+
+- A policy version may also set `remind_every_seconds` (300 to 2,592,000, or null for none; anything else is 400 and stores nothing). Migration `0082_approval_reminders.sql` adds the column with the same range check and an `approval_notices` table; versions written before it send no reminders. `GET` and `PUT` answers show it, and `policy_changed` audits it.
+- With `RELAY_APPROVAL_POLICIES` and `RELAY_WEBHOOKS` on, the api sweeps every 30 s. A pending gate whose pinned version sets `remind_every_seconds` is owed reminder number floor(waited / interval), counted from when the gate opened on the database clock, at most 20. A sweep that missed several reminder times sends only the latest number, never a burst. A gate whose pinned version escalates (part one) is owed one escalation notice once it has waited `escalate_after_seconds`. A gate past its expiry, decided, or whose run is no longer `waiting_approval` is owed nothing.
+- Each notice is one `approval_notices` row, unique per gate, kind and number, written in the same transaction as its deliveries, so sweeps on several apis send it once.
+- A notice goes as a `run.waiting_approval` delivery to every enabled endpoint subscribed to that event type and matching the workflow filter, so the same Slack, Teams, Teams bot, email and standard senders deliver it, with the same Approve and Reject buttons and signed links. Its body is the gate's waiting event again with `data.notice` set to `{"kind": "reminder", "number": N}` or `{"kind": "escalated"}`, and its event id is `1-<notice id>`, which no run event can have. Chat and email text starts with "Reminder N:" or "Escalated:", and an escalation adds "Backup approvers can now decide it."
+- A notice owed while no endpoint is subscribed is still recorded, so it is not sent later when one appears.
+- Under `graded`, routes, responses, the graded OpenAPI document and deliveries are unchanged, and the sweep never runs.
+
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 
 Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
