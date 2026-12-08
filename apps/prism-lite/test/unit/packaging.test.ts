@@ -39,6 +39,9 @@ describe('apps/prism-lite/Dockerfile', () => {
     expect(text).toMatch(
       /ARG MINILM_MODEL_SHA256=6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452/,
     );
+    expect(text).toMatch(
+      /ARG MINILM_VOCAB_SHA256=07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3\n/,
+    );
     const adds = lines.filter((l) => l.startsWith('ADD '));
     expect(adds).toEqual([
       'ADD --checksum=sha256:${MINILM_MODEL_SHA256} ${MINILM_RELEASE}/model.onnx /models/minilm-1/model.onnx',
