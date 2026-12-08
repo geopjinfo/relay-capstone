@@ -65,7 +65,7 @@ describe('workflow page in the Simple view (REQ-359)', () => {
     expect(screen.getByRole('link', { name: 'Edit in builder' })).toBeVisible();
   });
 
-  it('REQ-359: a viewer or approver gets no Edit in builder button', async () => {
+  it('REQ-359: a viewer gets no Edit in builder button', async () => {
     savePreference('view', 'simple');
     open('viewer');
     await screen.findByLabelText('Workflow definition');
