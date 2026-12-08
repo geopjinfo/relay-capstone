@@ -2093,13 +2093,13 @@ The graded target is core `docker compose up` on a fresh clone. Anything beyond 
 | Rule | Why |
 |---|---|
 | Multi-stage. The build stage runs `pnpm install --frozen-lockfile` and `pnpm build`, then `pnpm deploy --filter <app> --prod <dir>` copies the app with production dependencies only; the runtime stage copies that directory | No dev dependencies, compiler or TypeScript sources in the image |
-| Base image pinned to an exact Node 22 version tag or a digest. Variant and tag-vs-digest open (section 17) | The same image on every build |
+| Base image pinned to an exact Node version tag (`.node-version`) or a digest. Variant and tag-vs-digest open (section 17) | The same image on every build |
 | Runs as the image's non-root `node` user | Least privilege (section 11) |
 | `CMD ["node", "dist/main.js"]` in exec form | `node` receives SIGTERM directly, so the drain in 13.1.4 runs |
 | `HEALTHCHECK` with `node -e` and the built-in `fetch` against `/health` (api) or the metrics listener (worker) | Slim images may not have `curl` |
 | No secrets in any layer: `.dockerignore` excludes `.env`, and config arrives as env at run time | gitleaks scans the repo, not images |
 | `NODE_ENV=production` | Config refuses the `change-me` token outside development (section 13) |
-| (REQ-091): base image `node:22-slim` or a distroless Node 22 image, pinned by digest | Smaller attack surface; the same bytes on every build |
+| (REQ-091): base image `node:<.node-version>-slim` or a distroless Node image, pinned by digest | Smaller attack surface; the same bytes on every build |
 | Compose runs api and worker with `read_only: true` (plus a `tmpfs` for `/tmp` if needed), `cap_drop: [ALL]` and `init: true` | Nothing can write the image filesystem or use Linux capabilities; `init` passes signals to Node and reaps children |
 
 The kill drill targets the container directly: `docker kill --signal=KILL relay-worker-1`. With `init: true`, a plain `docker compose stop` still delivers SIGTERM to Node, so the drain runs.
@@ -2513,7 +2513,7 @@ Python 3.9+ standard library only, no install: `mock_world.py`, `mock_provider.p
 
 ### Gaps: needed by the scope, not in the first dependency request
 
-Each was a **candidate, needs decision**. Rows whose lean starts with **Approved** are in the approved request and pinned in the tables above; the rest still need a decision. The default answer is no new dependency where Node 22 or an existing package covers it.
+Each was a **candidate, needs decision**. Rows whose lean starts with **Approved** are in the approved request and pinned in the tables above; the rest still need a decision. The default answer is no new dependency where Node 26 or an existing package covers it.
 
 | Candidate | Needed for | Lean | Why |
 |---|---|---|---|

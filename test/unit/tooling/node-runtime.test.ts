@@ -53,6 +53,8 @@ describe('one Node version everywhere (REQ-277)', () => {
     for (const file of dockerfiles) {
       const body = text(file);
       expect(body, file).toMatch(pinned);
+      // A Node stage starts from that one pinned base, never a literal image.
+      expect(body, file).not.toMatch(/^FROM node:/m);
       digests.add(body.match(/^ARG NODE_IMAGE=(\S+)$/m)?.[1] ?? '');
     }
     expect([...digests]).toHaveLength(1);
@@ -64,14 +66,21 @@ describe('one Node version everywhere (REQ-277)', () => {
       const body = text(file);
       const found = corepackPins(body);
       expect(found, file).toHaveLength(1);
+      // Behind a TLS-intercepting proxy the npm fetch needs the build's CA secret.
+      expect(body, file).toMatch(
+        /--mount=type=secret,id=extra_ca,required=false \\\n[^\n]*NODE_EXTRA_CA_CERTS[^\n]*\\\n\s*npm install --global --ignore-scripts corepack@/,
+      );
       for (const pin of found) pins.add(pin);
       expect(body.indexOf('corepack@'), file).toBeLessThan(body.indexOf('corepack enable'));
       expect(body.indexOf('corepack enable'), file).toBeLessThan(body.indexOf('pnpm install'));
     }
     const action = text('.github/actions/relay-preview/action.yml');
-    for (const pin of corepackPins(action)) pins.add(pin);
+    const actionPins = corepackPins(action);
+    expect(actionPins).toHaveLength(1);
+    for (const pin of actionPins) pins.add(pin);
     expect([...pins]).toHaveLength(1);
     expect([...pins][0]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(action.indexOf('corepack@')).toBeGreaterThanOrEqual(0);
     expect(action.indexOf('corepack@')).toBeLessThan(action.indexOf('corepack pnpm install'));
   });
 
