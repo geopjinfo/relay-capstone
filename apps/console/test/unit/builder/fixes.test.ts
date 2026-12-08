@@ -499,8 +499,13 @@ describe('fixesFor unprotected_send (REQ-481)', () => {
           on_true: 'add_note',
           on_false: 'done',
         },
-        { ...plain.nodes[0], next: null },
-        plain.nodes[1],
+        {
+          id: 'add_note',
+          type: 'http_request',
+          params: { method: 'POST', url: 'https://crm.example.test/notes' },
+          next: null,
+        },
+        { id: 'done', type: 'notify', params: { channel: 'chat', to: '#x', message: 'ok' } },
       ],
     };
     const result = fixesFor(branched, { ...finding, path: 'nodes.1' })[0]?.apply(branched);
