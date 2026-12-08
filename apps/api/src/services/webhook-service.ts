@@ -3,6 +3,7 @@ import {
   isMailtoUrl,
   parseTeamsBotUrl,
   SPEND_ANOMALY_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   TEST_EVENT_TYPE,
   WebhookEventType,
   type WebhookTestPayload,
@@ -111,6 +112,8 @@ export function createWebhookService(deps: {
   readonly teamsBot?: boolean;
   /** RELAY_SPEND_ANOMALIES: endpoints may subscribe to `ai.spend_anomaly` (REQ-598). */
   readonly spendAnomalies?: boolean;
+  /** RELAY_AI_INSIGHTS: endpoints may subscribe to `ai.spend_digest` (REQ-599). */
+  readonly spendDigests?: boolean;
   readonly now?: () => number;
 }): WebhookService {
   const { cipher, workspaceId: ws } = deps;
@@ -163,11 +166,14 @@ export function createWebhookService(deps: {
     return null;
   }
 
-  /** Without the anomaly sweep nothing would ever send the event, so subscribing is refused. */
-  const anomalyRefusal = (types: readonly string[] | undefined): Result<never> | null =>
-    deps.spendAnomalies !== true && types?.includes(SPEND_ANOMALY_EVENT_TYPE) === true
-      ? fail('invalid_request', `${SPEND_ANOMALY_EVENT_TYPE} needs RELAY_SPEND_ANOMALIES`)
-      : null;
+  /** Without the job that sends an AI event nothing ever would, so subscribing is refused. */
+  const anomalyRefusal = (types: readonly string[] | undefined): Result<never> | null => {
+    if (deps.spendAnomalies !== true && types?.includes(SPEND_ANOMALY_EVENT_TYPE) === true)
+      return fail('invalid_request', `${SPEND_ANOMALY_EVENT_TYPE} needs RELAY_SPEND_ANOMALIES`);
+    if (deps.spendDigests !== true && types?.includes(SPEND_DIGEST_EVENT_TYPE) === true)
+      return fail('invalid_request', `${SPEND_DIGEST_EVENT_TYPE} needs RELAY_AI_INSIGHTS`);
+    return null;
+  };
 
   async function guarded<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
     try {

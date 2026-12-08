@@ -62,6 +62,24 @@ function anomalyText(data: Record<string, unknown>): string {
   return `AI spend anomaly: ${what} of ${kind} ${subject} on ${day} was ${dollars(data.value_micros)} against a usual ${dollars(data.median_micros)}${why}.`;
 }
 
+/**
+ * The weekly digest (REQ-599): the week, its spend against the week before and how many
+ * suggestions wait. Built from days and digits only; the workflows and models stay in the body.
+ */
+function digestText(data: Record<string, unknown>): string {
+  const from = isDay(data.from) ? data.from : 'an unknown day';
+  const to = isDay(data.to) ? data.to : 'an unknown day';
+  const pct = data.change_pct;
+  const change =
+    typeof pct === 'number' && Number.isSafeInteger(pct)
+      ? ` (${pct > 0 ? '+' : ''}${String(pct)}% on the week before)`
+      : '';
+  const n = Array.isArray(data.suggestions) ? data.suggestions.length : 0;
+  const tail =
+    n === 0 ? 'No suggestions.' : `${String(n)} suggestion${n === 1 ? '' : 's'} to review.`;
+  return `AI spend for ${from} to ${to}: ${dollars(data.week_micros)}${change}. ${tail}`;
+}
+
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {
   const body = record(payload);
@@ -69,6 +87,7 @@ export function notificationText(payload: unknown): string {
     return 'Test notification from Relay: this channel is connected.';
   const data = record(body.data);
   if (body.type === 'ai.spend_anomaly') return anomalyText(data);
+  if (body.type === 'ai.spend_digest') return digestText(data);
   const run = plain(data.run_id) ?? 'unknown';
   const workflow = plain(data.workflow_id) ?? 'unknown';
   const node = plain(data.current_node_id);

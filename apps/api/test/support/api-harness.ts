@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
 import type { SpendAnomalySweeper } from '../../src/services/spend-anomaly-service.js';
+import type { InsightDigestSweeper } from '../../src/services/ai-insight-digest-service.js';
 import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -83,6 +84,8 @@ export interface ApiHarness {
   readonly childRuns?: NonNullable<WiredApi['childRuns']>;
   /** Production with RELAY_SPEND_ANOMALIES: tests call sweep() themselves; nothing starts it. */
   readonly spendAnomalies?: SpendAnomalySweeper;
+  /** The weekly insight digest job main.ts would start with RELAY_AI_INSIGHTS on (REQ-599). */
+  readonly insightDigests?: InsightDigestSweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   /** The hosted trial's sweep (REQ-486), built as main.ts does but never started. */
@@ -305,6 +308,7 @@ export async function startApi(
       ? {}
       : { approvalReminders: wired.approvalReminders }),
     ...(wired.spendAnomalies === undefined ? {} : { spendAnomalies: wired.spendAnomalies }),
+    ...(wired.insightDigests === undefined ? {} : { insightDigests: wired.insightDigests }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

@@ -42,6 +42,7 @@ import {
   createRecoveryRepository,
   createWebhookRepository,
   createSpendAnomalyRepository,
+  createAiInsightDigestRepository,
   createAiInsightRepository,
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
@@ -282,7 +283,12 @@ import { connectionDeclarations, createRerunPreviewService } from './services/re
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
-import { createAiInsightService } from './services/ai-insight-service.js';
+import { createAiInsightService, type AiInsightService } from './services/ai-insight-service.js';
+import {
+  createAiInsightDigestService,
+  createInsightDigestSweeper,
+  type InsightDigestSweeper,
+} from './services/ai-insight-digest-service.js';
 import { createAiInsightController } from './controllers/ai-insight-controller.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
@@ -413,6 +419,8 @@ const CHILD_RUN_POLL_MS = 1000;
 const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
+// The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
+const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -768,6 +776,7 @@ export type WiredApi = ApiDeps & {
   /** RELAY_SUBWORKFLOWS (REQ-285 part two): starts, delivers and cancels child runs. */
   readonly childRuns?: ChildRunRouter;
   readonly spendAnomalies?: SpendAnomalySweeper;
+  readonly insightDigests?: InsightDigestSweeper;
 };
 
 /**
@@ -1770,6 +1779,41 @@ export function wireApi(w: Wiring): WiredApi {
           log: w.logger,
         })
       : undefined;
+  // AI insights read the ledger; the weekly digest is stored either way and sent only with
+  // RELAY_WEBHOOKS (REQ-599).
+  const insightService: AiInsightService | undefined =
+    production &&
+    flagOn(flags.flags, 'RELAY_AI_INSIGHTS') &&
+    flagOn(flags.flags, 'RELAY_COST_LEDGER')
+      ? createAiInsightService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
+            hooks,
+          ),
+          forecast: createAiSpendForecastService({ uow }),
+          ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
+        })
+      : undefined;
+  const digestUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      aiInsightDigests: createAiInsightDigestRepository(ex, DEFAULT_SCOPE),
+      webhookDerive: createWebhookDeriveRepository(ex),
+    }),
+    hooks,
+  );
+  const insightDigests: InsightDigestSweeper | undefined =
+    insightService === undefined
+      ? undefined
+      : createInsightDigestSweeper({
+          uow: digestUow,
+          insights: insightService,
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          everyMs: INSIGHT_DIGEST_SWEEP_MS,
+          notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+          log: w.logger,
+        });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1867,23 +1911,16 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
-          ...(flagOn(flags.flags, 'RELAY_AI_INSIGHTS') && flagOn(flags.flags, 'RELAY_COST_LEDGER')
-            ? [
+          ...(insightService === undefined
+            ? []
+            : [
                 aiInsightRoutes(
                   createAiInsightController(
-                    createAiInsightService({
-                      uow: createUnitOfWork(
-                        w.db,
-                        (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
-                        hooks,
-                      ),
-                      forecast: createAiSpendForecastService({ uow }),
-                      ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
-                    }),
+                    insightService,
+                    createAiInsightDigestService({ uow: digestUow }),
                   ),
                 ),
-              ]
-            : []),
+              ]),
           ...(spendAnomalies === undefined
             ? []
             : [
@@ -2108,6 +2145,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(approvalReminders === undefined ? {} : { approvalReminders }),
     ...(childRuns === undefined ? {} : { childRuns }),
     ...(spendAnomalies === undefined ? {} : { spendAnomalies }),
+    ...(insightDigests === undefined ? {} : { insightDigests }),
     apiKeys,
     sessions,
     access,
@@ -2345,12 +2383,10 @@ export function wireApi(w: Wiring): WiredApi {
       ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
-      ...webhookEndpointRoutesFor(
-        w,
-        hooks,
-        flagOn(flags.flags, 'RELAY_WEBHOOKS'),
-        spendAnomalies !== undefined,
-      ),
+      ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS'), {
+        spendAnomalies: spendAnomalies !== undefined,
+        spendDigests: insightDigests !== undefined,
+      }),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
@@ -2633,7 +2669,7 @@ function webhookEndpointRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
   on: boolean,
-  spendAnomalies: boolean,
+  jobs: { readonly spendAnomalies: boolean; readonly spendDigests: boolean },
 ): RouteRegistrar[] {
   if (!on) return [];
   if (w.secretCipher === undefined) {
@@ -2653,7 +2689,8 @@ function webhookEndpointRoutesFor(
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     teamsBot: w.teams !== undefined,
-    spendAnomalies,
+    spendAnomalies: jobs.spendAnomalies,
+    spendDigests: jobs.spendDigests,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }

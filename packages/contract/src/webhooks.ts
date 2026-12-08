@@ -3,6 +3,7 @@ import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
 import { parseTeamsBotUrl } from './teams.js';
 import type { RunStatus } from './runs.js';
+import { SpendDigestWebhookPayload } from './ai-insights.js';
 import { SpendAnomalyWebhookPayload } from './ai-spend-anomalies.js';
 import {
   isMailtoUrl,
@@ -18,6 +19,7 @@ export {
   RUN_EVENT_TYPES,
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_EVENT_TYPES,
   WebhookEventType,
 } from './webhook-events.js';
@@ -206,10 +208,11 @@ export const WebhookTestPayload = z.strictObject({
 });
 export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
 
-/** Every body a `standard` endpoint can receive: a run event, a spend anomaly or a test send. */
+/** Every body a `standard` endpoint can receive: a run event, a spend flag or digest, or a test send. */
 export const OutboundWebhookBody = z.union([
   WebhookPayload,
   SpendAnomalyWebhookPayload,
+  SpendDigestWebhookPayload,
   WebhookTestPayload,
 ]);
 export type OutboundWebhookBody = z.infer<typeof OutboundWebhookBody>;

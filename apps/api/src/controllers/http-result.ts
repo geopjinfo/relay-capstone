@@ -85,6 +85,7 @@ export const SUCCESS_STATUS = {
   getAiSpendBreakdown: 200,
   getAiSpendForecast: 200,
   getAiInsights: 200,
+  listAiInsightDigests: 200,
   listAiBudgets: 200,
   putAiBudget: 200,
   deleteAiBudget: 200,

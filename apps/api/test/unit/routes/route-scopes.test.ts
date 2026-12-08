@@ -1134,6 +1134,7 @@ describe('route scopes', () => {
       'GET /ai/spend-anomalies': 'runs:read',
       'POST /ai/spend-anomalies/:id/acknowledge': 'no_key',
       'GET /ai/insights': 'runs:read',
+      'GET /ai/insights/digests': 'runs:read',
       'GET /stats/workflows': 'runs:read',
       'GET /templates': 'workflows:read',
       'GET /templates/:templateId': 'workflows:read',

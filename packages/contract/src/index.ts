@@ -434,7 +434,14 @@ export {
   RouteChangeEvidence,
   RouteChangeOverride,
 } from './ai-route-gates.js';
-export { AiInsights, AiInsightsQuery } from './ai-insights.js';
+export {
+  AI_INSIGHT_DIGEST_ID_PATTERN,
+  AiInsightDigest,
+  AiInsightDigestList,
+  AiInsights,
+  AiInsightsQuery,
+  SpendDigestWebhookPayload,
+} from './ai-insights.js';
 export {
   AiSpendAnomalies,
   AiSpendAnomaliesQuery,
@@ -522,6 +529,7 @@ export {
   RUN_EVENT_TYPES,
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,

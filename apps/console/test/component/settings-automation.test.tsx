@@ -429,6 +429,37 @@ it('REQ-598: offers ai.spend_anomaly as an event only when the anomaly sweep is 
   expect(await screen.findByLabelText('ai.spend_anomaly')).toBeInTheDocument();
 });
 
+it('REQ-599: offers ai.spend_digest as an event only when AI insights are on', async () => {
+  const off = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [] }) },
+  });
+  expect(await screen.findByLabelText('run.failed')).toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.spend_digest')).not.toBeInTheDocument();
+  off.unmount();
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_AI_INSIGHTS',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'AI spend insights',
+            },
+          ],
+        }),
+    },
+  });
+  expect(await screen.findByLabelText('ai.spend_digest')).toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.spend_anomaly')).not.toBeInTheDocument();
+});
+
 it('REQ-252: Outbound webhooks validates creation and edits, disables and enables an endpoint', async () => {
   const user = userEvent.setup();
   let webhook: Webhook | null = null;
