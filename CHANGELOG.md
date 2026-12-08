@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `pnpm drill:demo-kill` (REQ-490, D-1843): the hosted trial's kill-and-resume end to end through the demo edge, as a visitor does it. It starts a run, presses Kill worker while a step holds the lease, and fails unless the run succeeds with every kill landed and no duplicate side effect in the mock world's ledger.
 - Gate-exit evidence for G7e and G7f in the verification report, section 10 (D-1560): a reduced-motion sweep of every console route, the motion budgets measured from the build's source maps, and the G7f usability row run as a scripted walkthrough judged by five independent reviewers.
 - Undoable moves in the builder (REQ-518 part one, D-1759): moving cards and notes, Tidy, and adding, deleting or writing notes are undo steps alongside step edits; a drag of several selected cards is one step, and arrow keys move the selected cards and notes 16 px a press (Shift 64 px), a run of presses being one step.
 - AI step drift alerts (REQ-376 part two, D-1812): with `RELAY_AI_DRIFT` on, an hourly api sweep judges yesterday's share of repaired and schema-failed steps of each `ai` step against its 7 days before, records each flag once in `ai_health_drifts` (migration 0111), sends it to endpoints subscribed to `ai.health_drift`, and the workflow page's AI step health panel marks the drifting step.
