@@ -2603,6 +2603,13 @@ Decision D-1625. Only in production with `RELAY_STEP_COMMENTS` on; otherwise the
 - "New comment on {step}" posts a thread; "Reply" opens "Reply to {author}" under a thread. Ctrl+Enter sends; a sent comment clears its box and the answer replaces the thread in place, with no second read.
 - "Resolve thread" moves a thread under a closed "Resolved threads (n)" disclosure that names who resolved it; "Reopen thread" brings it back.
 - A refused write keeps the typed text and says "Not saved:" and why in a polite live region. A list that fails to load shows the error with "Try again".
+Part two, finding steps and drawing only what's in view (D-1635):
+
+- The builder canvas has a "Find a step" combobox. Typing lists the steps whose name, id or type holds every word typed, case folded, up to 20, and a polite live line says how many match ("25 steps match; the first 20 are listed", "No step matches"). Simple view lists names only; Developer view adds each step's id and type.
+- Up and Down pick a match, Enter or a click goes to it, Escape clears the field. Going to a step opens any collapsed branch that hides it, pans the canvas to it when it is out of view, focuses its card and gives it the canvas's tab stop. Typing in the field never zooms the canvas.
+- With 80 cards or more, the builder draws only the cards in view. The tab stop stays on a drawn card (the first in view when the last focused one has left it), and the arrow keys, Home and End pan to a card that isn't drawn yet and focus it once it is.
+- The read-only canvas on workflow and run pages is unchanged: no search, every card drawn.
+- Not in part two: notes and groups. Both live in the layout sidecar (REQ-313), which the builder doesn't load or save yet, so they wait for that.
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
