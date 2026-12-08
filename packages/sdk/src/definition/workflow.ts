@@ -63,31 +63,75 @@ function target(
   return to;
 }
 
+/** A copy that shares nothing with the caller's object, so a later change can't alter it. */
+function copyParams(id: string, params: unknown): Readonly<Record<string, unknown>> {
+  if (!isObject(params)) throw new DefinitionError(`node "${id}": params must be an object`);
+  try {
+    return structuredClone(params);
+  } catch {
+    throw new DefinitionError(`node "${id}": params must be plain JSON values`);
+  }
+}
+
+/** The caller's own value for `key`, never one inherited from Object.prototype. */
+const own = (o: Readonly<Record<string, unknown>>, key: string): unknown =>
+  Object.hasOwn(o, key) ? o[key] : undefined;
+
 function nodeDefinition(
   id: string,
   node: Step,
   edge: unknown,
   ids: ReadonlySet<string>,
 ): NodeDefinition {
-  // Params are copied so a later change to the caller's object can't alter a built definition.
-  const base = { id, type: node.type, params: structuredClone(node.params) };
+  if (!isObject(node) || typeof node.type !== 'string' || typeof node.branches !== 'boolean') {
+    throw new DefinitionError(
+      `node "${id}": build nodes with the step factories, such as notify()`,
+    );
+  }
   if (node.branches !== (node.type === 'condition')) {
     throw new DefinitionError(`node "${id}": build a condition with condition()`);
   }
+  const base = { id, type: node.type, params: copyParams(id, node.params) };
   if (node.branches) {
-    if (!isObject(edge) || !('on_true' in edge) || !('on_false' in edge)) {
+    const onTrue = isObject(edge) ? own(edge, 'on_true') : undefined;
+    const onFalse = isObject(edge) ? own(edge, 'on_false') : undefined;
+    if (onTrue === undefined || onFalse === undefined) {
       throw new DefinitionError(`node "${id}": a condition needs edges with on_true and on_false`);
     }
     return {
       ...base,
-      on_true: target(ids, id, 'on_true', edge['on_true']),
-      on_false: target(ids, id, 'on_false', edge['on_false']),
+      on_true: target(ids, id, 'on_true', onTrue),
+      on_false: target(ids, id, 'on_false', onFalse),
     };
   }
   if (isObject(edge)) {
     throw new DefinitionError(`node "${id}": only a condition has on_true and on_false`);
   }
   return { ...base, next: target(ids, id, 'next', edge) };
+}
+
+// A JavaScript object lists keys that look like array indexes first, in number order, so ids
+// like "2" can't keep the order they were written in.
+const INDEX_LIKE = /^(0|[1-9]\d*)$/;
+
+function checkIds(nodes: object, edges: object): void {
+  for (const [what, o] of [
+    ['nodes', nodes],
+    ['edges', edges],
+  ] as const) {
+    // A literal `__proto__: x` key sets the prototype instead of adding a node.
+    const proto: unknown = isObject(o) ? Object.getPrototypeOf(o) : undefined;
+    if (proto !== Object.prototype && proto !== null) {
+      throw new DefinitionError(`${what} must be a plain object keyed by node id`);
+    }
+  }
+  for (const id of Object.keys(nodes)) {
+    if (id === '' || INDEX_LIKE.test(id)) {
+      throw new DefinitionError(
+        `node id "${id}" can't keep its order: use an id that isn't empty or a whole number`,
+      );
+    }
+  }
 }
 
 /**
@@ -98,6 +142,7 @@ function nodeDefinition(
 export function defineWorkflow<const N extends Readonly<Record<string, Step>>>(
   spec: WorkflowSpec<N>,
 ): WorkflowDefinition {
+  checkIds(spec.nodes, spec.edges);
   const ids = new Set(Object.keys(spec.nodes));
   const edges: Readonly<Record<string, unknown>> = spec.edges;
   for (const key of Object.keys(edges)) {
@@ -107,7 +152,7 @@ export function defineWorkflow<const N extends Readonly<Record<string, Step>>>(
     throw new DefinitionError(`entry "${spec.entry}" is not a node`);
   }
   const nodes = Object.entries(spec.nodes).map(([id, node]) =>
-    nodeDefinition(id, node, edges[id], ids),
+    nodeDefinition(id, node, own(edges, id), ids),
   );
   const optional = {
     ...(spec.description === undefined ? {} : { description: spec.description }),

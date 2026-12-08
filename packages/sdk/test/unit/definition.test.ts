@@ -15,6 +15,7 @@ import {
   step,
   webhook,
   type RequestBody,
+  type Step,
   type WorkflowDefinition,
 } from '@relay/sdk';
 import {
@@ -140,6 +141,47 @@ describe('definition builder (REQ-503)', () => {
     );
     expect(loose({ a: { type: 'condition', params: {}, branches: false } }, {})).toThrow(
       'node "a": build a condition with condition()',
+    );
+  });
+
+  it("REQ-503: ids named like Object.prototype members work, and ids that can't keep their order are refused", () => {
+    const def = defineWorkflow({
+      ...base,
+      entry: 'constructor',
+      nodes: { constructor: say, toString: say },
+      edges: { constructor: 'toString', toString: null },
+    });
+    expect(def.nodes.map((n) => [n.id, n.next])).toEqual([
+      ['constructor', 'toString'],
+      ['toString', null],
+    ]);
+    expect(() =>
+      defineWorkflow({ ...base, entry: 'b', nodes: { b: say, 2: say }, edges: {} }),
+    ).toThrow(
+      new DefinitionError(
+        `node id "2" can't keep its order: use an id that isn't empty or a whole number`,
+      ),
+    );
+    expect(() =>
+      defineWorkflow({ ...base, entry: 'a', nodes: { a: say, '': say }, edges: {} }),
+    ).toThrow(DefinitionError);
+    // An edge left out is read as the node's own, never as Object.prototype.toString.
+    expect((): void => {
+      Reflect.apply(defineWorkflow, undefined, [
+        { ...base, entry: 'a', nodes: { a: say, toString: say }, edges: { a: null } },
+      ]);
+    }).not.toThrow();
+    const hidden: Record<string, Step> = { a: say };
+    Object.setPrototypeOf(hidden, { b: say });
+    expect(() => defineWorkflow({ ...base, entry: 'a', nodes: hidden, edges: {} })).toThrow(
+      'nodes must be a plain object keyed by node id',
+    );
+  });
+
+  it('REQ-503: params that are not plain JSON values are refused with DefinitionError', () => {
+    const fn = step('x', { f: () => 1 });
+    expect(() => defineWorkflow({ ...base, entry: 'a', nodes: { a: fn }, edges: {} })).toThrow(
+      'node "a": params must be plain JSON values',
     );
   });
 

@@ -137,6 +137,9 @@ describe('definition builder against the api', () => {
       body: { input: { amount: 250 } },
     });
     expect(triggered.response.status).toBe(202);
+    const runId = triggered.data?.run_id ?? '';
+    const run = await client.GET('/runs/{runId}', { params: { path: { runId } } });
+    expect(run.data?.workflow_id).toBe(built.id);
   });
 
   it("REQ-503: what the builder can't know, such as an unknown node type, comes back from the server", async () => {
