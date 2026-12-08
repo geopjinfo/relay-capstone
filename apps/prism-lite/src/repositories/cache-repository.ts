@@ -5,21 +5,22 @@ import type { CachedReply, ResponseCache } from '../services/ports.js';
 
 // Live entries only, and only the asking key's: a hash collision across keys still can't leak.
 const GET = `
-SELECT provider, model, body, prompt_tokens, completion_tokens
+SELECT provider, model, body, prompt_tokens, completion_tokens, route_version
 FROM prism.cache
 WHERE entry_hash = $1 AND key_id = $2 AND expires_at > now()`;
 
 // Expiry on the database clock, like every other Prism-lite timestamp. A replay of the same
 // call refreshes the entry; the key id never changes for a given hash, since it is hashed in.
 const PUT = `
-INSERT INTO prism.cache (entry_hash, key_id, provider, model, body, prompt_tokens, completion_tokens, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8::double precision / 1000))
+INSERT INTO prism.cache (entry_hash, key_id, provider, model, body, prompt_tokens, completion_tokens, expires_at, route_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8::double precision / 1000), $9)
 ON CONFLICT (entry_hash) DO UPDATE SET
   provider = EXCLUDED.provider,
   model = EXCLUDED.model,
   body = EXCLUDED.body,
   prompt_tokens = EXCLUDED.prompt_tokens,
   completion_tokens = EXCLUDED.completion_tokens,
+  route_version = EXCLUDED.route_version,
   created_at = now(),
   expires_at = EXCLUDED.expires_at
 WHERE prism.cache.key_id = EXCLUDED.key_id`;
@@ -41,6 +42,7 @@ interface CacheRow {
   readonly body: Record<string, unknown>;
   readonly prompt_tokens: number | null;
   readonly completion_tokens: number | null;
+  readonly route_version: number | null;
 }
 
 export interface CacheRepository extends ResponseCache {
@@ -62,6 +64,7 @@ export function createCacheRepository(pool: pg.Pool): CacheRepository {
         body: row.body,
         promptTokens: row.prompt_tokens,
         completionTokens: row.completion_tokens,
+        ...(row.route_version === null ? {} : { routeVersion: row.route_version }),
       };
     },
     async put(entry, ttlMs) {
@@ -74,6 +77,7 @@ export function createCacheRepository(pool: pg.Pool): CacheRepository {
         entry.promptTokens,
         entry.completionTokens,
         ttlMs,
+        entry.routeVersion ?? null,
       ]);
     },
     async purge(limit) {

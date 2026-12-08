@@ -102,6 +102,28 @@
   background: var(--subtle);
 }
 
+/* Comparing versions (REQ-325): the words on the card say it; the border backs them up. */
+.graph-card[data-diff='added'] {
+  border-color: var(--success-solid);
+  border-width: 2px;
+}
+.graph-card[data-diff='changed'] {
+  border-color: var(--warning-solid);
+  border-width: 2px;
+}
+.graph-card[data-diff='removed'] {
+  border-style: dashed;
+  color: var(--fg-muted);
+}
+.graph-edge-added .react-flow__edge-path {
+  stroke: var(--success-solid);
+  stroke-width: 2.5;
+}
+.graph-edge-removed .react-flow__edge-path {
+  stroke-dasharray: 3 4;
+  opacity: 0.7;
+}
+
 .graph-card[data-kind='missing'] {
   border-style: dashed;
   color: var(--fg-muted);

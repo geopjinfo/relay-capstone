@@ -177,7 +177,9 @@ describe('provider keys in Postgres (REQ-412)', () => {
     try {
       await db.pool.query(`
 ${UNDO_0022}
-        DELETE FROM prism.pgmigrations WHERE name IN ('0017_provider_keys', '0018_workspace_routes', '0019_run_keys');
+        DELETE FROM prism.pgmigrations WHERE name >= '0017_provider_keys';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.provider_credentials
@@ -200,6 +202,8 @@ ${UNDO_0022}
         '0017_provider_keys',
         '0018_workspace_routes',
         '0019_run_keys',
+        '0020_request_replayed',
+        '0021_replay_route_version',
         '0022_external_keys',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);

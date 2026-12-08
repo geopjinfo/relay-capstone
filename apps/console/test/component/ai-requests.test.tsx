@@ -41,6 +41,7 @@ const row = (over: Partial<AiRequestEntry>): AiRequestEntry => ({
   attempts: 1,
   charged_micros: '1234',
   charge_status: 'settled',
+  replayed: false,
   ...over,
 });
 
@@ -168,6 +169,28 @@ describe('REQ-419: AI request log page', () => {
     expect(link).toHaveAttribute('aria-current', 'page');
     expect(document.title).toBe('AI requests · Relay');
     expect(aiCalls(calls)).toEqual(['/ai/requests']);
+  });
+
+  it('REQ-570: a call answered from the replay store shows replay in the Cache column', async () => {
+    const replayed = row({
+      id: 'req_3',
+      cost_micros: '0',
+      charged_micros: '0',
+      charge_status: 'none',
+      attempts: 0,
+      cache: 'bypass',
+      replayed: true,
+    });
+    renderSignedIn({
+      hash: '#/ai/requests',
+      routes: { ...ON, 'GET /ai/requests': () => json(200, page([replayed, ok])) },
+    });
+    const table = await screen.findByRole('table', { name: 'AI gateway calls, newest first' });
+    const cache = within(table)
+      .getAllByRole('cell')
+      .filter((c) => c.getAttribute('data-label') === 'Cache')
+      .map((c) => c.textContent);
+    expect(cache).toEqual(['replay', 'miss']);
   });
 
   it('REQ-419: until the flags are read there is no nav link and no log call', async () => {

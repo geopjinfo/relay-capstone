@@ -10,6 +10,9 @@ import {
 } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { PresenceBar } from './presence-bar.js';
+import { useBuilderPresence } from './use-presence.js';
+import { StepComments } from './step-comments.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
@@ -23,6 +26,7 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { ComparePanel } from './compare-panel.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
@@ -65,6 +69,7 @@ import { TriggerPanel } from './trigger-panel.js';
 import { sampleFor } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
+import { restoreStep } from './restore-step.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
@@ -290,6 +295,7 @@ export function BuilderEditor(props: {
     () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
     [draftedKey],
   );
+  const presence = useBuilderPresence(props.workflowId, definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -580,6 +586,12 @@ export function BuilderEditor(props: {
 
   return (
     <div className="grid gap-3" onKeyDown={onBuilderKey}>
+      <PresenceBar
+        enabled={presence.enabled}
+        presence={presence.presence}
+        mayEdit={presence.mayEdit}
+        onTakeOver={presence.takeOver}
+      />
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
@@ -846,6 +858,11 @@ export function BuilderEditor(props: {
                 applyFix(fix, 'step');
               }}
             />
+            <StepComments
+              key={`comments:${only.id}`}
+              workflowId={props.workflowId}
+              nodeId={only.id}
+            />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}
@@ -937,6 +954,17 @@ export function BuilderEditor(props: {
           const c = counts.get(next);
           setStatus(c === undefined ? `Step ${next}.` : `Step ${next}: ${countLabel(c)}.`);
           toHeading();
+        }}
+      />
+      <ComparePanel
+        workflowId={props.workflowId}
+        draft={definition}
+        onRestore={(old, id) => {
+          const result = restoreStep(definition, old, id);
+          if (result.ok) forget([id]);
+          apply(result, result.said ?? `Restored ${id}.`, [id]);
+          // The Restore button goes with its ghost; focus moves to the restored step's actions.
+          if (result.ok) toHeading();
         }}
       />
       <TestPanel

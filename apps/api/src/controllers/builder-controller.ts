@@ -137,6 +137,7 @@ export function createBuilderController(
               ...toDraft(out.view),
               explanation: out.explanation,
               warnings: [...out.warnings],
+              ...(out.questions.length === 0 ? {} : { questions: [...out.questions] }),
               ...recorded,
             },
           }

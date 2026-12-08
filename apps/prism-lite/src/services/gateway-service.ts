@@ -329,6 +329,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         traceId: req.traceId ?? null,
         otelTraceId: req.otelTraceId ?? null,
         cacheHit: false,
+        replayed: false,
       };
       const routed: { reason?: string } = {};
       let reply: ChatReply;
@@ -605,6 +606,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         row.model = stored.model;
         row.promptTokens = stored.promptTokens;
         row.completionTokens = stored.completionTokens;
+        row.replayed = true;
         deps.log.info(
           { request_id: reservationId, idempotency_key: req.idempotencyKey, phase: req.callPhase },
           'answer replayed',
@@ -614,6 +616,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           headers: {
             ...prismHeaders({ provider: stored.provider, model: stored.model }, false, 0n, 'miss'),
             'x-prism-replay': 'true',
+            // The version that answered, not the newest: the step's log should name its route.
+            ...(stored.routeVersion === undefined
+              ? {}
+              : { 'x-prism-route-version': String(stored.routeVersion) }),
           },
           body: stored.body,
         };
@@ -757,7 +763,15 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             await Promise.all([
               replayHash === undefined
                 ? undefined
-                : store({ ...answer, entryHash: replayHash }, REPLAY_TTL_MS, 'replay'),
+                : store(
+                    {
+                      ...answer,
+                      entryHash: replayHash,
+                      ...(routeVersion === undefined ? {} : { routeVersion }),
+                    },
+                    REPLAY_TTL_MS,
+                    'replay',
+                  ),
               cacheHash === undefined
                 ? undefined
                 : store({ ...answer, entryHash: cacheHash }, ttlMs),

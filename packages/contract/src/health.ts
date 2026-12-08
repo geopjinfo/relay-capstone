@@ -13,6 +13,7 @@ export const HEALTH_CHECKS = [
   'retention',
   'migrations',
   'workers',
+  'backup',
 ] as const;
 export const HealthCheckName = z.enum(HEALTH_CHECKS);
 export type HealthCheckName = z.infer<typeof HealthCheckName>;

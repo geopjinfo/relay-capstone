@@ -10,6 +10,7 @@ import {
 import type {
   VersionList,
   Workflow,
+  WorkflowDefinition,
   WorkflowDiff,
   WorkflowStats,
   WorkflowSummary,
@@ -18,6 +19,7 @@ import { useApi } from '../api/api-context.js';
 import {
   getWorkflowDiff,
   getWorkflowStats,
+  getWorkflowVersion,
   listVersions,
   listWorkflowPage,
   publishWorkflow,
@@ -105,6 +107,22 @@ export function useVersions(workflowId: string) {
     queryFn: ({ pageParam, signal }) => listVersions(client, workflowId, pageParam, signal),
     initialPageParam: NO_BEFORE,
     getNextPageParam: (last: VersionList) => last.next_before,
+  });
+}
+
+/** A published version's definition, read once (versions never change); off while not wanted. */
+export function useVersionDefinition(
+  workflowId: string,
+  version: number | null,
+): UseQueryResult<WorkflowDefinition> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.workflowVersion(workflowId, version ?? 0),
+    queryFn: async ({ signal }) =>
+      (await getWorkflowVersion(client, workflowId, version ?? 0, signal)).definition,
+    enabled: version !== null,
+    staleTime: Infinity,
+    gcTime: Infinity,
   });
 }
 

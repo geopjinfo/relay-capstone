@@ -36,6 +36,8 @@ const MIGRATIONS = [
   '0017_provider_keys',
   '0018_workspace_routes',
   '0019_run_keys',
+  '0020_request_replayed',
+  '0021_replay_route_version',
   '0022_external_keys',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
@@ -103,6 +105,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
@@ -126,6 +130,8 @@ ${UNDO_0022}
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
@@ -180,6 +186,8 @@ ${UNDO_0022}
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
@@ -230,6 +238,8 @@ ${UNDO_0022}
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
@@ -271,6 +281,8 @@ ${UNDO_0022}
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
@@ -292,6 +304,8 @@ ${UNDO_0022}
       await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
@@ -399,6 +413,8 @@ ${UNDO_0022}
       await legacy.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
@@ -440,6 +456,8 @@ ${UNDO_0022}
         await upgrade.pool.query(`
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;

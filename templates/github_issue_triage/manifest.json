@@ -102,7 +102,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["page_oncall"]
     },
     {
       "name": "Feature request goes to triage",
@@ -124,12 +125,14 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["post_triage"]
     },
     {
       "name": "Setup ping ends quietly",
       "fixtures": { "trigger": { "body": { "zen": "Keep it logically awesome.", "hook_id": 1 } } },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": []
     },
     {
       "name": "Edited issue ends quietly",
@@ -146,7 +149,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": []
     }
   ],
   "requires": ["RELAY_SECRETS", "RELAY_TRIGGER_IDEMPOTENCY"]

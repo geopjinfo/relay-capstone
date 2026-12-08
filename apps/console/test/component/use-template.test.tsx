@@ -32,6 +32,7 @@ function detailOf(id: string): TemplateDetail {
         step_types: [...new Set(d.nodes.map((n) => n.type))].sort(),
         fields: m.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
         samples: m.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
+        showcase: m.showcase ?? null,
         definition: d,
       };
     }
@@ -41,6 +42,8 @@ function detailOf(id: string): TemplateDetail {
 
 const TRIAGE = detailOf('wf_support_triage');
 const RUNAWAY = detailOf('wf_runaway');
+const LEADS = detailOf('lead_qualification');
+const CRM = '/nodes/1/params/headers/Authorization';
 const SECRET = 'g'.repeat(43);
 
 const ON: Record<string, Responder> = {
@@ -297,6 +300,94 @@ describe('REQ-343: use-template wizard', () => {
     expect(screen.getByRole('button', { name: 'Create draft' })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Draft created' })).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe('REQ-344: credential fields in the use-template form', () => {
+  const flagsWith =
+    (secrets: boolean): Responder =>
+    () =>
+      json(200, {
+        profile: 'production',
+        flags: [
+          {
+            name: 'RELAY_TEMPLATES',
+            value: true,
+            source: 'env',
+            graded: 'forced_off',
+            description: 't',
+          },
+          {
+            name: 'RELAY_SECRETS',
+            value: secrets,
+            source: 'env',
+            graded: 'forced_off',
+            description: 's',
+          },
+        ],
+      });
+
+  it('REQ-344: a redacted header is required and masked, and Review never shows the token', async () => {
+    const user = userEvent.setup();
+    const { sent } = await openWizard('lead_qualification', {
+      'GET /ops/flags': flagsWith(false),
+      'GET /templates/lead_qualification': () => json(200, LEADS),
+      'POST /templates/lead_qualification/instantiate': (call) => {
+        sent.push(call);
+        return json(201, made(SECRET));
+      },
+    });
+    expect(screen.queryByRole('radio', { name: 'Use a stored secret' })).not.toBeInTheDocument();
+    const token = screen.getByLabelText(/Header value/);
+    expect(token).toHaveAttribute('type', 'password');
+    expect(token).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(token).toHaveAccessibleDescription(
+      'The whole Authorization header value, as the service expects it. Enter the token, or use a stored secret.',
+    );
+    expect(sent).toEqual([]);
+    await user.type(token, 'Bearer crm-token-123');
+    const review = screen.getByRole('region', { name: 'Review' });
+    expect(within(review).getByText('Set (hidden)')).toBeInTheDocument();
+    expect(review).not.toHaveTextContent('crm-token-123');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Draft created' });
+    expect(JSON.parse(sent[0]?.body ?? 'null')).toMatchObject({
+      values: { [CRM]: 'Bearer crm-token-123' },
+    });
+  });
+
+  it('REQ-344: with RELAY_SECRETS on the header can name a stored secret instead', async () => {
+    const user = userEvent.setup();
+    const { sent } = await openWizard('lead_qualification', {
+      'GET /ops/flags': flagsWith(true),
+      'GET /templates/lead_qualification': () => json(200, LEADS),
+      'POST /templates/lead_qualification/instantiate': (call) => {
+        sent.push(call);
+        return json(201, made(SECRET));
+      },
+    });
+    // A token typed first is dropped on switching, so it can't ride along as a secret name.
+    await user.type(screen.getByLabelText(/Header value/), 'Bearer typed-first');
+    await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
+    const name = screen.getByRole('textbox', { name: 'Stored secret name' });
+    expect(name).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'Paste the token' }));
+    expect(screen.getByLabelText(/Header value/)).toHaveValue('');
+    expect(screen.getByLabelText(/Header value/)).toHaveAttribute('aria-invalid', 'false');
+    await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
+    await user.type(screen.getByRole('textbox', { name: 'Stored secret name' }), 'CRM_TOKEN');
+    const review = screen.getByRole('region', { name: 'Review' });
+    expect(within(review).getByText('Stored secret CRM_TOKEN')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await screen.findByRole('heading', { level: 1, name: 'Draft created' });
+    expect(JSON.parse(sent[0]?.body ?? 'null')).toMatchObject({
+      values: { [CRM]: { $secret: 'CRM_TOKEN' } },
     });
   });
 });

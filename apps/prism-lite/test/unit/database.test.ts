@@ -60,7 +60,7 @@ it('REQ-597: closes the pool and fails startup if the database check times out',
   expect(end).toHaveBeenCalledOnce();
 });
 
-it('REQ-411: fails startup before serving against a database missing the workspace migrations', async () => {
+it('REQ-411, REQ-570: fails startup before serving against a database missing the workspace or replay log migrations', async () => {
   query.mockResolvedValueOnce({
     rows: [
       {
@@ -71,7 +71,9 @@ it('REQ-411: fails startup before serving against a database missing the workspa
       },
     ],
   });
-  await expect(createPrismPool(url)).rejects.toThrow(/0013.*0014/);
+  await expect(createPrismPool(url)).rejects.toThrow(
+    /0013.*0014.*0017.*0020_request_replayed.*0021_replay_route_version/,
+  );
   expect(end).toHaveBeenCalledOnce();
 });
 

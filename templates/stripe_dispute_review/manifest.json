@@ -94,7 +94,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["notify_evidence"]
     },
     {
       "name": "Large dispute is accepted",
@@ -118,7 +119,8 @@
         },
         "approvals": { "contest_gate": "reject" }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
     },
     {
       "name": "Small dispute goes to finance",
@@ -141,7 +143,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["notify_finance"]
     },
     {
       "name": "Other event ends quietly",
@@ -154,7 +157,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": []
     }
   ],
   "requires": ["RELAY_SECRETS", "RELAY_TRIGGER_IDEMPOTENCY"]

@@ -142,6 +142,8 @@ export interface RequestRow {
   /** What the ledger took when settled, else 0 (REQ-529). */
   readonly chargedMicros: bigint;
   readonly chargeStatus: ChargeStatus;
+  /** Answered from the replay store: no upstream call, no hold, no cost (REQ-570). */
+  readonly replayed: boolean;
 }
 
 export type CacheOutcome = 'hit' | 'miss' | 'bypass';
@@ -264,6 +266,8 @@ export interface CachedReply {
   readonly body: Readonly<Record<string, unknown>>;
   readonly promptTokens: number | null;
   readonly completionTokens: number | null;
+  /** The workspace route version that answered, kept on replay entries only (REQ-570). */
+  readonly routeVersion?: number;
 }
 
 export interface ResponseCache {

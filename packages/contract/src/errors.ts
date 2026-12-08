@@ -24,6 +24,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
+  'invalid_ai_routes',
   'invalid_operation',
 ] as const;
 
@@ -49,6 +50,7 @@ export const API_ERROR_CODES = [
   'run_not_finished',
   'revision_conflict',
   'sample_limit_reached',
+  'comment_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
@@ -85,6 +87,12 @@ export const API_ERROR_CODES = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'eval_suite_version_conflict',
+  'eval_suite_limit_reached',
+  'eval_suite_version_limit_reached',
+  'invalid_eval_case',
+  'eval_run_limit_reached',
+  'eval_run_finished',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -108,6 +116,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',
+  // An ai_routes block is production-only (REQ-416), so graded publish never sends this.
+  'invalid_ai_routes',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
   'connection_missing',
@@ -130,6 +140,13 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'comment_limit_reached',
+  'eval_suite_version_conflict',
+  'eval_suite_limit_reached',
+  'eval_suite_version_limit_reached',
+  'invalid_eval_case',
+  'eval_run_limit_reached',
+  'eval_run_finished',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

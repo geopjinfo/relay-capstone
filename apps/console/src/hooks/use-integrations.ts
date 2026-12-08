@@ -4,19 +4,34 @@ import { useApi } from '../api/api-context.js';
 import { getIntegration, getIntegrationDiff, listIntegrations } from '../api/integrations.js';
 import { queryKeys } from './query-keys.js';
 
-export function useIntegrations(): UseQueryResult<IntegrationList> {
+/** `enabled` holds a read until it's needed; `staleTime` lets a picker reuse one for a while. */
+export interface IntegrationReadOptions {
+  readonly enabled?: boolean;
+  readonly staleTime?: number;
+}
+
+export function useIntegrations(
+  options: IntegrationReadOptions = {},
+): UseQueryResult<IntegrationList> {
   const { client } = useApi();
   return useQuery({
     queryKey: queryKeys.integrations(),
     queryFn: ({ signal }) => listIntegrations(client, signal),
+    enabled: options.enabled ?? true,
+    staleTime: options.staleTime ?? 0,
   });
 }
 
-export function useIntegration(name: string): UseQueryResult<Integration> {
+export function useIntegration(
+  name: string,
+  options: IntegrationReadOptions = {},
+): UseQueryResult<Integration> {
   const { client } = useApi();
   return useQuery({
     queryKey: queryKeys.integration(name),
     queryFn: ({ signal }) => getIntegration(client, name, signal),
+    enabled: (options.enabled ?? true) && name !== '',
+    staleTime: options.staleTime ?? 0,
   });
 }
 
