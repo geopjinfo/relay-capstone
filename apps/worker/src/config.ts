@@ -9,7 +9,7 @@ import {
   loadLocalKeks,
   type LocalKeks,
   OTLP_ENV_SHAPE,
-  otlpExportConfig,
+  otelTarget,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -208,8 +208,8 @@ export const WORKER_ENV_SCHEMA = z
         .optional(),
     ),
     OTEL_ENABLED: bool.default(false),
-    OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
-    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
+    // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
     // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
     WORKER_LOOPBACK_TARGET: z
@@ -806,8 +806,7 @@ export function loadWorkerConfig(
     },
     otel: {
       enabled: e.OTEL_ENABLED,
-      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
-      export: otlpExportConfig(e),
+      ...otelTarget(e),
     },
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {

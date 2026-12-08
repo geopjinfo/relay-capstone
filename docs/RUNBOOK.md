@@ -1489,6 +1489,26 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod
 
 **Follow a run into the gateway (REQ-425).** Set `OTEL_ENABLED=true` on Prism-lite too (compose passes it through and points it at the same Jaeger). In Jaeger, open the worker's trace for the step: under `step.attempt` and its outbound call sits the gateway's `POST /v1/chat/completions`, with one `chat {model}` span per provider attempt (status, `prism.outcome`, token counts) and a `route step skipped` event for each step it passed over, an open breaker included. To go the other way, search Jaeger by the `relay.trace_id` tag, which is the run's `trace_id` from the logs; it is there only when the worker runs with `RELAY_AI_GATEWAY` on, which sends `X-Relay-Trace-Id`. The gateway samples every call whatever `OTEL_TRACES_SAMPLER` says, so sample at the worker or the backend, not by flag. A call refused as malformed or for its key (400 or 401) leaves no span; the request log still has a 401's row. The gateway validates only `OTEL_ENABLED` and `OTEL_EXPORTER_OTLP_ENDPOINT`; the exporter itself still reads `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT` and `OTEL_BSP_*` as given, and `OTEL_PROPAGATORS` must stay unset (or include `tracecontext`) or spans stop joining the worker's trace. Set `OTEL_LOG_LEVEL=warn` to see export failures.
 
+For Datadog, Grafana Cloud or Honeycomb, a preset builds the endpoint and auth header from one key instead (REQ-474, D-1770). Leave `OTEL_EXPORTER_OTLP_ENDPOINT` unset with a preset:
+
+```sh
+OTEL_ENABLED=true
+RELAY_OTLP_PRESET=honeycomb            # or datadog, grafana
+RELAY_OTLP_PRESET_KEY=<ingest key>     # Datadog API key, Honeycomb ingest key, Grafana access policy token
+RELAY_OTLP_PRESET_REGION=eu            # Datadog: its site (datadoghq.eu, us3.datadoghq.com, ...); Honeycomb: us or eu
+# Grafana Cloud only, from the stack's OpenTelemetry tile:
+# RELAY_OTLP_PRESET_ENDPOINT=https://otlp-gateway-prod-eu-west-2.grafana.net/otlp
+# RELAY_OTLP_PRESET_INSTANCE=123456
+```
+
+| Preset | Endpoint | Header |
+|---|---|---|
+| `datadog` | `https://otlp.<site>` (agentless intake) | `dd-api-key` |
+| `honeycomb` | `https://api.honeycomb.io` or `https://api.eu1.honeycomb.io` | `x-honeycomb-team` |
+| `grafana` | `RELAY_OTLP_PRESET_ENDPOINT` | `Authorization: Basic base64(instance:token)` |
+
+Extra `OTEL_EXPORTER_OTLP_HEADERS` still go out (a Honeycomb Classic `x-honeycomb-dataset`), but one that repeats the preset's own header is refused, as is a preset variable it doesn't read. The SDK still adds `OTEL_EXPORTER_OTLP_TRACES_HEADERS` from the environment on its own, so remove any left over from an internal collector before pointing a preset at a vendor. Keep `RELAY_OTLP_PRESET_KEY` in the secret store too.
+
 Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the deployment uses, not in compose files. It is never logged, and a malformed value stops the process at start naming the variable without quoting it. A sampler arg with a sampler that isn't a ratio one is refused too, and these checks run even with tracing off, so remove stray `OTEL_*` lines rather than leaving them half set.
 
 What a trace holds: the api request span, `run.trigger`, each claim's `worker.claim` (linked to the trigger, not parented), one `step.attempt` per attempt, `ai.complete`, outbound HTTP calls (origin only; each sends its `traceparent`) and, since REQ-274, one client span per database statement inside any of those, named like `SELECT runs` or `COMMIT`. No span holds SQL text, a parameter, a payload or an error message; a failed statement shows its SQLSTATE (for example `40001` or `55P03`). The worker's idle polls make no spans.

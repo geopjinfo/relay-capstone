@@ -1193,11 +1193,41 @@ describe('api OTLP export config (REQ-274)', () => {
       OTEL_TRACES_SAMPLER_ARG: '0.1',
     });
     expect(c.otel.export).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: { 'x-honeycomb-team': 'k_throwaway' },
       timeoutMs: null,
       sampler: 'parentbased_traceidratio',
       samplerArg: 0.1,
     });
+  });
+
+  it('REQ-474: a preset sets the endpoint and auth header tracing uses', () => {
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'honeycomb',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_REGION: 'eu',
+    });
+    expect(c.otel.enabled).toBe(false);
+    expect(c.otel.endpoint).toBe('https://api.eu1.honeycomb.io');
+    expect(c.otel.export).toMatchObject({
+      preset: 'honeycomb',
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+    });
+  });
+
+  it('REQ-474: a half-set preset stops the boot, naming the variable and never quoting the key', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'grafana',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_INSTANCE: '42',
+    });
+    expect(err.variables).toEqual(['RELAY_OTLP_PRESET_ENDPOINT']);
+    expect(err.message).not.toContain('k_throwaway');
   });
 
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
