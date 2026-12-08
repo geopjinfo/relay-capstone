@@ -5605,3 +5605,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1855 Example summaries name the examples
+
+- **Date:** 2026-12-08
+- **Decision:** the console's Load examples and Remove untouched examples summaries show each example's name from `GET /examples` instead of its workflow or template id. The load waits for the list refresh before it shows its summary, so the new examples' names are there, matched by template id. The remove takes its names from the list as it stood when the member confirmed, since removed examples leave it. An id the list doesn't know, such as a template this deployment doesn't serve, shows as the id.
+- **Why:** ids like `example_wf_refund_once` mean nothing to someone who only saw the names in the list. Reading the names from the examples list adds no request; the templates list would, only for the unavailable ones.
+- **Trade-off:** the load summary appears after the list refetch instead of with the answer, a few hundred milliseconds later. The examples query key stays under `workflows`, so any workflows refresh also refetches `/examples`; that is what keeps the Example tags current with the list.
