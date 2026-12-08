@@ -58,6 +58,8 @@ export const queryKeys = {
     ['runs', 'older', workflowId, from, filters] as const,
   runCounts: (from: string) => ['runs', 'counts', from] as const,
   run: (runId: string) => ['runs', 'detail', runId] as const,
+  // Its own root: refetching or invalidating runs must not read the version again.
+  runVersion: (runId: string) => ['run-version', runId] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
@@ -97,11 +99,13 @@ export const queryKeys = {
   evalRuns: (suite: string) => ['ai', 'evals', 'runs', suite] as const,
   evalRun: (id: string) => ['ai', 'evals', 'run', id] as const,
   evalSchedule: (suite: string) => ['ai', 'evals', 'schedule', suite] as const,
+  evalCompare: (id: string, against: string) => ['ai', 'evals', 'compare', id, against] as const,
   organization: () => ['organization'] as const,
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,
   aiBudgets: () => ['ai', 'budgets'] as const,
+  builderLayout: (workflowId: string) => ['workflows', workflowId, 'builder'] as const,
   integrations: () => ['integrations'] as const,
   integration: (name: string) => ['integrations', name] as const,
   integrationOperation: (name: string, operation: string, version: number) =>

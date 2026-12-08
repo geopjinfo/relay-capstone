@@ -18,10 +18,16 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 ARG RELAY_SITE_URL=http://127.0.0.1:8085
 # Empty leaves "Try it" out of the hero; set it to a hosted trial's #/try page (REQ-486).
 ARG RELAY_SITE_TRY_URL=
-RUN RELAY_SITE_URL="$RELAY_SITE_URL" RELAY_SITE_TRY_URL="$RELAY_SITE_TRY_URL" pnpm --filter @relay/site build
+# Page analytics (REQ-403): off unless built with on. One value sets the links and Caddy's log.
+ARG RELAY_SITE_ANALYTICS=off
+RUN RELAY_SITE_URL="$RELAY_SITE_URL" RELAY_SITE_ANALYTICS="$RELAY_SITE_ANALYTICS" \
+    RELAY_SITE_TRY_URL="$RELAY_SITE_TRY_URL" pnpm --filter @relay/site build
 
 FROM ${CADDY_IMAGE}
+ARG RELAY_SITE_ANALYTICS=off
+ENV RELAY_SITE_ANALYTICS=${RELAY_SITE_ANALYTICS}
 COPY apps/site/Caddyfile /etc/caddy/Caddyfile
+COPY apps/site/analytics/on.caddy apps/site/analytics/off.caddy /etc/caddy/analytics/
 COPY --from=build /src/apps/site/dist /srv
 COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
 # Compose runs the root filesystem read-only; Caddy keeps its small state in the /tmp tmpfs.

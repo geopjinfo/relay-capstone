@@ -159,14 +159,31 @@ const WorkflowDetailPage = lazy(async () => {
   return { default: module.WorkflowDetailPage };
 });
 
+/** `?from=&to=` opens the Changes section on those two versions (REQ-374); kept as text. */
+export interface WorkflowSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows/$workflowId',
+  validateSearch: (search: Record<string, unknown>): WorkflowSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
+    const { from, to } = workflowRoute.useSearch();
+    const older = version(from);
+    const newer = version(to);
     return (
       <Suspense fallback={<Loading />}>
-        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+        <WorkflowDetailPage
+          key={workflowId}
+          workflowId={workflowId}
+          compare={older === null || newer === null ? null : { from: older, to: newer }}
+        />
       </Suspense>
     );
   },

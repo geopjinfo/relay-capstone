@@ -5,6 +5,7 @@ import type {
   CompileRefusalResponse,
   DescribedDraftResponse,
   WorkflowUi,
+  WorkflowUiResponse,
   CatalogResponse,
   ApiKey,
   ApiKeyList,
@@ -70,6 +71,7 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  RunVersion,
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
@@ -231,6 +233,35 @@ export async function updateWorkflow(
     await client.request<Workflow>(`/workflows/${seg(workflowId)}`, {
       method: 'PUT',
       body: definition,
+    })
+  ).body;
+}
+
+/** The workflow with its builder layout and the layout's revision (REQ-313); production only. */
+export async function getBuilderView(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<BuilderView> {
+  return (
+    await client.request<BuilderView>(`/workflows/${seg(workflowId)}/builder`, {
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** Replaces the builder layout at `revision`; a stale one is 409 `revision_conflict`. */
+export async function saveBuilderUi(
+  client: ApiClient,
+  workflowId: string,
+  ui: WorkflowUi,
+  revision: number,
+): Promise<WorkflowUiResponse> {
+  return (
+    await client.request<WorkflowUiResponse>(`/workflows/${seg(workflowId)}/builder/ui`, {
+      method: 'PUT',
+      body: { ui },
+      ifMatch: revision,
     })
   ).body;
 }
@@ -466,6 +497,16 @@ export async function listRuns(
 
 export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
   return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
+
+/** The version a run executes and the one serving now (REQ-374, production profile). */
+export async function getRunVersion(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunVersion> {
+  return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
+    .body;
 }
 
 export async function listPendingApprovals(

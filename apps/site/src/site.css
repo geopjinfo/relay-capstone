@@ -218,6 +218,36 @@ main {
   border-style: dashed;
 }
 
+/* The showcase tabs (REQ-508): shown by the script, which loads each tab's recording. */
+.demo-tabs:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.demo-tabs [role='tab'] {
+  font: inherit;
+  cursor: pointer;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 2px 2px 0 0;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.demo-tabs [role='tab'][aria-selected='true'] {
+  color: var(--fg);
+  border-color: var(--border-strong);
+  background: var(--surface);
+  margin-bottom: -1px;
+}
+
+.demo-caption {
+  margin: 0.75rem 0 0;
+}
+
 .demo-hint {
   flex-basis: 100%;
   margin: 0;
