@@ -1070,17 +1070,19 @@ export async function listSecretBindings(
   ).body.tenants;
 }
 
-/** Replaces one tenant's whole map; an empty map removes it (REQ-384). */
+/** Replaces one tenant's whole map; an empty map removes it (REQ-384). Answers every tenant. */
 export async function putSecretBindings(
   client: ApiClient,
   workflowId: string,
   tenant: string,
   body: PutSecretBindingsRequest,
-): Promise<void> {
-  await client.request<SecretBindingList>(
-    `/workflows/${seg(workflowId)}/secret-bindings/${seg(tenant)}`,
-    { method: 'PUT', body },
-  );
+): Promise<TenantSecretBindings[]> {
+  return (
+    await client.request<SecretBindingList>(
+      `/workflows/${seg(workflowId)}/secret-bindings/${seg(tenant)}`,
+      { method: 'PUT', body },
+    )
+  ).body.tenants;
 }
 
 export async function revokeSecretVersion(

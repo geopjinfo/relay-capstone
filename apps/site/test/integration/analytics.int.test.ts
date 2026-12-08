@@ -61,6 +61,27 @@ async function logs(c: StartedTestContainer): Promise<string[]> {
   return lines.filter((l) => l.includes('http.log.access'));
 }
 
+/**
+ * The words an access log line spells: its keys, string values and whole numbers. Fractions are
+ * left out, because a timing like 0.000049999 spells digits a leaked port would too, and no host,
+ * port or userinfo is ever written as one.
+ */
+function wordsOf(lines: readonly string[]): string {
+  const words: string[] = [];
+  const stack: unknown[] = lines.map((l): unknown => JSON.parse(l));
+  for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+    if (typeof at === 'string') words.push(at);
+    else if (typeof at === 'number' && Number.isInteger(at)) words.push(String(at));
+    else if (typeof at === 'object' && at !== null) {
+      for (const [key, child] of Object.entries(at)) {
+        words.push(key);
+        stack.push(child);
+      }
+    }
+  }
+  return words.join('\n');
+}
+
 let onBox: StartedTestContainer | undefined;
 let offBox: StartedTestContainer | undefined;
 
@@ -89,6 +110,16 @@ const visit = async (c: StartedTestContainer): Promise<void> => {
 };
 
 describe('site analytics in Caddy (REQ-403)', () => {
+  it('REQ-403: the leak check reads every word of a log line but not the digits of a timing', () => {
+    const line = (extra: object): string =>
+      JSON.stringify({ msg: 'handled request', duration: 0.000049999, status: 200, ...extra });
+    const leaks = /secret|evil|tracking|aaaa|9999/;
+    expect(wordsOf([line({ request: { method: 'GET', uri: '/' } })])).not.toMatch(leaks);
+    expect(wordsOf([line({ request: { host: 'evil.example:9999' } })])).toMatch(leaks);
+    expect(wordsOf([line({ request: { remote_port: 9999 } })])).toMatch(leaks);
+    expect(wordsOf([line({ request: { headers: { Authorization: ['secret'] } } })])).toMatch(leaks);
+  });
+
   it('REQ-403: on, logs one page view and one click, nothing for DNT, GPC or assets', async () => {
     if (onBox === undefined) throw new Error('not started');
     await visit(onBox);
@@ -185,7 +216,9 @@ describe('site analytics in Caddy (REQ-403)', () => {
     }
     const after = await logs(onBox);
     expect(after).toHaveLength(before);
-    expect(after.join('\n')).not.toMatch(/secret|evil|tracking|aaaa|9999/);
+    expect(wordsOf(after)).not.toMatch(/secret|evil|tracking|aaaa|9999/);
+    // The words above can't hide in a number, so the raw lines must not hold them either.
+    expect(after.join('\n')).not.toMatch(/secret|evil|tracking|aaaa/);
     // The real page still counts, with or without a query string.
     expect(await raw(onBox, 'GET', '/index.html?ref=x')).toBe(200);
     expect(await logs(onBox)).toHaveLength(before + 1);

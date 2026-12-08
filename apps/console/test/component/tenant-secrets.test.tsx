@@ -243,6 +243,81 @@ describe('tenant secrets on a workflow (REQ-384)', () => {
     expect(puts(calls)).toEqual([]);
   });
 
+  it('REQ-384: unsaved picks for a listed tenant survive a typo in its name, and a new tenant still starts blank', async () => {
+    const { user } = openWorkflow({
+      routes: {
+        [`GET /workflows/${WF}/secret-bindings`]: () =>
+          json(200, {
+            tenants: [
+              {
+                tenant: 'acme',
+                bindings: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+                updated_at: AT,
+                updated_by: 'user:usr_1',
+              },
+            ],
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Tenant secrets' });
+    const tenant = await within(section).findByRole('textbox', { name: 'Tenant' });
+    const crm = () => within(section).getByRole('combobox', { name: 'Sends for CRM_TOKEN' });
+    await user.type(tenant, 'acme');
+    await user.selectOptions(crm(), 'CRM_ACME');
+    await user.type(tenant, '{Backspace}');
+    expect(crm()).toHaveValue('');
+    await user.type(tenant, 'e');
+    expect(crm()).toHaveValue('CRM_ACME');
+    expect(within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' })).toHaveValue(
+      'STRIPE_KEY_ACME',
+    );
+    await user.clear(tenant);
+    await user.type(tenant, 'newco');
+    expect(crm()).toHaveValue('');
+  });
+
+  it('REQ-384: a save updates the list from the PUT answer without reading it again', async () => {
+    const { user, calls } = openWorkflow({
+      routes: {
+        [`GET /workflows/${WF}/secret-bindings`]: () => json(200, { tenants: [] }),
+        [`PUT /workflows/${WF}/secret-bindings/globex`]: () =>
+          json(200, {
+            tenants: [
+              {
+                tenant: 'globex',
+                bindings: { CRM_TOKEN: 'CRM_ACME' },
+                updated_at: AT,
+                updated_by: 'user:usr_1',
+              },
+            ],
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Tenant secrets' });
+    await user.type(await within(section).findByRole('textbox', { name: 'Tenant' }), 'globex');
+    await user.selectOptions(
+      within(section).getByRole('combobox', { name: 'Sends for CRM_TOKEN' }),
+      'CRM_ACME',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Save tenant secrets' }));
+    expect(await within(section).findByRole('rowheader', { name: 'globex' })).toBeInTheDocument();
+    const reads = calls.filter(
+      (c) => c.method === 'GET' && c.path === `/workflows/${WF}/secret-bindings`,
+    );
+    expect(reads).toHaveLength(1);
+  });
+
+  it('REQ-384: the tenant secrets sit above the audit history', async () => {
+    openWorkflow({
+      routes: { [`GET /workflows/${WF}/secret-bindings`]: () => json(200, { tenants: [] }) },
+    });
+    const tenants = await screen.findByRole('heading', { level: 2, name: 'Tenant secrets' });
+    const history = await screen.findByRole('heading', { level: 2, name: 'Audit history' });
+    expect(
+      tenants.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('REQ-384: a bound secret without an active version stays visible in its picker', async () => {
     const { user } = openWorkflow({
       routes: {

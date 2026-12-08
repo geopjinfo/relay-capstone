@@ -31,6 +31,15 @@ export function parseAdapters(text) {
 }
 
 /**
+ * Backends waiting on the lock every NOTIFY commit takes: AccessExclusiveLock on object 0 of
+ * pg_database. Matched in pg_locks rather than by `wait_event = 'object'`, which also counts
+ * waits on any other shared object, such as a role being altered.
+ */
+export const NOTIFY_WAITERS = `SELECT count(DISTINCT pid)::int AS n FROM pg_locks
+  WHERE locktype = 'object' AND classid = 'pg_database'::regclass AND objid = 0
+    AND objsubid = 0 AND NOT granted`;
+
+/**
  * NOTIFY's commit lock, from samples of how many backends waited on it: the share of samples with
  * a waiter and the most at once. Postgres serializes the commits that sent a NOTIFY on one lock,
  * so waiters here are the cost the wake-ups add to writes.

@@ -182,7 +182,7 @@ export function AiDecisionCard(props: {
         </ul>
       )}
       {d.choices.length > 0 && (
-        <table className="w-full">
+        <table className="w-full break-words">
           <caption className="text-left font-medium">Choices</caption>
           <thead>
             <tr>
