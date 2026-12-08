@@ -5881,3 +5881,16 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a separate cold reviewer read the SQL of D-1799 and signed it off on George's behalf, as the SQL sign-off delegation allows.
 - **Why:** the advisory key `relay.workflow_comments:<workspace>:<workflow>` matches no other advisory key in the code. It's taken inside the add's transaction before the count, after only plain reads, and held through the insert, so it can't take part in a lock cycle. The insert's foreign-key share lock may wait on a draft save's row lock while it is held, which only queues other adds. Jobs, approvals and runs aren't touched. Under READ COMMITTED the guarded UPDATE re-checks `resolved_at` against the committed row after waiting, so a second resolve changes nothing, and the service's re-read sees the committed state. `relay_api` already reads `users`, and the emails read stays well under the bind-parameter limit at 1,100 rows with 20 mentions each.
 - **Trade-off:** none beyond D-1799.
+
+## D-1875 The runs list's retry carries the attempt cap
+- **Date:** 2026-12-08
+- **Decision:**
+  - The production `GET /runs` row's `retry` gains a required `max_attempts`.
+  - The run service works it out the way the retries card does (REQ-386, D-1686): the node's retry policy pinned at run start when `RELAY_RETRY_POLICIES` is on, else the worker's own rule (`HTTP_MAX_RETRIES` + 1). The api reads that rule from the same env the worker reads.
+  - The service reads the pinned policy with the existing `pinnedFor`, once per waiting run on the page, inside the list's transaction. No new SQL.
+  - The console badge reads "attempt N of M". It leaves out "of M" when the value is missing or isn't a whole number of 1 or more.
+- **Why:** #766 part two. "attempt 3" says nothing about whether the run is close to giving up. Reusing the card's resolution means the list and the card can't disagree.
+- **Trade-off:**
+  - A page with many waiting runs makes one policy read for each. Only waiting runs that are still running are read, and the page holds at most 200 rows. A batch read would need new SQL and a sign-off, so it can come later if pages fill up with retries.
+  - The worker rule is the api's env. A worker started with different `HTTP_MAX_RETRIES` would disagree, which the retries card already accepts.
+

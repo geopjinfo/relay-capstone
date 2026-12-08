@@ -135591,6 +135591,8 @@ export interface paths {
                 retry: {
                   /** @description Attempts of this step that have failed so far */
                   failed_attempts: number;
+                  /** @description Attempts the step gets in all: its node policy pinned at run start, else the worker rule (REQ-369) */
+                  max_attempts: number;
                   /**
                    * Format: date-time
                    * @description When the next attempt may start

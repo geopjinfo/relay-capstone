@@ -1947,13 +1947,13 @@ Decisions D-1680 (api), D-1681 (console).
 - Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
 - Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
 
-### REQ-369 Retrying facet and badge, part one (v2 Should, G7, size S)
-Decision D-1810.
+### REQ-369 Retrying facet and badge, parts one and two (v2 Should, G7, size S)
+Decisions D-1810, D-1875.
 - Production profile: `GET /runs?retrying=true` lists only `running` runs whose open step is in `retry_wait`, combined with the other filters as usual. A `retry_wait` row left behind by a run that ended doesn't count. The graded profile refuses the parameter (400) as before.
-- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
+- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, max_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
 - Console, production only: the runs list has a "Retries" facet with "Has a step retrying", kept in the URL as `retrying=1` and cleared by Clear filters. A row waiting to retry says "Retrying <step>: attempt N at <local time>", with the UTC time in its `datetime`. Outside production there is no facet and a link's `retrying=1` is not sent.
 - A row's badge says when against the list's read time: "at 14:02" today, with the date when the retry falls on another day, and "due now" once that time has passed (D-1814).
-- Not in part one: the attempt cap ("of 5"). It needs the step's retry policy, which REQ-386's retry explanation reads; part two adds it once that lands.
+- Part two (D-1875): each production `retry` also carries `max_attempts`, the attempts the step gets in all. That is the node's retry policy the run pinned at start with `RELAY_RETRY_POLICIES` on, else the worker's own rule. It is the same policy REQ-386's retry explanation shows for that step. The badge reads "attempt N of M". The graded row and `apps/api/openapi.json` are unchanged.
 
 ### REQ-376 AI node health panel (v2 Could, G7g, size M)
 Part one (D-1811) is the panel; the drift alert through REQ-238 is part two.

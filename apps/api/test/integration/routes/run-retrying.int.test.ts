@@ -1,26 +1,36 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, ProductionRunList, RunList, TriggerResponse } from '@relay/contract';
+import {
+  ErrorBody,
+  ProductionRunList,
+  RunList,
+  StepRetries,
+  TriggerResponse,
+} from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-369 part one: the run list finds runs whose step is waiting to retry, and says when.
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 
+// The worker's rule as this deployment sets it: 3 attempts in all (REQ-369 part two).
+const RULE = { HTTP_MAX_RETRIES: '2', RETRY_BASE_MS: '1000', RETRY_CAP_MS: '3000' };
+
 let prod: ApiHarness;
+let policies: ApiHarness;
 let graded: ApiHarness;
 beforeAll(async () => {
-  [prod, graded] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production' } }),
+  [prod, policies, graded] = await Promise.all([
+    startApi({ env: { RELAY_PROFILE: 'production', ...RULE } }),
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_RETRY_POLICIES: 'true', ...RULE } }),
     startApi(),
   ]);
-  await publish(prod);
-  await publish(graded);
+  await Promise.all([publish(prod), publish(policies), publish(graded)]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), graded.close()]);
+  await Promise.all([prod.close(), policies.close(), graded.close()]);
 });
 
-const send = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unknown) =>
+const send = (h: ApiHarness, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown) =>
   h.app.inject({
     method,
     url,
@@ -102,9 +112,54 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
       node_id: 'call',
       step_seq: 1,
       failed_attempts: 2,
+      max_attempts: 3,
       next_attempt_at: '2026-12-08T14:02:00.000Z',
     });
     expect(rows.find((r) => r.run_id === plain)?.retry).toBeNull();
+  });
+
+  it('REQ-369: with RELAY_RETRY_POLICIES the cap is the node policy the run pinned, else the worker rule', async () => {
+    const before = await retrying(policies, 1, '2026-12-08T14:02:00Z');
+    const put = await send(policies, 'PUT', '/workflows/wf_retrying/retry-policies/call', {
+      version: 0,
+      max_attempts: 7,
+      base_ms: 200,
+      cap_ms: 1_000,
+      retry_on: [],
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    const pinned = await retrying(policies, 4, '2026-12-08T14:02:00Z');
+    // A version written after the run started doesn't reach it (REQ-584).
+    const later = await send(policies, 'PUT', '/workflows/wf_retrying/retry-policies/call', {
+      version: 1,
+      max_attempts: 2,
+      base_ms: 100,
+      cap_ms: 100,
+      retry_on: [],
+    });
+    expect(later.statusCode, later.body).toBe(200);
+    const rows = await list(policies, 'retrying=true');
+    const cap = (id: string) => rows.find((r) => r.run_id === id)?.retry?.max_attempts;
+    expect(cap(pinned)).toBe(7);
+    // Started before any policy existed: the worker's own rule applies.
+    expect(cap(before)).toBe(3);
+    // The list and the step's retry explanation (REQ-386) name the same cap.
+    for (const id of [pinned, before]) {
+      const card = await send(policies, 'GET', `/runs/${id}/steps/1/retries`);
+      expect(card.statusCode, card.body).toBe(200);
+      expect(StepRetries.parse(JSON.parse(card.body)).policy.max_attempts).toBe(cap(id));
+    }
+  });
+
+  it('REQ-369: with RELAY_RETRY_POLICIES off a stored node policy is ignored and the worker rule caps', async () => {
+    await sql`INSERT INTO retry_policies (workspace_id, workflow_id, node_id, version,
+        max_attempts, base_ms, cap_ms, retry_on, created_by)
+      SELECT workspace_id, id, 'call', 1, 9, 200, 1000, '{}', 'test' FROM workflows
+      WHERE id = 'wf_retrying'
+      ON CONFLICT DO NOTHING`.execute(prod.db);
+    const waiting = await retrying(prod, 1, '2026-12-08T14:02:00Z');
+    const rows = await list(prod, 'retrying=true');
+    expect(rows.find((r) => r.run_id === waiting)?.retry?.max_attempts).toBe(3);
   });
 
   it('REQ-369: the graded list refuses the filter and its rows stay as they were', async () => {
