@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Find a step on the builder canvas (REQ-326 part two, D-1635): a "Find a step" search lists matching steps by name, id or type and goes to the chosen one, opening a collapsed branch and panning to it; from 80 cards the canvas draws only the cards in view.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 
 - Admin → Organization, part one (REQ-449, D-1427): in production with `RELAY_WORKSPACE_PROJECTS` on, Admin shows the organization's name and id, and workspace owners and admins can rename it and set or clear the runtime defaults every workspace inherits (MFA policy included) at the organization level. The api still decides who is an organization admin, and its refusal shows as it came.

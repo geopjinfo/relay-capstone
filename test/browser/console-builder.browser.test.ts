@@ -493,17 +493,15 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
       await page.reload();
       // A warm reload: the bundle is cached, so this times the builder, not the network.
       await expect
-        .poll(
-          async () => [
-            await page.locator('[data-step-row]').count(),
-            await page.locator('.react-flow__node').count(),
-          ],
-          { timeout: OPEN_MS * 2 },
-        )
-        // The trigger and End cards make 202; nothing is left off the canvas yet (REQ-326).
-        .toEqual([LARGE, LARGE + 2]);
+        .poll(() => page.locator('[data-step-row]').count(), { timeout: OPEN_MS * 2 })
+        .toBe(LARGE);
+      await page.locator('.react-flow__node').first().waitFor();
       const openMs = Date.now() - started;
       expect(openMs).toBeLessThanOrEqual(OPEN_MS);
+      // Of 202 cards (the trigger and End make two more) only those in view are drawn (REQ-326).
+      const cardsDrawn = await page.locator('.react-flow__node').count();
+      expect(cardsDrawn).toBeGreaterThan(0);
+      expect(cardsDrawn).toBeLessThan(LARGE + 2);
 
       await page.evaluate(() => {
         // The default threshold is 104 ms; 16 ms (one frame) is the lowest the API takes.
@@ -539,6 +537,45 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
       await expect
         .poll(() => page.getByRole('textbox', { name: /^Message/ }).inputValue())
         .toBe('Step s200 then done');
+      await expectKeyboardOnly(page);
+      await expectClean(opened);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  it('REQ-326: Find a step brings a card out of view onto the canvas and focuses it, and End reaches the last card', async () => {
+    const opened = await openBuilder('wf_builder_large');
+    const { page } = opened;
+    try {
+      const canvas = page.getByRole('group', { name: 'Builder canvas' });
+      const cardOf = (id: string) => canvas.locator(`.react-flow__node[data-id="${id}"]`);
+      await page
+        .locator('[data-step-row]')
+        .nth(LARGE - 1)
+        .waitFor();
+      await canvas.locator('.react-flow__node').first().waitFor();
+      await tabTo(page, /^button "Zoom in"/, TABS_TO_STEPS);
+      await press(page, 'Enter');
+      await press(page, 'Enter');
+      await expect.poll(() => cardOf('s150').count()).toBe(0);
+      await tabTo(page, /^combobox "Find a step"/, TABS_TO_STEPS);
+      await page.keyboard.type('s150');
+      await page.getByRole('option', { name: 's150' }).waitFor();
+      await press(page, 'Enter');
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-id')))
+        .toBe('s150');
+      expect(await cardOf('s150').getAttribute('tabindex')).toBe('0');
+      // The arrow keys and End move to cards React Flow hasn't drawn yet.
+      await press(page, 'End');
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-id')))
+        .toBe('s200');
+      await press(page, 'Home');
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-id')))
+        .toBe('\u0000trigger');
       await expectKeyboardOnly(page);
       await expectClean(opened);
     } finally {

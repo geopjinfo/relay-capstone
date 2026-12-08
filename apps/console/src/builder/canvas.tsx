@@ -17,6 +17,7 @@ import {
   type EdgeTypes,
   type NodeChange,
   type NodeTypes,
+  type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
@@ -26,6 +27,8 @@ import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempot
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
 import { TestRunContext } from './test-run-overlay.js';
 import { CanvasMap, CanvasToolbar, type ViewKeyHandler } from './canvas-toolbar.js';
+import { viewDuration } from './canvas-view.js';
+import { StepSearch, type FindableStep } from './step-search.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
 import {
@@ -183,6 +186,36 @@ function readingOrder(nodes: readonly StepNode[]): string[] {
     .map((n) => n.id);
 }
 
+/**
+ * From this many cards the builder draws only those in view (REQ-326 part two). Below it React
+ * Flow's per-move visibility pass costs more than drawing everything.
+ */
+export const VISIBLE_ONLY_FROM = 80;
+
+const cardElement = (root: Element, id: string): HTMLElement | undefined =>
+  // Node ids are the author's, so match the attribute rather than build a selector.
+  [...root.querySelectorAll<HTMLElement>('.react-flow__node')].find(
+    (el) => el.dataset['id'] === id,
+  );
+
+/** Focuses a card once React Flow draws it: after an unfold, a pan, or both. */
+function focusWhenDrawn(root: Element, id: string, frames = 60): void {
+  const el = cardElement(root, id);
+  if (el !== undefined) el.focus({ preventScroll: true });
+  else if (frames > 0) {
+    requestAnimationFrame(() => {
+      focusWhenDrawn(root, id, frames - 1);
+    });
+  }
+}
+
+/** The collapsed keys left once every branch that hides `id` is opened. */
+function revealing(graph: Graph, collapsed: ReadonlySet<string>, id: string): Set<string> {
+  return new Set(
+    [...collapsed].filter((k) => collapse(graph, new Set([k])).nodes.some((n) => n.id === id)),
+  );
+}
+
 const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
 
 function nextStop(order: readonly string[], from: string, key: string): string | undefined {
@@ -320,14 +353,53 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
   // it's still drawn, else the first selected step, else the trigger.
   const [focusedCard, setFocusedCard] = useState<string | null>(null);
+  const visibleOnly = editing && nodes.length >= VISIBLE_ONLY_FROM;
+  const box = useRef<HTMLDivElement>(null);
+  // With visible-only drawing, the cards React Flow has in the page; null draws them all.
+  const [rendered, setRendered] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const root = box.current;
+    if (!visibleOnly || root === null) {
+      setRendered(null);
+      return;
+    }
+    const read = (): void => {
+      const ids = new Set(
+        [...root.querySelectorAll<HTMLElement>('.react-flow__node')].flatMap((el) =>
+          el.dataset['id'] === undefined ? [] : [el.dataset['id']],
+        ),
+      );
+      setRendered((before) =>
+        before !== null && before.size === ids.size && [...ids].every((id) => before.has(id))
+          ? before
+          : ids,
+      );
+    };
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+    };
+  }, [visibleOnly]);
   const drawnIds = useMemo(
-    () => new Set(nodes.filter((n) => n.focusable === true).map((n) => n.id)),
-    [nodes],
+    () =>
+      new Set(
+        nodes
+          .filter((n) => n.focusable === true && (rendered === null || rendered.has(n.id)))
+          .map((n) => n.id),
+      ),
+    [nodes, rendered],
   );
+  // A tab stop on a card out of view would leave the canvas with none, so it falls back to the
+  // first card in view.
   const stop =
     focusedCard !== null && drawnIds.has(focusedCard)
       ? focusedCard
-      : (nodes.find((n) => n.selected === true && drawnIds.has(n.id))?.id ?? TRIGGER_ID);
+      : (nodes.find((n) => n.selected === true && drawnIds.has(n.id))?.id ??
+        (drawnIds.has(TRIGGER_ID) || drawnIds.size === 0
+          ? TRIGGER_ID
+          : (readingOrder(nodes).find((id) => drawnIds.has(id)) ?? TRIGGER_ID)));
   // Two steps, so moving the stop gives React Flow two changed cards, not two hundred.
   const untabbed = useMemo(() => (editing ? offTabOrder(nodes) : nodes), [nodes, editing]);
   const shownNodes = useMemo(
@@ -371,6 +443,50 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [onSelectionChange],
   );
 
+  const flow = useRef<ReactFlowInstance<StepNode, GraphEdge> | null>(null);
+  // A card to bring into view and focus once it is laid out (after an unfold) and drawn.
+  const [going, setGoing] = useState<string | null>(null);
+  const goTo = (id: string): void => {
+    if (!nodes.some((n) => n.id === id)) {
+      setFolds((prev) => ({ from: prev.from, keys: revealing(graph, prev.keys, id) }));
+    }
+    setFocusedCard(id);
+    setGoing(id);
+  };
+  useEffect(() => {
+    if (going === null) return;
+    const card = nodes.find((n) => n.id === going);
+    const root = box.current;
+    if (card === undefined || root === null) return;
+    setGoing(null);
+    const w = card.measured?.width ?? card.width ?? 0;
+    const h = card.measured?.height ?? card.height ?? 0;
+    const instance = flow.current;
+    if (instance !== null && cardElement(root, going) === undefined) {
+      void instance.setCenter(card.position.x + w / 2, card.position.y + h / 2, {
+        zoom: instance.getZoom(),
+        duration: viewDuration(),
+      });
+    }
+    focusWhenDrawn(root, going);
+  }, [going, nodes]);
+  const findable = useMemo<FindableStep[]>(
+    () =>
+      graph.nodes.flatMap((n) =>
+        n.data.kind === 'step'
+          ? [
+              {
+                id: n.id,
+                label: n.data.label,
+                type: n.data.type,
+                ...(n.data.name === undefined ? {} : { name: n.data.name }),
+              },
+            ]
+          : [],
+      ),
+    [graph],
+  );
+
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
   };
@@ -379,6 +495,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     <StepHrefContext.Provider value={stepHref ?? null}>
       <FoldContext.Provider value={editing ? fold : null}>
         <div
+          ref={box}
           className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
           role="group"
           aria-label={label}
@@ -407,11 +524,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
             const to = nextStop(readingOrder(nodes), id, event.key);
             if (to === undefined || to === id) return;
             event.preventDefault();
-            // Node ids are the author's, so match the attribute rather than build a selector.
-            const next = [
-              ...event.currentTarget.querySelectorAll<HTMLElement>('.react-flow__node'),
-            ].find((el) => el.dataset['id'] === to);
-            next?.focus();
+            const next = cardElement(event.currentTarget, to);
+            // Out of view with visible-only drawing: pan to it, then focus it once drawn.
+            if (next === undefined) goTo(to);
+            else next.focus();
           }}
           onPointerDownCapture={
             editing
@@ -435,6 +551,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
             deleteKeyCode={null}
             {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
             edgesFocusable={false}
+            onlyRenderVisibleElements={visibleOnly}
+            onInit={(instance) => {
+              flow.current = instance;
+            }}
             zoomOnScroll={false}
             zoomOnPinch
             preventScrolling={false}
@@ -461,16 +581,19 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   }
                 : {})}
             />
-            {props.onFailure !== undefined && (
-              <Panel position="top-left">
-                <div
-                  role="note"
-                  aria-label="If the run fails"
-                  className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
-                >
-                  <p className="font-medium">If the run fails</p>
-                  <p>Starts {props.onFailure}</p>
-                </div>
+            {(editing || props.onFailure !== undefined) && (
+              <Panel position="top-left" className="grid max-w-[calc(100%-2rem)] gap-2">
+                {editing && <StepSearch steps={findable} onGo={goTo} developer={developer} />}
+                {props.onFailure !== undefined && (
+                  <div
+                    role="note"
+                    aria-label="If the run fails"
+                    className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
+                  >
+                    <p className="font-medium">If the run fails</p>
+                    <p>Starts {props.onFailure}</p>
+                  </div>
+                )}
               </Panel>
             )}
             {editing && <CanvasMap />}
