@@ -15,6 +15,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
   delete html.dataset.theme;
+  delete html.dataset.contrast;
   delete html.dataset.motion;
   delete html.dataset.view;
 });
@@ -88,5 +89,63 @@ describe('motion preference (REQ-348)', () => {
     expect(applied).toBeGreaterThan(-1);
     expect(main.indexOf('followPreferencesFromOtherTabs(window);')).toBeGreaterThan(-1);
     expect(applied).toBeLessThan(main.indexOf('createRoot('));
+  });
+});
+
+describe('theme engine (REQ-309)', () => {
+  it('REQ-309: theme and contrast follow the system until a choice is saved', () => {
+    applyStoredPreferences();
+    expect(html.dataset.theme).toBe('system');
+    expect(html.dataset.contrast).toBe('system');
+  });
+
+  it('REQ-309: saved theme and contrast reach <html> on boot, and an unknown value means System', () => {
+    window.localStorage.setItem('relay.appearance.theme', 'dark');
+    window.localStorage.setItem('relay.appearance.contrast', 'more');
+    applyStoredPreferences();
+    expect(html.dataset.theme).toBe('dark');
+    expect(html.dataset.contrast).toBe('more');
+    window.localStorage.setItem('relay.appearance.contrast', 'maximum');
+    applyStoredPreferences();
+    expect(html.dataset.contrast).toBe('system');
+  });
+
+  it('REQ-309: a contrast choice made in another tab applies here', () => {
+    const stop = followPreferencesFromOtherTabs(window);
+    otherTab('relay.appearance.contrast', 'more');
+    expect(html.dataset.contrast).toBe('more');
+    otherTab(null, null);
+    expect(html.dataset.contrast).toBe('system');
+    stop();
+  });
+
+  it('REQ-309: main.tsx puts the saved theme and contrast on <html> before the first render', () => {
+    const path = ['apps/console/src/main.tsx', 'src/main.tsx']
+      .map((p) => resolve(process.cwd(), p))
+      .find((p) => existsSync(p));
+    if (path === undefined) throw new Error('main.tsx not found from the working directory');
+    const main = readFileSync(path, 'utf8');
+    const applied = main.indexOf('applyStoredPreferences();');
+    expect(applied).toBeGreaterThan(-1);
+    expect(applied).toBeLessThan(main.indexOf('createRoot('));
+    // The call main.tsx makes is the one that sets both attributes from storage.
+    window.localStorage.setItem('relay.appearance.theme', 'dark');
+    window.localStorage.setItem('relay.appearance.contrast', 'more');
+    applyStoredPreferences();
+    expect(html.dataset.theme).toBe('dark');
+    expect(html.dataset.contrast).toBe('more');
+  });
+
+  it('REQ-309: the theme is set from the entry module, never an inline script', () => {
+    const path = ['apps/console/index.html', 'index.html']
+      .map((p) => resolve(process.cwd(), p))
+      .find((p) => existsSync(p));
+    if (path === undefined) throw new Error('index.html not found from the working directory');
+    const scripts = [
+      ...readFileSync(path, 'utf8').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
+    ];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]?.[1]).toContain('type="module" src="/src/main.tsx"');
+    expect(scripts[0]?.[2]?.trim()).toBe('');
   });
 });

@@ -13,6 +13,11 @@ import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
 import { rawBodyOf } from '../lib/raw-body.js';
+import {
+  VENDOR_HEADERS,
+  ZENDESK_TIMESTAMP_HEADER,
+  type VendorHeaders,
+} from '../lib/vendor-signatures.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
@@ -39,6 +44,16 @@ const errors = {
 function joinedHeader(value: string | string[] | undefined): string | undefined {
   if (Array.isArray(value)) return value.length === 0 ? undefined : value.join(', ');
   return value;
+}
+
+/** The vendor signature headers present on the request, by lower-case name (REQ-469). */
+function vendorHeadersOf(req: FastifyRequest): VendorHeaders {
+  const found: Partial<Record<(typeof VENDOR_HEADERS)[number], string>> = {};
+  for (const name of VENDOR_HEADERS) {
+    const value = joinedHeader(req.headers[name]);
+    if (value !== undefined) found[name] = value;
+  }
+  return found;
 }
 
 /**
@@ -133,6 +148,26 @@ const SignedHeaders = z.looseObject({
     .describe(
       '`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating.',
     ),
+  'x-hub-signature-256': z
+    .string()
+    .optional()
+    .describe('With signature_scheme github: `sha256=<hex HMAC-SHA256 of the body>`.'),
+  'stripe-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme stripe: `t=<unix>,v1=<hex HMAC-SHA256 of t.body>`.'),
+  'x-zendesk-webhook-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme zendesk: base64 HMAC-SHA256 of the timestamp and the body.'),
+  [ZENDESK_TIMESTAMP_HEADER]: z
+    .string()
+    .optional()
+    .describe('With signature_scheme zendesk: the ISO 8601 time Zendesk signed.'),
+  'x-hub-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme intercom: `sha1=<hex HMAC-SHA1 of the body>`.'),
 });
 
 /**
@@ -163,7 +198,7 @@ export function webhookRoutes(
     ? {
         tags: ['triggers'],
         description:
-          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.' +
+          "A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A trigger whose `signature_scheme` names a vendor (github, stripe, zendesk, intercom) checks that vendor's signature header instead, and needs no X-Relay-Secret." +
           check,
         params: WorkflowParams,
         headers: SignedHeaders,
@@ -221,6 +256,7 @@ export function webhookRoutes(
               timestamp: joinedHeader(req.headers['webhook-timestamp']),
               signature: joinedHeader(req.headers['webhook-signature']),
               rawBody: rawBodyOf(req),
+              vendor: vendorHeadersOf(req),
             }
           : undefined,
       );

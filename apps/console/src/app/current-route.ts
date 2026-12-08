@@ -44,6 +44,9 @@ export function routeOf(
     case '/link/slack/$code':
       if (signedIn) return { name: 'slack_link', code: params['code'] ?? '' };
       break;
+    case '/link/teams/$code':
+      if (signedIn) return { name: 'teams_link', code: params['code'] ?? '' };
+      break;
     case '/settings/admin':
       return { name: 'settings', page: 'admin' };
     case '/settings/admin/$page':
@@ -60,6 +63,12 @@ export function routeOf(
       return { name: 'ai_usage' };
     case '/integrations':
       if (signedIn) return { name: 'integrations' };
+      break;
+    case '/templates':
+      if (signedIn) return { name: 'templates' };
+      break;
+    case '/templates/$templateId/use':
+      if (signedIn) return { name: 'template_use', templateId: params['templateId'] ?? '' };
       break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };

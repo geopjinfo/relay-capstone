@@ -409,6 +409,49 @@
   }
 }
 
+/*
+ * The Trace in the top bar plots itself once on load, in eight steps like the site's hero, and
+ * the current step arrives after the line (REQ-305). The motion preference cuts it as it cuts
+ * every other animation, so the mark is then simply drawn.
+ */
+.trace-plot path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: trace-plot calc(var(--dur-watch) * 4) var(--ease-progress) 1 both;
+}
+
+.trace-plot .trace-current {
+  animation: trace-arrive var(--dur-fast) var(--ease) calc(var(--dur-watch) * 4) 1 both;
+}
+
+@keyframes trace-plot {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes trace-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .trace-plot * {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduced'] .trace-plot * {
+  animation: none;
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);

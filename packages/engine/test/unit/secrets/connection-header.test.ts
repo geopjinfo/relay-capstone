@@ -63,6 +63,18 @@ describe('connection header rendering (REQ-460)', () => {
     );
   });
 
+  it("REQ-470: an mcp connection's token never renders as a header, even in Authorization", () => {
+    const r = renderHeader('gh_mcp', 'Authorization', {
+      type: 'mcp',
+      config: { url: 'https://mcp.example.com/mcp', tools: 'search' },
+      secrets: { token: 'Bearer mcp-secret' },
+    });
+    expect(r).toEqual({
+      ok: false,
+      message: "connection gh_mcp is an mcp connection, which only an agent's MCP tools use",
+    });
+  });
+
   it('REQ-460: a refusal names the connection and header but never the credential', () => {
     const r = renderHeader('crm', 'X-Other', {
       type: 'bearer',

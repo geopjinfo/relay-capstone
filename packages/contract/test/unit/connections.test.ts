@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeOrigin, PutConnectionRequest } from '../../src/connections.js';
+import {
+  MCP_TOOLS_MAX,
+  mcpToolNames,
+  normalizeOrigin,
+  PutConnectionRequest,
+} from '../../src/connections.js';
 
 describe('connections contract (REQ-460)', () => {
   it.each([
@@ -193,5 +198,53 @@ describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
       expect(parse({ authorize_url }).success, authorize_url).toBe(false);
     }
     expect(parse({}, { secrets: { token: 'shh' } }).success).toBe(false);
+  });
+});
+
+describe('mcp connections (REQ-470)', () => {
+  const base = {
+    type: 'mcp',
+    config: {
+      url: 'https://mcp.example.com/mcp',
+      tools: 'search_issues, get_issue,create_issue',
+      read_only_tools: 'search_issues,get_issue',
+    },
+    secrets: { token: 'Bearer mcp_live_x' },
+    allowed_origins: ['https://mcp.example.com'],
+  };
+  const parse = (config: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
+    PutConnectionRequest.safeParse({ ...base, ...rest, config: { ...base.config, ...config } });
+
+  it('REQ-470: takes a Streamable HTTP url, a tool allowlist and a read-only subset, with an optional token', () => {
+    const ok = parse({});
+    expect(ok.success && ok.data.config).toEqual(base.config);
+    expect(mcpToolNames(base.config.tools)).toEqual(['search_issues', 'get_issue', 'create_issue']);
+    expect(mcpToolNames(undefined)).toEqual([]);
+    expect(parse({ url: 'http://127.0.0.1:9400/mcp' }).success).toBe(true);
+    expect(parse({ read_only_tools: undefined }).success).toBe(true);
+    expect(parse({}, { secrets: {} }).success).toBe(true);
+    const many = Array.from({ length: MCP_TOOLS_MAX }, (_, i) => `tool.${String(i)}`).join(',');
+    expect(parse({ tools: many, read_only_tools: undefined }).success).toBe(true);
+  });
+
+  it('REQ-470: refuses an unsafe url, a bad or repeated tool name, too many tools, and a read-only tool off the allowlist', () => {
+    for (const url of [
+      'http://mcp.example.com/mcp',
+      'https://u:p@mcp.example.com/mcp',
+      'https://mcp.example.com/mcp#x',
+      'https://mcp.example.com/mcp?api_key=sk_live_x',
+      'ws://mcp.example.com/mcp',
+      'not a url',
+    ])
+      expect(parse({ url }).success, url).toBe(false);
+    for (const tools of ['', ' , ', 'a b', 'a;b', 'x'.repeat(129), 'a,a'])
+      expect(parse({ tools, read_only_tools: undefined }).success, tools).toBe(false);
+    const tooMany = Array.from({ length: MCP_TOOLS_MAX + 1 }, (_, i) => `t${String(i)}`).join(',');
+    expect(parse({ tools: tooMany, read_only_tools: undefined }).success).toBe(false);
+    const offList = parse({ read_only_tools: 'search_issues,delete_repo' });
+    expect(offList.success).toBe(false);
+    expect(offList.error?.issues[0]?.path).toEqual(['config', 'read_only_tools']);
+    expect(parse({}, { secrets: { token: 'x', key: 'y' } }).success).toBe(false);
+    expect(parse({ extra: 'x' }).success).toBe(false);
   });
 });

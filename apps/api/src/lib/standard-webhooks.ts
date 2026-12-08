@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { sign, signingKey } from '@relay/clients';
+import type { VendorHeaders } from './vendor-signatures.js';
 
 export { sign, signingKey };
 
@@ -19,6 +20,8 @@ export interface SignedRequest {
   readonly signature: string | undefined;
   /** The body exactly as received; a re-serialised body would not match. */
   readonly rawBody: string;
+  /** The signature headers a vendor scheme reads (REQ-469); absent, none were sent. */
+  readonly vendor?: VendorHeaders;
 }
 
 export type SignatureCheck =

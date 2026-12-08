@@ -146,6 +146,27 @@ describe('console router', () => {
     expect(sectionOf(route)).toBeNull();
   });
 
+  it('REQ-462: #/link/teams/{code} is the Teams link page for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const code = 'Ab-_'.repeat(10) + 'xyz';
+    const route = { name: 'teams_link', code } as const;
+    expect(hrefFor(route)).toBe(`#/link/teams/${code}`);
+    expect(at(`/link/teams/${code}`, true)).toEqual(route);
+    expect(at(`/link/teams/${code}`, false)).toEqual({
+      name: 'not_found',
+      hash: `#/link/teams/${code}`,
+    });
+    expect(parseHash(`#/link/teams/${code}`).name).toBe('not_found');
+    expect(at('/link/teams', true).name).toBe('not_found');
+    expect(at(`/link/teams/${code}/x`, true).name).toBe('not_found');
+    // The code is a credential for a minute or ten: it stays out of the tab title.
+    expect(titleFor(route)).toBe('Link Teams · Relay');
+    expect(sectionOf(route)).toBeNull();
+  });
+
   it('REQ-476: #/integrations is the catalog for a session and not found for a token tab', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -159,6 +180,34 @@ describe('console router', () => {
     expect(at('/integrations/x', true).name).toBe('not_found');
     expect(titleFor(route)).toBe('Integrations · Relay');
     expect(sectionOf(route)).toBe('integrations');
+  });
+
+  it('REQ-342: #/templates is the gallery for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'templates' } as const;
+    expect(hrefFor(route)).toBe('#/templates');
+    expect(at('/templates', true)).toEqual(route);
+    expect(at('/templates', false)).toEqual({ name: 'not_found', hash: '#/templates' });
+    expect(parseHash('#/templates')).toEqual({ name: 'not_found', hash: '#/templates' });
+    expect(at('/templates/x', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Templates · Relay');
+    expect(sectionOf(route)).toBe('templates');
+  });
+
+  it('REQ-343: #/templates/{id}/use is the wizard for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'template_use', templateId: 'wf_runaway' } as const;
+    expect(hrefFor(route)).toBe('#/templates/wf_runaway/use');
+    expect(at('/templates/wf_runaway/use', true)).toEqual(route);
+    expect(at('/templates/wf_runaway/use', false).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Use template wf_runaway · Relay');
+    expect(sectionOf(route)).toBe('templates');
   });
 
   it('REQ-243: search params stay plain text, never JSON', () => {
