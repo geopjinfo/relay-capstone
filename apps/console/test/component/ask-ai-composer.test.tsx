@@ -306,6 +306,33 @@ describe('Ask AI composer', () => {
     expect(instructions).toHaveAccessibleDescription(/Add it as an input instead/);
   });
 
+  it('REQ-282: a saved prompt reference shows read-only, and nothing in the form can replace it', async () => {
+    const seed = workflowFor(WF);
+    const ref = { $prompt: 'a'.repeat(64) };
+    const saved = {
+      ...seed,
+      definition: {
+        ...seed.definition,
+        nodes: seed.definition.nodes.map((n) =>
+          n.id === 'classify' ? { ...n, params: { ...n.params, prompt: ref } } : n,
+        ),
+      },
+    };
+    const { select, latest } = await openBuilder(saved);
+    const form = await select('classify', 'What to ask');
+    expect(within(form).getByText(/saved prompt/)).toHaveTextContent('aaaaaaaaaaaa');
+    expect(within(form).queryByRole('textbox', { name: 'Instructions' })).toBeNull();
+    expect(within(form).queryByRole('button', { name: 'Use the composer' })).toBeNull();
+    expect(within(form).queryByRole('button', { name: /Add an input/ })).toBeNull();
+    // The answer fields still edit the schema; the reference stays as it was.
+    expect(within(form).getAllByRole('group', { name: /^Answer: / })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    await latest((d) => {
+      expect(node(d, 'classify')?.params?.['prompt']).toEqual(ref);
+    });
+    expect(await axeViolations(form)).toEqual([]);
+  });
+
   it('REQ-321: a schema answer fields cannot show stays raw JSON until the author starts over', async () => {
     const seed = workflowFor(WF);
     const titled = {
