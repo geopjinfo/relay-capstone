@@ -1,5 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createRelayClient, type RelayClient } from '@relay/sdk';
+import {
+  approval,
+  checkDefinition,
+  condition,
+  createRelayClient,
+  defineWorkflow,
+  manual,
+  notify,
+  ref,
+  step,
+  type RelayClient,
+} from '@relay/sdk';
 import { TOKEN, startApi, type ApiHarness } from '../support/api-harness.js';
 
 let h: ApiHarness;
@@ -91,5 +102,55 @@ describe('generated client', () => {
     const anonymous = createRelayClient({ baseUrl: 'http://relay.test', fetch: injectFetch });
     const refused = await anonymous.GET('/workflows');
     expect(refused.response.status).toBe(401);
+  });
+});
+
+describe('definition builder against the api', () => {
+  const built = defineWorkflow({
+    id: 'wf_sdk_builder',
+    name: 'SDK builder',
+    trigger: manual(),
+    entry: 'is_large',
+    limits: { max_steps: 10 },
+    nodes: {
+      is_large: condition({ left: ref('trigger.body.amount'), op: 'greater_than', right: '100' }),
+      gate: approval({ message: `Approve ${ref('trigger.body.amount')}?` }),
+      done: notify({ channel: 'chat', to: '#sdk', message: `Paid ${ref('trigger.body.amount')}` }),
+    },
+    edges: { is_large: { on_true: 'gate', on_false: 'done' }, gate: 'done' },
+  });
+
+  it('REQ-503: a built definition passes publish validation, publishes and starts a run', async () => {
+    await expect(checkDefinition(client, built)).resolves.toMatchObject({
+      valid: true,
+      errors: [],
+    });
+    const created = await client.POST('/workflows', { body: built });
+    expect(created.response.status).toBe(201);
+    const published = await client.POST('/workflows/{workflowId}/publish', {
+      params: { path: { workflowId: built.id } },
+      body: null,
+    });
+    expect(published.data?.status).toBe('published');
+    const triggered = await client.POST('/workflows/{workflowId}/trigger', {
+      params: { path: { workflowId: built.id } },
+      body: { input: { amount: 250 } },
+    });
+    expect(triggered.response.status).toBe(202);
+  });
+
+  it("REQ-503: what the builder can't know, such as an unknown node type, comes back from the server", async () => {
+    const unknown = defineWorkflow({
+      id: 'wf_sdk_unknown',
+      name: 'SDK unknown',
+      trigger: manual(),
+      entry: 'x',
+      limits: { max_steps: 3 },
+      nodes: { x: step('not_a_node') },
+      edges: {},
+    });
+    const result = await checkDefinition(client, unknown);
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.code)).toContain('invalid_node_type');
   });
 });

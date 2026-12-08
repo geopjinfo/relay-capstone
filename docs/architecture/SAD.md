@@ -2354,6 +2354,8 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | openapi-fetch | 0.17.0 | Typed `fetch` wrapper over the generated `paths` (REQ-228); its one dependency is types only | approved by George ([D-320](../../DECISIONS.md)) |
 | openapi-typescript | 7.13.0 (dev) | Generates `src/generated/api.ts` from `apps/api/openapi.production.json` in a test | approved by George ([D-320](../../DECISIONS.md)) |
 
+The definition builder (`src/definition`, REQ-503, [D-1593](../../DECISIONS.md)) adds no dependency: its output type is the generated `POST /workflows` body, and `checkDefinition` calls `/workflows/validate` through the same client.
+
 ### packages/engine
 
 | Package | Version | Purpose | Status |
