@@ -1607,6 +1607,18 @@ Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a larg
 
 With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
 
+## Throttle keys
+
+Off by default (REQ-266, D-1697), and it needs concurrency keys on. Turn it on for the workers first: set `RELAY_THROTTLE_KEYS=true` next to `RELAY_CONCURRENCY_KEYS=true` (both refused under `graded`) on every worker and restart them, then on the api. Either process refuses to start with the throttle flag alone. A throttled run requires the `throttle_keys` feature, so a worker without both flags never takes one. Then add `"throttle": {"key": "{{trigger.body.customer_id}}", "limit": 10, "period_seconds": 60}` to a workflow's `trigger` and publish it; runs started after that carry it.
+
+A throttle counts starts, not runs in flight: a run that started keeps going through delays, approvals and retries without being counted again. Runs over the limit stay queued and due until a window has room. To see a key's backlog and its current window: `SELECT throttle_key, count(*) AS waiting FROM jobs WHERE throttle_key IS NOT NULL AND state = 'ready' AND run_at <= now() GROUP BY 1 ORDER BY 2 DESC;` and `SELECT throttle_key, period_ms, window_start, starts FROM throttle_buckets WHERE window_end > now() ORDER BY starts DESC LIMIT 20;`.
+
+Held jobs count as due work: they can trip `queue_full` admission (REQ-261) for the workspace and make the due-work gauge ask for workers that can't help. If a backlog sits behind a throttle, raise the limit or period in the definition (new runs only), not the worker count. Windows are fixed, so a key can start up to twice its limit across one window edge; pick a limit below the vendor's with that in mind.
+
+To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Only a throttled admission sweeps ended windows, so after turning it off the last windows stay in `throttle_buckets`; they are a few small rows and can be deleted by hand (`DELETE FROM throttle_buckets WHERE window_end < now();`). Migration 0121 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0122 validates the check without blocking claims; no prebuild is needed.
+
+With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its throttle and is admitted through its window once released (D-1766). A held run cancelled before release ends with its throttle columns still set and counts no start; nothing needs cleaning up.
+
 ## Tracing
 
 Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):

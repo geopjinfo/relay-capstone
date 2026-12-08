@@ -185,10 +185,26 @@ export interface JobsTable {
   concurrency_key: ColumnType<string | null, string | null | undefined, never>;
   /** How many of the key's jobs may hold a lease at once; null exactly when the key is. */
   concurrency_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The run's throttle key (REQ-266); null unless set, and cleared when the claim admits it. */
+  throttle_key: ColumnType<string | null, string | null | undefined, never>;
+  /** How many of the key's runs may start per window; null exactly when the key is. */
+  throttle_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The window, in ms; null exactly when the key is. */
+  throttle_period_ms: ColumnType<number | null, number | null | undefined, never>;
   /** Set while an intake hold keeps this never-started run's job parked (REQ-385). */
   intake_held_at: Timestamp | null;
   /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
   intake_released_at: Timestamp | null;
+}
+
+/** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
+export interface ThrottleBucketsTable {
+  workspace_id: string;
+  throttle_key: string;
+  period_ms: number;
+  window_start: Date;
+  window_end: Date;
+  starts: number;
 }
 
 /** An intake hold on one workflow (REQ-385): its never-started runs wait parked. */
@@ -1340,6 +1356,7 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  throttle_buckets: ThrottleBucketsTable;
   workflow_intake_holds: WorkflowIntakeHoldsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;

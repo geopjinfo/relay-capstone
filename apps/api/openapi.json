@@ -1345,6 +1345,16 @@
                                   },
                                   "required": ["key", "limit"],
                                   "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": ["type"],
@@ -2496,6 +2506,16 @@
                               "limit": { "type": "number" }
                             },
                             "required": ["key", "limit"],
+                            "additionalProperties": false
+                          },
+                          "throttle": {
+                            "type": "object",
+                            "properties": {
+                              "key": { "type": "string" },
+                              "limit": { "type": "number" },
+                              "period_seconds": { "type": "number" }
+                            },
+                            "required": ["key", "limit", "period_seconds"],
                             "additionalProperties": false
                           }
                         },
@@ -4152,6 +4172,16 @@
                         },
                         "required": ["key", "limit"],
                         "additionalProperties": false
+                      },
+                      "throttle": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" },
+                          "period_seconds": { "type": "number" }
+                        },
+                        "required": ["key", "limit", "period_seconds"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["type"],
@@ -4309,6 +4339,16 @@
                                 "limit": { "type": "number" }
                               },
                               "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
                               "additionalProperties": false
                             }
                           },
@@ -5382,6 +5422,16 @@
                               },
                               "required": ["key", "limit"],
                               "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
                             }
                           },
                           "required": ["type"],
@@ -6026,6 +6076,16 @@
                         },
                         "required": ["key", "limit"],
                         "additionalProperties": false
+                      },
+                      "throttle": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" },
+                          "period_seconds": { "type": "number" }
+                        },
+                        "required": ["key", "limit", "period_seconds"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["type"],
@@ -6191,6 +6251,16 @@
                                 "limit": { "type": "number" }
                               },
                               "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
                               "additionalProperties": false
                             }
                           },
@@ -7276,6 +7346,16 @@
                                 "limit": { "type": "number" }
                               },
                               "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
                               "additionalProperties": false
                             }
                           },
@@ -13301,6 +13381,16 @@
                                   },
                                   "required": ["key", "limit"],
                                   "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": ["type"],
@@ -13781,6 +13871,16 @@
                                     "limit": { "type": "number" }
                                   },
                                   "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
                                   "additionalProperties": false
                                 }
                               },

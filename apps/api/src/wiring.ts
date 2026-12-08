@@ -1144,6 +1144,8 @@ export function wireApi(w: Wiring): WiredApi {
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
+  // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
+  const throttleKeysOn = concurrencyKeysOn && flagOn(flags.flags, 'RELAY_THROTTLE_KEYS');
   // Production only: the graded profile forces it off, and its routes are production routes.
   const intakeHoldOn = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_INTAKE_HOLD');
   const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
@@ -1155,6 +1157,7 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
     concurrencyKeys: concurrencyKeysOn,
+    throttleKeys: throttleKeysOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     aiRoutes: flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS'),
@@ -1347,6 +1350,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(secretBindingsOn ? { secretBindings: true } : {}),
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
+    ...(throttleKeysOn ? { throttleKeys: true } : {}),
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
@@ -2411,6 +2415,7 @@ export function wireApi(w: Wiring): WiredApi {
             ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
             : {}),
           ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
+          ...(throttleKeysOn ? { throttleKeys: true } : {}),
           ...(admissionOn
             ? {
                 admission: {

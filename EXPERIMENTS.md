@@ -454,6 +454,19 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Follow-up (D-1696):** the CTE was replaced by one flat `jsonb` map of leased counts checked against each job's own limit. With 10,000 due jobs of a full key and 10,000 other leased keys, a nested workspace-to-key map cost 624 to 709 ms per probe (each walked row copied its workspace's inner object); the flat map costs 26.7 to 42 ms there, and 6.0 to 11.1 ms with one leased key. At 10,000 due jobs the flat probe measured 7 to 11 ms, too close to the budget for a stable test.
 - **Decision:** ship the flat map (D-1696); the test puts 5,000 due jobs behind five full keys, the depth of REQ-263's budget (E-012), keeps the median of five runs under 10 ms at both limits and asserts the map is built once. Raw times are kept outside the repository with the other run output.
 
+## E-030 Throttle and concurrency maps with many keys in use (REQ-266, REQ-264)
+- **Question:** what do the keyed claim's prefilter maps cost when thousands of keys are in use at once, and does the throttle's map keep the claim near the 10 ms budget?
+- **Setup:** branch `feature/throttle-keys` on `feature/concurrency-keys`, a scratch test in the shape of `claim-keyed-depth.int.test.ts`: 10,000 due jobs of one full key ahead of one unthrottled due job, plus N other keys in use (open throttle windows, or other leased concurrency keys); `VACUUM ANALYZE` after seeding. `EXPLAIN ANALYZE` of the probe seven times, and the whole claim three times. Postgres 16.16 in Docker on a 4 vCPU, 15 GB cloud container.
+- **Result:**
+
+  | Map | Throttle, N = 1 | Throttle, N = 10,000 | Concurrency, N = 1 | Concurrency, N = 10,000 |
+  |---|---|---|---|---|
+  | Nested (workspace, then key) | not measured | 1,138 to 1,274 ms | 5.1 to 8.0 ms | 624 to 709 ms |
+  | Flat (workspace length, workspace and key in one name) | 5.3 to 8.2 ms | 22 to 31 ms | 6.0 to 11.1 ms | 27 to 42 ms |
+
+- **What the numbers say:** `->` on the nested map returns a copy of the workspace's whole inner object, so each walked job paid for every key in its workspace. The flat map looks a key up in place. What remains at N = 10,000 is building the map once per claim.
+- **Decision:** ship flat maps for both (D-1698). Ten thousand keys in use at once is far past the tenant and vendor counts this targets; if it becomes real, a map limited to full windows and full keys is the next step. Raw times are kept outside the repository with the other run output.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

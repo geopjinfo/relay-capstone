@@ -254,6 +254,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // The keyed claim counts and sweeps throttle windows (REQ-266); UPDATE is on starts only.
+    throttle_buckets: ['DELETE', 'INSERT', 'SELECT'],
     // Opens a wait_event's waitpoint (REQ-284); settling it is a column grant (checked below).
     waitpoints: ['INSERT', 'SELECT'],
     // The sender reads both and deletes finished deliveries past retention; its outcome and
@@ -500,6 +502,14 @@ describe('database roles', () => {
       'relay_worker UPDATE last_run_id',
       'relay_worker UPDATE next_fire_at',
     ]);
+    // The worker can only count a throttle window up, never move it (REQ-266).
+    const throttleCols = await db.pool.query<{ grantee: string; column_name: string }>(
+      `SELECT grantee, column_name FROM information_schema.role_column_grants
+       WHERE table_schema = current_schema() AND table_name = 'throttle_buckets'
+         AND privilege_type = 'UPDATE' AND grantee LIKE 'relay_%'
+       ORDER BY 1, 2`,
+    );
+    expect(throttleCols.rows).toEqual([{ grantee: 'relay_worker', column_name: 'starts' }]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants

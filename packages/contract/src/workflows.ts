@@ -38,6 +38,13 @@ export const TriggerDefinition = z.strictObject({
    * literal text or `{{trigger.body...}}` paths, read once when the run starts.
    */
   concurrency: z.strictObject({ key: z.string(), limit: z.number() }).optional(),
+  /**
+   * v2 (REQ-266): at most `limit` runs sharing `key` start per `period_seconds` window; the rest
+   * wait in the queue. `key` follows concurrency.key's rules.
+   */
+  throttle: z
+    .strictObject({ key: z.string(), limit: z.number(), period_seconds: z.number() })
+    .optional(),
 });
 
 export const Limits = z.strictObject({

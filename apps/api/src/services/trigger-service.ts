@@ -45,7 +45,7 @@ import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
-import { jobConcurrency } from './concurrency-key.js';
+import { jobQueueRules } from './concurrency-key.js';
 
 export interface QueuedRun {
   readonly runId: string;
@@ -358,6 +358,8 @@ export function createTriggerService(deps: {
   readonly priorityOffsetMs?: number;
   /** RELAY_CONCURRENCY_KEYS (REQ-264): a run's job carries its trigger's concurrency key. */
   readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS (REQ-266): a run's job carries its trigger's throttle. */
+  readonly throttleKeys?: boolean;
   /**
    * RELAY_INTAKE_HOLD (REQ-385, D-1699): a held workflow's new runs wait parked, and a caller
    * that can retry is refused with 503 queue_full once `maxHeldRuns` of them wait. Absent: no
@@ -725,8 +727,7 @@ export function createTriggerService(deps: {
     const held = await intakeGate(repos, wf.id, admissionTrigger, log);
     if (!held.ok) return held;
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
-    const keyed =
-      deps.concurrencyKeys === true ? jobConcurrency(wf.definition.trigger, input) : undefined;
+    const rules = jobQueueRules(wf.definition.trigger, input, deps);
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
@@ -740,7 +741,8 @@ export function createTriggerService(deps: {
       ...(pins.value.binding === null ? {} : { secretBinding: pins.value.binding }),
       ...(connectionPins.value === null ? {} : { connectionPins: connectionPins.value }),
       ...(high ? { priorityCredit: true } : {}),
-      ...(keyed === undefined ? {} : { concurrencyKey: true }),
+      ...(rules.concurrency === undefined ? {} : { concurrencyKey: true }),
+      ...(rules.throttle === undefined ? {} : { throttleKey: true }),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
@@ -759,10 +761,16 @@ export function createTriggerService(deps: {
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
     const priorityMs = high ? deps.priorityOffsetMs : 0;
     if (deps.intakeHold === undefined) {
-      await repos.jobs.enqueue(id, priorityMs, keyed);
+      await repos.jobs.enqueue(id, priorityMs, rules.concurrency, rules.throttle);
     } else {
       if (repos.jobs.enqueueAtIntake === undefined) throw new Error('enqueueAtIntake is not wired');
-      await repos.jobs.enqueueAtIntake(id, priorityMs, held.value, keyed);
+      await repos.jobs.enqueueAtIntake(
+        id,
+        priorityMs,
+        held.value,
+        rules.concurrency,
+        rules.throttle,
+      );
     }
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {

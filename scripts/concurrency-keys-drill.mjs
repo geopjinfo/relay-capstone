@@ -1,7 +1,10 @@
-// REQ-264 drills with RELAY_CONCURRENCY_KEYS on (D-1694, D-1695): the core compose stack under
-// the production profile, its own compose project, and keyed copies of two pack workflows.
+// REQ-264 and REQ-266 drills with RELAY_CONCURRENCY_KEYS and RELAY_THROTTLE_KEYS on (D-1694,
+// D-1695, D-1697, D-1698): the core compose stack under the production profile, its own compose
+// project, and keyed or throttled copies of two pack workflows.
 //   1. kill -9 of the only worker while a keyed run holds a lease, then a restart;
-//   2. two workers (claim batch 2, concurrency 4) over 20 keyed runs.
+//   2. two workers (claim batch 2, concurrency 4) over 20 keyed runs;
+//   3. two workers over 12 runs throttled to 3 starts per 10 s, with a kill -9 of one worker
+//      while the backlog waits; every window must hold at most 3 starts and 12 in all.
 // A sampler reads every key's leased jobs every 100 ms for the whole drill and fails if any key
 // went over its limit. Each drill ends with the pack's duplication check.
 // Usage: build relay-api:local and relay-worker:local from this tree (as gate:graded does), then
@@ -26,11 +29,13 @@ writeFileSync(
       RELAY_PROFILE: production
       RELAY_DEMO_TOKEN_DISABLED: "false"
       RELAY_CONCURRENCY_KEYS: "true"
+      RELAY_THROTTLE_KEYS: "true"
       RELAY_INTAKE_HOLD: "true"
   worker:
     environment:
       RELAY_PROFILE: production
       RELAY_CONCURRENCY_KEYS: "true"
+      RELAY_THROTTLE_KEYS: "true"
       WORKER_CONCURRENCY: "4"
       DATABASE_POOL_MAX: "6"
       RELAY_CLAIM_BATCH: "2"
@@ -117,13 +122,17 @@ function startSampler() {
   };
 }
 
-async function publishKeyed(seedId, id, concurrency) {
+async function publishKeyed(seedId, id, concurrency, throttle) {
   const seed = seeds.find((w) => w.id === seedId);
   await api('POST', '/workflows', {
     ...seed,
     id,
     name: `${seed.name} (keyed drill)`,
-    trigger: { type: 'manual', concurrency },
+    trigger: {
+      type: 'manual',
+      ...(concurrency === undefined ? {} : { concurrency }),
+      ...(throttle === undefined ? {} : { throttle }),
+    },
   });
   await api('POST', `/workflows/${id}/publish`);
 }
@@ -152,7 +161,7 @@ compose('down', '-v');
 compose('up', '-d', '--no-build', '--wait');
 try {
   const flags = (await api('GET', '/ops/flags')).flags;
-  for (const name of ['RELAY_CONCURRENCY_KEYS', 'RELAY_INTAKE_HOLD'])
+  for (const name of ['RELAY_CONCURRENCY_KEYS', 'RELAY_THROTTLE_KEYS', 'RELAY_INTAKE_HOLD'])
     if (!flags.some((f) => f.name === name && f.value))
       throw new Error(`${name} is not on in the api`);
   await publishKeyed('wf_slow_fulfillment', 'wf_keys_fulfil', {
@@ -160,6 +169,11 @@ try {
     limit: 1,
   });
   await publishKeyed('wf_expense_approval', 'wf_keys_expense', { key: 'expenses', limit: 2 });
+  await publishKeyed('wf_expense_approval', 'wf_keys_throttled', undefined, {
+    key: 'vendor',
+    limit: 3,
+    period_seconds: 10,
+  });
 
   await drill('kill -9 while a keyed run holds its lease', async () => {
     await world('/admin/reset');
@@ -236,6 +250,88 @@ try {
     }
   });
 
+  await drill('two workers, 12 throttled runs, kill -9 while the backlog waits', async () => {
+    await world('/admin/reset');
+    // Each send takes 1.5 s, so the killed worker holds an admitted run's lease.
+    await world('/admin/config', { latency_ms: 1_500 });
+    compose('up', '-d', '--no-build', '--wait', '--scale', 'worker=2', 'worker');
+    // Windows that ended over a minute ago are swept, so record each window's count while it is
+    // open rather than reading the table at the end.
+    const seen = new Map();
+    let sampling = true;
+    const sampler = (async () => {
+      while (sampling) {
+        const rows = sql(`SELECT window_start, starts FROM throttle_buckets
+                           WHERE throttle_key = 'vendor'`);
+        for (const row of rows === '' ? [] : rows.split('\n')) {
+          const [w, n] = row.split('|');
+          seen.set(w, Math.max(seen.get(w) ?? 0, Number(n)));
+        }
+        await sleep(200);
+      }
+    })();
+    try {
+      const ids = [];
+      for (let i = 1; i <= 12; i += 1)
+        ids.push(
+          await start('wf_keys_throttled', {
+            employee_email: `throttle${i}@example.com`,
+            amount_usd: 40,
+            description: `Throttled lunch ${i}`,
+          }),
+        );
+      const inList = ids.map(lit).join(',');
+      // The owner of a lease whose send is in flight, read in one statement so it can't finish
+      // between the check and the read, while runs still wait behind a full window.
+      let holder = '';
+      await waitFor(
+        'an admitted send in flight with runs waiting behind a full window',
+        async () => {
+          holder = sql(`SELECT j.lease_owner FROM jobs j JOIN steps s ON s.run_id = j.run_id
+                         WHERE j.run_id IN (${inList}) AND s.status = 'dispatching'
+                           AND j.state = 'leased'
+                           AND EXISTS (SELECT 1 FROM jobs w WHERE w.run_id IN (${inList})
+                                         AND w.state = 'ready' AND w.throttle_key IS NOT NULL)
+                         LIMIT 1`);
+          return holder !== '';
+        },
+        60_000,
+      );
+      // Lease owners are hostname:pid:random; the hostname is the container id prefix.
+      const host = holder.split(':')[0];
+      const victim = compose('ps', '-q', 'worker')
+        .split('\n')
+        .map((c) => c.trim())
+        .find((c) => c !== '' && host !== '' && c.startsWith(host));
+      if (victim === undefined) throw new Error(`no worker container for lease owner ${holder}`);
+      spawnSync('docker', ['kill', '-s', 'SIGKILL', victim], { encoding: 'utf8' });
+      await sleep(3_000);
+      spawnSync('docker', ['start', victim], { encoding: 'utf8' });
+      await waitSucceeded(ids, 300_000);
+      sampling = false;
+      await sampler;
+      const reclaims = Number(
+        sql(`SELECT coalesce(sum(reclaim_count), 0) FROM runs WHERE id IN (${inList})`),
+      );
+      if (reclaims < 1) throw new Error('the kill reclaimed nothing');
+      const windows = [...seen.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, n]) => n);
+      const total = windows.reduce((a, b) => a + b, 0);
+      if (windows.some((n) => n > 3)) throw new Error(`a window started more than 3: ${windows}`);
+      // A reclaimed run is not counted again, so the windows hold exactly the 12 first starts.
+      if (total !== 12) throw new Error(`windows counted ${total} starts, not 12: ${windows}`);
+      if (windows.length < 4) throw new Error(`12 starts at 3 a window fit in ${windows.length}`);
+      const gaps = stepGaps(ids);
+      if (gaps !== 0) throw new Error(`${gaps} run(s) with a step_seq gap`);
+      const check = duplicationCheck();
+      if (check.code !== 0 || check.executed !== 12) throw new Error(check.out);
+      return `12/12 succeeded, windows ${windows.join('/')}, reclaims ${reclaims}, executed ${check.executed}, duplicates 0`;
+    } finally {
+      sampling = false;
+      await sampler;
+      await world('/admin/config', { latency_ms: 0 }).catch(() => undefined);
+    }
+  });
+
   await drill('held keyed runs released, kill -9 while one holds its lease', async () => {
     await world('/admin/reset');
     await world('/admin/config', { latency_ms: 1_500 });
@@ -287,6 +383,6 @@ try {
   }
 }
 
-console.log('\nconcurrency key drills');
+console.log('\nconcurrency and throttle key drills');
 for (const r of results) console.log(`  ${r}`);
 if (results.length === 0 || results.some((r) => r.startsWith('FAIL'))) process.exit(1);

@@ -35,6 +35,10 @@ const triggerSchema = z.strictObject({
   priority: z.string().optional(),
   // v2 (REQ-264, D-1694): at most `limit` runs sharing `key` hold a lease at once.
   concurrency: z.strictObject({ key: z.string(), limit: z.number() }).optional(),
+  // v2 (REQ-266, D-1697): at most `limit` runs sharing `key` start per window.
+  throttle: z
+    .strictObject({ key: z.string(), limit: z.number(), period_seconds: z.number() })
+    .optional(),
 });
 
 const limitsSchema = z.strictObject({

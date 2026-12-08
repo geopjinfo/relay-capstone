@@ -390,6 +390,8 @@ export function createWorkflowService(deps: {
   readonly priority?: boolean;
   /** RELAY_CONCURRENCY_KEYS: a trigger may set `concurrency` (REQ-264). */
   readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: a trigger may set `throttle` (REQ-266). */
+  readonly throttleKeys?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
@@ -512,6 +514,7 @@ export function createWorkflowService(deps: {
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
     concurrencyKeys: deps.concurrencyKeys === true,
+    throttleKeys: deps.throttleKeys === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     aiRoutes: deps.aiRoutes === true,

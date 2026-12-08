@@ -48,6 +48,16 @@ it('REQ-264: the flag-off claim statements are byte for byte the ones before con
   expect({ claimNext: sha256(next[0] ?? ''), claimBatch: sha256(batch[0] ?? '') }).toEqual(PINNED);
 });
 
+it('REQ-266: the flag-off claim statements read no throttle and keep their REQ-264 pins', async () => {
+  const next = await statementsOf((repo) => repo.claimNext('w1', 20_000, ['priority_credit']));
+  const batch = await statementsOf((repo) => repo.claimBatch('w1', 20_000, 4, []));
+  for (const statement of [...next, ...batch]) expect(statement).not.toMatch(/throttle/);
+  expect({ claimNext: sha256(next[0] ?? ''), claimBatch: sha256(batch[0] ?? '') }).toEqual(PINNED);
+  // The keyed claim's probe is where the throttle lives.
+  const keyed = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, ['throttle_keys']));
+  expect(keyed[0]).toMatch(/throttle_load/);
+});
+
 it('REQ-264: the keyed claim takes the key lock with the transaction-scoped try variant only', async () => {
   const keyed = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, ['concurrency_keys']));
   expect(keyed).toHaveLength(1);
