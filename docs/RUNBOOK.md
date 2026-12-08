@@ -1357,6 +1357,24 @@ With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events
 
 `pnpm bench:scale` (REQ-588) measures a whole stack per arm: it brings up the `relay-bench` project on the core ports (5432, 8080, 8081, 9210), so stop the dev stack first, and it takes 25 to 40 minutes for the default 1, 3 and 10 workers on both adapter sets. Build the images first (`docker compose build`). `--streams 0` measures throughput alone; the default also holds 5,000 event streams. Add `--out file.json` and record the run in EXPERIMENTS.md next to E-024. Every arm, including one that fails, removes its stack unless `--keep` is given, and a failed arm is listed with its reason.
 
+## Adapters (Postgres or Redis)
+
+The event feed, job wake, rate limiter, cache and object store sit behind ports ([ADR-0007](adr/0007-runtime-ports.md)). Postgres serves all of them by default, and under the graded profile it is the only choice. With `RELAY_PROFILE=production`, `RELAY_ADAPTERS=redis` and `RELAY_REDIS_URL` (or `RELAY_REDIS_URL_FILE`) move two of them to a Redis-compatible server:
+
+| Port | On Redis | Falls back to Postgres when |
+|---|---|---|
+| Rate limiter (REQ-587) | one Lua fixed window per check, keyed by a SHA-256 of `scope:id` | a check fails or takes over 250 ms; Redis is then skipped for 1 s |
+| Event feed fan-out (REQ-587a, needs `RELAY_EVENT_STREAM`) | one replica holds `relay:events:leader`, tails the Postgres feed and publishes on `relay:events:feed` | a replica sees a gap, a quiet channel, a lost subscription or a message that isn't an exact run event |
+
+Job wake, the cache and the object store stay on their Postgres or in-process adapters. The queue, leases, checkpoints and every durable write stay in Postgres whatever the setting.
+
+1. Start a server reachable only on the private network, with a password or ACL. Locally, `docker compose --profile scale up -d valkey` runs Valkey unpublished with no persistence.
+2. Set `RELAY_ADAPTERS=redis` and the URL on every api replica, then restart them one at a time. The api starts even while Redis is down and uses it once it answers.
+3. Watch `relay_adapter_fallbacks_total{port="rate_limit"}` and `{port="event_bus"}`. A few during a deploy or a saturated moment are expected (E-024 saw 44 to 51 in arms with a saturated host). A steady climb means the replicas can't reach Redis: check the URL and the password, and that the server answers (`docker compose exec valkey valkey-cli ping` locally). The api logs `rate limit check fell back to Postgres` with the cause.
+4. To go back, set `RELAY_ADAPTERS=postgres` and restart the replicas. Counts restart from the Postgres buckets, so a client can get one extra window during the switch.
+
+On one 4 vCPU host Redis bought no throughput (E-024). Keep Postgres unless a multi-host deployment measures a gain.
+
 ## Queue admission
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.
