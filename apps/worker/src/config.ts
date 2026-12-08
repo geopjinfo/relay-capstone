@@ -86,9 +86,9 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_METRICS_PORT: int(0, 65_535).default(9_464),
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
-    // D-025: 20 s TTL and a 5 s heartbeat, both on the database clock.
-    WORKER_LEASE_MS: int().default(20_000),
-    WORKER_HEARTBEAT_MS: int().default(5_000),
+    // Unset takes the profile's numbers (leaseNumbers); both run on the database clock.
+    WORKER_LEASE_MS: int().optional(),
+    WORKER_HEARTBEAT_MS: int().optional(),
     WORKER_POLL_MS: int().default(500),
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
@@ -300,9 +300,6 @@ export const WORKER_ENV_SCHEMA = z
     const issue = (path: string, message: string): void => {
       ctx.addIssue({ code: 'custom', path: [path], message });
     };
-    if (env.WORKER_HEARTBEAT_MS >= env.WORKER_LEASE_MS / 2) {
-      issue('WORKER_HEARTBEAT_MS', 'must be below WORKER_LEASE_MS / 2');
-    }
     // One connection per in-flight run plus one for the claim loop (SAD 13.1.5).
     if (env.DATABASE_POOL_MAX < env.WORKER_CONCURRENCY + 1) {
       issue('DATABASE_POOL_MAX', 'must be at least WORKER_CONCURRENCY + 1');
@@ -533,6 +530,22 @@ export class ConfigError extends Error {
 }
 
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
+/**
+ * The lease TTL and heartbeat in force (REQ-575, D-1691). Graded keeps D-025's 20 s and 5 s;
+ * production takes over a dead worker's runs in about 10 s (E-026). Either variable overrides,
+ * and an unset heartbeat is a quarter of the lease, so it lands about three times per lease.
+ */
+export function leaseNumbers(
+  profile: RelayProfile,
+  env: {
+    readonly WORKER_LEASE_MS?: number | undefined;
+    readonly WORKER_HEARTBEAT_MS?: number | undefined;
+  },
+): { readonly leaseMs: number; readonly heartbeatMs: number } {
+  const leaseMs = env.WORKER_LEASE_MS ?? (profile === 'graded' ? 20_000 : 10_000);
+  return { leaseMs, heartbeatMs: env.WORKER_HEARTBEAT_MS ?? Math.floor(leaseMs / 4) };
+}
+
 export function loadWorkerConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
   readFile?: (path: string) => string,
@@ -556,6 +569,7 @@ export function loadWorkerConfig(
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
         })
       : null;
+  const lease = parsed.success && profile.ok ? leaseNumbers(profile.profile, parsed.data) : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -563,6 +577,9 @@ export function loadWorkerConfig(
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(lease !== null && lease.heartbeatMs >= lease.leaseMs / 2
+      ? [{ path: 'WORKER_HEARTBEAT_MS', message: 'must be below WORKER_LEASE_MS / 2' }]
+      : []),
     ...files.issues,
     ...(keks !== null && !keks.ok ? keks.issues : []),
     // Delivery opens each endpoint's sealed signing secret (REQ-237).
@@ -706,8 +723,7 @@ export function loadWorkerConfig(
     },
     lease: {
       owner: workerId,
-      leaseMs: e.WORKER_LEASE_MS,
-      heartbeatMs: e.WORKER_HEARTBEAT_MS,
+      ...leaseNumbers(profile.profile, e),
       maxReclaims: e.MAX_RECLAIMS,
     },
     runner: {

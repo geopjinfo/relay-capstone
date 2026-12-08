@@ -1313,8 +1313,8 @@ The senders are two production routes, present only with the extension catalog l
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `WORKER_LEASE_MS` | 20000 ([D-025](../../DECISIONS.md)) | A claimed run is held for this long unless renewed |
-| `WORKER_HEARTBEAT_MS` | 5000 ([D-025](../../DECISIONS.md)) | Renew interval. Three heartbeats can fail before the lease lapses |
+| `WORKER_LEASE_MS` | 20000 graded ([D-025](../../DECISIONS.md)), 10000 production ([D-1691](../../DECISIONS.md)) | A claimed run is held for this long unless renewed |
+| `WORKER_HEARTBEAT_MS` | A quarter of the lease: 5000 graded, 2500 production | Renew interval. Three heartbeats can fail before the lease lapses |
 | `WORKER_POLL_MS` | 500 | Idle poll interval for the claim query |
 | `HTTP_TIMEOUT_MS` | 5000 | Per call to the mock world |
 | `AI_TIMEOUT_MS` | 15000 | Per model call |
@@ -1609,8 +1609,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_RECORD_TO` | path the worker appends each answer to, as a recordings line, set to `0600` at start; only with `direct`; refused under `graded` (REQ-551) | unset | no | worker | unset |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name`; must differ per process, since the lease fence tells workers apart by it (D-414) | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
-| `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |
-| `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 5000 ([D-025](../../DECISIONS.md)) | no | worker | default |
+| `WORKER_LEASE_MS` | int, positive | 20000 graded ([D-025](../../DECISIONS.md), section 10), 10000 production ([D-1691](../../DECISIONS.md)) | no | worker | default |
+| `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | a quarter of `WORKER_LEASE_MS` (5000 graded, 2500 production) | no | worker | default |
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
 | `WORKER_CONCURRENCY` | int, at least 1 | 1 | no | worker | 1 |
 | `RELAY_WAKE_JITTER_MS` | int, 0 to 50. Upper bound of the random delay after a NOTIFY wake when `RELAY_NOTIFY_WAKE` is on (REQ-645) | 0 | no | worker | default |

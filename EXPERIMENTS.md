@@ -380,6 +380,23 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Re-run for the published proof (REQ-484):** main at `bac8fe3b` on 2026-12-08, clean tree, `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api`: report `complete: true`, `dirty: false`; the receiver that ignores the key gave 10 duplicates from 10 kills, and the stand-in 0 from 10. Stripe itself is still waiting on a sandbox key.
 - **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
 
+## E-026 Lease length against takeover time and false reclaims (REQ-575)
+- **Question:** how much faster does a run move off a `kill -9`ed worker with a shorter lease, and does a shorter lease make live workers lose leases when they're starved?
+- **Setup:** main at `2eabe436` (worker and api images built from it), core compose stack (graded profile, lease numbers set per arm), 3 workers at `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=6`, poll 500 ms, mock world latency 3 s, `wf_expense_approval` (one email send per run). 4 vCPU, 15 GB cloud container, Docker 29.9, Postgres 16.16.
+- **Command:** `pnpm drill:takeover --arms 20000:5000,10000:2500,6000:1500,4000:1000 --trials 6 --pressure-runs 48 --worker-cpus 0.05 --postgres-cpus 0.25`, then a harsher pass `--arms 20000:5000,10000:2500,6000:1500 --trials 2 --pressure-runs 120 --worker-cpus 0.03 --postgres-cpus 0.15`. Each trial kills a worker with SIGKILL while it holds a `dispatching` send and times kill to the run's next claim. The pressure phase runs a batch with no kill, first unthrottled, then with every worker capped by `docker update --cpus` and Postgres capped too; any reclaim there is a live worker's run moving.
+- **Result:**
+
+  | Lease / heartbeat | Takeover p50 | Takeover max | Reclaims, no kill (idle + starved) | Job row updates per run |
+  |---|---|---|---|---|
+  | 20 s / 5 s | 19.4 to 19.7 s | 20.1 s | 0 + 1 (pass two: a database-failure hand-back) | 4.7 to 5.3 |
+  | 10 s / 2.5 s | 8.8 to 9.2 s | 9.8 s | 0 + 1 (pass one, cause not logged), 0 + 0 (pass two) | 5.7 to 6.3 |
+  | 6 s / 1.5 s | 5.2 to 5.9 s | 6.0 s | 0 + 0, 0 + 0 | 6.4 to 7.4 |
+  | 4 s / 1 s | 3.5 s | 4.1 s | 0 + 0 | 7.6 to 8.5 |
+
+  `duplication_check.py` exited 0 after every arm. The HOT update ratio on `jobs` stayed 0.61 to 0.76. Takeover is the lease left at the kill plus at most 0.84 s (the next poll and claim). Under the harsher starvation the worker logs named the one reclaim at 20 s as `run released after a database failure` (a checkpoint hit the statement timeout, REQ-646), so it says nothing about lease length; no arm logged `lease lost`.
+- **What the numbers say:** takeover tracks the lease almost exactly, so halving the lease halves recovery after a crash. Down to 4 s, starving the workers to 3% of a CPU and Postgres to 15% didn't make a live worker lose a lease. The heartbeat's cost shows as about one more `jobs` update per run at 10 s, and HOT keeps it cheap. What the drill can't reproduce: long GC pauses, a host that sleeps, and database stalls near the 5 s statement timeout. A heartbeat that waits out a full statement timeout leaves 10 s leases with about 2.5 s of margin and 6 s leases with none.
+- **Decision:** production defaults to 10 s and 2.5 s (D-1691); graded keeps 20 s and 5 s (D-025). Raw output: the drill's JSON lines, kept outside the repository with the other run output.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

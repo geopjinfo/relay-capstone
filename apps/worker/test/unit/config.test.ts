@@ -53,6 +53,31 @@ describe('worker config', () => {
     expect(Object.isFrozen(c)).toBe(true);
   });
 
+  it('REQ-575: production takes over in about 10 s while graded keeps the D-025 20 s lease', () => {
+    const lease = (env: Record<string, string>) => loadWorkerConfig({ ...BASE, ...env }).lease;
+    expect(lease({ RELAY_PROFILE: 'graded' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+    });
+    expect(lease({ RELAY_PROFILE: 'production' })).toMatchObject({
+      leaseMs: 10_000,
+      heartbeatMs: 2_500,
+    });
+    // Either number overrides; a heartbeat left unset follows the lease it's given.
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '6000' })).toMatchObject({
+      leaseMs: 6_000,
+      heartbeatMs: 1_500,
+    });
+    expect(lease({ RELAY_PROFILE: 'graded', WORKER_HEARTBEAT_MS: '2000' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 2_000,
+    });
+    // The check runs on the numbers in force, defaults included.
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', WORKER_HEARTBEAT_MS: '5000' }).variables,
+    ).toEqual(['WORKER_HEARTBEAT_MS']);
+  });
+
   it('REQ-645: accepts bounded jitter and a batch up to worker concurrency', () => {
     expect(
       loadWorkerConfig({
