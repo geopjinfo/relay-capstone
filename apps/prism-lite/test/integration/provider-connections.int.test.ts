@@ -31,7 +31,7 @@ it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the
     expect(await restored.list(workspace)).toEqual([connection]);
     expect(await restored.list(randomUUID())).toEqual([]);
     expect(await restored.test(workspace, id)).toEqual({ ok: true });
-    expect(deps.probe).toHaveBeenCalledWith(origin.baseUrl, apiKey, ['chat']);
+    expect(deps.probe).toHaveBeenCalledWith(origin.baseUrl, apiKey, ['chat'], 'openai');
     const data = await db.pool.query<{ ciphertext: Buffer }>(
       'SELECT ciphertext FROM prism.provider_credentials WHERE workspace_id = $1',
       [workspace],

@@ -492,6 +492,24 @@ export interface TeamsLinkCodesTable {
   created_at: Defaulted<Date>;
 }
 
+/** A hosted-trial visitor (REQ-486): only the token's SHA-256 and the address's are kept. */
+export interface DemoVisitorsTable {
+  id: string;
+  workspace_id: string;
+  token_hash: Buffer;
+  address_hash: Buffer;
+  created_at: CreatedAt;
+  expires_at: Timestamp;
+}
+
+/** A run a hosted-trial visitor started; the only runs that visitor can read or decide (REQ-486). */
+export interface DemoRunsTable {
+  run_id: string;
+  workspace_id: string;
+  visitor_id: string;
+  created_at: CreatedAt;
+}
+
 /** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
 export interface SlackLinkCodesTable {
   code_hash: Buffer;
@@ -772,6 +790,20 @@ export interface ApprovalPoliciesTable {
   created_at: Generated<Date>;
   form_schema: ColumnType<unknown, string | null | undefined, never>;
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
+  escalate_after_seconds: ColumnType<number | null, number | null | undefined, never>;
+  escalation_user_ids: ColumnType<string[], string[] | undefined, never>;
+  remind_every_seconds: ColumnType<number | null, number | null | undefined, never>;
+}
+
+/** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
+export interface ApprovalNoticesTable {
+  /** bigint identity, read as text. */
+  id: ColumnType<string, never, never>;
+  approval_id: string;
+  workspace_id: string;
+  kind: 'reminder' | 'escalated';
+  number: number;
+  sent_at: Generated<Date>;
 }
 
 /** One version of a node's retry policy (REQ-584); append-only like approval policies. */
@@ -903,6 +935,7 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_notices: ApprovalNoticesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;
@@ -939,6 +972,8 @@ export interface Database {
   teams_user_links: TeamsUserLinksTable;
   teams_link_codes: TeamsLinkCodesTable;
   teams_conversations: TeamsConversationsTable;
+  demo_visitors: DemoVisitorsTable;
+  demo_runs: DemoRunsTable;
   integrations: IntegrationsTable;
   integration_versions: IntegrationVersionsTable;
   integration_defs: IntegrationDefsTable;

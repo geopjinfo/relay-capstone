@@ -71,6 +71,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_policies: ['INSERT', 'SELECT'],
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
+    approval_notices: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -122,6 +123,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Teams links and one-time codes (REQ-462), as Slack's.
     teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
     teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
+    // Hosted-trial visitors are minted and swept; their run links are only added (REQ-486).
+    demo_visitors: ['DELETE', 'INSERT', 'SELECT'],
+    demo_runs: ['INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],

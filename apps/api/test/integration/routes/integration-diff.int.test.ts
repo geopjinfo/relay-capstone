@@ -113,7 +113,121 @@ describe('GET /integrations/{name}/diff (production profile, RELAY_OPENAPI_IMPOR
           ],
         },
       ],
+      workflows: [],
+      workflows_truncated: false,
     });
+  });
+
+  it('REQ-495: flags the published workflows whose steps pin the older version on a removed or changed operation', async () => {
+    const step = (id: string, operation: string, version = 1) => ({
+      id,
+      type: 'call_operation',
+      params: { integration: 'Shop', version, operation, method: 'GET' },
+    });
+    const publish = async (id: string, nodes: unknown[]) => {
+      const definition = { id, name: `Flow ${id}`, trigger: { type: 'manual' }, entry: 'a', nodes };
+      await h.tdb.pool.query(
+        `WITH w AS (
+           INSERT INTO workflows (id, name, status, definition, published_at, published_version,
+                                  workspace_id)
+           VALUES ($1, $2, 'published', $3, now(), 1, 'ws_default')
+           RETURNING id, workspace_id, definition)
+         INSERT INTO workflow_versions (workspace_id, workflow_id, version, definition)
+         SELECT workspace_id, id, 1, definition FROM w`,
+        [id, `Flow ${id}`, definition],
+      );
+    };
+    await publish('wf_diff_orders', [step('look', 'getOrder'), step('up', 'ping')]);
+    await publish('wf_diff_refunds', [step('pay', 'refund'), step('check', 'getOrder')]);
+    // Already on version 2: moving from 1 to 2 doesn't touch it.
+    await publish('wf_diff_current', [step('look', 'getOrder', 2)]);
+
+    const diff = IntegrationDiff.parse(JSON.parse((await get(h, '/integrations/Shop/diff')).body));
+    expect(diff.workflows).toEqual([
+      {
+        id: 'wf_diff_orders',
+        name: 'Flow wf_diff_orders',
+        version: 1,
+        breaking: true,
+        steps: [{ node_id: 'look', operation: 'getOrder', breaking: true }],
+      },
+      {
+        id: 'wf_diff_refunds',
+        name: 'Flow wf_diff_refunds',
+        version: 1,
+        breaking: true,
+        steps: [
+          { node_id: 'pay', operation: 'refund', breaking: true },
+          { node_id: 'check', operation: 'getOrder', breaking: true },
+        ],
+      },
+    ]);
+    expect(diff.workflows_truncated).toBe(false);
+
+    // Back from 2 to 1: the getOrder change isn't breaking that way, and nothing pins 2 on refund.
+    const back = IntegrationDiff.parse(
+      JSON.parse((await get(h, '/integrations/Shop/diff?from=2&to=1')).body),
+    );
+    expect(back.workflows).toEqual([
+      {
+        id: 'wf_diff_current',
+        name: 'Flow wf_diff_current',
+        version: 1,
+        breaking: false,
+        steps: [{ node_id: 'look', operation: 'getOrder', breaking: false }],
+      },
+    ]);
+  });
+
+  it('REQ-495: lists at most 1,000 steps, marks the cut, and a workflow cut short still says it breaks', async () => {
+    const wide = {
+      ...Order,
+      properties: {
+        ...Order.properties,
+        status: { type: 'string', enum: ['open', 'paid', 'void'] },
+      },
+    };
+    await put(h, 'Bulk', shop(wide, refunds));
+    // v2 narrows getOrder's output (not breaking) and removes refund (breaking).
+    await put(h, 'Bulk', shop(Order));
+    const nodes = [
+      ...Array.from({ length: 1000 }, (_, i) => ({
+        id: `s${String(i).padStart(4, '0')}`,
+        type: 'call_operation',
+        params: { integration: 'Bulk', version: 1, operation: 'getOrder', method: 'GET' },
+      })),
+      {
+        id: 'last',
+        type: 'call_operation',
+        params: { integration: 'Bulk', version: 1, operation: 'refund', method: 'POST' },
+      },
+    ];
+    const definition = {
+      id: 'wf_bulk',
+      name: 'Bulk',
+      trigger: { type: 'manual' },
+      entry: 's0000',
+      nodes,
+    };
+    await h.tdb.pool.query(
+      `WITH w AS (
+         INSERT INTO workflows (id, name, status, definition, published_at, published_version,
+                                workspace_id)
+         VALUES ('wf_bulk', 'Bulk', 'published', $1, now(), 1, 'ws_default')
+         RETURNING id, workspace_id, definition)
+       INSERT INTO workflow_versions (workspace_id, workflow_id, version, definition)
+       SELECT workspace_id, id, 1, definition FROM w`,
+      [definition],
+    );
+
+    const diff = IntegrationDiff.parse(JSON.parse((await get(h, '/integrations/Bulk/diff')).body));
+    expect(diff.workflows_truncated).toBe(true);
+    expect(diff.workflows).toHaveLength(1);
+    const [bulk] = diff.workflows;
+    expect(bulk?.steps).toHaveLength(1000);
+    expect(bulk?.steps.every((s) => s.operation === 'getOrder' && !s.breaking)).toBe(true);
+    // The breaking step past the cut still marks the workflow.
+    expect(bulk?.breaking).toBe(true);
   });
 
   it('REQ-495: compares any two stored versions either way, and a version with itself is empty', async () => {

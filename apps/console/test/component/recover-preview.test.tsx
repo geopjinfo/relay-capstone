@@ -183,3 +183,42 @@ describe('recovery preview (REQ-582)', () => {
     expect(dialog.getByRole('button', { name: 'Recover' })).toBeEnabled();
   });
 });
+
+describe('recovery preview of a checked-first send (REQ-481)', () => {
+  it('REQ-481: the send that may have landed says its lookup decides, and the lookup and check claim no key', async () => {
+    const user = userEvent.setup();
+    const order = { support: 'honoured', source: 'node_type', by: 'order_action' } as const;
+    open({
+      outcome: 'eligible',
+      restart: { node_id: 'refund_lookup', step_seq: 2 },
+      carried_step_count: 1,
+      skipped_effects: [],
+      gate: { node_id: 'gate', step_seq: 1, action: 'reask' },
+      remaining_steps: 4,
+      impact: {
+        carried: [],
+        runs_again: [
+          { node_id: 'refund_lookup', step_seq: 2, badge: null },
+          { node_id: 'refund_check', step_seq: 3, badge: null },
+          { node_id: 'refund', step_seq: 4, badge: order, checked_first: true },
+        ],
+        gates_asked_again: [{ node_id: 'gate', step_seq: 1, action: 'reask' }],
+        blocked: [],
+      },
+    });
+    await openRun('run_failed');
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
+    const dialogEl = await screen.findByRole('alertdialog');
+    const dialog = within(dialogEl);
+    const items = within(await dialog.findByRole('list', { name: 'Runs again' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(items).toEqual([
+      'refund_lookup (step 2)',
+      'refund_check (step 3)',
+      'refund (step 4): may have sent; sends only if its lookup finds it did not (within one run, sent once)',
+    ]);
+    expect(dialog.getByRole('button', { name: 'Recover' })).not.toBeDisabled();
+    expect(await axeViolations(dialogEl)).toEqual([]);
+  });
+});

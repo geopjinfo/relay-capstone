@@ -87,6 +87,52 @@ function problemOf(validate: Validate, value: unknown): string | null {
   return `${at === '' ? 'the value' : at} ${first.message ?? 'does not match'}`;
 }
 
+type CheckedParams =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | { readonly ok: false; readonly message: string };
+
+/** `{path, query, header, body}` as the params check sees them, header names lowercased. */
+export function checkedParams(input: Readonly<Record<string, unknown>>): CheckedParams {
+  const value: Record<string, unknown> = {};
+  for (const group of ['path', 'query', 'header', 'body'] as const) {
+    if (input[group] !== undefined) value[group] = input[group];
+  }
+  // Header names are case-insensitive and the importer keeps them lowercased.
+  const header = value['header'];
+  if (isObject(header)) {
+    const lowered = Object.fromEntries(
+      Object.entries(header).map(([name, v]) => [name.toLowerCase(), v]),
+    );
+    if (Object.keys(lowered).length !== Object.keys(header).length) {
+      return { ok: false, message: 'header names the same header twice' };
+    }
+    value['header'] = lowered;
+  }
+  return { ok: true, value };
+}
+
+/**
+ * What a stored params check says of these values, or that the check itself won't compile.
+ * Publish runs it on literal values (D-1517); the executor checks rendered ones.
+ */
+export function paramsProblem(
+  checks: CheckCache,
+  paramsCheck: unknown,
+  input: Readonly<Record<string, unknown>>,
+): ParamsVerdict {
+  const compiled = checks.get(paramsCheck);
+  if (!compiled.ok) return { kind: 'uncompilable' };
+  const checked = checkedParams(input);
+  if (!checked.ok) return { kind: 'fails', message: checked.message };
+  const problem = problemOf(compiled.validate, checked.value);
+  return problem === null ? { kind: 'passes' } : { kind: 'fails', message: problem };
+}
+
+export type ParamsVerdict =
+  | { readonly kind: 'passes' }
+  | { readonly kind: 'fails'; readonly message: string }
+  | { readonly kind: 'uncompilable' };
+
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -249,21 +295,9 @@ export function callOperationExecutor(deps: {
       if (!params.ok || !output.ok) {
         return fail('operation_unavailable', `${label}: its stored checks can't be compiled`);
       }
-      const value: Record<string, unknown> = {};
-      for (const group of ['path', 'query', 'header', 'body'] as const) {
-        if (step.input[group] !== undefined) value[group] = step.input[group];
-      }
-      // Header names are case-insensitive and the importer keeps them lowercased.
-      const header = value['header'];
-      if (isObject(header)) {
-        const lowered = Object.fromEntries(
-          Object.entries(header).map(([name, v]) => [name.toLowerCase(), v]),
-        );
-        if (Object.keys(lowered).length !== Object.keys(header).length) {
-          return fail('invalid_params', `${label}: header names the same header twice`);
-        }
-        value['header'] = lowered;
-      }
+      const checked = checkedParams(step.input);
+      if (!checked.ok) return fail('invalid_params', `${label}: ${checked.message}`);
+      const value = checked.value;
       const problem = problemOf(params.validate, value);
       if (problem !== null) return fail('invalid_params', `${label}: ${problem}`);
       const server = serverOf(op);

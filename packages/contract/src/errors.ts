@@ -24,6 +24,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
+  'invalid_operation',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -78,6 +79,10 @@ export const API_ERROR_CODES = [
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
+  'invalid_route_step',
+  'route_version_conflict',
+  'route_limit_reached',
+  'route_version_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -101,6 +106,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',
+  // call_operation is production-only (REQ-494), so graded publish never sends this.
+  'invalid_operation',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',
@@ -115,6 +122,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'key_limit_reached',
   // Only a production route sets a Git link (REQ-504), so graded edits never meet one.
   'workflow_managed_in_git',
+  'invalid_route_step',
+  'route_version_conflict',
+  'route_limit_reached',
+  'route_version_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

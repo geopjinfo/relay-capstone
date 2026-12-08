@@ -53,6 +53,9 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_PROVIDER_KEK_FILE: z.string().optional(),
   PRISM_PROVIDER_KEK_PREVIOUS: z.string().optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
+  // REQ-416: each workspace's run key, minted through the admin API; the same as set_run_key's bounds.
+  PRISM_RUN_KEY_RPM: int(1, 100_000).default(600),
+  PRISM_RUN_KEY_BUDGET_MICROS: int(0, 1_000_000_000_000).default(100_000_000),
   // The migrate step seeds the pack from this folder (REQ-521); unset or '', it seeds none.
   PRISM_PACK_DIR: z.string().optional(),
 });
@@ -149,7 +152,12 @@ function connectionConfig(e: z.infer<typeof PRISM_ENV_SCHEMA>) {
     throw new ConfigError(
       keys.issues.map((issue) => issue.path.replace('RELAY_SECRETS', 'PRISM_PROVIDER')),
     );
-  return { allowlist: allowlist.data, keks: keys.keks, adminToken: e.PRISM_ADMIN_TOKEN };
+  return {
+    allowlist: allowlist.data,
+    keks: keys.keks,
+    adminToken: e.PRISM_ADMIN_TOKEN,
+    runKey: { rpmLimit: e.PRISM_RUN_KEY_RPM, monthlyBudgetMicros: e.PRISM_RUN_KEY_BUDGET_MICROS },
+  };
 }
 
 export type PrismConfig = ReturnType<typeof loadPrismConfig>;

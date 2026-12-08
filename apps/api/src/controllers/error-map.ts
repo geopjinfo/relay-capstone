@@ -35,6 +35,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_guards: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
+  invalid_operation: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -76,6 +77,10 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   budget_not_nested: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
+  invalid_route_step: 400,
+  route_version_conflict: 409,
+  route_limit_reached: 409,
+  route_version_limit_reached: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -174,7 +179,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   invalid_connection_ref:
-    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
+    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value or a call_operation auth value, or on an http_request whose url has a templated origin; or a call_operation auth value is not a reference (REQ-460, REQ-494, production profile)',
+  invalid_operation:
+    "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:
@@ -197,6 +204,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
     'Provider key rotation: the connection holds 50 keys, revoked ones included (REQ-412, production profile)',
+  invalid_route_step:
+    "AI route: a step names a connection this workspace doesn't have, a model outside its catalog, or a model without structured output; details name the step (REQ-415, production profile)",
+  route_version_conflict:
+    'AI route: the route changed since the version this edit was made from; details carry the latest version to reload (REQ-415, production profile)',
+  route_limit_reached:
+    'AI route: the workspace holds 100 route names, retired ones included (REQ-415, production profile)',
+  route_version_limit_reached:
+    'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:
