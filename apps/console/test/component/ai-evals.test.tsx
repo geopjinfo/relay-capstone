@@ -32,6 +32,7 @@ const list: EvalSuiteList = { suites: [summary] };
 const suite: EvalSuite = {
   ...summary,
   prompt: 'Classify: {{trigger.body.subject}}',
+  prompt_sha256: 'c'.repeat(64),
   output_schema: { type: 'object' },
   cases: [],
 };

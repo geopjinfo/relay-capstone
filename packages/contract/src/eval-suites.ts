@@ -78,10 +78,21 @@ export const EvalSuiteSave = z
       .max(1000)
       .describe('The newest version this save was based on; 0 for a new suite'),
     prompt: z
-      .string()
-      .min(1)
-      .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB')
-      .describe("The template an ai node takes; a case's input fills {{trigger.body.…}}"),
+      .union([
+        z
+          .string()
+          .min(1)
+          .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB'),
+        z.strictObject({
+          $prompt: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/, 'a lowercase hex sha256')
+            .describe('A prompt registry version; its text is frozen into the suite version'),
+        }),
+      ])
+      .describe(
+        'The template an ai node takes, or {"$prompt": "<sha256>"} with RELAY_PROMPT_REGISTRY on; a case\'s input fills {{trigger.body.…}}',
+      ),
     output_schema: JsonObject.describe(
       "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
     ),
@@ -125,6 +136,9 @@ export const EvalSuiteSummary = z.strictObject({
 
 export const EvalSuite = EvalSuiteSummary.extend({
   prompt: z.string(),
+  prompt_sha256: z
+    .string()
+    .describe('The sha256 of the prompt text: what {"$prompt": hash} names in the registry'),
   output_schema: JsonObject,
   cases: z.array(EvalCase),
 });

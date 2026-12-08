@@ -4325,6 +4325,12 @@ Part three, runs on a route (D-1678):
 - A workspace with no run key, or one that won't open, fails the run with `ai_run_key_missing` before any call. With the key service out of reach the run waits 30 s before any worker takes it again, so newer runs go first. Workers that can't open run keys (`AI_PROVIDER` other than `prism`, or no secrets store) never claim a routed run.
 - The console shows a routed run as `route <name>`, and `route <name> v<n>` once pinned, where it shows a model otherwise. Under graded, or with the flags off, nothing changes and the graded `apps/api/openapi.json` is unchanged.
 
+Part four, prompt references (D-1727):
+
+- With `RELAY_EVAL_SUITES` and `RELAY_PROMPT_REGISTRY` on, a suite save's `prompt` may be `{"$prompt": "<sha256>"}` instead of text. The save reads the prompt in the workspace with that hash and stores its text as the suite version's prompt, as publish freezes a workflow's (REQ-282): a newer registry version never changes a saved suite, and runs never read the registry. A reference to the text the newest version already holds is the same suite, so it answers 200 and stores nothing.
+- A hash no prompt in the workspace has, or a stored prompt whose text doesn't hash to its address, is 422 `invalid_prompt_ref` at `prompt` and stores nothing. A malformed reference is 400. Without `RELAY_PROMPT_REGISTRY` a reference is 422 `invalid_prompt_ref` naming the flag, and inline prompts save as before.
+- Every suite version read carries `prompt_sha256`, the hash of its prompt text, so a caller can tell which registry version a suite runs. The `eval_suite_saved` audit event adds `prompt_ref` when the save named one; it never holds the text.
+
 ### REQ-501 Model change diff (v2 Should, G12, size M)
 
 Depends on REQ-500 and REQ-415. Decisions D-1677 onward. Before a route's model or prompt changes, the eval suite runs on the old and the new, the diff shows the answers that changed per case and the pass-rate delta, and publishing the route change is blocked below a threshold unless overridden (audited). Built in parts: comparing two runs first, then the route-change gate in the api once eval runs can be pinned to a route version, then the gate in the console's route editor.
