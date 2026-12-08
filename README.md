@@ -176,7 +176,7 @@ pnpm relay tail run_01J...                  # follow a run until it ends
 pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
 pnpm relay pull --all                       # every workflow, one file each
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
-pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server; an "expect" in the file makes it a test case
 pnpm relay preview --base origin/main --out preview.md   # a PR's changed workflows: checks, diff, narration, test cases
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'

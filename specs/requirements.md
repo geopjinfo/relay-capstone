@@ -3624,6 +3624,16 @@ Extends REQ-228. Decisions D-740 to D-745.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
 
+### REQ-337 Workflow test cases (v2 Should, G7c, size M)
+
+Depends on REQ-333, REQ-502 and REQ-505. Decisions D-1654 onward. A test case is the `relay test --fixtures` file that `relay preview` already runs from `relay/tests/<workflowId>/<case>.json`, plus an optional `expect`. Part one: the expectations, one checker shared by `relay test` and `relay preview`. Part two: saved cases in the api that round-trip to the same file. Part three: the console's Tests tab.
+
+Part one (D-1654):
+
+- A case file may hold `expect` with any of `status` (the end status the simulated run must reach: `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`), `path` (the node ids of the steps that succeeded, in order), `sends` (the side-effect steps tried, succeeded or failed, in order; an `http_request` GET is a read and never counts) and `outputs` (per node id, an object the node's last succeeded output must contain; nested objects match as subsets, arrays and other values must be equal). Unknown keys or values are `invalid_request` at `expect.<path>` and nothing runs. `expect` is taken out before the rest is read as the simulate request.
+- A case with `expect` passes only when every key it names holds, whatever the run's end; a case without it passes when the run ends `succeeded` or `stopped`, as before.
+- `relay test --fixtures` prints one `expected <key>: ...` line per mismatch and then `passed` or `failed` when the file has `expect`, and exits 0 only when it passes. `relay preview` adds the same lines to the case and counts the case as passed or failed by the same rule.
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.
