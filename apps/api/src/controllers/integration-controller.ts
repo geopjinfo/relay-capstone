@@ -1,6 +1,7 @@
 import type {
   ErrorBody,
   Integration,
+  IntegrationDiff,
   IntegrationList,
   IntegrationOperation,
   PutIntegrationRequest,
@@ -22,6 +23,7 @@ export interface IntegrationController {
   list(): Res<IntegrationList>;
   get(name: string): Res<Integration>;
   operation(name: string, operationId: string, version?: number): Res<IntegrationOperation>;
+  diff(name: string, from?: number, to?: number): Res<IntegrationDiff>;
 }
 
 export function createIntegrationController(service: IntegrationService): IntegrationController {
@@ -71,6 +73,11 @@ export function createIntegrationController(service: IntegrationService): Integr
       const res = await service.operation(name, operationId, version);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getIntegrationOperation, body: res.value };
+    },
+    async diff(name, from, to) {
+      const res = await service.diff(name, from, to);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.diffIntegrationVersions, body: res.value };
     },
   };
 }

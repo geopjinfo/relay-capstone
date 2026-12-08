@@ -535,6 +535,11 @@ export {
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
+  IntegrationDiff,
+  IntegrationDiffQuery,
+  IntegrationOperationChange,
+  IntegrationSchemaChange,
+  INTEGRATION_CHANGE_KINDS,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,
