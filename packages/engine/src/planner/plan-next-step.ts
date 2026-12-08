@@ -169,7 +169,11 @@ function buildStep(
             ? ['fields']
             : nodeType === 'notion_create_page'
               ? ['properties']
-              : [];
+              : nodeType === 'airtable_update_record'
+                ? ['fields']
+                : nodeType === 'airtable_find_records'
+                  ? ['match']
+                  : [];
   // Only a prompt leaves Relay for a model, so only it is masked (REQ-571); an agent's too.
   const rules = input.definition.redaction;
   const redactors =

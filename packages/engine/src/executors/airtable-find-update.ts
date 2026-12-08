@@ -1,0 +1,234 @@
+import type { PlannedStep } from '../planner/plan-next-step.js';
+import type { SideEffectClient } from '../ports/side-effect-client.js';
+import type { StepResult } from '../types.js';
+import {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_NAME_MAX,
+  badTableName,
+  fieldsProblem,
+} from './airtable-create-record.js';
+import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
+import {
+  authorization,
+  badName,
+  FIRST_PARTY_ORIGINS,
+  isRecord,
+  refused,
+  scalarText,
+} from './first-party.js';
+import { sendFailure, sentRecord } from './http-call.js';
+
+/** A record id: "rec" and 14 letters or digits. */
+export const AIRTABLE_RECORD_ID = /^rec[A-Za-z0-9]{14}$/;
+/** At most this many fields to match on, and records to return (one page of Airtable's list). */
+export const AIRTABLE_MATCH_MAX = 10;
+export const AIRTABLE_FIND_MAX = 100;
+const MATCH_TEXT_MAX = 1_000;
+
+type MatchValue = string | number | boolean;
+
+/**
+ * A field name that can sit inside a formula's braces. Airtable has no escape for a brace in a
+ * name, so a name holding one is refused rather than guessed at.
+ */
+export function badMatchName(name: string): boolean {
+  return badName(name, AIRTABLE_NAME_MAX) || name.includes('{') || name.includes('}');
+}
+
+/** The match, checked: 1 to 10 field names, each with text, a number or true/false. */
+export function matchProblem(match: unknown): string | null {
+  if (!isRecord(match)) return 'match is not an object';
+  const entries = Object.entries(match);
+  if (entries.length === 0) return 'match is empty';
+  if (entries.length > AIRTABLE_MATCH_MAX)
+    return `match has more than ${String(AIRTABLE_MATCH_MAX)} fields`;
+  for (const [name, value] of entries) {
+    const at = `match.${name.slice(0, 40)}`;
+    if (badMatchName(name)) return `${at} is not a field name a formula can hold`;
+    if (typeof value === 'string') {
+      if (value.length > MATCH_TEXT_MAX)
+        return `${at} is over ${String(MATCH_TEXT_MAX)} characters`;
+      // Airtable can't match a carriage return in a formula string at all.
+      if (value.includes('\r')) return `${at} holds a carriage return, which Airtable can't match`;
+    } else if (!(typeof value === 'number' && Number.isFinite(value)) && typeof value !== 'boolean')
+      return `${at} is not text, a number or true/false`;
+  }
+  return null;
+}
+
+// Airtable documents no escape rules; backslash before backslash and double quote is what its
+// formula parser accepts. The exact check after the answer is what decides a match anyway.
+const formulaString = (text: string): string =>
+  `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+
+function formulaValue(value: MatchValue): string {
+  if (typeof value === 'boolean') return value ? 'TRUE()' : 'FALSE()';
+  if (typeof value === 'number') return String(value);
+  return formulaString(value);
+}
+
+/** The formula that narrows the list: every field equal to its value. */
+export function matchFormula(match: Readonly<Record<string, MatchValue>>): string {
+  const terms = Object.entries(match).map(([name, value]) => `{${name}}=${formulaValue(value)}`);
+  return terms.length === 1 ? (terms[0] ?? '') : `AND(${terms.join(',')})`;
+}
+
+// Airtable leaves empty fields out of a record, so an absent field reads as empty text or false.
+function fieldEquals(
+  fields: Readonly<Record<string, unknown>>,
+  name: string,
+  want: MatchValue,
+): boolean {
+  const got = Object.hasOwn(fields, name) ? fields[name] : undefined;
+  if (typeof want === 'boolean') return (got === true) === want;
+  if (typeof want === 'number') return got === want;
+  return (got === undefined || got === null ? '' : got) === want;
+}
+
+function tableParts(
+  step: PlannedStep,
+): { ok: true; base: string; table: string } | { ok: false; result: StepResult } {
+  const base = scalarText(step.input['base_id'])?.trim() ?? null;
+  if (base === null || !AIRTABLE_BASE_ID.test(base))
+    return { ok: false, result: refused('invalid_params', 'base_id is not an Airtable base id') };
+  const table = scalarText(step.input['table']);
+  if (table === null || badTableName(table))
+    return {
+      ok: false,
+      result: refused('invalid_params', 'table is not an Airtable table id or name'),
+    };
+  return { ok: true, base, table };
+}
+
+const tableUrl = (base: string, table: string): string =>
+  `${FIRST_PARTY_ORIGINS.airtable_find_records}/v0/${base}/${encodeURIComponent(table)}`;
+
+/**
+ * Lists the records whose fields equal `match` (REQ-473 part three, D-1539). A read: no step key,
+ * retried like any read. Airtable narrows the list with a formula, and every record it returns is
+ * checked here for an exact match too, so a value that slips the formula's quoting can only make
+ * the list shorter, never longer.
+ */
+export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }): NodeExecutor {
+  return {
+    type: 'airtable_find_records',
+    async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      const credential = authorization(step.input['auth']);
+      if (credential === null)
+        return refused('connection_unusable', 'auth.authorization has no opened credential');
+      const parts = tableParts(step);
+      if (!parts.ok) return parts.result;
+      const match = step.input['match'];
+      const problem = matchProblem(match);
+      if (problem !== null || !isRecord(match))
+        return refused('invalid_params', problem ?? 'match is not an object');
+      const wanted: Record<string, MatchValue> = {};
+      for (const [name, value] of Object.entries(match))
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+          Object.defineProperty(wanted, name, { value, enumerable: true });
+      const limitRaw = step.input['limit'];
+      const limit =
+        limitRaw === undefined || limitRaw === null || limitRaw === '' ? 10 : Number(limitRaw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > AIRTABLE_FIND_MAX)
+        return refused(
+          'invalid_params',
+          `limit is not a whole number from 1 to ${String(AIRTABLE_FIND_MAX)}`,
+        );
+      const query = new URLSearchParams({
+        filterByFormula: matchFormula(wanted),
+        maxRecords: String(limit),
+        pageSize: String(limit),
+      });
+      try {
+        const response = await deps.client.send(
+          {
+            method: 'GET',
+            url: `${tableUrl(parts.base, parts.table)}?${query.toString()}`,
+            headers: { authorization: credential },
+          },
+          ctx.signal,
+        );
+        const body = response.body;
+        const listed = isRecord(body) ? body['records'] : undefined;
+        if (!Array.isArray(listed))
+          return {
+            ...refused('upstream_invalid_response', 'Airtable answered without records'),
+            attempts: [sentRecord(response, 'upstream_invalid_response')],
+          };
+        const records: unknown[] = [];
+        for (const item of listed) {
+          if (!isRecord(item) || typeof item['id'] !== 'string' || !isRecord(item['fields']))
+            continue;
+          const fields = item['fields'];
+          if (!Object.entries(wanted).every(([name, value]) => fieldEquals(fields, name, value)))
+            continue;
+          records.push({
+            id: item['id'],
+            created_time: typeof item['createdTime'] === 'string' ? item['createdTime'] : '',
+            fields,
+          });
+          if (records.length >= limit) break;
+        }
+        return {
+          kind: 'succeeded',
+          output: { records, count: records.length },
+          next: nextOf(step),
+          attempts: [sentRecord(response)],
+        };
+      } catch (err) {
+        return sendFailure(err);
+      }
+    },
+  };
+}
+
+/**
+ * Sets fields on one record (REQ-473 part three, D-1539), typecast off. A side effect with the step
+ * key, but setting the same values twice leaves the same record, so a timeout or 5xx is retried
+ * like any send, unlike the create steps.
+ */
+export function airtableUpdateRecordExecutor(deps: { client: SideEffectClient }): NodeExecutor {
+  return {
+    type: 'airtable_update_record',
+    async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      const credential = authorization(step.input['auth']);
+      if (credential === null)
+        return refused('connection_unusable', 'auth.authorization has no opened credential');
+      const parts = tableParts(step);
+      if (!parts.ok) return parts.result;
+      const record = scalarText(step.input['record_id'])?.trim() ?? null;
+      if (record === null || !AIRTABLE_RECORD_ID.test(record))
+        return refused('invalid_params', 'record_id is not an Airtable record id');
+      const fields = step.input['fields'];
+      const problem = fieldsProblem(fields);
+      if (problem !== null) return refused('invalid_params', problem);
+      try {
+        const response = await deps.client.send(
+          {
+            method: 'PATCH',
+            url: `${tableUrl(parts.base, parts.table)}/${record}`,
+            headers: { authorization: credential },
+            body: { fields, typecast: false },
+            ...(step.idempotencyKey === null ? {} : { idempotencyKey: step.idempotencyKey }),
+          },
+          ctx.signal,
+        );
+        const body = response.body;
+        const id = isRecord(body) ? body['id'] : undefined;
+        if (typeof id !== 'string' || id === '')
+          return {
+            ...refused('upstream_invalid_response', 'Airtable answered without the record id'),
+            attempts: [sentRecord(response, 'upstream_invalid_response')],
+          };
+        return {
+          kind: 'succeeded',
+          output: { record_id: id },
+          next: nextOf(step),
+          attempts: [sentRecord(response)],
+        };
+      } catch (err) {
+        return sendFailure(err);
+      }
+    },
+  };
+}
