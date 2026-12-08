@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 import { useAnnounce } from '../app/announcer.js';
 import type { SavedView } from '../hooks/use-saved-views.js';
 import { Button } from './button.js';
@@ -37,7 +37,8 @@ export function SavedViews(props: {
   // Keyed by name, the moved row's button is a new place in the DOM; focus follows it there.
   const refocus = useRef<{ name: string; dir: Direction } | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
+  // Before paint, so a screen reader never lands on the page body between the two.
+  useLayoutEffect(() => {
     const want = refocus.current;
     if (want === null) return;
     refocus.current = null;
@@ -62,6 +63,8 @@ export function SavedViews(props: {
       const from = views.findIndex((v) => v.name === drag.name);
       if (from === index) return;
       dropped.current = true;
+      // Firefox may not fire dragend on a row the move took out of the DOM, so the lift ends here.
+      setDrag(null);
       moveTo(drag.name, index);
     },
     end() {
@@ -83,6 +86,7 @@ export function SavedViews(props: {
     },
   };
 
+  const dragFrom = drag === null ? -1 : views.findIndex((v) => v.name === drag.name);
   const moveTo = (view: string, index: number): void => {
     const to = Math.max(0, Math.min(index, views.length - 1));
     onMove(view, to);
@@ -123,7 +127,7 @@ export function SavedViews(props: {
               count={views.length}
               href={props.hrefOf(view.query)}
               drag={drag}
-              from={drag === null ? -1 : views.findIndex((v) => v.name === drag.name)}
+              from={dragFrom}
               landed={landed?.name === view.name ? landed.how : null}
               on={row}
             />
@@ -156,6 +160,9 @@ export function SavedViews(props: {
     </section>
   );
 }
+
+// 24 px at least, so three buttons side by side stay apart enough to hit (WCAG 2.5.8).
+const TARGET = 'min-h-6 min-w-6 px-1! py-0!';
 
 interface RowHandlers {
   start: (view: string) => void;
@@ -222,7 +229,7 @@ function ViewRow(props: {
             <Button
               key={dir}
               variant="ghost"
-              className="px-1! py-0!"
+              className={`${TARGET} aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent`}
               data-move={dir}
               aria-label={`Move view ${view.name} ${dir}`}
               // aria-disabled, not disabled, so focus stays on a view moved to the end.
@@ -237,7 +244,7 @@ function ViewRow(props: {
         })}
       <Button
         variant="ghost"
-        className="px-1! py-0!"
+        className={TARGET}
         aria-label={`Delete view ${view.name}`}
         onClick={() => {
           on.remove(view.name);

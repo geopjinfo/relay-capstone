@@ -72,6 +72,8 @@ describe('saved views order (REQ-358)', () => {
     expect(row('Webhooks')).toHaveAttribute('data-drop', 'after');
     expect(row('Slow')).not.toHaveAttribute('data-drop');
     fireEvent.drop(row('Webhooks'), { dataTransfer: transfer });
+    // The lift ends at the drop, even if the browser never sends dragend to the moved row.
+    expect(row('Failures')).not.toHaveAttribute('data-drag');
     fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
     expect(order()).toEqual(['Slow', 'Webhooks', 'Failures']);
     expect(stored()).toEqual(['Slow', 'Webhooks', 'Failures']);
@@ -98,7 +100,16 @@ describe('saved views order (REQ-358)', () => {
     fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
     expect(order()).toEqual(['Failures', 'Slow']);
     expect(row('Failures')).toHaveAttribute('data-landed', 'snap-back');
+    expect(live()).toBe('View Failures not moved.');
     expect(stored()).toEqual(['Failures', 'Slow']);
+    // Over a view, then out of the list: the line goes, and nothing is dropped.
+    fireEvent.dragStart(row('Slow'), { dataTransfer: transfer });
+    fireEvent.dragOver(row('Failures'), { dataTransfer: transfer });
+    expect(row('Failures')).toHaveAttribute('data-drop', 'before');
+    fireEvent.dragLeave(screen.getByRole('list'), { relatedTarget: document.body });
+    expect(row('Failures')).not.toHaveAttribute('data-drop');
+    fireEvent.dragEnd(row('Slow'), { dataTransfer: transfer });
+    expect(order()).toEqual(['Failures', 'Slow']);
   });
 
   it('REQ-358: Move up and Move down reorder from the keyboard, keep focus and say where the view went', async () => {
