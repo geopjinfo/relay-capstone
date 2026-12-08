@@ -1,0 +1,505 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import type { FlagName } from '@relay/contract';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
+import { renderSignedIn } from '../support/render.js';
+
+const ON: FlagName[] = ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'];
+
+function flags(on: readonly FlagName[]) {
+  return () =>
+    json(200, {
+      profile: 'production',
+      flags: on.map((name) => ({
+        name,
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: name,
+      })),
+    });
+}
+
+const A = '6f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e';
+const B = '7f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e';
+const at = '2026-12-01T00:00:00.000Z';
+const connection = (id: string, provider: string) => ({
+  id,
+  provider,
+  baseUrl: 'https://api.example.com/v1',
+  models: ['gpt-a', 'gpt-b'],
+  enabled: true,
+  keyLastFour: 'wxyz',
+  keyFingerprint: 'a'.repeat(64),
+});
+const models = (id: string, names: Record<string, boolean>) =>
+  json(200, {
+    connectionId: id,
+    models: Object.entries(names).map(([model, structuredOutput]) => ({
+      model,
+      structuredOutput,
+      contextTokens: null,
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+    })),
+  });
+
+const first = { connectionId: A, model: 'gpt-a', timeoutMs: 30_000, fallback: true };
+const second = { connectionId: B, model: 'm-1', timeoutMs: 5_000, fallback: false };
+const fast = {
+  alias: 'fast',
+  version: 2,
+  steps: [first, second],
+  retired: false,
+  createdAt: at,
+};
+const old = { alias: 'archive', version: 3, steps: [], retired: true, createdAt: at };
+
+function open(routes: Record<string, Responder>) {
+  return renderSignedIn({
+    hash: '#/settings/admin/ai',
+    routes: {
+      'GET /ops/flags': flags(ON),
+      'GET /ai/connections': () => json(200, [connection(A, 'openai'), connection(B, 'acme')]),
+      'GET /ai/routes': () => json(200, [old, fast]),
+      [`GET /ai/connections/${A}/models`]: () =>
+        models(A, { 'gpt-a': true, 'gpt-b': true, raw: false }),
+      [`GET /ai/connections/${B}/models`]: () => models(B, { 'm-1': true }),
+      ...routes,
+    },
+  });
+}
+
+const posts = (calls: Recorded[]) =>
+  calls
+    .filter(({ method }) => method === 'POST')
+    .map(({ path, body }) => {
+      const parsed: unknown = JSON.parse(body ?? 'null');
+      return { path, body: parsed };
+    });
+
+describe('REQ-415: AI routes in Admin', () => {
+  it('REQ-415: lists routes with their steps, live first, and shows a route history on request', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes/fast': () =>
+        json(200, {
+          alias: 'fast',
+          versions: [fast, { ...fast, version: 1, steps: [first] }],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText('Version 2')).toBeInTheDocument();
+    expect(card.getByText('openai · gpt-a')).toBeInTheDocument();
+    expect(card.getByText(': 5 s, then the call fails')).toBeInTheDocument();
+    const titles = screen
+      .getAllByRole('article')
+      .map((a) => within(a).getByRole('heading', { level: 3 }).textContent);
+    expect(titles.filter((t) => t === 'fast' || t === 'archive')).toEqual(['fast', 'archive']);
+    const retired = within(screen.getByRole('article', { name: 'archive' }));
+    expect(retired.getByText(/retired: calls naming it are refused/)).toBeInTheDocument();
+    expect(retired.getByRole('button', { name: 'Bring back' })).toBeInTheDocument();
+    expect(retired.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
+
+    expect(calls.some(({ path }) => path === '/ai/routes/fast')).toBe(false);
+    await user.click(card.getByRole('button', { name: 'Show history' }));
+    await screen.findByRole('list', { name: 'Versions of fast' });
+    const rows = [...screen.getByRole('list', { name: 'Versions of fast' }).children];
+    expect(rows.map((li) => li.firstElementChild?.textContent)).toEqual([
+      expect.stringMatching(/^Version 2, /),
+      expect.stringMatching(/^Version 1, /),
+    ]);
+    expect(card.getByRole('button', { name: 'Hide history' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-415: creates a route from structured-output models only, checking the draft first', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, []),
+      'POST /ai/routes/eu-only': () =>
+        json(200, {
+          route: {
+            alias: 'eu-only',
+            version: 1,
+            steps: [{ connectionId: A, model: 'gpt-b', timeoutMs: 2500, fallback: false }],
+            retired: false,
+            createdAt: at,
+          },
+          previousVersion: null,
+          changes: [],
+        }),
+    });
+    expect(await screen.findByText(/No routes yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New route' }));
+    const form = within(screen.getByRole('form', { name: 'New route' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(form.getByRole('textbox', { name: 'Name' })).toHaveAttribute('aria-invalid', 'true');
+    expect(form.getByText(/Use lowercase letters/)).toBeInTheDocument();
+
+    await user.type(form.getByRole('textbox', { name: 'Name' }), 'eu-only');
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(form.getByRole('alert')).toHaveTextContent('Step 1: choose a connection.');
+
+    const step = within(form.getByRole('group', { name: 'Step 1' }));
+    await user.selectOptions(step.getByRole('combobox', { name: 'Connection' }), 'openai');
+    const model = step.getByRole('combobox', { name: 'Model' });
+    await waitFor(() => {
+      expect(within(model).queryByRole('option', { name: 'gpt-b' })).toBeInTheDocument();
+    });
+    expect(within(model).queryByRole('option', { name: 'raw' })).not.toBeInTheDocument();
+    await user.selectOptions(model, 'gpt-b');
+    const timeout = step.getByRole('textbox', { name: 'Timeout in seconds' });
+    await user.clear(timeout);
+    await user.type(timeout, '2.5');
+    await user.click(step.getByRole('checkbox', { name: 'If this step fails, try the next one' }));
+    expect(posts(calls)).toEqual([]);
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+
+    expect(await screen.findByText('Saved eu-only as version 1.')).toBeInTheDocument();
+    expect(screen.getByText('New route with 1 step.')).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/eu-only',
+        body: {
+          steps: [{ connectionId: A, model: 'gpt-b', timeoutMs: 2500, fallback: false }],
+          expectedVersion: 0,
+        },
+      },
+    ]);
+    expect(screen.queryByRole('form', { name: 'New route' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Saved eu-only as version 1.').closest('[role="status"]'),
+    ).toHaveFocus();
+  });
+
+  it('REQ-415: edits with the version it read, reorders steps and lists the diff after saving', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'POST /ai/routes/fast': () =>
+        json(200, {
+          route: { ...fast, version: 3, steps: [second, first] },
+          previousVersion: 2,
+          changes: [{ kind: 'moved', from: 1, to: 0, step: second }],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    expect(form.getByRole('textbox', { name: 'Name' })).toHaveAttribute('readonly');
+    expect(form.getByRole('button', { name: 'Move step 1 up' })).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Move step 2 up' }));
+    expect(
+      within(form.getByRole('group', { name: 'Step 1' })).getByRole('combobox', { name: 'Model' }),
+    ).toHaveValue('m-1');
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+    expect(screen.getByText('Moved acme · m-1 from step 2 to 1.')).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [second, first], expectedVersion: 2 },
+      },
+    ]);
+  });
+
+  it('REQ-415: a version conflict reloads the list, so the next edit starts from the latest version', async () => {
+    const user = userEvent.setup();
+    let latest = fast;
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [old, latest]),
+      'POST /ai/routes/fast': () => {
+        latest = { ...fast, version: 3, steps: [first] };
+        return apiError(409, 'route_version_conflict', 'The route changed since that version');
+      },
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await form.findByRole('alert')).toHaveTextContent(
+      'Someone saved this route while you were editing.',
+    );
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    expect(await card.findByText('Version 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New route' })).toHaveFocus();
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    expect(screen.getAllByRole('group', { name: /^Step / })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Save route' }));
+    await waitFor(() => {
+      expect(posts(calls).map(({ body }) => body)).toEqual([
+        { steps: fast.steps, expectedVersion: 2 },
+        { steps: [first], expectedVersion: 3 },
+      ]);
+    });
+  });
+
+  it('REQ-415: puts a step refusal on the step and control it names, and other refusals above Save', async () => {
+    const user = userEvent.setup();
+    let saves = 0;
+    open({
+      'POST /ai/routes/fast': () => {
+        saves += 1;
+        return saves === 1
+          ? apiError(
+              400,
+              'invalid_route_step',
+              'Step 2 names a connection this workspace does not have',
+            )
+          : apiError(409, 'route_version_limit_reached', 'The route has reached its version limit');
+      },
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    await waitFor(() => {
+      expect(form.getByRole('alert')).toHaveTextContent(
+        'Step 2 names a connection this workspace does not have',
+      );
+    });
+    const second = within(form.getByRole('group', { name: 'Step 2' }));
+    const connectionSelect = second.getByRole('combobox', { name: 'Connection' });
+    expect(connectionSelect).toHaveAttribute('aria-invalid', 'true');
+    expect(connectionSelect).toHaveAccessibleDescription(
+      'Step 2 names a connection this workspace does not have',
+    );
+    await waitFor(() => {
+      expect(connectionSelect).toHaveFocus();
+    });
+    expect(second.getByRole('combobox', { name: 'Model' })).not.toHaveAttribute('aria-invalid');
+    expect(
+      within(form.getByRole('group', { name: 'Step 1' })).getByRole('combobox', {
+        name: 'Connection',
+      }),
+    ).not.toHaveAttribute('aria-invalid');
+
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    await waitFor(() => {
+      expect(form.getByRole('alert')).toHaveTextContent('The route has reached its version limit');
+    });
+    expect(connectionSelect).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('REQ-415: marks only the timeout when it is out of range, and focuses it', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({});
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const step = within(screen.getByRole('group', { name: 'Step 1' }));
+    const timeout = step.getByRole('textbox', { name: 'Timeout in seconds' });
+    expect(timeout).toHaveAccessibleDescription('1 to 120 seconds');
+    await user.clear(timeout);
+    await user.type(timeout, '500');
+    await user.click(screen.getByRole('button', { name: 'Save route' }));
+    expect(timeout).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => {
+      expect(timeout).toHaveFocus();
+    });
+    expect(step.getByRole('combobox', { name: 'Connection' })).not.toHaveAttribute('aria-invalid');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('REQ-415: refuses a new route under a name already listed, without calling the api', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({});
+    await screen.findByRole('article', { name: 'fast' });
+    await user.click(screen.getByRole('button', { name: 'New route' }));
+    const form = within(screen.getByRole('form', { name: 'New route' }));
+    const nameBox = form.getByRole('textbox', { name: 'Name' });
+    await user.type(nameBox, 'archive');
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(form.getByRole('alert')).toHaveTextContent(
+      'A route named archive already exists. Edit or bring it back instead.',
+    );
+    await waitFor(() => {
+      expect(nameBox).toHaveFocus();
+    });
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('REQ-415: brings a retired route back from one empty step', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'POST /ai/routes/archive': () =>
+        json(200, {
+          route: { ...old, version: 4, steps: [second], retired: false },
+          previousVersion: 3,
+          changes: [{ kind: 'added', index: 0, step: second }],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'archive' }));
+    await user.click(card.getByRole('button', { name: 'Bring back' }));
+    const form = within(screen.getByRole('form', { name: 'Bring back archive' }));
+    const step = within(form.getByRole('group', { name: 'Step 1' }));
+    await user.selectOptions(step.getByRole('combobox', { name: 'Connection' }), 'acme');
+    const model = step.getByRole('combobox', { name: 'Model' });
+    await waitFor(() => {
+      expect(within(model).queryByRole('option', { name: 'm-1' })).toBeInTheDocument();
+    });
+    await user.selectOptions(model, 'm-1');
+    await user.clear(step.getByRole('textbox', { name: 'Timeout in seconds' }));
+    await user.type(step.getByRole('textbox', { name: 'Timeout in seconds' }), '5');
+    await user.click(step.getByRole('checkbox', { name: 'If this step fails, try the next one' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Saved archive as version 4.')).toBeInTheDocument();
+    expect(screen.getByText('Added step 1: acme · m-1.')).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      { path: '/ai/routes/archive', body: { steps: [second], expectedVersion: 3 } },
+    ]);
+  });
+
+  it('REQ-415: caps a route at 8 steps and says when a connection has no usable model or fails', async () => {
+    const user = userEvent.setup();
+    open({
+      [`GET /ai/connections/${A}/models`]: () => models(A, { raw: false }),
+      [`GET /ai/connections/${B}/models`]: () =>
+        apiError(502, 'provider_unreachable', 'The provider did not answer'),
+    });
+    await screen.findByRole('article', { name: 'fast' });
+    await user.click(screen.getByRole('button', { name: 'New route' }));
+    const form = within(screen.getByRole('form', { name: 'New route' }));
+    const add = form.getByRole('button', { name: 'Add a step' });
+    for (let i = 1; i < 8; i += 1) await user.click(add);
+    expect(form.getAllByRole('group', { name: /^Step / })).toHaveLength(8);
+    expect(add).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Remove step 8' }));
+    expect(add).toBeEnabled();
+
+    const first = within(form.getByRole('group', { name: 'Step 1' }));
+    await user.selectOptions(first.getByRole('combobox', { name: 'Connection' }), 'openai');
+    expect(
+      await first.findByText('This connection has no model with structured output.'),
+    ).toBeInTheDocument();
+    const second = within(form.getByRole('group', { name: 'Step 2' }));
+    await user.selectOptions(second.getByRole('combobox', { name: 'Connection' }), 'acme');
+    expect(
+      await second.findByText(
+        "Could not load this connection's models. The provider did not answer",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-415: tells two connections of one provider apart, and keeps a removed one visible', async () => {
+    const user = userEvent.setup();
+    const C = '8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e';
+    open({
+      'GET /ai/connections': () =>
+        json(200, [connection(A, 'openai'), { ...connection(C, 'openai'), keyLastFour: 'abcd' }]),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText('openai (key …wxyz) · gpt-a')).toBeInTheDocument();
+    expect(card.getByText(`connection ${B.slice(0, 8)} · m-1`)).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const second = within(screen.getByRole('group', { name: 'Step 2' }));
+    const select = second.getByRole('combobox', { name: 'Connection' });
+    expect(select).toHaveValue(B);
+    expect(within(select).getByRole('option', { selected: true })).toHaveTextContent(
+      `connection ${B.slice(0, 8)} (removed)`,
+    );
+    expect(within(select).getByRole('option', { name: 'openai (key …abcd)' })).toBeInTheDocument();
+  });
+
+  it('REQ-415: shows routes read-only when the connections fail to load', async () => {
+    open({ 'GET /ai/connections': () => apiError(500, 'internal', 'boom') });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(screen.getByText("Routes can't be changed until the connections load.")).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'New route' })).not.toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-415: retires a route only after confirming, sending the version it showed', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'POST /ai/routes/fast/retire': () =>
+        json(200, {
+          route: { ...fast, version: 3, steps: [], retired: true },
+          previousVersion: 2,
+          changes: [],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Retire' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Retire fast?')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(posts(calls)).toEqual([]);
+
+    await user.click(card.getByRole('button', { name: 'Retire' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retire route' }),
+    );
+    expect(
+      (await screen.findByText('Retired fast as version 3.')).closest('[role="status"]'),
+    ).toHaveFocus();
+    expect(posts(calls)).toEqual([
+      { path: '/ai/routes/fast/retire', body: { expectedVersion: 2 } },
+    ]);
+  });
+
+  it('REQ-415: a retire that loses a race reloads the list and retries with the latest version', async () => {
+    const user = userEvent.setup();
+    let latest = fast;
+    let retires = 0;
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [old, latest]),
+      'POST /ai/routes/fast/retire': () => {
+        retires += 1;
+        if (retires === 1) {
+          latest = { ...fast, version: 3 };
+          return apiError(409, 'route_version_conflict', 'The route changed since that version');
+        }
+        return json(200, {
+          route: { ...fast, version: 4, steps: [], retired: true },
+          previousVersion: 3,
+          changes: [],
+        });
+      },
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    const retireOnce = async () => {
+      await user.click(card.getByRole('button', { name: 'Retire' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Retire route',
+        }),
+      );
+    };
+    await retireOnce();
+    expect(await screen.findByText(/Could not retire the route/)).toBeInTheDocument();
+    expect(await card.findByText('Version 3')).toBeInTheDocument();
+    await retireOnce();
+    expect(await screen.findByText('Retired fast as version 4.')).toBeInTheDocument();
+    expect(posts(calls).map(({ body }) => body)).toEqual([
+      { expectedVersion: 2 },
+      { expectedVersion: 3 },
+    ]);
+  });
+
+  it('REQ-415: a member reads routes without edit controls and never lists connections', async () => {
+    const { calls } = open({
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText(`connection ${B.slice(0, 8)} · m-1`)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New route' })).not.toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
+    expect(calls.some(({ path }) => path === '/ai/connections')).toBe(false);
+  });
+
+  it('REQ-415: with provider connections off the section names the flag and calls nothing', async () => {
+    const { calls } = open({ 'GET /ops/flags': flags(['RELAY_AI_GATEWAY']) });
+    expect(
+      await screen.findByText(/Routes use provider connections, which are off/),
+    ).toHaveTextContent('RELAY_PROVIDER_CONNECTIONS');
+    expect(calls.some(({ path }) => path.startsWith('/ai/routes'))).toBe(false);
+  });
+});
