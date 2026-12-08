@@ -128,3 +128,15 @@ export const BuilderDraftResponse = z.strictObject({
   commit_unpublishes: z.boolean(),
 });
 export type BuilderDraftResponse = z.infer<typeof BuilderDraftResponse>;
+
+/**
+ * `POST /workflows/{id}/builder/draft/compile` (REQ-562): the description compiled into the
+ * builder draft. Only the draft changed; the workflow, its versions and its runs did not.
+ */
+export const DescribedDraftResponse = BuilderDraftResponse.extend({
+  explanation: z.string(),
+  warnings: z.array(z.string()),
+  /** "Recorded on <slug>, <date>" when the demo replayed a recorded answer (REQ-551). */
+  recorded: z.string().optional(),
+});
+export type DescribedDraftResponse = z.infer<typeof DescribedDraftResponse>;

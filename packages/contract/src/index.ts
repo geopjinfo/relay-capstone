@@ -385,6 +385,7 @@ export {
   BuilderDraftRequest,
   BuilderDraftResponse,
   BuilderView,
+  DescribedDraftResponse,
   WorkflowUi,
   WorkflowUiGroup,
   WorkflowUiNode,

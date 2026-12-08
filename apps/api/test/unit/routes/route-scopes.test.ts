@@ -975,6 +975,7 @@ describe('route scopes', () => {
       'GET /workflows/:workflowId/builder/draft': 'workflows:read',
       'PUT /workflows/:workflowId/builder/draft': 'workflows:write',
       'POST /workflows/:workflowId/builder/draft/commit': 'workflows:write',
+      'POST /workflows/:workflowId/builder/draft/compile': 'workflows:write',
       'DELETE /workflows/:workflowId/builder/draft': 'workflows:write',
       'POST /workflows/:workflowId/publish': 'workflows:write',
       'POST /workflows/:workflowId/schedule/pause': 'workflows:write',
