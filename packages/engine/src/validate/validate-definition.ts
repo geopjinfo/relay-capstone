@@ -4,7 +4,7 @@ import {
 } from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import { agentTurnSchema } from '../executors/agent.js';
-import { readAgentParams } from '../executors/agent-params.js';
+import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
@@ -328,6 +328,7 @@ function checkAgent(
   const { problems, agent } = readAgentParams(params);
   for (const problem of problems)
     issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
+  if (agent !== null) checkAgentMcp(agent.tools, base, options, issues);
   const schema = params['output_schema'];
   if (agent === null || !isJsonObject(schema)) return;
   // Every tool's schema and the result's sit in one schema per turn; it must compile as one.
@@ -338,6 +339,56 @@ function checkAgent(
       `${base}.params.tools`,
       `the tools and output_schema don't compile together: ${turn.reason}`,
     );
+  }
+}
+
+/**
+ * An MCP tool needs its flag, and publish refuses one whose connection is missing, disabled, of
+ * another type, or doesn't allow the tool (REQ-470): that run could only fail at the call.
+ */
+function checkAgentMcp(
+  tools: readonly AgentTool[],
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  for (const tool of tools) {
+    if (tool.kind !== 'mcp') continue;
+    const at = `${base}.params.tools.${tool.name}.mcp`;
+    if (options.mcpTools !== true) {
+      issues.error('invalid_param_type', at, 'MCP tools need RELAY_MCP_CLIENT');
+      continue;
+    }
+    const known = options.mcpConnections;
+    if (known === undefined) continue;
+    if (known === 'unread') {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        'publish could not read the workflow to check its MCP connections; try again',
+      );
+      continue;
+    }
+    const view = known[tool.connection] ?? null;
+    if (view === null) {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        `connection ${tool.connection} is missing or disabled`,
+      );
+    } else if (view.type !== 'mcp') {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        `connection ${tool.connection} is not an mcp connection`,
+      );
+    } else if (!view.tools.includes(tool.tool)) {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.tool`,
+        `connection ${tool.connection} doesn't allow the tool ${tool.tool}; add it to its tools`,
+      );
+    }
   }
 }
 
@@ -935,6 +986,15 @@ export interface ValidateOptions {
   readonly aiInputGuard?: boolean;
   /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
   readonly agentNode?: boolean;
+  /** RELAY_MCP_CLIENT: an agent's tool may call a tool on an mcp connection (REQ-470). */
+  readonly mcpTools?: boolean;
+  /**
+   * Each connection an agent's MCP tools name, as the caller read it before publish: null when
+   * the workspace has none by that name or it's disabled. Absent skips the check, as the
+   * simulator and the builder's offline lint do; the worker still refuses at dispatch. `unread`
+   * means the caller couldn't read the draft, so every MCP tool is refused rather than passed.
+   */
+  readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>> | 'unread';
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -949,6 +1009,13 @@ export interface ValidateOptions {
     source: string,
     language: 'javascript' | 'typescript',
   ) => CodeSourceProblem | null;
+}
+
+/** An mcp connection's current version as publish checks it (REQ-470). */
+export interface McpConnectionView {
+  readonly type: string;
+  /** The connection's `tools` allowlist. */
+  readonly tools: readonly string[];
 }
 
 /**

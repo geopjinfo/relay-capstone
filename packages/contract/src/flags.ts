@@ -421,7 +421,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
       "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {

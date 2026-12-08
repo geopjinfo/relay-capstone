@@ -39,6 +39,7 @@ import {
   setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
+  type ConnectionRepository,
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
@@ -69,6 +70,7 @@ import {
   AUDIT_VERIFY_MAX,
   flagOn,
   MAX_WAIT_EVENT_DELIVERIES,
+  mcpToolNames,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
@@ -83,6 +85,7 @@ import {
   PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
+  type McpConnectionView,
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
@@ -667,6 +670,29 @@ export function createMcpToolsProbe(
   };
 }
 
+/**
+ * What publish needs of each connection an agent's MCP tools name (REQ-470): its type and tool
+ * allowlist now, or null when it's missing or disabled. Never its credentials.
+ */
+export function mcpConnectionViews(
+  uow: UnitOfWork<{ connections: Pick<ConnectionRepository, 'current'> }>,
+): (names: readonly string[]) => Promise<Record<string, McpConnectionView | null>> {
+  return async (names) => {
+    const res = await uow.transaction(async ({ connections }) => {
+      const views: Record<string, McpConnectionView | null> = {};
+      for (const name of names) {
+        const c = await connections.current(name);
+        views[name] =
+          c === null || c.status === 'disabled'
+            ? null
+            : { type: c.type, tools: mcpToolNames(c.config['tools']) };
+      }
+      return { ok: true, views };
+    });
+    return res.views;
+  };
+}
+
 /** A check's token call (REQ-466): the same guard and budget as the check's own GET. */
 export function createConnectionTokenProbe(
   dispatcher: ExchangeOptions['dispatcher'],
@@ -779,6 +805,7 @@ export function wireApi(w: Wiring): WiredApi {
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
   const publishFlags = {
     secrets: secretsOn,
     connections: connectionsOn,
@@ -789,6 +816,9 @@ export function wireApi(w: Wiring): WiredApi {
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
+    // The config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS (REQ-470). Publish derives its
+    // own from the connection read below; this one lets the simulator accept such a definition.
+    mcpTools: mcpOn,
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -818,6 +848,17 @@ export function wireApi(w: Wiring): WiredApi {
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,
+    ...(mcpOn
+      ? {
+          mcpConnections: mcpConnectionViews(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+          ),
+        }
+      : {}),
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     // A failed read leaves every connection's support unknown, so the send lint can only warn
     // more, and validate's errors and warnings still come back (REQ-481).

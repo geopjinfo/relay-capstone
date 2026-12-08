@@ -17,6 +17,7 @@ import type {
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  agentMcpConnections,
   approvalWitness,
   nextFireAfter,
   lintDefinition,
@@ -28,6 +29,7 @@ import {
   type LintFinding,
   type PublishError,
   type PublishWarning,
+  type McpConnectionView,
   type ValidateOptions,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -327,6 +329,13 @@ export function createWorkflowService(deps: {
   /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
   readonly agentNode?: boolean;
   /**
+   * RELAY_MCP_CLIENT: an agent's tool may call an MCP tool, and publish reads each connection those
+   * tools name, before its transaction, to refuse one that can't serve them (REQ-470).
+   */
+  readonly mcpConnections?: (
+    names: readonly string[],
+  ) => Promise<Readonly<Record<string, McpConnectionView | null>>>;
+  /**
    * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
    * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
    */
@@ -398,6 +407,7 @@ export function createWorkflowService(deps: {
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     agentNode: deps.agentNode === true,
+    mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,
@@ -409,6 +419,20 @@ export function createWorkflowService(deps: {
    * results up (D-957).
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
+    const base = await codeOptionsFor(def);
+    const read = deps.mcpConnections;
+    // Not stored: publish answers not found. Unread: publish can't know the names, so it refuses.
+    if (read === undefined || def === null) return base;
+    if (def === UNREAD) return { ...base, mcpConnections: 'unread' };
+    const names = [
+      ...new Set(
+        def.nodes.flatMap((n) => (n.type === 'agent' ? agentMcpConnections(n.params ?? {}) : [])),
+      ),
+    ];
+    return names.length === 0 ? base : { ...base, mcpConnections: await read(names) };
+  };
+
+  const codeOptionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const check = deps.codeCheck;
     if (check === undefined || deps.extension === null || deps.extension === undefined) {
       return options;
@@ -464,13 +488,13 @@ export function createWorkflowService(deps: {
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
   ): Promise<StoredDefinition> => {
-    if (deps.codeCheck === undefined) return null;
+    if (deps.codeCheck === undefined && deps.mcpConnections === undefined) return null;
     try {
       const res = await uow.transaction(async (repos) => ok(await read(repos)));
       return res.ok ? res.value : UNREAD;
     } catch (err) {
       // Publish's own transaction then runs, and fails loudly if the database is really down.
-      log.warn({ err }, 'code check could not read the workflow');
+      log.warn({ err }, 'publish checks could not read the workflow');
       return UNREAD;
     }
   };

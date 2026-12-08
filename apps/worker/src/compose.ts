@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
+  callListedMcpTool,
   exchange,
   fetchClientCredentialsToken,
   oauthErrorOf,
@@ -74,6 +75,7 @@ import {
   type AiProvider,
   type EmailTransport,
   type OperationSource,
+  type McpCaller,
   type SideEffectClient,
 } from '@relay/engine';
 import { ConfigError, type WorkerConfig } from './config.js';
@@ -234,6 +236,30 @@ export function oauth2TokenFetcher(
 }
 
 /**
+ * The agent's MCP tool calls (REQ-470): through the SSRF guard like every workflow call, with
+ * HTTP_TIMEOUT_MS for the whole exchange and UPSTREAM_MAX_RESPONSE_BYTES per answer. The step's
+ * key rides in `_meta` so a server that dedupes can.
+ */
+export function mcpCallerFor(
+  config: Pick<WorkerConfig, 'mockWorld'>,
+  guard: ReturnType<typeof guardedDispatcher>,
+): McpCaller {
+  return (req, signal) =>
+    callListedMcpTool(
+      { url: req.url, authorization: req.authorization },
+      req.tool,
+      req.arguments,
+      {
+        timeoutMs: config.mockWorld.timeoutMs,
+        maxResponseBytes: config.mockWorld.maxResponseBytes,
+        signal,
+        dispatcher: guard ?? undefined,
+      },
+      req.idempotencyKey === null ? {} : { 'relay/idempotency_key': req.idempotencyKey },
+    );
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -244,6 +270,8 @@ export function oauth2TokenFetcher(
 export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** RELAY_MCP_CLIENT: this worker sends agent MCP tool calls (REQ-470). */
+  readonly mcp?: boolean;
   readonly enforceLimits: boolean;
   /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
   readonly retryPolicies?: boolean;
@@ -257,6 +285,7 @@ export function declaredFeatures(on: {
     ...(on.connections === true
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
+    ...(on.connections === true && on.mcp === true ? (['mcp_tools'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
@@ -301,6 +330,8 @@ export function workerExecutors(
     readonly extensionNodeTypes?: readonly string[];
     /** Reads pinned imported operations (REQ-494); call_operation is registered only with it. */
     readonly operations?: OperationSource;
+    /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
+    readonly mcp?: McpCaller;
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -338,7 +369,7 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('agent') === true
       ? {
           agent: agentExecutor(ai),
-          agent_tool: agentToolExecutor(httpRequestExecutor({ client })),
+          agent_tool: agentToolExecutor(httpRequestExecutor({ client }), deps.mcp),
         }
       : {}),
     // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
@@ -439,7 +470,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
   const provider = tracedAiProvider(aiProviderFor(config, logger));
+  // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
+  // below is what fills each call's url and token, so both gate the caller.
+  const mcpOn =
+    flagOn(config.flags, 'RELAY_MCP_CLIENT') &&
+    config.secrets !== null &&
+    flagOn(config.flags, 'RELAY_CONNECTIONS');
   const executors = workerExecutors(config, {
+    ...(mcpOn ? { mcp: mcpCallerFor(config, guard) } : {}),
     client,
     attachmentClient,
     provider,
@@ -513,6 +551,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     connections: connections !== null,
+    mcp: mcpOn,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
     extensionNodeTypes,
