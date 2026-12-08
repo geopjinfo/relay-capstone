@@ -186,11 +186,11 @@ function readingOrder(nodes: readonly StepNode[]): string[] {
     .map((n) => n.id);
 }
 
-/**
- * From this many cards the builder draws only those in view (REQ-326 part two). Below it React
- * Flow's per-move visibility pass costs more than drawing everything.
- */
+/** Below this many cards React Flow's per-pan visibility pass costs more than drawing all. */
 export const VISIBLE_ONLY_FROM = 80;
+
+// A card not measured yet (just unfolded) is centred as if it were this size.
+const CARD_GUESS = { w: 220, h: 64 };
 
 const cardElement = (root: Element, id: string): HTMLElement | undefined =>
   // Node ids are the author's, so match the attribute rather than build a selector.
@@ -198,13 +198,14 @@ const cardElement = (root: Element, id: string): HTMLElement | undefined =>
     (el) => el.dataset['id'] === id,
   );
 
-/** Focuses a card once React Flow draws it: after an unfold, a pan, or both. */
-function focusWhenDrawn(root: Element, id: string, frames = 60): void {
+/** Focuses a card once React Flow draws it, unless a later go or an unmount cancelled it. */
+function focusWhenDrawn(root: Element, id: string, live: () => boolean, frames = 60): void {
+  if (!live()) return;
   const el = cardElement(root, id);
   if (el !== undefined) el.focus({ preventScroll: true });
   else if (frames > 0) {
     requestAnimationFrame(() => {
-      focusWhenDrawn(root, id, frames - 1);
+      focusWhenDrawn(root, id, live, frames - 1);
     });
   }
 }
@@ -353,7 +354,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
   // it's still drawn, else the first selected step, else the trigger.
   const [focusedCard, setFocusedCard] = useState<string | null>(null);
-  const visibleOnly = editing && nodes.length >= VISIBLE_ONLY_FROM;
+  // Counted on the whole graph, so folding near the line doesn't switch the drawing mode.
+  const visibleOnly = editing && graph.nodes.length >= VISIBLE_ONLY_FROM;
   const box = useRef<HTMLDivElement>(null);
   // With visible-only drawing, the cards React Flow has in the page; null draws them all.
   const [rendered, setRendered] = useState<ReadonlySet<string> | null>(null);
@@ -445,31 +447,60 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   const flow = useRef<ReactFlowInstance<StepNode, GraphEdge> | null>(null);
   // A card to bring into view and focus once it is laid out (after an unfold) and drawn.
-  const [going, setGoing] = useState<string | null>(null);
+  const going = useRef<string | null>(null);
+  const [goTick, setGoTick] = useState(0);
+  const goes = useRef(0);
+  useEffect(
+    () => () => {
+      goes.current += 1;
+    },
+    [],
+  );
   const goTo = (id: string): void => {
+    if (!graph.nodes.some((n) => n.id === id)) return;
     if (!nodes.some((n) => n.id === id)) {
       setFolds((prev) => ({ from: prev.from, keys: revealing(graph, prev.keys, id) }));
     }
     setFocusedCard(id);
-    setGoing(id);
+    going.current = id;
+    setGoTick((t) => t + 1);
   };
   useEffect(() => {
-    if (going === null) return;
-    const card = nodes.find((n) => n.id === going);
+    const id = going.current;
+    if (id === null) return;
+    // An edit removed it before it was drawn.
+    if (!graph.nodes.some((n) => n.id === id)) {
+      going.current = null;
+      return;
+    }
+    const card = nodes.find((n) => n.id === id);
     const root = box.current;
     if (card === undefined || root === null) return;
-    setGoing(null);
-    const w = card.measured?.width ?? card.width ?? 0;
-    const h = card.measured?.height ?? card.height ?? 0;
+    going.current = null;
     const instance = flow.current;
-    if (instance !== null && cardElement(root, going) === undefined) {
-      void instance.setCenter(card.position.x + w / 2, card.position.y + h / 2, {
-        zoom: instance.getZoom(),
-        duration: viewDuration(),
-      });
+    if (instance !== null) {
+      const w = card.measured?.width ?? card.width ?? CARD_GUESS.w;
+      const h = card.measured?.height ?? card.height ?? CARD_GUESS.h;
+      const { x, y, zoom } = instance.getViewport();
+      const left = card.position.x * zoom + x;
+      const top = card.position.y * zoom + y;
+      const inView =
+        left >= 0 &&
+        top >= 0 &&
+        left + w * zoom <= root.clientWidth &&
+        top + h * zoom <= root.clientHeight;
+      // A focus that isn't focus-visible (after a click) doesn't make React Flow pan, so pan here.
+      if (!inView) {
+        void instance.setCenter(card.position.x + w / 2, card.position.y + h / 2, {
+          zoom,
+          duration: viewDuration(),
+        });
+      }
     }
-    focusWhenDrawn(root, going);
-  }, [going, nodes]);
+    goes.current += 1;
+    const ticket = goes.current;
+    focusWhenDrawn(root, id, () => goes.current === ticket);
+  }, [goTick, nodes, graph]);
   const findable = useMemo<FindableStep[]>(
     () =>
       graph.nodes.flatMap((n) =>
@@ -480,6 +511,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 label: n.data.label,
                 type: n.data.type,
                 ...(n.data.name === undefined ? {} : { name: n.data.name }),
+                ...(n.data.duplicate === true ? { duplicate: true } : {}),
               },
             ]
           : [],

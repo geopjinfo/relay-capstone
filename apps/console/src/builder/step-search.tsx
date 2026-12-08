@@ -1,19 +1,18 @@
-import { useId, useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 
 export interface FindableStep {
   readonly id: string;
   readonly label: string;
   readonly name?: string;
   readonly type: string | null;
+  /** A second card for an id already used, which publish refuses. */
+  readonly duplicate?: boolean;
 }
 
 /** The most matches the list shows; the status line counts the rest. */
 export const STEP_SEARCH_LIMIT = 20;
 
-/**
- * Steps whose name, id or type holds every word of the query, case folded, in the order given.
- * Words rather than one string, so "send slack" finds "Send the Slack message".
- */
+/** Steps, in graph order, whose name, id or type holds every word typed, in any order. */
 export function findSteps(steps: readonly FindableStep[], query: string): FindableStep[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
@@ -23,11 +22,7 @@ export function findSteps(steps: readonly FindableStep[], query: string): Findab
   });
 }
 
-/**
- * "Find a step" on the builder canvas (REQ-326 part two): a combobox over every step, including
- * those a collapsed branch hides. Choosing one hands it to `onGo`, which brings it into view and
- * focuses its card.
- */
+/** "Find a step" over every step, folded ones too; `onGo` brings the chosen card into view. */
 export function StepSearch(props: {
   steps: readonly FindableStep[];
   onGo: (id: string) => void;
@@ -44,6 +39,11 @@ export function StepSearch(props: {
   const chosen = at >= 0 ? shown[at] : undefined;
   // Ids are the author's text, so options are keyed by position, not id.
   const optionId = (i: number): string => `${listId}-${String(i)}`;
+  const list = useRef<HTMLUListElement>(null);
+  // Only when the choice moves: the canvas re-renders on every pan and must not scroll the page.
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: 'nearest' });
+  }, [at]);
 
   const go = (step: FindableStep): void => {
     setQuery('');
@@ -104,6 +104,7 @@ export function StepSearch(props: {
       />
       {shown.length > 0 && (
         <ul
+          ref={list}
           id={listId}
           role="listbox"
           aria-label="Matching steps"
@@ -115,7 +116,6 @@ export function StepSearch(props: {
               id={optionId(i)}
               role="option"
               aria-selected={i === at}
-              ref={i === at ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onPointerMove={() => {
                 setActive(i);
               }}
@@ -124,7 +124,10 @@ export function StepSearch(props: {
               }}
               className="grid cursor-pointer rounded-control px-2 py-1 aria-selected:bg-subtle"
             >
-              <span>{step.name ?? step.label}</span>
+              <span>
+                {step.name ?? step.label}
+                {step.duplicate === true && ' (duplicate id)'}
+              </span>
               {props.developer && (
                 <span className="font-mono text-xs text-fg-muted">
                   {step.name === undefined ? '' : `${step.label} · `}
@@ -136,7 +139,7 @@ export function StepSearch(props: {
         </ul>
       )}
       {/* Mounted empty so new text is announced; no status role, the builder already has one. */}
-      <p aria-live="polite" aria-atomic="true" className="m-0 text-xs text-fg-muted empty:hidden">
+      <p aria-live="polite" aria-atomic="true" className="m-0 text-xs text-fg-muted">
         {status}
       </p>
     </div>

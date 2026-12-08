@@ -95,10 +95,14 @@ describe('finding a step on the builder canvas (REQ-326 part two)', () => {
     await user.keyboard('{Escape}');
     expect(find).toHaveValue('');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    await user.type(find, 'nothing here');
+    const viewport = container.querySelector<HTMLElement>('.react-flow__viewport');
+    const before = viewport?.style.transform;
+    // The canvas's zoom keys (F fits, 0 resets, = and - zoom) are text here.
+    await user.type(find, 'f0=-');
+    expect(find).toHaveValue('f0=-');
     expect(screen.getByText('No step matches.')).toBeInTheDocument();
-    // Typing f or 0 in the field never zooms the canvas.
-    expect(find).toHaveValue('nothing here');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(viewport?.style.transform).toBe(before);
   });
 
   it('REQ-326: the list stops at its limit and the status counts the rest', async () => {
@@ -116,8 +120,34 @@ describe('finding a step on the builder canvas (REQ-326 part two)', () => {
     expect(screen.getByText('25 steps match; the first 20 are listed.')).toBeInTheDocument();
   });
 
-  it('REQ-326: the view-only canvas has no search', () => {
-    render(<Canvas graph={buildGraph(workflowFor(WF).definition)} label="Workflow graph" />);
+  it('REQ-326: a click on a match pans the canvas to the card out of view and focuses it', async () => {
+    const user = userEvent.setup();
+    const container = await drawn();
+    const viewport = container.querySelector<HTMLElement>('.react-flow__viewport');
+    const before = viewport?.style.transform;
+    await user.type(screen.getByRole('combobox', { name: 'Find a step' }), 'notify_support');
+    await user.click(screen.getByRole('option', { name: 'notify_support' }));
+    await waitFor(() => {
+      expect(card(container, 'notify_support')).toHaveFocus();
+    });
+    // The test page has no size, so every card is out of view and the canvas must move.
+    await waitFor(() => {
+      expect(viewport?.style.transform).not.toBe(before);
+    });
+  });
+
+  it('REQ-326: the view-only canvas has no search and draws every card, however many', () => {
+    const base = workflowFor(WF).definition;
+    const nodes = Array.from({ length: 100 }, (_, i) => ({
+      id: `s${String(i + 1)}`,
+      type: 'notify',
+      params: { channel: 'log', message: 'hi' },
+      next: i < 99 ? `s${String(i + 2)}` : null,
+    }));
+    const definition: typeof base = { ...base, entry: 's1', nodes };
+    const { container } = render(<Canvas graph={buildGraph(definition)} label="Workflow graph" />);
     expect(screen.queryByRole('combobox', { name: 'Find a step' })).not.toBeInTheDocument();
+    // The trigger and End cards make two more.
+    expect(container.querySelectorAll('.react-flow__node')).toHaveLength(102);
   });
 });
