@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Stale landing screenshots fail the browser run (REQ-398, D-1834): outside a recording, a proof screen whose size has moved from the one the page ships fails with its name. The check found three stale screens (the step timeline, the step inspector with its new retries card and the AI step with its decision card), so all ten images are re-recorded; the timeline is now taken in an 880 px window and the AI screen is the AI decision card, so both stay readable in the page.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - Gate-exit evidence for G7e and G7f in the verification report, section 10 (D-1560): a reduced-motion sweep of every console route, the motion budgets measured from the build's source maps, and the G7f usability row run as a scripted walkthrough judged by five independent reviewers.
 - Undoable moves in the builder (REQ-518 part one, D-1759): moving cards and notes, Tidy, and adding, deleting or writing notes are undo steps alongside step edits; a drag of several selected cards is one step, and arrow keys move the selected cards and notes 16 px a press (Shift 64 px), a run of presses being one step.
