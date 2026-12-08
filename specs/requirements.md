@@ -3183,15 +3183,18 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
 
-### REQ-447 Admin test suite, part one (v2 Must, G9, size M)
-Depends on REQ-430 to REQ-446. Decision D-1422.
+### REQ-447 Admin test suite (v2 Must, G9, size M)
+Depends on REQ-430 to REQ-446. Decisions D-1422, D-1584. Part one covers the wizard and the settings sections; part two covers members, keys, automation and the config round-trip.
 - `test/browser/console-admin.browser.test.ts` drives the console in Chromium against a real api and Postgres, in `pnpm test:browser`.
 - Setup wizard end to end: on a production deployment with `RELAY_SETUP_WIZARD` and no workflows yet, an owner names the workspace, confirms sign-in, sees that invitations need OIDC, continues and starts a blank workflow; the browser lands in its builder, the api reports setup complete with the new name, and a reload opens the console, not the wizard.
 - Changed by an admin: run retention (Data and retention), a rate limit (Runtime limits) and a session timeout (Security), each through its form; the page shows the new value, and each change writes exactly one audit row (`retention_changed` on the workspace, `setting_changed` on the setting).
 - Refused for an editor: the Admin nav hides API keys, Secrets, Outbound webhooks and Security; Members, Data and retention, Runtime limits, Security and System each say only admins and owners can use them and show no form; the api answers 403 to the same changes and writes no audit row.
 - Graded profile: with no sign-in, the token tab gets "Settings need a signed-in session." on every admin section and no form or field, and the settings routes answer 404 to the demo token.
 - Axe finds no WCAG 2.2 AA violation on any admin section in light or dark.
-- Part two adds the config export and import round-trip once REQ-445 exists, and the members, keys and automation sections' changes.
+- Part two, members: an admin changes an editor's role to admin and removes another member; the page confirms each, and each writes one audit row (`role_set` with the old and new role, `member_removed`).
+- Part two, API keys: an admin creates a key and sees its value once; the key reads `GET /runs`; after a typed-name revoke it gets 401. The trail holds one `created` and one `revoked` row for the same key and never the key value.
+- Part two, automation: saving a secret and revoking its version, creating an outbound webhook, and pausing then resuming a schedule each write one audit row (`version_added`, `version_revoked`, `endpoint_created`, `schedule_paused`, `schedule_resumed`).
+- Part two, config round-trip (REQ-445): the api exports the settings, an admin changes a runtime limit in the console, a dry-run import of the export lists that one setting with its before and after values and changes nothing, the applied import restores it, the page shows the old value after a reload, and the import writes one `setting_changed` row.
 
 ### REQ-448 Organization, workspace and project model (v2 Must, G9, size M)
 Depends on REQ-210. Decisions D-900, D-901.
