@@ -642,6 +642,46 @@ const aiUsageRoute = createRoute({
   },
 });
 
+const AiEvalsPage = lazy(async () => {
+  const module = await import('../routes/ai-evals-page.js');
+  return { default: module.AiEvalsPage };
+});
+
+/** `#/ai/evals?suite=&run=`: eval suites and their runs (REQ-283), the selection in the URL. */
+const aiEvalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/evals',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { suite?: string | undefined; run?: string | undefined } => ({
+    suite: text(search['suite']),
+    run: text(search['run']),
+  }),
+  component: function AiEvalsRoute(): JSX.Element {
+    const search = aiEvalsRoute.useSearch();
+    const navigate = aiEvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-evals-title">
+          <h1 id="ai-evals-title">AI evals</h1>
+          <p>The AI evals page needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiEvalsPage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
   return { default: module.AppearancePage };
@@ -743,6 +783,7 @@ export const routeTree = rootRoute.addChildren([
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,
+  aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
   templatesRoute,

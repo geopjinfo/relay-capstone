@@ -24,6 +24,8 @@ export type Route =
   /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
   | { name: 'ai_requests' }
   | { name: 'ai_usage' }
+  /** Eval suites and their runs (REQ-283); a signed-in session's page. */
+  | { name: 'ai_evals' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
   /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
@@ -79,6 +81,7 @@ export function parseHash(hash: string): Route {
       return id === undefined ? { name: 'approvals' } : notFound;
     case 'ai':
       if (id === 'requests') return { name: 'ai_requests' };
+      if (id === 'evals') return { name: 'ai_evals' };
       return id === 'usage' ? { name: 'ai_usage' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
@@ -135,6 +138,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/requests';
     case 'ai_usage':
       return '#/ai/usage';
+    case 'ai_evals':
+      return '#/ai/evals';
     case 'integrations':
       return '#/integrations';
     case 'integration_changes': {

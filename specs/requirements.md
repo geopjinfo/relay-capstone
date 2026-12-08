@@ -3683,6 +3683,14 @@ Part two (b), the worker that runs the cases (D-1673):
 - An answer the table can't hold (over 64 KiB as stored, or text jsonb refuses such as a NUL or a lone surrogate) is stored as an `error` case with `eval_output_unstorable`, and a suite version whose stored cases can't be read fails the run with `eval_suite_unreadable`, so neither makes the run loop through reclaims.
 - After the last case the run is `succeeded`, whatever the outcomes. On shutdown the case in flight is aborted, not stored, and the lease is handed back so another worker takes the run at once.
 
+Part three, the console page (D-1674):
+
+- `#/ai/evals` is a signed-in session's page. With the production profile and `RELAY_EVAL_SUITES` on, the main nav links it as "AI evals"; otherwise the page says it is off and calls nothing, and a token tab is asked to sign in.
+- It lists the workspace's suites (name, newest version, model or "default", case count, saved). With none, it says how to save one through the api.
+- `?suite=` opens a suite: its newest version, model and prompt, its runs newest first, and a button that runs the newest version and opens the new run. A refused start (such as `eval_run_limit_reached`) shows the api's error.
+- `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends, and can be cancelled from the page.
+- Saving and editing suites stays in the api for now.
+
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 
 Extends REQ-207 with another extension node, beside `code` and `match_input`. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.
