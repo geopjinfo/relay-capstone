@@ -116,7 +116,12 @@ export function answerLiveCalls(
       if (id.success) {
         port.postMessage({
           id: id.data.id,
-          answer: { kind: 'refused', code: 'invalid_request', message: 'malformed live call' },
+          answer: {
+            kind: 'refused',
+            code: 'invalid_request',
+            message: 'malformed live call',
+            unsent: true,
+          },
         });
       } else {
         // No id to answer: the thread can't be trusted to go on, so the simulation ends now.

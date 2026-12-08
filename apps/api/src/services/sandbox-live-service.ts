@@ -8,7 +8,7 @@ import type { AiDefaultRouteService } from './ai-default-route-service.js';
 import type { AiRouteService } from './ai-route-service.js';
 import { ROUTE_COMPLETE_MAX_CHARS, RouteCompleteRequest } from '../lib/gateway-schemas.js';
 import { recordAudit } from './audit.js';
-import { ok, type Result } from './result.js';
+import { fail, ok, type Result } from './result.js';
 import type { SandboxService, SimulationEvent } from './sandbox-service.js';
 
 /** Model calls one live simulation may make, repairs and retries included (REQ-338). */
@@ -59,7 +59,15 @@ export function createSandboxLiveService(deps: {
 
       async function complete(call: LiveCall): Promise<LiveAnswer> {
         const named = own(req.definition.ai_routes, call.nodeId);
-        const stored = named === undefined ? await defaultRoute() : ok(named);
+        // A throw here is a read that failed before anything was sent.
+        const stored =
+          named === undefined
+            ? await defaultRoute().catch(() => {
+                // Not kept, like a failed answer, so the step's retry reads it again.
+                fallback = undefined;
+                return fail('internal_error', 'default route read threw');
+              })
+            : ok(named);
         if (!stored.ok) {
           return {
             kind: 'failed',
@@ -97,7 +105,14 @@ export function createSandboxLiveService(deps: {
         // Counted when sent: a call still out when the simulation ends is billed, so it is audited.
         const sent: (typeof calls)[number] = { route, state: 'out' };
         calls.push(sent);
-        const res = await deps.routes.complete(workspaceId, route, input.data);
+        let res: Awaited<ReturnType<typeof deps.routes.complete>>;
+        try {
+          res = await deps.routes.complete(workspaceId, route, input.data);
+        } catch (err) {
+          // Sent and not answered: a failure to audit, not a call left in flight.
+          sent.state = 'failed';
+          throw err;
+        }
         sent.state = res.ok && res.value.ok ? 'ok' : 'failed';
         if (!res.ok && res.error.code === 'not_found') {
           return {

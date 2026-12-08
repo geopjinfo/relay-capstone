@@ -60,6 +60,30 @@ describe('live calls on the main thread (REQ-338)', () => {
     expect(c.replies[2]?.answer).toMatchObject({ code: 'ai_budget_exceeded' });
   });
 
+  it('REQ-338: a second call while the first is still out is refused at a cap of 1', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const complete = vi.fn(async () => {
+      await held;
+      return answer;
+    });
+    const c = channel({ maxCalls: 1, complete });
+    c.send(1);
+    c.send(2);
+    await vi.waitFor(() => {
+      expect(c.replies).toHaveLength(1);
+    });
+    expect(c.replies[0]).toMatchObject({ id: 2, answer: { code: 'ai_budget_exceeded' } });
+    release();
+    await vi.waitFor(() => {
+      expect(c.replies).toHaveLength(2);
+    });
+    expect(c.replies[1]).toMatchObject({ id: 1, answer: { kind: 'answer' } });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
   it('REQ-338: a malformed call with an id is refused at once; one with no id stops the simulation', async () => {
     const complete = vi.fn(() => Promise.resolve(answer));
     const c = channel({ maxCalls: 10, complete });
@@ -67,7 +91,7 @@ describe('live calls on the main thread (REQ-338)', () => {
     await vi.waitFor(() => {
       expect(c.replies).toHaveLength(1);
     });
-    expect(c.replies[0]).toMatchObject({ id: 7, answer: { kind: 'refused' } });
+    expect(c.replies[0]).toMatchObject({ id: 7, answer: { kind: 'refused', unsent: true } });
     expect(c.stop).not.toHaveBeenCalled();
     c.port2.postMessage({ nodeId: 'first' });
     await vi.waitFor(() => {
