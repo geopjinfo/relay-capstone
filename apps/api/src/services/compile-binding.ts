@@ -30,6 +30,7 @@ export function bindCompiler(
           maxTokens: ai.maxTokens,
           timeoutMs: ai.timeoutMs,
           identity,
+          questions: ai.questions,
         }),
       ),
   };

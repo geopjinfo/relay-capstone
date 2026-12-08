@@ -290,6 +290,25 @@ describe('pnpm eval:publish --suite nl (REQ-563)', () => {
     expect(result.code === 2 ? result.reason : 'written').toContain('repeat 3 was answered by');
   });
 
+  it('REQ-328: a --questions run publishes against the questions prompt, not the v1 one', () => {
+    const asking = { questions: true };
+    const q = {
+      prompt_version: 'nl-compiler-v1-questions',
+      prompt_sha256: nlPromptSha256(catalog, asking),
+    };
+    expect(q.prompt_sha256).not.toBe(CHECKOUT.prompt_sha256);
+    const { root, input } = setup([report(q), report(q), report(q)]);
+    expect(publishRun(input()).code).toBe(0);
+    const run = parseRun(
+      JSON.parse(readFileSync(join(root, 'docs/evals/runs/nl-2026-12-08.json'), 'utf8')),
+    );
+    expect(run.prompts).toEqual(nlPrompts(catalog, asking));
+    // A v1 version on a questions hash is still a prompt other than this checkout's.
+    const mixed = setup([report({ prompt_sha256: q.prompt_sha256 }), report(), report()]);
+    const refused = publishRun(mixed.input());
+    expect(refused.code === 2 ? refused.reason : 'written').toContain('compiler prompt other than');
+  });
+
   it('REQ-563: a published nl run file reads back with no problems', () => {
     const { root, input } = setup();
     publishRun(input());

@@ -60,6 +60,19 @@ describe('REQ-491: Docker over its socket', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('REQ-490: starts a full container id only, and takes already-started as done', async () => {
+    const { docker, seen } = await fakeDocker(() => [204, undefined]);
+    await docker.start(ID);
+    expect(seen).toEqual([`POST /containers/${ID}/start`]);
+    await expect(docker.start('abc123def456')).rejects.toThrow('not a container id');
+    server?.close();
+    const again = await fakeDocker(() => [304, undefined]);
+    await expect(again.docker.start(ID)).resolves.toBeUndefined();
+    server?.close();
+    const broken = await fakeDocker(() => [500, {}]);
+    await expect(broken.docker.start(ID)).rejects.toMatchObject({ status: 502 });
+  });
+
   it('REQ-491: a container gone or stopped before the kill is reported as not found', async () => {
     for (const status of [404, 409]) {
       const { docker } = await fakeDocker(() => [status, {}]);

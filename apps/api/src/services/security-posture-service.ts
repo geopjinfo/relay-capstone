@@ -4,7 +4,9 @@ import {
   POSTURE_HIGHLIGHT_DAYS,
   POSTURE_WORKFLOW_MAX,
 } from '@relay/contract';
+import type { IdempotencySupport, RiskLevel } from '@relay/contract';
 import type {
+  AiBudgetRepository,
   ApiKeyRepository,
   AuditEventRecord,
   AuditReadRepository,
@@ -16,6 +18,8 @@ import type {
 } from '@relay/db';
 import type { Catalog } from '@relay/engine';
 import { ok, type Result } from './result.js';
+import { budgetedFor } from './workflow-risk-service.js';
+import { riskOf } from './workflow-risk.js';
 import {
   adminFindings,
   definitionFindings,
@@ -32,11 +36,21 @@ export interface SecurityPostureRepositories {
   readonly secrets: Pick<SecretRepository, 'list'>;
   readonly members: Pick<MembersRepository, 'withoutTotp'>;
   readonly auditRead: Pick<AuditReadRepository, 'latest'>;
+  /** Present only with RELAY_AI_BUDGETS on. */
+  readonly budgets?: Pick<AiBudgetRepository, 'list'>;
+}
+
+export interface PostureRisk {
+  readonly workflowId: string;
+  readonly version: number;
+  readonly level: RiskLevel;
+  readonly score: number;
 }
 
 export interface SecurityPostureView {
   readonly at: Date;
   readonly warnings: readonly PostureFinding[];
+  readonly risks: readonly PostureRisk[];
   readonly truncated: boolean;
   readonly securityEvents: readonly AuditEventRecord[];
   readonly auditHighlights: readonly AuditEventRecord[];
@@ -47,6 +61,7 @@ export interface SecurityPostureService {
 }
 
 const PAGE = 200;
+const LEVEL_RANK: Readonly<Record<RiskLevel, number>> = { high: 0, medium: 1, low: 2 };
 const DAY_MS = 86_400_000;
 
 /**
@@ -73,6 +88,8 @@ export function createSecurityPostureService(deps: {
   readonly ssoMfaUnchecked: boolean;
   /** require_totp_for_admins is on: admins are made to enrol, so no MFA warning is raised. */
   readonly totpRequired: () => Promise<boolean>;
+  /** Connection idempotency declarations for the risk score, when connections are on. */
+  readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
   readonly now?: () => Date;
 }): SecurityPostureService {
   const now = deps.now ?? (() => new Date());
@@ -81,8 +98,12 @@ export function createSecurityPostureService(deps: {
       const at = now();
       const mfaUnchecked = deps.ssoMfaUnchecked && !(await deps.totpRequired());
       const allows = { aiInputGuard: deps.aiInputGuard, signing: deps.secrets };
-      return deps.uow.transaction(async ({ workflows, apiKeys, secrets, members, auditRead }) => {
+      const declared = (await deps.declarations?.()) ?? new Map<string, IdempotencySupport>();
+      return deps.uow.transaction(async (repos) => {
+        const { workflows, apiKeys, secrets, members, auditRead } = repos;
         const found: PostureFinding[] = deps.demoTokenAccepted ? [demoTokenFinding()] : [];
+        const risks: PostureRisk[] = [];
+        const budgetList = repos.budgets === undefined ? [] : await repos.budgets.list();
         let after: PageKey | undefined;
         let read = 0;
         let truncated = false;
@@ -98,6 +119,11 @@ export function createSecurityPostureService(deps: {
             }
             read += 1;
             found.push(...definitionFindings(wf, deps.catalog, allows));
+            const r = riskOf(wf.definition, {
+              declared,
+              budgeted: budgetedFor(budgetList, wf.id),
+            });
+            risks.push({ workflowId: wf.id, version: wf.version, level: r.level, score: r.score });
           }
           if (truncated || page.next === null) break;
           after = page.next;
@@ -130,6 +156,12 @@ export function createSecurityPostureService(deps: {
         return ok({
           at,
           warnings: sortFindings(found),
+          risks: risks.sort(
+            (a, b) =>
+              LEVEL_RANK[a.level] - LEVEL_RANK[b.level] ||
+              b.score - a.score ||
+              (a.workflowId < b.workflowId ? -1 : a.workflowId > b.workflowId ? 1 : 0),
+          ),
           truncated,
           securityEvents,
           auditHighlights,

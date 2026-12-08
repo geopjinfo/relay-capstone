@@ -6,10 +6,12 @@ export interface Target {
   readonly name: string;
 }
 
-/** The two Docker Engine calls the gate makes, and nothing else. */
+/** The Docker Engine calls the gate makes, and nothing else. */
 export interface DockerPort {
   listLabelled(label: string): Promise<Target[]>;
   kill(id: string): Promise<void>;
+  /** Starts a container the gate killed itself; Docker treats a kill as a manual stop. */
+  start(id: string): Promise<void>;
 }
 
 export class DockerError extends Error {
@@ -77,6 +79,13 @@ export function dockerOverSocket(socketPath: string, timeoutMs = 5_000): DockerP
         throw new DockerError(`docker kill answered ${String(res.status)}`, 404);
       if (res.status !== 204)
         throw new DockerError(`docker kill answered ${String(res.status)}`, 502);
+    },
+    async start(id) {
+      if (!/^[0-9a-f]{64}$/.test(id)) throw new DockerError('not a container id', 400);
+      const res = await call('POST', `/containers/${id}/start`);
+      // 304: something else started it first, which is what we wanted anyway.
+      if (res.status !== 204 && res.status !== 304)
+        throw new DockerError(`docker start answered ${String(res.status)}`, 502);
     },
   };
 }

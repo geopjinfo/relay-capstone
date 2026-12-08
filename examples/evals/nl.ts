@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { NL_HELD_OUT_SHA256, promptTemplate, type CatalogInput } from '@relay/nl-compiler';
+import {
+  NL_HELD_OUT_SHA256,
+  PROMPT_VERSION_QUESTIONS,
+  promptTemplate,
+  type CatalogInput,
+  type PromptOptions,
+} from '@relay/nl-compiler';
 import { NL_SUITES, SUITE_FILES } from '../nl-eval/suites.js';
 import type { Miss, PromptHash, Repeat } from './run-file.js';
 
@@ -28,12 +34,17 @@ export function nlRanOn(model: string, baseUrl: string, routing: unknown): strin
  * The repair message is hashed with no issues: the referee's issue wording is code, pinned by the
  * commit rather than this hash.
  */
-export function nlPromptSha256(catalog: CatalogInput): string {
-  return sha256(JSON.stringify(promptTemplate(catalog)));
+export function nlPromptSha256(catalog: CatalogInput, options: PromptOptions = {}): string {
+  return sha256(JSON.stringify(promptTemplate(catalog, options)));
 }
 
-export function nlPrompts(catalog: CatalogInput): PromptHash[] {
-  return [{ name: 'nl_compiler', sha256: nlPromptSha256(catalog) }];
+/** The prompt the reports say they ran: a `--questions` run (REQ-328) has its own. */
+export function nlPromptOptionsOf(reports: readonly unknown[]): PromptOptions {
+  return { questions: at(reports[0], 'prompt_version') === PROMPT_VERSION_QUESTIONS };
+}
+
+export function nlPrompts(catalog: CatalogInput, options: PromptOptions = {}): PromptHash[] {
+  return [{ name: 'nl_compiler', sha256: nlPromptSha256(catalog, options) }];
 }
 
 /** A case file's hash as `eval:nl` takes it. */

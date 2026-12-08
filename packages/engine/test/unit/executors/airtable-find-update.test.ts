@@ -5,6 +5,7 @@ import {
   airtableFindRecordsExecutor,
   airtableUpdateRecordExecutor,
   matchFormula,
+  matchProblem,
 } from '../../../src/executors/airtable-find-update.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
@@ -214,6 +215,70 @@ describe('airtable_find_records step', () => {
       ),
     }).execute(opened(planned(find({ A: 'a' }))), ctx);
     expect(timeout).toMatchObject({ class: 'transient' });
+  });
+  it('REQ-473: a match holds 1 to 10 formula-safe names, each with text, a plain number or true/false', () => {
+    expect(matchProblem(['Name'])).toBe('match is not an object');
+    expect(matchProblem({})).toBe('match is empty');
+    const eleven = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`F${String(i)}`, 1]));
+    expect(matchProblem(eleven)).toBe('match has more than 10 fields');
+    expect(matchProblem({ 'a{b}': 'x' })).toBe('match.a{b} is not a field name a formula can hold');
+    expect(matchProblem({ Name: 'x'.repeat(1001) })).toBe('match.Name is over 1000 characters');
+    expect(matchProblem({ Name: 'a\rb' })).toBe(
+      "match.Name holds a carriage return, which Airtable can't match",
+    );
+    for (const n of [Number.NaN, 1e21, 1e-7])
+      expect(matchProblem({ Score: n })).toBe(
+        "match.Score is a number a formula can't hold as written",
+      );
+    expect(matchProblem({ Tags: ['a'] })).toBe('match.Tags is not text, a number or true/false');
+    expect(matchProblem({ Name: 'Ada', Score: 0, Big: 12.5, Done: true })).toBeNull();
+    expect(matchFormula({ Score: 0, Done: true })).toBe('AND({Score}=0,{Done}=TRUE())');
+  });
+
+  it('REQ-473: an answer without records or a record id fails, and malformed records are skipped', async () => {
+    const findStep = opened(planned(find({ Name: 'Ada' })));
+    const run = (
+      step: PlannedStep,
+      answer: { status: number; body: unknown; replayed: boolean },
+      kind: 'find' | 'update',
+    ) => {
+      const client = new FakeSideEffectClient().answer(answer);
+      const executor =
+        kind === 'find'
+          ? airtableFindRecordsExecutor({ client })
+          : airtableUpdateRecordExecutor({ client });
+      return executor.execute(step, ctx);
+    };
+    expect(await run(findStep, { status: 200, body: {}, replayed: false }, 'find')).toMatchObject({
+      kind: 'failed',
+      error: { code: 'upstream_invalid_response' },
+    });
+    const skipped = await run(
+      findStep,
+      listed([
+        'x',
+        { id: 1, fields: {} },
+        { id: 'recX', fields: [] },
+        { id: REC, fields: { Name: 'Ada' } },
+      ]),
+      'find',
+    );
+    expect(skipped).toMatchObject({
+      kind: 'succeeded',
+      output: { records: [{ id: REC, created_time: '', fields: { Name: 'Ada' } }], count: 1 },
+    });
+    const updateStep = {
+      ...opened(planned(update({ Status: 'Won' }), {}, 'airtable_update_record')),
+      idempotencyKey: null,
+    };
+    expect(
+      await run(updateStep, { status: 200, body: { id: '' }, replayed: false }, 'update'),
+    ).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+    const plain = { ...findStep, input: { ...findStep.input, auth: 'Bearer patTest.secret' } };
+    expect(await run(plain, listed([]), 'find')).toMatchObject({
+      kind: 'failed',
+      error: { code: 'connection_unusable' },
+    });
   });
 });
 

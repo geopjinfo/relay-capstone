@@ -29,6 +29,12 @@ export function createSecurityPostureController(
             message: w.message,
             fix: w.fix,
           })),
+          workflow_risks: v.risks.map((r) => ({
+            workflow_id: r.workflowId,
+            version: r.version,
+            level: r.level,
+            score: r.score,
+          })),
           truncated: v.truncated,
           security_events: v.securityEvents.map(toWireEvent),
           audit_highlights: v.auditHighlights.map(toWireEvent),

@@ -149,24 +149,29 @@ describe('GET /admin/requests', () => {
       attempts: null,
       charged_micros: null,
       charge_status: null,
+      // Logged before REQ-570's column: the default, not a replay.
+      replayed: false,
     });
     // A key that isn't {run_id}:{step_seq} links to no step.
     const r5 = body.requests[1];
     expect(r5).toMatchObject({ run_id: null, step_seq: null });
   });
 
-  it('REQ-530: a row shows how the cache treated it, its route reason, attempts and the charge', async () => {
+  it('REQ-530, REQ-570: a row shows how the cache treated it, its route reason, attempts, the charge and a replay', async () => {
     await db.pool.query(
       `INSERT INTO prism.requests (id, alias, status, cost_micros, latency_ms, created_at, cache,
-         route_reason, attempts, charged_micros, charge_status)
+         route_reason, attempts, charged_micros, charge_status, replayed)
        VALUES ('r7', 'auto', 200, 9007199254740993, 5, '2026-11-01T00:00:00Z', 'miss',
-         'reasoning words', 2, 9007199254740992, 'settled')`,
+         'reasoning words', 2, 9007199254740992, 'settled', false),
+         ('r8', 'fast', 200, 0, 1, '2026-11-01T00:00:01Z', 'bypass', NULL, 0, 0, 'none', true)`,
     );
     try {
       const { body } = await search('?to=2026-11-02T00:00:00Z');
       expect(body.requests).toEqual([
+        expect.objectContaining({ id: 'r8', cost_micros: '0', attempts: 0, replayed: true }),
         expect.objectContaining({
           id: 'r7',
+          replayed: false,
           cost_micros: '9007199254740993',
           cache: 'miss',
           route_reason: 'reasoning words',
@@ -177,7 +182,7 @@ describe('GET /admin/requests', () => {
         }),
       ]);
     } finally {
-      await db.pool.query("DELETE FROM prism.requests WHERE id = 'r7'");
+      await db.pool.query("DELETE FROM prism.requests WHERE id IN ('r7', 'r8')");
     }
   });
 
