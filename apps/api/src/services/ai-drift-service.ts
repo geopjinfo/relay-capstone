@@ -134,13 +134,18 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
     day: string,
     unrolled: readonly string[],
   ): Promise<readonly AiEnumValueDays[]> {
-    try {
-      for (const d of unrolled) {
+    // Each day on its own: one that keeps failing is read live instead and doesn't stop the rest.
+    for (const d of unrolled) {
+      try {
         await opts.uow.transaction(async ({ aiDrift }) => {
           await aiDrift.rollUpEnums(d);
           return { ok: true, value: null };
         });
+      } catch (err) {
+        opts.log.warn({ err, day: d }, 'ai enum rollup failed');
       }
+    }
+    try {
       const read = await opts.uow.transaction(async ({ aiDrift }) => ({
         ok: true,
         value: await aiDrift.enumDays(day, BASELINE_DAYS),

@@ -6088,3 +6088,16 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - The day mark's `flags` still counts only rate flags.
 - **Why:** a classifier that starts routing a third of tickets to `refund` passes every schema check, so the rate rule never sees it. A shift in the answer mix is the other early sign of a model, prompt or input change. Requiring an absolute share, an absolute rise and a relative rise keeps small wobbles quiet. Reading the run's own snapshot means a new enum value added in a new version only counts once runs of that version answer it.
 - **Trade-off:** adding a new value to an enum and then using it heavily will flag it once. That is a real shift in the answers, and one flag per value per day is cheap to read past. The health panel doesn't show enum flags yet; that is left to the console.
+
+## D-1931 SQL sign-off for the AI enum spread rollup
+
+- **Date:** 2026-12-08
+- **Decision:** a separate cold reviewer read every statement in migration 0126 and the drift repository's `unrolledEnumDays`, `rollUpEnums`, `enumDays` and `recordEnum`. It signed them off on George's behalf in the second round.
+- **Round one** asked for four fixes, all made (D-1930):
+  - Move the enum count out of the step rollup statement, so a heavy day can't stall the rate rule.
+  - Unpack each run's snapshot once per run, not once per step.
+  - Store the declared value, so 1 and 1.0 are one row.
+  - Give the enum count its own mark, so days rolled before 0126 still get counted, and add tests for odd shapes and the 400 refusal.
+- **What the second round checked:** no input shape can make the enum statements error. Every jsonb function is type-guarded, and every CHECK has a matching filter. A second api rolling the same day waits on the mark, then adds nothing. Live and rolled reads never count a run twice. No lock on jobs, approvals or runs is taken.
+- **After the sign-off:** each unrolled day's enum rollup now fails on its own and is read live instead, from the reviewer's optional note.
+- **Known edge:** when an enum declares both 1 and 1.0, or versions spell one number differently, that number can still land in two rows.
