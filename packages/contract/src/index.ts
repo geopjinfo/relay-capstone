@@ -277,11 +277,21 @@ export {
   ApprovalVote,
   ApprovalVotes,
   MAX_APPROVAL_EXPIRY_SECONDS,
+  MAX_APPROVAL_REMINDERS,
   MAX_POLICY_APPROVERS,
   MIN_APPROVAL_EXPIRY_SECONDS,
+  MIN_APPROVAL_REMINDER_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
+export {
+  INBOUND_EMAIL_BODY_BYTES,
+  INBOUND_EMAIL_FIELD_CHARS,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  InboundEmail,
+  PostmarkInbound,
+} from './inbound-email.js';
 export {
   PutRetryPolicyRequest,
   RETRY_POLICY_MAX_ATTEMPTS,
@@ -293,6 +303,13 @@ export {
   RetryPolicyList,
   RetryPolicyParams,
 } from './retry-policies.js';
+export {
+  GIT_COMMIT_HEADER,
+  GIT_COMMIT_PATTERN,
+  GitSource,
+  GitSourceResponse,
+  PutGitSourceRequest,
+} from './git-sources.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -370,6 +387,7 @@ export {
   BuilderDraftRequest,
   BuilderDraftResponse,
   BuilderView,
+  DescribedDraftResponse,
   WorkflowUi,
   WorkflowUiGroup,
   WorkflowUiNode,
@@ -395,6 +413,7 @@ export {
   SampleUpdateRequest,
 } from './samples.js';
 export {
+  ApprovalNotice,
   CreateWebhookRequest,
   eventTypeOf,
   isChatKind,
@@ -543,6 +562,8 @@ export {
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
   IntegrationDiff,
+  IntegrationDiffWorkflow,
+  INTEGRATION_DIFF_STEPS_LISTED,
   IntegrationDiffQuery,
   IntegrationOperationChange,
   IntegrationSchemaChange,
@@ -574,3 +595,15 @@ export {
   type PatternNode,
   type WithNodes,
 } from './check-before-send.js';
+export {
+  DEMO_RUN_LIST_MAX,
+  DEMO_TOKEN_PATTERN,
+  DEMO_TOKEN_PREFIX,
+  DemoRunList,
+  DemoRunParams,
+  DemoRunRequest,
+  DemoRunSummary,
+  DemoVisitor,
+  DemoWorkflow,
+  DemoWorkflowList,
+} from './demo.js';

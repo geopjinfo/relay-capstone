@@ -1,0 +1,148 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import {
+  type RouteChange,
+  type RouteHistory,
+  RouteInput,
+  RouteParams,
+  RouteRetire,
+  type RouteVersion,
+} from '../provider-connection-dependencies.js';
+import type { PrismFastify } from './chat-routes.js';
+
+type RouteRefusal =
+  | {
+      readonly kind: 'invalid_step';
+      readonly index: number;
+      readonly reason: 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+    }
+  | { readonly kind: 'conflict'; readonly latest: number }
+  | { readonly kind: 'route_limit' }
+  | { readonly kind: 'version_limit' }
+  | { readonly kind: 'not_found' };
+
+interface RouteAdmin {
+  list(workspaceId: string): Promise<RouteVersion[]>;
+  history(workspaceId: string, alias: string): Promise<RouteHistory | undefined>;
+  save(workspaceId: string, alias: string, input: RouteInput): Promise<RouteChange | RouteRefusal>;
+  retire(
+    workspaceId: string,
+    alias: string,
+    input: RouteRetire,
+  ): Promise<RouteChange | RouteRefusal>;
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+const Workspace = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
+const ClientStatus = z.object({
+  statusCode: z.union([z.literal(400), z.literal(413), z.literal(415)]),
+});
+const error = (code: string, message: string, extra: Record<string, unknown> = {}) => ({
+  error: { code, message, ...extra },
+});
+
+const REFUSALS = {
+  invalid_step: 400,
+  conflict: 409,
+  route_limit: 409,
+  version_limit: 409,
+  not_found: 404,
+} as const satisfies Record<RouteRefusal['kind'], number>;
+
+function refusal(r: RouteRefusal) {
+  switch (r.kind) {
+    case 'invalid_step':
+      return error('invalid_route_step', `step ${String(r.index)}: ${r.reason}`, {
+        index: r.index,
+        reason: r.reason,
+      });
+    case 'conflict':
+      return error('route_version_conflict', 'the route changed since that version', {
+        latestVersion: r.latest,
+      });
+    case 'route_limit':
+      return error('route_limit', 'the workspace has reached its route limit');
+    case 'version_limit':
+      return error('route_version_limit', 'the route has reached its version limit');
+    case 'not_found':
+      return error('not_found', 'route not found');
+  }
+}
+
+const isRefusal = (v: object): v is RouteRefusal => 'kind' in v;
+
+/** Admin routes for workspace routes (REQ-415), under the same token as connections. */
+export function workspaceRouteRoutes(app: PrismFastify, token: string, service: RouteAdmin): void {
+  const expected = digest(`Bearer ${token}`);
+  const base = '/admin/workspaces/:workspaceId/routes';
+  void app.register((routes, _opts, done) => {
+    routes.addHook('onRequest', async (req, reply) => {
+      void reply.header('cache-control', 'no-store');
+      const auth = req.headers.authorization;
+      if (auth === undefined || !timingSafeEqual(expected, digest(auth))) {
+        return reply.code(401).send(error('unauthorized', 'missing or invalid admin token'));
+      }
+    });
+    routes.setErrorHandler((err, req, reply) => {
+      const parsed = ClientStatus.safeParse(err);
+      if (parsed.success) {
+        return reply
+          .code(parsed.data.statusCode)
+          .send(error('invalid_request', 'invalid route request'));
+      }
+      req.log.error('workspace route request failed');
+      return reply.code(500).send(error('internal', 'internal error'));
+    });
+
+    routes.get<{ Params: { workspaceId: string } }>(base, async (req, reply) => {
+      const scope = Workspace.safeParse(req.params.workspaceId);
+      if (!scope.success)
+        return reply.code(400).send(error('invalid_request', 'invalid workspace'));
+      return reply.send(await service.list(scope.data));
+    });
+
+    routes.get<{ Params: { workspaceId: string; alias: string } }>(
+      `${base}/:alias`,
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = RouteParams.safeParse({ alias: req.params.alias });
+        if (!scope.success || !params.success)
+          return reply.code(400).send(error('invalid_request', 'invalid route'));
+        const out = await service.history(scope.data, params.data.alias);
+        if (out === undefined) return reply.code(404).send(error('not_found', 'route not found'));
+        return reply.send(out);
+      },
+    );
+
+    routes.post<{ Params: { workspaceId: string; alias: string } }>(
+      `${base}/:alias`,
+      { bodyLimit: 16_384 },
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = RouteParams.safeParse({ alias: req.params.alias });
+        const body = RouteInput.safeParse(req.body);
+        if (!scope.success || !params.success || !body.success)
+          return reply.code(400).send(error('invalid_request', 'invalid route request'));
+        const out = await service.save(scope.data, params.data.alias, body.data);
+        if (isRefusal(out)) return reply.code(REFUSALS[out.kind]).send(refusal(out));
+        return reply.send(out);
+      },
+    );
+
+    routes.post<{ Params: { workspaceId: string; alias: string } }>(
+      `${base}/:alias/retire`,
+      { bodyLimit: 1_024 },
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = RouteParams.safeParse({ alias: req.params.alias });
+        const body = RouteRetire.safeParse(req.body ?? {});
+        if (!scope.success || !params.success || !body.success)
+          return reply.code(400).send(error('invalid_request', 'invalid route request'));
+        const out = await service.retire(scope.data, params.data.alias, body.data);
+        if (isRefusal(out)) return reply.code(REFUSALS[out.kind]).send(refusal(out));
+        return reply.send(out);
+      },
+    );
+    done();
+  });
+}

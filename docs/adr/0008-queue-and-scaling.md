@@ -36,6 +36,10 @@ Reopen the decision when any of these holds:
 - Connections go over 80% of `max_connections`.
 - Autovacuum falls behind on `jobs`.
 - Other services have a concrete need for event fan-out.
+- NOTIFY's commit lock has waiters in more than 10% of samples at a steady load on a primary that isn't CPU-bound. E-024 saw under 1% up to 47 runs/s, and two thirds or more at 80+ runs/s, but on a 4 vCPU host that was 95% busy, so it can't separate rate from CPU starvation. Try batch claims and fewer wake-ups (REQ-645) before moving the signal off Postgres.
+- Live event streams outgrow the api replicas. Each run event is written once per matching stream, about three events per run, so plan replicas by streams times run events per second. Two apis on 4 vCPU kept up with about 225,000 frames/s (5,000 streams at 15 runs/s), with trigger p99 already near 1 s; at 10 workers they stopped answering (E-024).
+
+REQ-587's Redis adapters (rate limits and run feed fan-out) are built but off by default: on one host, in one run per arm, they made no measurable difference to throughput (E-024). Turn them on when several api replicas on separate hosts make the per-replica feed polls or bucket updates show up in Postgres, not before.
 
 Tune `jobs` first (REQ-644, REQ-645). Then try these in order:
 

@@ -1,4 +1,4 @@
-import type { AiProvider } from '@relay/engine';
+import type { AiProvider, ChatMessage } from '@relay/engine';
 import { asActive, type CatalogInput } from './active-catalog.js';
 import { catalogDigest } from './digest.js';
 import { conversation, PROMPT_VERSION } from './prompt.js';
@@ -39,6 +39,17 @@ export interface CompileDeps {
 }
 
 export { PROMPT_VERSION };
+
+/**
+ * What a compile sends, with placeholders where the description and a rejected answer go, so a
+ * published eval run can hash the exact wording it measured (REQ-563).
+ */
+export function promptTemplate(catalog: CatalogInput): ChatMessage[] {
+  const active = asActive(catalog);
+  return conversation(catalogDigest(active), active, '{{description}}', [
+    { answer: '{{answer}}', issues: [] },
+  ]);
+}
 
 /**
  * Description in, draft or refusal out. No database and no clock: the caller supplies the ids

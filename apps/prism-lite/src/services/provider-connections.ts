@@ -7,6 +7,7 @@ import {
   type ProviderConnectionInput,
   type ProviderKeyInput,
   type ProviderKeyList,
+  type ProviderModelList,
   type SecretCipher,
 } from '../provider-connection-dependencies.js';
 import type {
@@ -16,17 +17,23 @@ import type {
   SealedKey,
   StoredConnection,
 } from '../repositories/connection-repository.js';
-import type { UpstreamCall, UpstreamResult } from './ports.js';
+import type { ProviderApi, UpstreamCall, UpstreamResult } from './ports.js';
 
 interface ConnectionDeps {
   readonly repo: ConnectionRepository;
   readonly cipher: SecretCipher;
   readonly allowlist: ProviderAllowlist;
-  readonly probe: (baseUrl: string, apiKey: string, models: readonly string[]) => Promise<boolean>;
+  readonly probe: (
+    baseUrl: string,
+    apiKey: string,
+    models: readonly string[],
+    api: ProviderApi,
+  ) => Promise<boolean>;
   readonly complete: (
     baseUrl: string,
     apiKey: string,
     request: UpstreamCall,
+    api: ProviderApi,
   ) => Promise<UpstreamResult>;
   readonly newId: () => string;
   /** Where a lost key-error write is reported; it must never fail the call it describes. */
@@ -60,6 +67,8 @@ export function createProviderConnections({
 }: ConnectionDeps) {
   const allowed = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>) =>
     allowlist.find((entry) => entry.provider === row.provider && entry.baseUrl === row.baseUrl);
+  const apiOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>): ProviderApi =>
+    allowed(row)?.api ?? 'openai';
 
   function allModelsAllowed(
     connection: Pick<ProviderConnection, 'provider' | 'baseUrl' | 'models'>,
@@ -130,10 +139,16 @@ export function createProviderConnections({
    * rotation (REQ-412), within what is left of the attempt's time so the hold still covers it.
    * Each refusal is recorded on the key that got it, after the calls.
    */
-  async function callWithKeys(row: StoredConnection, request: UpstreamCall) {
+  async function callWithKeys(row: StoredConnection, original: UpstreamCall) {
+    const routing = allowed(row)?.routing;
+    // The operator's provider pin rides on every OpenRouter call, whatever the caller sent.
+    const request =
+      routing === undefined
+        ? original
+        : { ...original, body: { ...original.body, provider: routing } };
     const started = now();
     const first = await withCredential(row, row, (apiKey) =>
-      complete(row.baseUrl, apiKey, request),
+      complete(row.baseUrl, apiKey, request, apiOf(row)),
     );
     if (!refusedKey(first)) return first;
     const left = request.timeoutMs - (now() - started);
@@ -143,7 +158,7 @@ export function createProviderConnections({
       return first;
     }
     const second = await withCredential(row, previous, (apiKey) =>
-      complete(row.baseUrl, apiKey, { ...request, timeoutMs: left }),
+      complete(row.baseUrl, apiKey, { ...request, timeoutMs: left }, apiOf(row)),
     );
     await recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
     if (refusedKey(second))
@@ -177,7 +192,9 @@ export function createProviderConnections({
       const row = await repo.find(workspaceId, id);
       if (row === undefined) return undefined;
       if (row.currentRevoked || !allModelsAllowed(row)) return { ok: false };
-      const ok = await withCredential(row, row, (apiKey) => probe(row.baseUrl, apiKey, row.models));
+      const ok = await withCredential(row, row, (apiKey) =>
+        probe(row.baseUrl, apiKey, row.models, apiOf(row)),
+      );
       await recordKeyError(workspaceId, row.secretRef, ok ? null : 'probe_failed');
       return { ok };
     },
@@ -198,6 +215,27 @@ export function createProviderConnections({
     ): Promise<ProviderKeyList | undefined> {
       if ((await repo.revoke(workspaceId, id, keyId)) === 'not_found') return undefined;
       return { connectionId: id, keys: (await repo.keys(workspaceId, id)) ?? [] };
+    },
+    /** The connection's models with what the allowlist says they can do and cost (REQ-414). */
+    async models(workspaceId: string, id: string): Promise<ProviderModelList | undefined> {
+      const row = await repo.find(workspaceId, id);
+      if (row === undefined) return undefined;
+      const prices = allowed(row)?.prices ?? {};
+      const models = row.models.flatMap((model) => {
+        if (!Object.hasOwn(prices, model)) return [];
+        const p = prices[model];
+        if (p === undefined) return [];
+        return [
+          {
+            model,
+            structuredOutput: p.structuredOutput ?? false,
+            contextTokens: p.contextTokens ?? null,
+            inputPerMillion: p.inputPerMillion,
+            outputPerMillion: p.outputPerMillion,
+          },
+        ];
+      });
+      return { connectionId: id, models };
     },
     async keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined> {
       const keys = await repo.keys(workspaceId, id);
@@ -231,6 +269,7 @@ export function createProviderConnections({
       };
       return {
         target,
+        structuredOutput: price.structuredOutput === true,
         call: (request: UpstreamCall) => callWithKeys(row, request),
       };
     },

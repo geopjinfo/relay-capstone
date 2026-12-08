@@ -145,6 +145,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     url === '/admin/features' ||
     url === '/ai/connections' ||
     url.startsWith('/ai/connections/') ||
+    url === '/ai/routes' ||
+    url.startsWith('/ai/routes/') ||
     url === '/organization' ||
     url === '/workspace' ||
     url.startsWith('/workspace/') ||
@@ -162,6 +164,9 @@ function securityFor(url: string): Record<string, string[]>[] {
   if (url === '/integrations/slack/interactions') return [];
   // The Bot Framework token is the credential, checked by the route itself (REQ-462).
   if (url === '/integrations/teams/messages') return [];
+  // The hosted trial (REQ-486): a visitor's own token, which no other route takes.
+  if (url === '/demo/visitors') return [];
+  if (url.startsWith('/demo/')) return [{ demoVisitor: [] }];
   // The path's single-use token is the credential, checked by the route itself (REQ-336).
   if (url.startsWith('/capture/')) return [];
   if (
@@ -238,7 +243,14 @@ export function registerDocs(
         securitySchemes: {
           bearer: { type: 'http', scheme: 'bearer' },
           ...(opts.production === true
-            ? { session: { type: 'apiKey' as const, in: 'cookie', name: SESSION_COOKIE } }
+            ? {
+                session: { type: 'apiKey' as const, in: 'cookie', name: SESSION_COOKIE },
+                demoVisitor: {
+                  type: 'http' as const,
+                  scheme: 'bearer',
+                  description: 'A hosted-trial visitor token from POST /demo/visitors (rdv_...)',
+                },
+              }
             : {}),
           relaySecret: { type: 'apiKey', in: 'header', name: 'X-Relay-Secret' },
         },

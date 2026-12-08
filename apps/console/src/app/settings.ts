@@ -52,6 +52,7 @@ export const SETTINGS_PAGES = {
   security: 'Security',
   system: 'System',
   features: 'Features',
+  ai: 'AI providers and budgets',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
@@ -72,6 +73,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'security' ||
     value === 'system' ||
     value === 'features' ||
+    value === 'ai' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );
 }

@@ -176,7 +176,9 @@ describe('provider keys in Postgres (REQ-412)', () => {
     const db = await createPrismDb();
     try {
       await db.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0017_provider_keys';
+        DELETE FROM prism.pgmigrations WHERE name IN ('0017_provider_keys', '0018_workspace_routes', '0019_run_keys');
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
+        DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.provider_credentials
           DROP COLUMN connection_id, DROP COLUMN key_last_four, DROP COLUMN key_fingerprint,
           DROP COLUMN created_at, DROP COLUMN revoked_at, DROP COLUMN last_error,
@@ -193,7 +195,11 @@ describe('provider keys in Postgres (REQ-412)', () => {
         FROM s`,
         [workspace, id, ref, 'f'.repeat(64)],
       );
-      expect(await migratePrism({ databaseUrl: db.url })).toEqual(['0017_provider_keys']);
+      expect(await migratePrism({ databaseUrl: db.url })).toEqual([
+        '0017_provider_keys',
+        '0018_workspace_routes',
+        '0019_run_keys',
+      ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([
         { id: ref, state: 'current', keyLastFour: 'abcd', revokedAt: null, lastError: null },

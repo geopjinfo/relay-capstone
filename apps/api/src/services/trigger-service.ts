@@ -99,6 +99,17 @@ export interface TriggerService {
     signed?: SignedRequest,
   ): Promise<Result<QueuedRun>>;
   /**
+   * An inbound email posted to the workflow's webhook (REQ-468): the same checks as `webhook`,
+   * with the provider's message id as the trigger key, so a retried post replays the first run.
+   */
+  inboundEmail(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    key: string | undefined,
+  ): Promise<Result<QueuedRun>>;
+  /**
    * One schedule occurrence (REQ-233), inside the scheduler's fire transaction: the serving
    * version, as a manual trigger would run it, with `scheduled_for` recorded. A run that already
    * exists for the occurrence comes back with `replayed: true`.
@@ -598,6 +609,11 @@ export function createTriggerService(deps: {
     source: AuditSource | null,
     idempotencyKey?: string,
     signed?: SignedRequest,
+    /**
+     * The key alone names the request (REQ-468): an inbound email's message id is the provider's
+     * own, so a retry replays even if the parsed body differs, say after a deploy changed a cap.
+     */
+    keyOnly = false,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -610,7 +626,7 @@ export function createTriggerService(deps: {
         // A signed webhook (REQ-224, REQ-469): verified before anything is claimed. With dedupe on,
         // its verified delivery id is the trigger key, so a redelivery replays.
         let key = idempotencyKey;
-        let anyBody = false;
+        let anyBody = keyOnly;
         const {
           signing_secret: signingSecret,
           signature_scheme: scheme,
@@ -798,50 +814,63 @@ export function createTriggerService(deps: {
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
       trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
-    webhook: async (workflowId, secret, body, log, signed) => {
-      // The limit is asked outside the trigger's transaction, so a request waiting for the
-      // limiter's connection never holds one the run insert needs. A short read checks the
-      // credential first, and its refusal is the answer: junk costs one read, never the limit
-      // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
-      // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
-      // later, after the relay secret already proved the caller.
-      if (deps.admitWebhook !== undefined) {
-        const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
-          const target = await repos.workflows.getTriggerTarget(workflowId);
-          const refused = checkWebhook(target, workflowId, secret);
-          if (refused !== null) return { ok: false, error: refused };
-          const t = target?.definition.trigger;
-          if (t?.signing_secret !== undefined && isVendorScheme(t.signature_scheme)) {
-            const verified = await checkSignature(
-              repos,
-              t.signing_secret,
-              t.signature_scheme,
-              signed,
-              log,
-            );
-            if (!verified.ok) return verified;
-          }
-          return ok(null);
-        });
-        if (!read.ok) return read;
-        const verdict = await deps.admitWebhook(workflowId);
-        if (!verdict.allowed) {
-          return {
-            ok: false,
-            error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
-          };
-        }
-      }
-      return trigger(
-        workflowId,
-        'webhook',
-        body,
-        (wf) => checkWebhook(wf, workflowId, secret),
-        log,
-        null,
-        undefined,
-        signed,
-      );
-    },
+    webhook: (workflowId, secret, body, log, signed) =>
+      hook(workflowId, secret, body, log, signed, undefined),
+    inboundEmail: (workflowId, secret, body, log, key) =>
+      hook(workflowId, secret, body, log, undefined, key),
   };
+
+  async function hook(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    signed: SignedRequest | undefined,
+    key: string | undefined,
+  ): Promise<Result<QueuedRun>> {
+    // The limit is asked outside the trigger's transaction, so a request waiting for the
+    // limiter's connection never holds one the run insert needs. A short read checks the
+    // credential first, and its refusal is the answer: junk costs one read, never the limit
+    // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
+    // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
+    // later, after the relay secret already proved the caller.
+    if (deps.admitWebhook !== undefined) {
+      const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
+        const target = await repos.workflows.getTriggerTarget(workflowId);
+        const refused = checkWebhook(target, workflowId, secret);
+        if (refused !== null) return { ok: false, error: refused };
+        const t = target?.definition.trigger;
+        if (t?.signing_secret !== undefined && isVendorScheme(t.signature_scheme)) {
+          const verified = await checkSignature(
+            repos,
+            t.signing_secret,
+            t.signature_scheme,
+            signed,
+            log,
+          );
+          if (!verified.ok) return verified;
+        }
+        return ok(null);
+      });
+      if (!read.ok) return read;
+      const verdict = await deps.admitWebhook(workflowId);
+      if (!verdict.allowed) {
+        return {
+          ok: false,
+          error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+        };
+      }
+    }
+    return trigger(
+      workflowId,
+      'webhook',
+      body,
+      (wf) => checkWebhook(wf, workflowId, secret),
+      log,
+      null,
+      key,
+      signed,
+      key !== undefined,
+    );
+  }
 }

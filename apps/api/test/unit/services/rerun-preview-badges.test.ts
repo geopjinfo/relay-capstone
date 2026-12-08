@@ -73,4 +73,67 @@ describe('re-run preview badges (REQ-482)', () => {
     expect(result.effects).toEqual([]);
     expect(result.acknowledgement_required).toBe(false);
   });
+
+  it('REQ-494: a call_operation write could happen again and a read could not', () => {
+    const preview = deriveRerunPreview(
+      [
+        {
+          id: 'pay',
+          type: 'call_operation',
+          params: { integration: 'Pay', version: 1, operation: 'create', method: 'POST' },
+        },
+        {
+          id: 'look',
+          type: 'call_operation',
+          params: { integration: 'Pay', version: 1, operation: 'get', method: 'GET' },
+        },
+      ],
+      [],
+      catalog,
+    );
+    expect(preview.could_happen).toEqual([{ node_id: 'pay' }]);
+    expect(preview.effects).toEqual([
+      { node_id: 'pay', support: 'unknown', source: 'default', by: null },
+    ]);
+  });
+});
+
+describe('agent MCP calls in the re-run preview (REQ-470)', () => {
+  it('REQ-470: a keyed MCP tool call shows as may repeat, not known, whatever the connection declares, like any agent tool call', () => {
+    const agent = [
+      {
+        id: 'agent',
+        type: 'agent',
+        params: { tools: { create: { mcp: { connection: 'tracker', tool: 'create_issue' } } } },
+      },
+    ];
+    const preview = deriveRerunPreview(
+      agent,
+      [sent('agent', 2, 'succeeded')],
+      catalog,
+      new Map([['tracker', 'honoured' as const]]),
+    );
+    expect(preview.already_happened).toEqual([{ node_id: 'agent', step_seq: 2 }]);
+    expect(preview.effects).toEqual([
+      { node_id: 'agent', support: 'unknown', source: 'default', by: null },
+    ]);
+    // The badge rules don't read agent tools at all: an HTTP tool's call shows the same. Badging
+    // agent calls later must decide MCP on purpose, so this pins today's answer for both.
+    const http = deriveRerunPreview(
+      [
+        {
+          id: 'agent',
+          type: 'agent',
+          params: {
+            tools: {
+              refund: { request: { method: 'POST', url: 'https://api.stripe.com/v1/refunds' } },
+            },
+          },
+        },
+      ],
+      [sent('agent', 2, 'succeeded')],
+      catalog,
+    );
+    expect(http.effects).toEqual(preview.effects);
+  });
 });

@@ -36,7 +36,7 @@ import type { AccessResolver } from './lib/permissions.js';
 import type { RateLimiter } from './lib/rate-limiter.js';
 import type { SecurityEventSink } from './observability/security-events.js';
 import type { ServiceFailure } from './services/result.js';
-import { rememberRawBody } from './lib/raw-body.js';
+import { isInboundEmailUrl, rememberRawBody } from './lib/raw-body.js';
 
 export type RelayFastify = FastifyInstance<
   RawServerDefault,
@@ -336,7 +336,9 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     // would pass every schema and then fail the insert as a 500, so it is refused here, once,
     // for every route (definitions, webhook bodies and trigger input alike).
     void json(req, text, (err, parsed) => {
-      if (err === null && containsNul(parsed)) {
+      // An email's text can hold a NUL, and Postmark would retry a refusal for hours; the
+      // inbound mapping strips NULs from every field it keeps instead (REQ-468).
+      if (err === null && !isInboundEmailUrl(req.url) && containsNul(parsed)) {
         done(new NulInBodyError(), undefined);
         return;
       }
