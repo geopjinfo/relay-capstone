@@ -843,6 +843,12 @@ curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=json
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/security/posture" | jq '.warnings[] | [.severity, .code, .target_id] | @tsv'
 ```
 
+A workflow's risk, and why: `GET /workflows/{id}/risk` (any version with `?version=`). The rubric is fixed (D-1576); lower a score by putting an approval on every path to a money, write or message step, using a connection that declares idempotency, setting `guards.ai_input`, or setting an AI budget.
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows/wf_support_triage/risk" | jq '.level, .reasons'
+```
+
 ### Projects
 
 Apply migrations 0046 to 0049 first, then set `RELAY_WORKSPACE_PROJECTS=true` on the production api. 0046 gives every workspace a default project and 0047 moves unassigned workflows into it. 0048 adds the required-project check as `NOT VALID` and 0049 validates it, so the scan that checks existing rows doesn't block writes. Keys and the demo token get 403 on these routes; use a session.
