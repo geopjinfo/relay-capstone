@@ -1184,7 +1184,7 @@ To move the mock GitHub or change the token after the first deploy, start from a
 
 ### Hosted trial on a shared VPS
 
-`deploy/hosted-trial/vps/` runs the same showcase trial on a VPS that already serves other things (D-1718). The trial is a guest there: project `relay-trial`, its own network, volume and Postgres, no published port except the edge on `127.0.0.1:18088`, a CPU and memory cap on every service (2.7 GB at the caps while running, 3.5 GB during the start-up migration, so give it about 4 GB free), and no Docker socket, so the Try page has no Kill worker. The host's reverse proxy keeps 80 and 443 and forwards the trial's domain to the edge.
+`deploy/hosted-trial/vps/` runs the same showcase trial on a VPS that already serves other things (D-1718). The trial is a guest there: project `relay-trial`, its own network, volume and Postgres, no published port except the edge on `127.0.0.1:18088`, a CPU and memory cap on every service (2.7 GB at the caps while running, 3.5 GB during the start-up migration, so give it about 4 GB free; `deploy.sh up` also builds the images there, one at a time, which takes a few GB more while it runs), and no Docker socket, so the Try page has no Kill worker. The host's reverse proxy keeps 80 and 443 and forwards the trial's domain to the edge.
 
 1. Install Docker Engine with the Compose plugin, 2.24 or later (`docker compose version`). Point the trial's domain (for example `trial.example.com`) at the VPS with an A record.
 2. Clone the repository on the VPS and, from its root, run `bash deploy/hosted-trial/vps/deploy.sh up`. The first run writes the secrets to `~/.config/relay-trial/env` (mode 600; `RELAY_VPS_ENV` moves it), builds the images, starts the stack and ends with `Trial is up`. Keep that file: the KEK in it unseals the stored token.
@@ -1193,10 +1193,10 @@ To move the mock GitHub or change the token after the first deploy, start from a
    - Caddy: the site block in `proxy/Caddyfile`, then `caddy reload`.
    - Traefik on the host: `proxy/traefik.yml` in its file provider's directory.
    - A proxy that runs in a container (Traefik, Caddy, nginx proxy manager): it can't reach the host's loopback. Set `RELAY_VPS_PROXY_NETWORK` to its Docker network and `RELAY_VPS_DOMAIN` to the domain in the env file, and run `deploy.sh up` again. The edge joins that network as `relay-trial-edge:8088`, with Traefik labels for the domain.
-4. Open `https://trial.example.com/console/#/try`, start the trial and run the showcases. Then check that visitors are counted apart, as for Render: from two networks, the api log's `req.remoteAddress` for `POST /demo/visitors` must differ (`deploy.sh logs | grep demo/visitors`). The same address twice means the proxy isn't appending the visitor to `X-Forwarded-For`.
+4. Open `https://trial.example.com/console/#/try`, start the trial and run the showcases. Then check that visitors are counted apart, as for Render: from two networks, the api log's `req.remoteAddress` for `POST /demo/visitors` must differ (`deploy.sh logs | grep demo/visitors`). The same address twice means the edge stopped at a hop it doesn't trust: the proxy isn't passing the visitor in `X-Forwarded-For`, or a CDN sits in front of it (add the CDN's ranges to `RELAY_EDGE_TRUSTED_PROXIES` in the env file, quoted, separated by spaces, and run `deploy.sh up`).
 5. Optional landing page: set `RELAY_VPS_SITE_URL` (the site's own https origin) and `RELAY_VPS_TRY_URL` (`https://trial.example.com/console/#/try`) in the env file, run `deploy.sh up`, and point the site's domain at `127.0.0.1:18085` the same way.
 
-`deploy.sh status` shows the services and the edge's `/ready`; `deploy.sh down` stops the trial and keeps the database. To update, `git pull` and `deploy.sh up`. To start over, `deploy.sh down` and `docker volume rm relay-trial_pgdata`.
+`deploy.sh status` shows the services and the edge's `/ready`; `deploy.sh down` stops the trial and keeps the database. To update, `git pull` and `deploy.sh up`; `docker image prune` afterwards frees the old builds. The images are named `relay-trial-*:local`, apart from any other Relay checkout on the host, and only the edge opts in to a Traefik that reads Docker labels. To start over, `deploy.sh down` and `docker volume rm relay-trial_pgdata`.
 
 
 ## Limits

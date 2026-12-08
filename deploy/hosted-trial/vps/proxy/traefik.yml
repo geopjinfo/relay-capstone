@@ -4,7 +4,8 @@
 # on 127.0.0.1:18088. A Traefik in a container can't reach the host's loopback: set
 # RELAY_VPS_PROXY_NETWORK and RELAY_VPS_DOMAIN in the trial's env file instead, and the edge joins
 # Traefik's network with routing labels (compose.vps-proxy-network.yaml), so this file isn't needed.
-# Traefik appends the visitor to X-Forwarded-For, which the trial edge reads.
+# Traefik sends the visitor's address in X-Forwarded-For (dropping one a visitor sent, unless the
+# entrypoint trusts forwarded headers), which the trial edge reads.
 http:
   routers:
     relay-trial:

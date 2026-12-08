@@ -96,7 +96,8 @@ describe('REQ-486: the hosted trial on a shared VPS', () => {
     const script = read('deploy/hosted-trial/vps/deploy.sh');
     const profiles = [...script.matchAll(/--profile (\w[\w-]*)/g)].map((m) => m[1]);
     expect([...new Set(profiles)].sort()).toEqual(['demo', 'site']);
-    expect(list(service('chaos-gate')['profiles'])).toEqual([]);
+    // Nothing is left on the gate's internal network, so it isn't made.
+    expect(Object.keys(record(trial['networks']))).toEqual(['default']);
   });
 
   it('REQ-486: the edge is the hosted one, reading the visitor past the host proxy', () => {
@@ -108,7 +109,33 @@ describe('REQ-486: the hosted trial on a shared VPS', () => {
       PORT: '8088',
       RELAY_API_HOST: 'api',
       RELAY_CHAOS_HOST: 'chaos',
+      RELAY_EDGE_TRUSTED_PROXIES: 'private_ranges',
     });
+    // Behind a CDN the operator adds its ranges.
+    const cdn = config([], ['demo'], {
+      RELAY_EDGE_TRUSTED_PROXIES: 'private_ranges 173.245.48.0/20',
+    });
+    expect(record(record(record(cdn['services'])['demo-edge'])['environment'])).toMatchObject({
+      RELAY_EDGE_TRUSTED_PROXIES: 'private_ranges 173.245.48.0/20',
+    });
+  });
+
+  it('REQ-486: builds images of its own, and a label-reading Traefik routes only the edge', () => {
+    const all = record(config([], ['demo', 'site'])['services']);
+    const built = Object.entries(all)
+      .filter(([, s]) => String(record(s)['image']).startsWith('relay'))
+      .map(([name, s]) => `${name} ${String(record(s)['image'])}`)
+      .sort();
+    expect(built).toEqual([
+      'api relay-trial-api:local',
+      'chaos relay-trial-chaos:local',
+      'demo-secrets relay-trial-api:local',
+      'migrate relay-trial-worker:local',
+      'site relay-trial-site:local',
+      'worker relay-trial-worker:local',
+    ]);
+    for (const [name, s] of Object.entries(all))
+      expect(record(record(s)['labels'])['traefik.enable'], name).toBe('false');
   });
 
   it('REQ-486: a proxy in a container reaches the edge on its own network, with Traefik labels', () => {
@@ -210,10 +237,47 @@ describe('REQ-486: deploy.sh', () => {
     );
   });
 
-  it('REQ-486: refuses a Compose too old for the override tags', () => {
+  it('REQ-486: up builds one image at a time, starts and waits, then checks the edge', () => {
+    const envFile = join(dir, 'up.env');
+    rmSync(join(dir, 'docker.log'), { force: true });
+    fake(
+      'docker',
+      `if [ "$2" = version ]; then echo 2.29.1; exit 0; fi\necho "PARALLEL=$COMPOSE_PARALLEL_LIMIT $*" >> "${dir}/docker.log"`,
+    );
+    const out = run(['up'], { RELAY_VPS_ENV: envFile });
+    const base = `compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo`;
+    expect(readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n')).toEqual([
+      `PARALLEL=1 ${base} build`,
+      `PARALLEL= ${base} up -d --wait --remove-orphans`,
+    ]);
+    expect(out).toContain('Trial is up: http://127.0.0.1:18088/ready answers 200');
+    // The env file names every setting the operator may change.
+    const env = readFileSync(envFile, 'utf8');
+    for (const key of [
+      'RELAY_VPS_EDGE_PORT',
+      'RELAY_EDGE_TRUSTED_PROXIES',
+      'RELAY_VPS_SITE_URL',
+      'RELAY_VPS_TRY_URL',
+      'RELAY_VPS_PROXY_NETWORK',
+      'RELAY_VPS_DOMAIN',
+      'RELAY_VPS_TRAEFIK_ENTRYPOINT',
+      'RELAY_VPS_TRAEFIK_RESOLVER',
+    ])
+      expect(env, key).toMatch(new RegExp(`^${key}=`, 'm'));
+  });
+
+  it('REQ-486: refuses a Compose too old for the override tags, or one it cannot read', () => {
     fake('docker', 'echo 2.20.3');
     expect(() => run(['status'], { RELAY_VPS_ENV: join(dir, 'old.env') })).toThrow(
       /2\.24 or later/,
     );
+    fake('docker', 'echo dev-build');
+    expect(() => run(['status'], { RELAY_VPS_ENV: join(dir, 'odd.env') })).toThrow(
+      /can't read the docker compose version/,
+    );
+  });
+
+  it('REQ-486: keeps the secrets file outside the repository', () => {
+    expect(() => run(['status'], { RELAY_VPS_ENV: 'trial.env' })).toThrow(/absolute path/);
   });
 });
