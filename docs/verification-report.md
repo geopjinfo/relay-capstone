@@ -444,7 +444,7 @@ On main `c3cd2759`, 2026-12-08. All 10 G7a requirements are merged (REQ-300 to R
 | Claims grep green on UI strings (REQ-307) | `copy.test.ts`: 7 tests, including "no console string breaks the voice rules or overclaims" over every console source |
 | Simple view shows no mono labels, ids or dotted grid (REQ-302, REQ-303, REQ-359) | `test/browser/console-simple-view.browser.test.ts` (D-1554): the runs list, empty approvals inbox, workflows list and a run page in Chromium, light and dark, read what the browser computes: no visible `label-caps` in a mono face or uppercase, no element with the dotted grid's `radial-gradient`, and the run id nowhere on screen. 8 passed, and the Developer view on the same run shows the id, so the check can fail |
 
-### G2 Security and core API
+### G2 Workflow lifecycle and security baseline
 
 On main `2eabe436`, 2026-12-08. All 14 G2 requirements are merged (REQ-220 to REQ-229, REQ-223b, REQ-268, REQ-269 and REQ-573).
 
@@ -461,7 +461,7 @@ Together: 9 files and 126 tests passed, plus the SSRF e2e.
 
 On main `2eabe436`, 2026-12-08. All 8 G2i requirements are merged (REQ-620 to REQ-627). The plan gives G2i no exit check beyond docs and board upkeep.
 
-### G3 Runs, schedules and the change feed
+### G3 Run operations
 
 On main `2eabe436`, 2026-12-08. All 8 G3 requirements are merged (REQ-230 and REQ-232 to REQ-238).
 
