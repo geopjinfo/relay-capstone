@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workspace-key races (REQ-427 part three, D-1648): 50 routed calls at once with a run key, through the gateway process and a provider connection, never pass the run key's budget or RPM and refused calls reach no provider; 50 AI budget holds at once never pass a workspace budget.
 - Adapter contract table (REQ-427 part two, D-1647): one table of provider answers (success, 401, 403, 429, 5xx, timeout, oversize and non-JSON bodies, a non-completion, a repeated key) runs over the wire against both the OpenAI-compatible and the Messages adapters, which must map each to the same result; structured output must reach each provider in its native form.
 - Key-leak check for the gateway (REQ-427 part one, D-1646): an e2e test drives connection register, rotate, revoke and test, a provider that repeats a key in its errors and answers, the run key and routed runs with capture on, through the gateway process, the api and a worker at `trace`, then searches their logs, the worker's exported spans, every api answer and every database row for each secret. The gateway's wiring moves into `composeGateway` (`apps/prism-lite/src/compose.ts`) so the test runs the same composition as `main.ts`.
 - Step estimate at publish (REQ-373 part one, D-1751): the publish dialog shows the most one run can take, worked out from the definition alone: steps (the longest path, or the step cap when a loop is reachable), AI calls with their repair, approvals, fixed delays, and the caps.
