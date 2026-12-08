@@ -132,6 +132,7 @@ describe('initial migration', () => {
       '0091_builder_presence',
       '0092_step_comments',
       '0093_eval_suites',
+      '0094_eval_runs',
       '0095_backup_records',
     ]);
   });

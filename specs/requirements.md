@@ -3834,7 +3834,7 @@ Follow-ups (D-1220, D-1221, D-1222):
 
 ### REQ-283 Eval suites (v2 Could, promoted by REQ-500 to Should, G12, size M)
 
-Depends on REQ-282 for prompt references and REQ-415 for routes. Decisions D-1671 onward. A workspace keeps eval suites: a prompt, an `output_schema`, a model and up to 200 labelled cases. A suite runs on demand and reports its pass rate, a confusion matrix per enum field, cost and latency, and the console shows them at `#/ai/evals` (REQ-500). Built in parts: the suite store and its API; eval runs in the worker; the console page; then REQ-500's example suites, route pin and schedule.
+Depends on REQ-282 for prompt references and REQ-415 for routes. Decisions D-1671 onward. A workspace keeps eval suites: a prompt, an `output_schema`, a model and up to 200 labelled cases. A suite runs on demand and reports its pass rate, a confusion matrix per enum field, cost and latency, and the console shows them at `#/ai/evals` (REQ-500). Built in parts: the suite store and its API; eval runs and results in the api; the worker that runs them; the console page; then REQ-500's example suites, route pin and schedule.
 
 Part one, the suite store (D-1671):
 
@@ -3848,6 +3848,24 @@ Part one, the suite store (D-1671):
 - A save stores version `expectedVersion + 1` and answers 201. Use `expectedVersion` 0 for a new suite. If another save landed first, the answer is 409 `eval_suite_version_conflict`, with the latest version in its details. A save equal to the newest version answers that version with 200 and stores nothing. Versions never change and are never deleted. A workspace holds at most 100 suites, and a 101st name is 409 `eval_suite_limit_reached`. A suite holds at most 1000 versions, and a save past that is 409 `eval_suite_version_limit_reached`. Migration `0093_eval_suites.sql` holds the same checks.
 - Reading takes `workflows:read`, and saving takes `workflows:write`, so an API key can keep suites beside its workflow definitions. Each stored version is audited as `eval_suite_saved` with its name, version, model and case count, never its prompt or cases.
 - An unknown name, or a version from 1 to 1000 the suite doesn't have, is 404; a version outside that range is 400. Under `graded`, the routes and the graded OpenAPI document are unchanged.
+
+Part two, eval runs in the api (D-1672):
+
+- With `RELAY_EVAL_SUITES` on, `POST /ai/eval-suites/{name}/runs` with a JSON body, `{}` for the newest version or `{"version": n}`, queues an eval run of that suite version and answers 202 with the run. The run's id is `evr_` and a UUID, and its state is `queued`. Its model is the suite's, or null for the worker's default. An unknown suite or version is 404. A workspace has at most 3 runs `queued` or `running` at once, and a fourth is 409 `eval_run_limit_reached`. Starting takes `workflows:write`, and each start is audited as `eval_run_started` with the suite, version and run id.
+- `GET /ai/eval-runs` lists the workspace's runs, newest first, at most 100, optionally narrowed with `?suite=`. `GET /ai/eval-runs/{id}` answers the run with its summary and its case results, in case order. An unknown id is 404. Both take `workflows:read`.
+- The summary is computed from the stored results:
+  - `done` and `total` count cases.
+  - `passed`, `failed` and `errored` count outcomes. `pass_rate` is passed over done, or null with none done.
+  - `confusion` holds, for each expected field whose `output_schema` property has an `enum`, a matrix of expected value by answered value, counting each scored case that expects that field. An answer outside the enum, a missing one, or no answer (an errored case) counts under `null`.
+  - `tokens` holds the prompt and completion sums. `cost_micros` sums the priced cases, and `unpriced` counts the cases that called the model and got no price (a case refused before any call costs nothing and isn't counted).
+  - `latency_ms` holds `p50` and `p95` over the cases that called the model, or null with none.
+- A case result holds:
+  - the case id
+  - `outcome`: `pass` when every expected field equals the answer's, `fail` when the answer validated but a field differs (listed in `mismatched`), or `error` when no valid answer came back (`error_code`, such as `ai_output_invalid` or `upstream_timeout`)
+  - the answer (`output`)
+  - the model that answered, the tokens, the cost in micro-dollars or null, and the latency
+- `POST /ai/eval-runs/{id}/cancel` moves a `queued` or `running` run to `cancelled` (200) and audits `eval_run_cancelled`. Results already stored stay. A finished run is 409 `eval_run_finished`. Cancelling takes `workflows:write`.
+- Migration `0094_eval_runs.sql` adds `eval_runs` and `eval_results`. Results are only inserted, one per run and case, and always in their run's workspace. An answer stored with a result is at most 64 KiB of JSON text. The worker role may read suites, claim and update runs, and insert results. The worker that runs the cases is part two (b).
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

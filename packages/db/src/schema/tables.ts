@@ -455,6 +455,45 @@ export interface EvalSuitesTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
 }
 
+/** An eval run of one suite version (REQ-283 part two). */
+export interface EvalRunsTable {
+  id: string;
+  workspace_id: string;
+  suite_name: string;
+  suite_version: number;
+  model: string | null;
+  state: ColumnType<EvalRunState, EvalRunState | undefined, EvalRunState>;
+  cases_total: number;
+  error_code: ColumnType<string | null, string | null | undefined, string | null>;
+  error_message: ColumnType<string | null, string | null | undefined, string | null>;
+  lease_owner: ColumnType<string | null, string | null | undefined, string | null>;
+  lease_expires_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  started_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
+export type EvalRunState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** One case's result in an eval run; inserted once, never changed. */
+export interface EvalResultsTable {
+  run_id: string;
+  workspace_id: string;
+  case_index: number;
+  case_id: string;
+  outcome: 'pass' | 'fail' | 'error';
+  output: ColumnType<unknown, string | null, never>;
+  mismatched: ColumnType<string[], string[] | undefined, never>;
+  error_code: string | null;
+  model_returned: string | null;
+  prompt_tokens: ColumnType<number, number | undefined, never>;
+  completion_tokens: ColumnType<number, number | undefined, never>;
+  cost_micros: ColumnType<string | null, string | bigint | null, never>;
+  latency_ms: number | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -1028,6 +1067,8 @@ export interface Database {
   ai_budgets: AiBudgetsTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
+  eval_runs: EvalRunsTable;
+  eval_results: EvalResultsTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;

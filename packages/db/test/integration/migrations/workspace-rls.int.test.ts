@@ -104,6 +104,9 @@ const TENANT_TABLES = [
   'builder_locks',
   // Eval suites (REQ-283): only the api reads and saves them.
   'eval_suites',
+  // Eval runs and results (REQ-283 part two): the api queues runs, workers store results.
+  'eval_runs',
+  'eval_results',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -488,6 +491,17 @@ beforeAll(async () => {
     `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
      VALUES ('ws_default', 'home', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]'),
             ('ws_other', 'other', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')`,
+  );
+  // An eval run with one result in each workspace (REQ-283 part two).
+  await db.pool.query(
+    `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total)
+     VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 'home', 1, 1),
+            ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 'other', 1, 1)`,
+  );
+  await db.pool.query(
+    `INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output)
+     VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 0, 'a', 'pass', '{}'),
+            ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 0, 'a', 'pass', '{}')`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

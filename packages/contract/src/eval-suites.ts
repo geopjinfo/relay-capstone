@@ -136,6 +136,88 @@ export const EvalSuiteVersionParams = z.strictObject({
   version: QueryInt.pipe(z.int().min(1).max(1000)),
 });
 
+/** `POST /ai/eval-suites/{name}/runs`: which version to run; the newest when left out. */
+export const EvalRunStart = z.strictObject({
+  version: z.int().min(1).max(1000).optional(),
+});
+
+export const EvalRunState = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
+
+export const EvalRun = z.strictObject({
+  id: z.string().regex(/^evr_[0-9a-f-]{36}$/),
+  suite: EvalSuiteName,
+  suite_version: z.int().min(1),
+  model: z.string().nullable(),
+  state: EvalRunState,
+  cases_total: z.int().min(1),
+  error: z.strictObject({ code: z.string(), message: z.string() }).nullable(),
+  created_by: z.string().nullable(),
+  created_at: Timestamp,
+  started_at: Timestamp.nullable(),
+  finished_at: Timestamp.nullable(),
+});
+
+const Micros = z.string().regex(/^\d{1,30}$/);
+
+export const EvalCaseResult = z.strictObject({
+  case_id: z.string(),
+  outcome: z.enum(['pass', 'fail', 'error']),
+  output: z.unknown().describe('The answer that validated; null when none did'),
+  mismatched: z.array(z.string()).describe('Expected fields the answer got wrong'),
+  error_code: z.string().nullable(),
+  model: z.string().nullable().describe('The model that answered'),
+  prompt_tokens: z.int().min(0),
+  completion_tokens: z.int().min(0),
+  cost_micros: Micros.nullable().describe('Null when the model has no price'),
+  latency_ms: z.int().min(0).nullable(),
+});
+
+export const EvalRunSummary = z.strictObject({
+  total: z.int().min(1),
+  done: z.int().min(0),
+  passed: z.int().min(0),
+  failed: z.int().min(0),
+  errored: z.int().min(0),
+  pass_rate: z.number().min(0).max(1).nullable(),
+  confusion: z
+    .array(
+      z.strictObject({
+        field: z.string(),
+        labels: z
+          .array(z.string().nullable())
+          .describe('The enum values as JSON text, then null for an answer outside it'),
+        counts: z
+          .array(z.array(z.int().min(0)))
+          .describe('counts[expected][answered], indexed like labels'),
+      }),
+    )
+    .describe('One matrix per expected field whose output_schema property has an enum'),
+  tokens: z.strictObject({ prompt: z.int().min(0), completion: z.int().min(0) }),
+  cost_micros: Micros,
+  unpriced: z.int().min(0),
+  latency_ms: z
+    .strictObject({ p50: z.int().min(0), p95: z.int().min(0) })
+    .nullable()
+    .describe('Over the cases that called the model; null with none'),
+});
+
+export const EvalRunDetail = EvalRun.extend({
+  summary: EvalRunSummary,
+  results: z.array(EvalCaseResult),
+});
+
+export const EvalRunList = z.strictObject({ runs: z.array(EvalRun) });
+export const EvalRunParams = z.strictObject({ id: z.string().min(1).max(64) });
+export const EvalRunListQuery = z.strictObject({ suite: EvalSuiteName.optional() });
+
+export type EvalRunStart = z.infer<typeof EvalRunStart>;
+export type EvalRun = z.infer<typeof EvalRun>;
+export type EvalCaseResult = z.infer<typeof EvalCaseResult>;
+export type EvalRunSummary = z.infer<typeof EvalRunSummary>;
+export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
+export type EvalRunList = z.infer<typeof EvalRunList>;
+export type EvalRunParams = z.infer<typeof EvalRunParams>;
+export type EvalRunListQuery = z.infer<typeof EvalRunListQuery>;
 export type EvalCase = z.infer<typeof EvalCase>;
 export type EvalSuiteSave = z.infer<typeof EvalSuiteSave>;
 export type EvalSuiteSummary = z.infer<typeof EvalSuiteSummary>;

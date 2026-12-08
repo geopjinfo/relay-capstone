@@ -81,6 +81,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   eval_suite_limit_reached: 409,
   eval_suite_version_limit_reached: 409,
   invalid_eval_case: 422,
+  eval_run_limit_reached: 409,
+  eval_run_finished: 409,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -220,6 +222,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Eval suite: the suite already has 1000 versions; save it under a new name (REQ-283, production profile)',
   invalid_eval_case:
     'Eval suite: a case expects a field the output_schema does not declare, or a value outside its enum; details name each (REQ-283, production profile)',
+  eval_run_limit_reached:
+    'Eval run: the workspace already has 3 eval runs queued or running (REQ-283, production profile)',
+  eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
