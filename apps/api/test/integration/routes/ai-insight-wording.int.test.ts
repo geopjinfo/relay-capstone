@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { pino } from 'pino';
 import { z } from 'zod';
 import { AiInsightDigestList } from '@relay/contract';
 import {
@@ -37,6 +38,7 @@ let server: Server;
 let gatewayUrl = '';
 const calls: Call[] = [];
 let runKey = '';
+const logLines: string[] = [];
 let chat: (res: ServerResponse) => void = () => undefined;
 
 const send = (res: ServerResponse, status: number, body: unknown): void => {
@@ -119,6 +121,7 @@ beforeAll(async () => {
   if (addr === null || typeof addr === 'string') throw new Error('fake gateway did not bind');
   gatewayUrl = `http://127.0.0.1:${String(addr.port)}`;
   h = await startApi({
+    logger: pino({ level: 'info' }, { write: (line: string) => logLines.push(line) }),
     env: {
       RELAY_PROFILE: 'production',
       RELAY_LOCAL_LOGIN: 'true',
@@ -164,6 +167,7 @@ beforeEach(async () => {
   // The api never deletes a digest, so each case clears last week's row itself.
   await h.tdb.pool.query(`DELETE FROM ai_insight_digests`);
   calls.length = 0;
+  logLines.length = 0;
   await setDefaultRoute(ROUTE);
 });
 
@@ -178,6 +182,11 @@ const ChatBody = z.object({
   temperature: z.number(),
   messages: z.array(z.object({ content: z.string() })),
 });
+
+const keptTemplate = (): string[] =>
+  logLines
+    .filter((l) => l.includes('kept its template summary'))
+    .map((l) => z.object({ reason: z.string() }).parse(JSON.parse(l)).reason);
 
 const GOOD = `AI spend from ${FROM} to ${TO} was $12.34, up 23% from $10.00 the week before, nearly all of it on wf_pay.`;
 
@@ -226,6 +235,16 @@ describe('worded weekly digest (REQ-599 part three)', () => {
       expect(made?.insights.summary.text).toContain(`AI spend from ${FROM} to ${TO} was $12.34.`);
     }
     expect(chatCalls()).toHaveLength(3);
+    expect(keptTemplate()).toEqual([
+      'refused:unknown_figure',
+      'refused:cut_off',
+      'call_failed:upstream_http',
+    ]);
+    // Only the reason is logged: never the key, the model's text or the provider's answer.
+    const log = logLines.join('\n');
+    expect(log).not.toContain(runKey);
+    expect(log).not.toContain('25%');
+    expect(log).not.toContain('upstream down');
   });
 
   it('REQ-599: with no default route nothing is called and the template stays', async () => {
@@ -236,5 +255,28 @@ describe('worded weekly digest (REQ-599 part three)', () => {
     const made = await job().sweep();
     expect(made?.insights.summary.source).toBe('template');
     expect(chatCalls()).toEqual([]);
+  });
+
+  it('REQ-599: the on-demand insights keep the template summary with wording on', async () => {
+    chat = (res) => {
+      send(res, 200, completion(GOOD));
+    };
+    const res = await h.app.inject({ method: 'GET', url: '/ai/insights', headers: AUTH });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(
+      z.object({ summary: z.object({ source: z.string() }) }).parse(res.json()).summary.source,
+    ).toBe('template');
+    expect(chatCalls()).toEqual([]);
+  });
+
+  it('REQ-599: with no run key nothing is called and the template stays', async () => {
+    await h.tdb.pool.query(`DELETE FROM ai_run_keys`);
+    chat = (res) => {
+      send(res, 200, completion(GOOD));
+    };
+    const made = await job().sweep();
+    expect(made?.insights.summary.source).toBe('template');
+    expect(chatCalls()).toEqual([]);
+    expect(keptTemplate()).toEqual(['no_run_key']);
   });
 });

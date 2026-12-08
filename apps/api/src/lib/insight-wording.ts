@@ -93,7 +93,13 @@ function names(i: AiInsights): string[] {
   }
   // Longest first, so a name that contains another is taken out whole.
   // Only names with a letter: a bare number as a name would hide a figure.
-  return [...out].filter((n) => /[A-Za-z]/.test(n)).sort((a, b) => b.length - a.length);
+  // A name that itself holds markup, a link, a number word or a non-ASCII digit stays in the text,
+  // so the checks below still see it: workflow ids are free text.
+  return [...out]
+    .filter(
+      (n) => /[A-Za-z]/.test(n) && !MARKUP.test(n) && !NUMBER_WORD.test(n) && !OTHER_DIGIT.test(n),
+    )
+    .sort((a, b) => b.length - a.length);
 }
 
 /** Every figure the facts hold, in the form a reader would see it. */
@@ -112,11 +118,31 @@ const FIGURE =
   /\d{4}-\d{2}-\d{2}|\$\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?/g;
 const normalise = (figure: string): string => figure.replace(/[\s,]/g, '');
 
+// Shown as plain text everywhere, but a link or markup in it would still read as one: tags,
+// emphasis, a scheme, www., or a domain followed by a path or a common top-level domain.
+const MARKUP =
+  /[<>*`#[\]]|:\/\/|\bwww\.|\b_|_\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/|\.(?:com|net|org|io|ai|dev|app|co|me|xyz)\b/i;
+// A digit outside 0-9 (full-width, Arabic-Indic, superscript...) is a figure FIGURE can't read.
+const OTHER_DIGIT = /(?![0-9])\p{N}/u;
+// Figures spelled as words can't be checked against the facts, so they are refused. "one" stays
+// allowed: "one workflow" is ordinary wording and every count in the facts is a digit anyway.
+const NUMBER_WORD =
+  /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?|half|halved|double[sd]?|twice|triple[sd]?|quadruple[sd]?|percent|quarter)\b/i;
+
+/** The gateway answered but stopped at the token cap; a cut answer may have lost a figure. */
+export class WordingCutOffError extends Error {
+  constructor() {
+    super('the wording was cut off at its token cap');
+    this.name = 'WordingCutOffError';
+  }
+}
+
 export type WordingCheck =
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly reason: WordingRefusal };
 
-export type WordingRefusal = 'empty' | 'too_long' | 'markup' | 'missing_spend' | 'unknown_figure';
+export type WordingRefusal =
+  'empty' | 'too_long' | 'markup' | 'number_word' | 'missing_spend' | 'unknown_figure';
 
 /**
  * Keeps a model's wording only if it is plain text, names the week's spend, and holds no figure
@@ -127,12 +153,13 @@ export function checkWording(i: AiInsights, raw: string): WordingCheck {
   if (text === '') return { ok: false, reason: 'empty' };
   if (text.length > MAX_WORDED_CHARS) return { ok: false, reason: 'too_long' };
   const known = names(i);
-  // Shown as plain text everywhere, but a link or markup in it would still read as one. Names go
-  // first, so a workflow id's underscore isn't taken for emphasis.
-  if (/[<>*`#[\]]|:\/\/|\bwww\.|\b_|_\b/i.test(withoutNames(text, known)))
-    return { ok: false, reason: 'markup' };
+  // Names go first, so a workflow id's underscore isn't taken for emphasis or its digits for figures.
+  const plain = withoutNames(text, known);
+  if (MARKUP.test(plain)) return { ok: false, reason: 'markup' };
+  if (NUMBER_WORD.test(plain)) return { ok: false, reason: 'number_word' };
+  if (OTHER_DIGIT.test(plain)) return { ok: false, reason: 'unknown_figure' };
   const allowed = allowedFigures(i, known);
-  const found = [...withoutNames(text, known).matchAll(FIGURE)].map((m) => normalise(m[0]));
+  const found = [...plain.matchAll(FIGURE)].map((m) => normalise(m[0]));
   if (!found.includes(normalise(money(i.week_micros))))
     return { ok: false, reason: 'missing_spend' };
   if (found.some((f) => !allowed.has(f))) return { ok: false, reason: 'unknown_figure' };

@@ -65,6 +65,12 @@ describe('insight wording check', () => {
       GOOD.replace('2026-12-20', '2026-12-21'),
       `${GOOD} That is 4 times more than last month.`,
       `${GOOD} Cutting it would save 50%.`,
+      // Digits FIGURE can't read: full-width, Arabic-Indic, superscript.
+      `${GOOD} Next week it will be $９９.００.`,
+      `${GOOD} Prices fall by ٥٠٪.`,
+      `${GOOD} Save ¹⁰⁰ dollars.`,
+      // A figure glued to a name is still a figure once the name is taken out.
+      GOOD.replace('wf_pay2 spent', 'wf_pay2 7 spent'),
     ]) {
       expect(checkWording(insights, text), text).toEqual({ ok: false, reason: 'unknown_figure' });
     }
@@ -81,9 +87,26 @@ describe('insight wording check', () => {
       `**${GOOD}**`,
       `${GOOD} <b>now</b>`,
       `${GOOD} [docs](x)`,
+      `${GOOD} See evil.example/x now.`,
+      `${GOOD} Ask at billing.com today.`,
     ]) {
       expect(checkWording(insights, text), text).toEqual({ ok: false, reason: 'markup' });
     }
+    for (const text of [`${GOOD} Costs could rise fifty percent.`, `${GOOD} That is double.`]) {
+      expect(checkWording(insights, text), text).toEqual({ ok: false, reason: 'number_word' });
+    }
+    // A workflow id is free text: one holding a link or a figure word is checked like any text.
+    const named = {
+      ...insights,
+      workflows: insights.workflows.map((w) => ({
+        ...w,
+        workflow_id: 'cut 90% at https://x.example',
+      })),
+    };
+    expect(checkWording(named, `${GOOD} cut 90% at https://x.example`)).toEqual({
+      ok: false,
+      reason: 'markup',
+    });
     expect(checkWording(insights, 'Spend went up 23% this week.')).toEqual({
       ok: false,
       reason: 'missing_spend',

@@ -152,7 +152,8 @@ export function createInsightDigestSweeper(
     if (!computed.ok) throw new Error(`insights for ${weekFrom}: ${computed.error.message}`);
     const facts = insightsWire(computed.value);
     // The call happens before any transaction opens; a refused or failed one keeps the template.
-    const worded = opts.worder === undefined ? null : await opts.worder.word(facts);
+    const worded =
+      opts.worder === undefined ? null : await opts.worder.word(facts).catch(() => null);
     const insights =
       worded?.kind === 'worded'
         ? {

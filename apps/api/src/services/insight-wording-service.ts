@@ -12,7 +12,9 @@ import {
   type InsightWorder,
   type RouteChat,
   type WordingOutcome,
+  WordingCutOffError,
 } from '../lib/insight-wording.js';
+import type { AiInsights } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import { DEFAULT_ROUTE_KEY } from './ai-default-route-service.js';
 
@@ -43,46 +45,57 @@ export function createInsightWorder(deps: {
     return { kind: 'template', reason };
   };
 
+  const attempt = async (insights: AiInsights): Promise<WordingOutcome> => {
+    const read = await deps.uow.transaction(async ({ settings, runKeys, secretReads }) => ({
+      ok: true as const,
+      route: (await settings.get(DEFAULT_ROUTE_KEY))?.value,
+      sealed: await runKeys.readSealed(),
+      key: await secretReads.key(ws),
+    }));
+    const parsed = StoredRoute.safeParse(read.route);
+    const route = parsed.success ? parsed.data.route : null;
+    if (route === null) return template('no_default_route');
+    if (read.sealed === null || read.key === null) return template('no_run_key');
+
+    let apiKey: string;
+    let dataKey: Buffer | undefined;
+    try {
+      dataKey = await deps.cipher.unwrap(ws, read.key);
+      apiKey = deps.cipher.open(
+        dataKey,
+        { workspaceId: ws, name: RUN_KEY_SEAL_NAME, version: read.sealed.generation },
+        read.sealed.ciphertext,
+      );
+    } catch (err) {
+      if (err instanceof SecretsUnavailableError) return template('secrets_unavailable');
+      if (err instanceof SecretIntegrityError) return template('run_key_unreadable');
+      throw err;
+    } finally {
+      dataKey?.fill(0);
+    }
+
+    let text: string;
+    try {
+      text = await deps.chat.complete({ route, apiKey, messages: wordingMessages(insights) });
+    } catch (err) {
+      if (err instanceof WordingCutOffError) return template('refused:cut_off');
+      // The error's own text can carry the provider's answer; only its name goes to the log.
+      return template(`call_failed:${err instanceof UpstreamError ? err.code : 'error'}`);
+    }
+    const checked = checkWording(insights, text);
+    if (!checked.ok) return template(`refused:${checked.reason}`);
+    return { kind: 'worded', text: checked.text, route };
+  };
+
   return {
+    // The template is a correct summary, so nothing here may cost the week its digest: a failed
+    // read or anything unforeseen keeps it too. Only the error's name is logged.
     async word(insights) {
-      const read = await deps.uow.transaction(async ({ settings, runKeys, secretReads }) => ({
-        ok: true as const,
-        route: (await settings.get(DEFAULT_ROUTE_KEY))?.value,
-        sealed: await runKeys.readSealed(),
-        key: await secretReads.key(ws),
-      }));
-      const parsed = StoredRoute.safeParse(read.route);
-      const route = parsed.success ? parsed.data.route : null;
-      if (route === null) return template('no_default_route');
-      if (read.sealed === null || read.key === null) return template('no_run_key');
-
-      let apiKey: string;
-      let dataKey: Buffer | undefined;
       try {
-        dataKey = await deps.cipher.unwrap(ws, read.key);
-        apiKey = deps.cipher.open(
-          dataKey,
-          { workspaceId: ws, name: RUN_KEY_SEAL_NAME, version: read.sealed.generation },
-          read.sealed.ciphertext,
-        );
+        return await attempt(insights);
       } catch (err) {
-        if (err instanceof SecretsUnavailableError) return template('secrets_unavailable');
-        if (err instanceof SecretIntegrityError) return template('run_key_unreadable');
-        throw err;
-      } finally {
-        dataKey?.fill(0);
+        return template(`error:${err instanceof Error ? err.name : 'unknown'}`);
       }
-
-      let text: string;
-      try {
-        text = await deps.chat.complete({ route, apiKey, messages: wordingMessages(insights) });
-      } catch (err) {
-        // The error's own text can carry the provider's answer; only its name goes to the log.
-        return template(`call_failed:${err instanceof UpstreamError ? err.code : 'error'}`);
-      }
-      const checked = checkWording(insights, text);
-      if (!checked.ok) return template(`refused:${checked.reason}`);
-      return { kind: 'worded', text: checked.text, route };
     },
   };
 }

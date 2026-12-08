@@ -1,6 +1,6 @@
 import { OpenAiCompatibleProvider } from '@relay/clients';
 import type { RouteChat } from '../lib/insight-wording.js';
-import { WORDING_MAX_TOKENS } from '../lib/insight-wording.js';
+import { WORDING_MAX_TOKENS, WordingCutOffError } from '../lib/insight-wording.js';
 import { secureGatewayAdminUrl, type GatewayAdminSettings } from './gateway-admin-client.js';
 
 /** A short paragraph's answer; anything bigger is refused before it is read. */
@@ -37,8 +37,7 @@ export function createGatewayRouteChat(s: GatewayAdminSettings): RouteChat {
         AbortSignal.timeout(WORDING_TIMEOUT_MS),
       );
       // A cut-off answer may have dropped a figure halfway; the template is the safer read.
-      if (res.finishReason === 'length')
-        throw new Error('the wording was cut off at its token cap');
+      if (res.finishReason === 'length') throw new WordingCutOffError();
       return res.text;
     },
   };
