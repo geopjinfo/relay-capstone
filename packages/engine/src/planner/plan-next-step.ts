@@ -3,6 +3,7 @@ import { withHttpRequestParams } from '../executors/http-request-params.js';
 import {
   AGENT_TOOL_STEP,
   agentLoopState,
+  sentArguments,
   toolCallInput,
   type AgentTurn,
   type StepHistoryEntry,
@@ -70,6 +71,11 @@ export interface PlanInput {
    * Only an approved row at this exact step_seq lets an `each_call` tool send (D-1474).
    */
   readonly toolApproval?: GateRow | null;
+  /**
+   * Each pinned mcp connection's `read_only_tools`, read by the worker for an agent with MCP
+   * tools (REQ-470). A connection missing here has none, so every call to its tools waits.
+   */
+  readonly mcpReadOnly?: Readonly<Record<string, readonly string[]>>;
   readonly recoveryContinuation?: {
     readonly gateNodeId: string;
     readonly gateStepSeq: number;
@@ -371,7 +377,14 @@ function planAgent(
     return mismatch(`agent "${node.id}" called "${state.call.tool}", which it doesn't list`);
   }
   const toolInput = toolCallInput(tool, state.call);
-  const sideEffect = tool.method !== 'GET';
+  // An MCP tool counts as a read only on the admin's word in the pinned version (REQ-470); the
+  // server's own annotations and the definition's `approval: none` never make it one.
+  const mcpReadOnly =
+    tool.kind === 'mcp' &&
+    !tool.alwaysApprove &&
+    (input.mcpReadOnly?.[tool.connection]?.includes(tool.tool) ?? false);
+  const sideEffect = tool.kind === 'mcp' ? !mcpReadOnly : tool.method !== 'GET';
+  const needsApproval = tool.kind === 'mcp' ? !mcpReadOnly : tool.approval === 'each_call';
   const toolSpec: NodeSpec<StepType> = { ...spec, type: AGENT_TOOL_STEP, sideEffect };
   const approval = input.toolApproval;
   const approved =
@@ -388,7 +401,7 @@ function planAgent(
     spec: toolSpec,
     input: toolInput,
   };
-  if (tool.approval === 'each_call' && !approved) {
+  if (needsApproval && !approved) {
     // Parked before anything is sent, so the row has no key until its approval lets it dispatch.
     return {
       kind: 'step',
@@ -398,7 +411,13 @@ function planAgent(
         idempotencyKey: null,
         result: {
           kind: 'wait_approval',
-          message: approvalMessage(tool.name, tool.method, tool.url, state.call.arguments),
+          message: approvalMessage(
+            tool.name,
+            tool.kind === 'mcp'
+              ? `MCP tool ${tool.tool} on connection ${tool.connection}`
+              : `${tool.method} ${tool.url}`,
+            sentArguments(tool, state.call),
+          ),
         },
       },
     };
@@ -417,14 +436,13 @@ const APPROVAL_ARGS_CHARS = 2_000;
 
 function approvalMessage(
   tool: string,
-  method: string,
-  url: string,
+  target: string,
   args: Readonly<Record<string, unknown>>,
 ): string {
   const text = JSON.stringify(args);
   const shown =
     text.length > APPROVAL_ARGS_CHARS ? `${text.slice(0, APPROVAL_ARGS_CHARS)} [cut]` : text;
-  return `The agent wants to call ${tool} (${method} ${url}) with ${shown}. Approve to send this one call, or reject to cancel the run.`;
+  return `The agent wants to call ${tool} (${target}) with ${shown}. Approve to send this one call, or reject to cancel the run.`;
 }
 
 /** An agent's open row is replanned from the same rows; its type and key must match what was opened. */

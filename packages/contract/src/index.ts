@@ -283,6 +283,14 @@ export {
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
 export {
+  INBOUND_EMAIL_BODY_BYTES,
+  INBOUND_EMAIL_FIELD_CHARS,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  InboundEmail,
+  PostmarkInbound,
+} from './inbound-email.js';
+export {
   PutRetryPolicyRequest,
   RETRY_POLICY_MAX_ATTEMPTS,
   RETRY_POLICY_MAX_BASE_MS,
@@ -293,6 +301,13 @@ export {
   RetryPolicyList,
   RetryPolicyParams,
 } from './retry-policies.js';
+export {
+  GIT_COMMIT_HEADER,
+  GIT_COMMIT_PATTERN,
+  GitSource,
+  GitSourceResponse,
+  PutGitSourceRequest,
+} from './git-sources.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -536,6 +551,8 @@ export {
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
   IntegrationDiff,
+  IntegrationDiffWorkflow,
+  INTEGRATION_DIFF_STEPS_LISTED,
   IntegrationDiffQuery,
   IntegrationOperationChange,
   IntegrationSchemaChange,
@@ -567,3 +584,15 @@ export {
   type PatternNode,
   type WithNodes,
 } from './check-before-send.js';
+export {
+  DEMO_RUN_LIST_MAX,
+  DEMO_TOKEN_PATTERN,
+  DEMO_TOKEN_PREFIX,
+  DemoRunList,
+  DemoRunParams,
+  DemoRunRequest,
+  DemoRunSummary,
+  DemoVisitor,
+  DemoWorkflow,
+  DemoWorkflowList,
+} from './demo.js';

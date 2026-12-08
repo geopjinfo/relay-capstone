@@ -40,6 +40,7 @@ export const API_ERROR_CODES = [
   'workflow_already_exists',
   'workflow_changed',
   'workflow_not_published',
+  'workflow_managed_in_git',
   'idempotency_key_reused',
   'approval_already_decided',
   'waitpoint_not_pending',
@@ -77,6 +78,10 @@ export const API_ERROR_CODES = [
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
+  'invalid_route_step',
+  'route_version_conflict',
+  'route_limit_reached',
+  'route_version_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -112,6 +117,12 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
+  // Only a production route sets a Git link (REQ-504), so graded edits never meet one.
+  'workflow_managed_in_git',
+  'invalid_route_step',
+  'route_version_conflict',
+  'route_limit_reached',
+  'route_version_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
