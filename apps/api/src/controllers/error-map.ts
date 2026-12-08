@@ -77,6 +77,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   route_version_conflict: 409,
   route_limit_reached: 409,
   route_version_limit_reached: 409,
+  run_key_mint_in_progress: 409,
+  run_key_taken: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -200,6 +202,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'AI route: the workspace holds 100 route names, retired ones included (REQ-415, production profile)',
   route_version_limit_reached:
     'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
+  run_key_mint_in_progress:
+    'AI run key: another mint for this workspace is still running; read the run key once it ends (REQ-416, production profile)',
+  run_key_taken:
+    "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

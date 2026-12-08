@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -18,6 +19,7 @@ import {
   createAuditRepository,
   createApprovalPolicyRepository,
   createApprovalRepository,
+  createAiRunKeyRepository,
   createSecretRepository,
   createConnectionGrantRepository,
   createConnectionRepository,
@@ -253,6 +255,13 @@ import { createScheduleService, type ScheduleService } from './services/schedule
 import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { aiRouteRoutes } from './routes/ai-route-routes.js';
+import { aiRunKeyRoutes } from './routes/ai-run-key-routes.js';
+import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
+import {
+  createAiRunKeyService,
+  RUN_KEY_LEASE_SECONDS,
+  type AiRunKeyService,
+} from './services/ai-run-key-service.js';
 import { createAiRouteController } from './controllers/ai-route-controller.js';
 import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
@@ -622,6 +631,31 @@ export function createConnectionTokenProbe(
   };
 }
 
+function runKeyService(
+  w: Wiring,
+  gateway: GatewayAdmin,
+  cipher: SecretCipher,
+  hooks: ReturnType<typeof apiHooks>,
+): AiRunKeyService {
+  return createAiRunKeyService({
+    gateway,
+    uow: (workspaceId) =>
+      createUnitOfWork(
+        w.db,
+        (ex) => ({
+          runKeys: createAiRunKeyRepository(ex, { workspaceId }),
+          secrets: createSecretRepository(ex, { workspaceId }),
+          audit: createAuditRepository(ex, { workspaceId }),
+        }),
+        { ...hooks, workspaceId },
+      ),
+    cipher,
+    leaseSeconds: RUN_KEY_LEASE_SECONDS,
+    newOwner: randomUUID,
+    logger: w.logger,
+  });
+}
+
 function connectionRoutesFor(
   w: Wiring,
   cipher: SecretCipher,
@@ -910,6 +944,16 @@ export function wireApi(w: Wiring): WiredApi {
                     }),
                   ),
                 ),
+                // The run key is sealed under the workspace key, so it needs the secrets store.
+                ...(w.secretCipher === undefined || !flagOn(flags.flags, 'RELAY_SECRETS')
+                  ? []
+                  : [
+                      aiRunKeyRoutes(
+                        createAiRunKeyController(
+                          runKeyService(w, w.aiGateway, w.secretCipher, hooks),
+                        ),
+                      ),
+                    ]),
                 aiRouteRoutes(
                   createAiRouteController(
                     createAiRouteService({
