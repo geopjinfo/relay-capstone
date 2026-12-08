@@ -43,6 +43,7 @@ export const TemplateSummary = z.strictObject({
   id: TemplateId,
   name: z.string(),
   description: z.string().nullable(),
+  why: z.string().nullable().describe('What Relay guarantees in this flow, in one paragraph'),
   trigger_type: z.string(),
   step_count: z.int(),
   step_types: z.array(z.string()).describe('Each node type the template uses, once, sorted'),

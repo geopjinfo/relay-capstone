@@ -449,6 +449,17 @@ export interface AiBudgetHoldsTable {
   created_at: ColumnType<Date, never, never>;
 }
 
+/** A workspace's gateway run key, sealed, with its mint lease (REQ-416 part two). */
+export interface AiRunKeysTable {
+  workspace_id: string;
+  key_id: string | null;
+  ciphertext: Buffer | null;
+  generation: Defaulted<number>;
+  minted_at: Date | null;
+  lease_owner: string | null;
+  lease_expires_at: Date | null;
+}
+
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
 export interface SlackUserLinksTable {
   workspace_id: string;
@@ -771,6 +782,19 @@ export interface ApprovalPoliciesTable {
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
   escalate_after_seconds: ColumnType<number | null, number | null | undefined, never>;
   escalation_user_ids: ColumnType<string[], string[] | undefined, never>;
+  remind_every_seconds: ColumnType<number | null, number | null | undefined, never>;
+  assignee_input_path: ColumnType<string | null, string | null | undefined, never>;
+}
+
+/** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
+export interface ApprovalNoticesTable {
+  /** bigint identity, read as text. */
+  id: ColumnType<string, never, never>;
+  approval_id: string;
+  workspace_id: string;
+  kind: 'reminder' | 'escalated';
+  number: number;
+  sent_at: Generated<Date>;
 }
 
 /** One version of a node's retry policy (REQ-584); append-only like approval policies. */
@@ -902,6 +926,7 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_notices: ApprovalNoticesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;
@@ -933,6 +958,7 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_budget_holds: AiBudgetHoldsTable;
+  ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   teams_user_links: TeamsUserLinksTable;

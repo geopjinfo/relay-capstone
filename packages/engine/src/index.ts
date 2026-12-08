@@ -61,7 +61,11 @@ export {
 } from './schema/json-schema.js';
 export {
   MAX_CODE_SOURCE_BYTES,
+  operationKey,
+  pinnedOperationOf,
   validateDefinition,
+  type PinnedOperationRef,
+  type PublishOperation,
   WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
@@ -239,6 +243,11 @@ export {
   operationOrigin,
   READ_METHODS,
 } from './executors/call-operation.js';
+export {
+  SLACK_API_ORIGIN,
+  SLACK_TEXT_MAX,
+  slackMessageExecutor,
+} from './executors/slack-message.js';
 export type {
   OperationMethod,
   OperationRef,

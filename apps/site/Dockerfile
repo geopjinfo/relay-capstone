@@ -16,7 +16,9 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     pnpm install --frozen-lockfile --filter @relay/site... --filter @relay/console...
 # The public origin for canonical, Open Graph and sitemap URLs; the default suits compose.
 ARG RELAY_SITE_URL=http://127.0.0.1:8085
-RUN RELAY_SITE_URL="$RELAY_SITE_URL" pnpm --filter @relay/site build
+# Empty leaves "Try it" out of the hero; set it to a hosted trial's #/try page (REQ-486).
+ARG RELAY_SITE_TRY_URL=
+RUN RELAY_SITE_URL="$RELAY_SITE_URL" RELAY_SITE_TRY_URL="$RELAY_SITE_TRY_URL" pnpm --filter @relay/site build
 
 FROM ${CADDY_IMAGE}
 COPY apps/site/Caddyfile /etc/caddy/Caddyfile

@@ -237,6 +237,7 @@ flowchart LR
 | Metering | Cost from a small local price table. Request log row per call that passes validation: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1). Since REQ-529 (D-1170) also `cache` (hit, miss or bypass), `route_reason`, `attempts`, and `charged_micros` with `charge_status` beside the true `cost_micros`: per key and month, the sum of `charged_micros` over `settled` rows equals `spent_micros`, from the first full month after the migration, for rows still inside retention (a call in flight across a month's end is booked to its admission month but logged in the next) |
 | Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache` (`hit` or `miss`, the only values the Prism contract allows, prism-capstone `docs/API_CONTRACT.md:74`) on every 200; an error reply carries only `Retry-After` when it applies |
 | Exact-match cache (v2, REQ-280, [D-593](../../DECISIONS.md)) | Off unless `PRISM_CACHE_TTL_SECONDS` is above 0. Even then only a call that sends `x-prism-cache: allow` at `temperature: 0` takes part. The key is SHA-256 over the virtual key id, alias, `max_tokens` and the request body with sorted keys, and an entry is only read back for the key that paid for it. A hit returns the stored answer with `x-prism-cache: hit` and `x-prism-cost-usd: 0.000000`, spends no hold and no rate slot, and logs a row with `cache_hit` true. A miss that succeeds stores the answer; a failed store is logged and the paid answer still goes back. Expired entries are purged in batches of 500 on the sweeper's cadence |
+| Answer replay (v2, REQ-570, [D-1545](../../DECISIONS.md)) | Off unless `PRISM_ANSWER_REPLAY=true`. A call takes part when it isn't a stream, carries Relay's `idempotency-key` (the step key) and `x-relay-call-phase` is `first` or `repair`. The key is SHA-256 over the virtual key id, its workspace, the step key, the phase, alias, `max_tokens` and the sorted body, so a repair never gets the first answer and a changed request misses. A finished answer is kept 24 hours in `prism.cache`; the step's retry gets it back with `x-prism-replay: true`, `x-prism-cost-usd: 0.000000`, no provider call, no hold and no rate slot, and Relay still checks it with Ajv. Unlike the cache it also covers workspace keys. A gateway that dies mid-call has stored nothing, so that call is still paid twice |
 | Errors | `{error: {code, type, message}}`, where `type` is the OpenAI-style class (`authentication_error`, `permission_error`, `insufficient_quota`, `rate_limit_error`, `invalid_request_error`, `not_found_error`, `server_error`; REQ-529): `invalid_request` 400 (naming the fields, not their values), `invalid_api_key` 401, `budget_exhausted` 402, `model_not_allowed` 403, `rate_limited` 429 with `Retry-After`; after the pass `upstream_rejected` 422, `upstream_rate_limited` 429, `upstream_unavailable` 502, `upstream_timeout` and `deadline_exceeded` 504 (D-236) |
 
 Reservation SQL, as designed; the built statements in `meter-repository.ts` follow it, with the reservation insert, the settle (capped at the hold with `LEAST`) and the sweeper written out (D-237). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
@@ -311,7 +312,7 @@ The semantic cache, multi-tenancy beyond virtual keys, and the Prism pack's smok
 ```mermaid
 flowchart LR
   client[MCP client] -->|stdio, JSON-RPC| mcp[apps/mcp-server]
-  mcp -->|Bearer RELAY_RUN_TOKEN, 4 allowed routes| api[apps/api]
+  mcp -->|Bearer scoped API key, 4 allowed routes| api[apps/api]
   api --> db[(Postgres)]
   worker[apps/worker] --> db
   human[Human in the console] -->|approve or reject| api
@@ -336,7 +337,7 @@ An API error comes back as a tool result with `isError: true` and the API's `err
 
 No tool approves or rejects, and the Tasks extension's `input_required` is not used for gates. A model that could answer its own gate would defeat D-006. Three layers keep it that way:
 
-1. **A token that can't approve (D-046).** The server holds `RELAY_RUN_TOKEN`, never `RELAY_DEMO_TOKEN`. The api accepts the run token on the four routes above only and answers 403 `forbidden_route` on every other platform route (REQ-136). An IDE client whose model can read the server's env or config still can't approve with what it finds. The token limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
+1. **A credential that can't approve (D-046, D-1591).** Since REQ-471 this is a REQ-212 API key without `approvals:decide`, which the api answers 403 on approve and reject; the original design, a run-scoped `RELAY_RUN_TOKEN` (REQ-136), is not built. The server never holds `RELAY_DEMO_TOKEN`, and refuses a credential that isn't shaped like a key. An IDE client whose model can read the server's env or config still can't approve with what it finds. The key limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
 2. **No path walking.** Ids must match `^[A-Za-z0-9_-]{1,64}$` (Zod), are passed through `encodeURIComponent`, and the HTTP client checks the method and the resolved `URL.pathname` against the four route templates before sending. An id like `../approvals/apr_1/approve?` fails the schema, and would fail the path check anyway.
 3. **No approval tool.** A test lists the tools and asserts none of them reaches the approval routes.
 
@@ -355,17 +356,17 @@ Trigger payloads and `ai` outputs are attacker-controlled (the triage corpus sho
 | Variable | Type | Default | Notes |
 |---|---|---|---|
 | `RELAY_API_URL` | URL | `http://localhost:8080` | Base URL of `apps/api` |
-| `RELAY_RUN_TOKEN` | string | required | The run-scoped token (REQ-136), never the demo token. Same strength rule as `RELAY_DEMO_TOKEN` outside `development`. `relayRunToken` joins the pino redact paths in SAD section 11 |
+| `RELAY_API_KEY` | string | required | A REQ-212 key (`rly_live_` or `rly_test_`) with `workflows:read`, `runs:read` and `runs:write` only, never the demo token (D-1591, which replaces the `RELAY_RUN_TOKEN` of REQ-136) |
 | `RELAY_CONSOLE_URL` | URL | unset | Base of the console link `get_run` returns for a run waiting on approval |
 | `MCP_WORKFLOW_ALLOWLIST` | comma-separated ids | empty (all published) | Narrows every tool (see Tools) |
 | `MCP_HTTP_TIMEOUT_MS` | integer | `5000` | `AbortSignal.timeout` on every API call |
 
-Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. These join the env schema in SAD section 13 when the add-on is built, together with the api's own optional `RELAY_RUN_TOKEN` (unset means the api accepts only the demo token, as today).
+Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. The api needs no setting of its own beyond `RELAY_API_KEYS`, which is on by default under `production`.
 
 ### Tests (all offline)
 
 - Unit: argument schemas, response mapping, the route allowlist on the resolved path (including `../`, `%2e%2e`, `?` and `#` ids), the workflow allowlist, `isError` mapping of API errors.
-- Integration: an SDK in-memory transport pair, with the client end from `@modelcontextprotocol/client` 2.4.0, against the in-process api and worker harness (D-018) on Testcontainers Postgres, with a fixed `FakeAiProvider` answer that routes `wf_support_triage` to the refund branch. Asserts: `start_run` parks the run in `waiting_approval` and it stays there after `list_workflows`, `get_run` and `start_run` calls; `cancel_run` on a second run ends it `cancelled`; no listed tool can approve; the run token gets 403 on the approval routes; `get_run` output never contains a marker string planted in the trigger payload; two `start_run` calls with the same input make two runs (D-044).
+- Integration: an SDK in-memory transport pair, with the client end from `@modelcontextprotocol/client` 2.4.0, against the in-process api and worker harness (D-018) on Testcontainers Postgres, with a published approval-then-notify workflow (D-1591 replaced the planned `wf_support_triage` refund branch: the gate, not the AI branch, is what the tools must not move). Asserts: `start_run` parks the run in `waiting_approval` and it stays there after `list_workflows`, `get_run` and `start_run` calls; `cancel_run` on a second run ends it `cancelled`; no listed tool can approve; the server's key gets 403 on the approval routes; `get_run` output never contains a marker string planted in the trigger payload; two `start_run` calls with the same input make two runs (D-044).
 - No network and no real model. The graded suite gives the same results with the add-on present or absent.
 
 ### Cut
@@ -376,7 +377,7 @@ Streamable HTTP transport and OAuth 2.1 resource-server support, resources and p
 
 | Risk | Mitigation |
 |---|---|
-| A model approves its own gate | Run-scoped token the api refuses on approval routes (REQ-136); no approval tool; path checked after resolving |
+| A model approves its own gate | A scoped API key the api refuses on approval routes (D-1591); no approval tool; path checked after resolving |
 | Run content injects instructions into the client's model | `get_run` returns ids and statuses only |
 | Client retries duplicate notifications | Documented at-least-once (D-044); revisit with a request key |
 | SDK churn: the spec changed shape in 2026-07-28 | Exact pins (D-045); the server is thin, so an upgrade touches one file |

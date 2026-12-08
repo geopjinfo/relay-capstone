@@ -12,6 +12,7 @@ const detail: TemplateDetail = {
   id: 'wf_t',
   name: 'T',
   description: null,
+  why: null,
   trigger_type: 'webhook',
   step_count: 1,
   step_types: ['notify'],

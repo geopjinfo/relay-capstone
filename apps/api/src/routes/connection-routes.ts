@@ -62,7 +62,7 @@ export function connectionRoutes(
         schema: {
           tags: ['connections'],
           description:
-            'Each connection by name with the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480). Nothing else about a connection is shown here.',
+            "Each connection by name with its type and the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480) and offer only connections that can carry an imported operation's scheme (REQ-494). Nothing else about a connection is shown here.",
           response: { 200: CatalogConnections, ...always },
         },
       },

@@ -66,11 +66,14 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_prices: ['SELECT'],
     // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
+    // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
+    ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
     approval_policies: ['INSERT', 'SELECT'],
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
+    approval_notices: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -172,6 +175,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['SELECT'],
     // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
     ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Read only, to call the workspace's routes with its run key (REQ-416).
+    ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
@@ -261,13 +266,19 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
       { table_name: 'ai_budgets', column_name: 'limit_micros', privilege_type: 'UPDATE' },
       { table_name: 'ai_budgets', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_budgets', column_name: 'updated_by', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'ciphertext', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'generation', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'key_id', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'lease_owner', privilege_type: 'UPDATE' },
+      { table_name: 'ai_run_keys', column_name: 'minted_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },

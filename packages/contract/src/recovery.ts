@@ -32,8 +32,19 @@ export const RecoveryImpact = z.strictObject({
     .array(ImpactStep)
     .describe('Sends the source already made. The new run carries them and never sends them again'),
   runs_again: z
-    .array(ImpactStep)
-    .describe('The failed step, which runs again in the new run under a new key'),
+    .array(
+      ImpactStep.extend({
+        checked_first: z
+          .literal(true)
+          .optional()
+          .describe(
+            'The send may have landed; the new run sends it only if the lookup before it says it did not (REQ-481)',
+          ),
+      }),
+    )
+    .describe(
+      'The failed step, which runs again in the new run under a new key; for a checked-first send, its lookup and check first',
+    ),
   gates_asked_again: z.array(occurrence.extend({ action: z.enum(['reask', 'restart']) })),
   blocked: z
     .array(ImpactStep.extend({ reason: z.literal('unknown_dispatch_outcome') }))

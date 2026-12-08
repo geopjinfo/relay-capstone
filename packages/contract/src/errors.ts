@@ -24,6 +24,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
+  'invalid_operation',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -82,6 +83,8 @@ export const API_ERROR_CODES = [
   'route_version_conflict',
   'route_limit_reached',
   'route_version_limit_reached',
+  'run_key_mint_in_progress',
+  'run_key_taken',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -105,6 +108,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',
+  // call_operation is production-only (REQ-494), so graded publish never sends this.
+  'invalid_operation',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',
@@ -123,6 +128,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_version_conflict',
   'route_limit_reached',
   'route_version_limit_reached',
+  'run_key_mint_in_progress',
+  'run_key_taken',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

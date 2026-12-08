@@ -26,11 +26,17 @@ import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
-import { catalogFilesFor } from './lib/catalog-files.js';
+import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
-import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
+import {
+  ConfigError,
+  demoSweepProblem,
+  loadApiConfigFromProcess,
+  purgeDatabaseOf,
+  type ApiConfig,
+} from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
@@ -45,7 +51,13 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
+import {
+  changeFeedRepositories,
+  wireApi,
+  wireDemoSweep,
+  wireLimitsSweeper,
+  wireRetentionJob,
+} from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -69,8 +81,8 @@ const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
-// REQ-494: without the import flag no worker runs call_operation, so publish must not accept it.
-const omitNodeTypes = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation'];
+// Types no worker runs under these flags stay out of publish and GET /catalog (REQ-494, REQ-487).
+const omitNodeTypes = omittedNodeTypes(config.flags);
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
   omitNodeTypes,
@@ -155,7 +167,7 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
-const purgeDatabase = config.retention?.purgeDatabase ?? null;
+const purgeDatabase = purgeDatabaseOf(config);
 if (config.retention !== null && purgeDatabase === null) {
   // Not fatal: retention is on by default under production, and with no retention set nothing
   // needs purging. PUT /settings/retention refuses a number until a purge login is set.
@@ -337,6 +349,14 @@ const retentionJob =
         metrics,
         retention: config.retention,
       });
+// The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
+// without one would keep every visitor's runs; say so loudly rather than fail the start.
+const demoProblem = demoSweepProblem(config);
+if (demoProblem !== null) logger.error(demoProblem);
+const demoSweep =
+  config.demo === null || purgeDb === null
+    ? null
+    : wireDemoSweep({ db, purgeDb, logger, metrics, everyMs: config.demo.sweepMs });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -361,10 +381,12 @@ const shutdown = createShutdown({
       await wired.bulkProcessor?.stop();
       // Before the pool: an expiry in flight commits or rolls back on a live connection.
       await wired.approvalExpiry?.stop();
+      await wired.approvalReminders?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
       await retentionJob?.stop();
+      await demoSweep?.stop();
       await purgePool?.end();
     },
     // After the server, so no stream reads it; it hands its lease back before the clients go.
@@ -403,5 +425,9 @@ limitsSweeper?.start();
 wired.bulkProcessor?.start();
 // Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
 wired.approvalExpiry?.start();
+// Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
+wired.approvalReminders?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
+// The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
+demoSweep?.start();

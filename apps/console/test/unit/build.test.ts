@@ -396,6 +396,17 @@ describe('console build', () => {
     expect(js).not.toMatch(/tailwindcss|@tailwind/);
   });
 
+  it('REQ-329: the cron library sits in the builder chunk, never in the first load', () => {
+    const assets = join(outDir, 'assets');
+    const builder = readdirSync(assets).filter((f) => /^builder-[A-Za-z0-9_-]{8}\.js$/.test(f));
+    expect(builder).toHaveLength(1);
+    // croner's own error text, which the trigger setup shows for a bad cron.
+    const marker = 'CronPattern';
+    expect(readFileSync(join(assets, builder[0] ?? ''), 'utf8')).toContain(marker);
+    const others = readdirSync(assets).filter((f) => f.endsWith('.js') && f !== builder[0]);
+    for (const f of others) expect(readFileSync(join(assets, f), 'utf8'), f).not.toContain(marker);
+  });
+
   it('REQ-088, REQ-244: the console build keeps its bundle budget', () => {
     const { failures, initialBytes } = checkBundle(outDir);
     expect(failures).toEqual([]);

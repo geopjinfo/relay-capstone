@@ -9,6 +9,7 @@ import { Loading } from '../components/loading.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { ConsentConnections, type ConsentReturn } from './consent-connections.js';
+import { ImportedApis } from './imported-apis.js';
 
 const STATE_LABELS = {
   ready: 'Ready',
@@ -23,6 +24,8 @@ const STATE_STYLES = {
 } as const satisfies Record<IntegrationStatus['state'], string>;
 
 const CONNECTIONS = INTEGRATIONS.find((i) => i.id === 'connections');
+// Imported specs are listed only where the api serves them (REQ-493, REQ-495).
+const OPENAPI_IMPORT = { flags: ['RELAY_OPENAPI_IMPORT'] } as const;
 
 export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
   // The shell reads the same flags; one parsed cache entry serves both.
@@ -50,6 +53,9 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
       ) : (
         <IntegrationList boot={boot.data} />
       )}
+      {boot.data !== undefined && integrationStatus(OPENAPI_IMPORT, boot.data).state === 'ready' ? (
+        <ImportedApis />
+      ) : null}
       {consent && <ConsentConnections back={props.back ?? {}} />}
     </section>
   );

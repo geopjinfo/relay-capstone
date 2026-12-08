@@ -34,6 +34,7 @@ const MIGRATIONS = [
   '0016_index_request_workspaces',
   '0017_provider_keys',
   '0018_workspace_routes',
+  '0019_run_keys',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -102,6 +103,7 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
@@ -120,6 +122,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
         ALTER TABLE prism.provider_credentials
@@ -172,6 +175,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
       `);
@@ -220,6 +224,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
@@ -259,6 +264,7 @@ describe('prism migrate', () => {
       // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
@@ -281,6 +287,7 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
@@ -386,6 +393,7 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
@@ -425,6 +433,7 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;

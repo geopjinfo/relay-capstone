@@ -1,7 +1,16 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REDACTED, TemplateManifest } from '@relay/contract';
-import { loadSeedWorkflows } from '@relay/engine';
+import {
+  EXTENSION_CATALOG_FILE,
+  loadExtensionCatalog,
+  loadSeedWorkflows,
+  type CodeRunner,
+} from '@relay/engine';
+import {
+  DEFAULT_STEP_CEILING,
+  type SimulateRequestOptions,
+} from '../packages/sandbox/src/index.js';
 import { format, resolveConfig } from 'prettier';
 
 const templatesRoot = new URL('../templates/', import.meta.url);
@@ -18,20 +27,30 @@ const expense = {
   body: { amount_usd: 125, description: 'Train fare', employee_email: 'employee@example.test' },
 };
 
-const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'samples'>> = new Map([
+const seedContent: ReadonlyMap<
+  string,
+  Pick<TemplateManifest, 'fields' | 'samples'> & { why: string }
+> = new Map([
   [
     'wf_support_triage',
     {
+      why: "The AI answer must match its schema, with one repair try, or the step fails. Even if a message talks the AI into a refund, the refund still waits for a person's approval. A worker restart doesn't refund twice: the refund carries the step's idempotency key, and the order service honours it.",
       fields: [
         { label: 'Webhook secret', pointer: '/trigger/secret' },
         { label: 'Support channel', pointer: '/nodes/5/params/to' },
       ],
       samples: [
-        { name: 'Refund approved', fixtures: { trigger: ticket }, expected_status: 'succeeded' },
+        {
+          name: 'Refund approved',
+          fixtures: { trigger: ticket },
+          expected_status: 'succeeded',
+          sends: ['issue_refund', 'notify_customer'],
+        },
         {
           name: 'Refund declined',
           fixtures: { trigger: ticket, approvals: { refund_gate: 'reject' } },
           expected_status: 'cancelled',
+          sends: [],
         },
       ],
     },
@@ -39,16 +58,23 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_expense_approval',
     {
+      why: "The approval wait survives worker restarts and deploys until the run's time limit, and the audit trail records who decided and when.",
       fields: [
         { label: 'Webhook secret', pointer: '/trigger/secret' },
         { label: 'Approval threshold', pointer: '/nodes/0/params/right' },
       ],
       samples: [
-        { name: 'Finance approval', fixtures: { trigger: expense }, expected_status: 'succeeded' },
+        {
+          name: 'Finance approval',
+          fixtures: { trigger: expense },
+          expected_status: 'succeeded',
+          sends: ['approved_notice'],
+        },
         {
           name: 'Small expense',
           fixtures: { trigger: { body: { ...expense.body, amount_usd: 25 } } },
           expected_status: 'succeeded',
+          sends: ['auto_ok'],
         },
       ],
     },
@@ -56,6 +82,7 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_slow_fulfillment',
     {
+      why: "Stop the worker during the wait and the run picks up where it left off. Each send carries its step's idempotency key, so a resume doesn't email or ship twice when the receiving service honours the key.",
       fields: [{ label: 'Packing delay', pointer: '/nodes/1/params/seconds' }],
       samples: [
         {
@@ -64,6 +91,7 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
             trigger: { body: { order_id: 'ord_2001', customer_email: 'buyer@example.test' } },
           },
           expected_status: 'succeeded',
+          sends: ['confirm', 'create_shipment', 'shipped_notice'],
         },
       ],
     },
@@ -71,8 +99,11 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_runaway',
     {
+      why: "Loops are allowed, and the step cap ends a runaway loop as failed with a reason that names the cap, so it can't run up calls forever.",
       fields: [{ label: 'Step cap', pointer: '/limits/max_steps' }],
-      samples: [{ name: 'Polling hits the step cap', fixtures: {}, expected_status: 'failed' }],
+      samples: [
+        { name: 'Polling hits the step cap', fixtures: {}, expected_status: 'failed', sends: [] },
+      ],
     },
   ],
 ]);
@@ -94,24 +125,45 @@ export function generateSeedManifests(): TemplateManifest[] {
     return TemplateManifest.parse({
       id: definition.id,
       definition: { ...definition, trigger },
-      ...content,
+      why: content.why,
+      fields: content.fields,
+      samples: content.samples,
     });
   });
 }
 
 /**
  * The publish options a template's `requires` turns on, so the simulator checks it as an install
- * with those flags would (REQ-469 part two).
+ * with those flags would (REQ-469 part two, REQ-344).
  */
 export function validationFor({ requires = [] }: TemplateManifest): {
   aiInputGuard?: boolean;
   secrets?: boolean;
   webhookDedupe?: boolean;
+  schedules?: boolean;
 } {
   return {
     ...(requires.includes('RELAY_AI_INPUT_GUARD') ? { aiInputGuard: true } : {}),
     ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
     ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
+    ...(requires.includes('RELAY_SCHEDULES') ? { schedules: true } : {}),
+  };
+}
+
+// Templates hold no code steps, so a code step reaching this runner is a template bug.
+const noCodeRunner: CodeRunner = {
+  run: () => Promise.reject(new Error('templates have no code steps')),
+};
+
+/** Simulator options for a template's samples: its flags, and the extension catalog it needs. */
+export function simulationFor(manifest: TemplateManifest): SimulateRequestOptions {
+  const extension = manifest.requires?.includes('RELAY_EXT_CATALOG')
+    ? loadExtensionCatalog(EXTENSION_CATALOG_FILE)
+    : null;
+  return {
+    validation: validationFor(manifest),
+    stepCeiling: DEFAULT_STEP_CEILING,
+    ...(extension === null ? {} : { code: { extension, runner: noCodeRunner, runCreatedAtMs: 0 } }),
   };
 }
 

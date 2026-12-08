@@ -196,5 +196,41 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable. auth headers are filled from connections just before the call, only when the connection allows the operation server's origin, and are not part of the params check.",
     }),
+    Object.freeze({
+      type: 'slack_message',
+      description:
+        'Posts a message to a Slack channel with chat.postMessage, as the bot whose token a bearer connection holds (REQ-487). A side effect: Slack does not dedupe, so a send cut off by a crash can post twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding the bot token, which allows https://slack.com; needs RELAY_CONNECTIONS',
+        }),
+        channel: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'a channel id such as C024BE91L, or #name for a public channel',
+        }),
+        text: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the message, at most 40,000 characters, in Slack mrkdwn',
+        }),
+        thread_ts: Object.freeze({
+          type: 'string',
+          required: false,
+          templatable: true,
+          description: "a message's ts, to reply in its thread",
+        }),
+      }),
+      output: Object.freeze({ channel: 'string', ts: 'string', thread_ts: 'string?' }),
+      notes:
+        "Slack answers ok:false with a reason: a credential problem fails the step as connection_unusable, a Slack outage is retried, anything else fails it. Later steps read {{nodes.<id>.output.ts}}, for example as another step's thread_ts.",
+    }),
   ]),
 });

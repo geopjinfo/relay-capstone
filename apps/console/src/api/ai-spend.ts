@@ -1,4 +1,4 @@
-import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
+import type { AiSpend, AiSpendBreakdown, AiSpendForecast } from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -23,4 +23,13 @@ export async function getAiSpendBreakdown(
 ): Promise<AiSpendBreakdown> {
   const path = `/stats/ai-spend/breakdown?${params.toString()}`;
   return (await client.request<AiSpendBreakdown>(path, { signal, cookieOnly: true })).body;
+}
+
+/** This UTC month's spend and its month-end forecast (REQ-429 part two). */
+export async function getAiSpendForecast(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiSpendForecast> {
+  const path = '/stats/ai-spend/forecast';
+  return (await client.request<AiSpendForecast>(path, { signal, cookieOnly: true })).body;
 }

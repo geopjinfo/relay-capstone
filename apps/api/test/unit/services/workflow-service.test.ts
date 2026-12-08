@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
 import { createDb, createRepositories, DEFAULT_WORKSPACE_ID, type WorkflowRecord } from '@relay/db';
-import { loadCatalog, loadCatalogs } from '@relay/engine';
+import { loadCatalog, loadCatalogs, operationKey } from '@relay/engine';
 import { auditSourceOf } from '../../../src/lib/audit-source.js';
 import type { Actor } from '../../../src/lib/permissions.js';
 import { createSecurityEvents } from '../../../src/observability/security-events.js';
@@ -484,6 +484,149 @@ it('REQ-470: publish checks MCP connections without the code check, and refuses 
       message: 'publish could not read the workflow to check its MCP connections; try again',
     });
     expect(mcpConnections).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+  } finally {
+    await db.destroy();
+  }
+});
+
+it("REQ-494: validate reads each pinned operation once and refuses one the workspace doesn't have", async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    const operationReads = vi.fn((pins: readonly { integration: string }[]) =>
+      Promise.resolve(
+        new Map(
+          pins.map((p) => [
+            operationKey(p.integration, 1, 'create'),
+            p.integration === 'Pay'
+              ? { method: 'post', paramsCheck: { type: 'object' }, outputCheck: {} }
+              : null,
+          ]),
+        ),
+      ),
+    );
+    const service = createWorkflowService({
+      uow: { transaction: (fn) => fn(repositories) },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      operationReads,
+      pageKey: () => null,
+    });
+    const call = (id: string, integration: string, next: string | null) => ({
+      id,
+      type: 'call_operation',
+      params: { integration, version: 1, operation: 'create', method: 'POST' },
+      next,
+    });
+    const view = await service.validate({
+      id: 'wf_ops',
+      name: 'Ops',
+      trigger: { type: 'manual' },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: [call('a', 'Pay', 'b'), call('b', 'Pay', 'c'), call('c', 'Gone', null)],
+    });
+    expect(operationReads).toHaveBeenCalledTimes(1);
+    expect(operationReads.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(view.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_operation', 'nodes.2.params.operation'],
+    ]);
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('REQ-494: publish reads pinned operations before its transaction, at most 30, and refuses a missing one', async () => {
+  const db = createDb(new Pool());
+  try {
+    const now = new Date(0);
+    const call = (i: number, next: string | null) => ({
+      id: `c${String(i)}`,
+      type: 'call_operation',
+      params: { integration: `I${String(i)}`, version: 1, operation: 'op', method: 'GET' },
+      next,
+    });
+    const nodes = Array.from({ length: 31 }, (_, i) =>
+      call(i, i < 30 ? `c${String(i + 1)}` : null),
+    );
+    const record: WorkflowRecord = {
+      id: 'wf_pins',
+      name: 'Pins',
+      description: null,
+      status: 'draft',
+      definition: {
+        id: 'wf_pins',
+        name: 'Pins',
+        trigger: { type: 'manual' },
+        entry: 'c0',
+        limits: { max_steps: 50 },
+        nodes,
+      },
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+      publishedVersion: null,
+    };
+    const repositories = createRepositories(db);
+    const publish = vi
+      .spyOn(repositories.workflows, 'publish')
+      .mockResolvedValue({ kind: 'changed' });
+    vi.spyOn(repositories.workflows, 'get').mockResolvedValue(record);
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    let inTransaction = false;
+    const operationReads = vi.fn((pins: readonly { integration: string }[]) => {
+      expect(inTransaction).toBe(false);
+      return Promise.resolve(
+        new Map(
+          pins.map((p) => [
+            operationKey(p.integration, 1, 'op'),
+            p.integration === 'I0'
+              ? null
+              : { method: 'get', paramsCheck: { type: 'object' }, outputCheck: {} },
+          ]),
+        ),
+      );
+    });
+    const service = createWorkflowService({
+      uow: {
+        transaction: async (fn) => {
+          inTransaction = true;
+          try {
+            return await fn(repositories);
+          } finally {
+            inTransaction = false;
+          }
+        },
+      },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      operationReads,
+      pageKey: () => null,
+    });
+    const actor: Actor = {
+      kind: 'session',
+      sessionId: 'ses_test',
+      userId: 'usr_test',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'admin',
+      grants: new Map(),
+      caps: new Map(),
+    };
+    const result = await service.publish(
+      record.id,
+      pino({ level: 'silent' }),
+      auditSourceOf(actor, null, null),
+      actor,
+      '192.0.2.1',
+    );
+    expect(operationReads.mock.calls[0]?.[0]).toHaveLength(30);
+    expect(result.ok ? null : result.error.details?.map((d) => [d.code, d.path])).toEqual([
+      ['invalid_operation', 'nodes.0.params.operation'],
+    ]);
     expect(publish).not.toHaveBeenCalled();
   } finally {
     await db.destroy();

@@ -31,7 +31,7 @@ export const ADDON_TESTS = [
 ];
 
 // ADDON_TESTS globs for add-ons not built yet; every other glob must match a file (REQ-204).
-export const PLANNED_ADDON_TESTS = ['apps/mcp-server/**', 'apps/api/test/**/run-token*'];
+export const PLANNED_ADDON_TESTS = ['apps/api/test/**/run-token*'];
 
 // Vitest matches exclude globs against each project's root, so rewrite them per project.
 export function addonExcludes(root: string): string[] {
