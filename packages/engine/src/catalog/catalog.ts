@@ -82,6 +82,7 @@ export const EXTENSION_NODE_TYPES = Object.freeze([
   'wait_event',
   'send_email',
   'agent',
+  'call_operation',
 ] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 

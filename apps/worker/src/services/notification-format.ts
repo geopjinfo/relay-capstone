@@ -3,9 +3,8 @@ import {
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
   SlackButtonValue,
-  TEAMS_APPROVE,
-  TEAMS_REASON_INPUT,
-  TEAMS_REJECT,
+  teamsLineCard,
+  teamsPendingCard,
 } from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
 
@@ -122,40 +121,6 @@ function teamsMessage(card: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-/**
- * A pending approval as a card Relay's Teams bot posts (REQ-462 part two, D-1356): the line, a
- * reason box and Approve and Reject buttons. Each button submits `{relay, r, n}` plus the reason
- * to the bot's messaging endpoint, which only a bot-sent card can do.
- */
-function teamsApproval(text: string, gate: SlackButtonValue): Record<string, unknown> {
-  return teamsMessage({
-    body: [
-      { type: 'TextBlock', text, wrap: true },
-      {
-        type: 'Input.Text',
-        id: TEAMS_REASON_INPUT,
-        label: 'Reason (needed to reject)',
-        isMultiline: true,
-        maxLength: 1_000,
-      },
-    ],
-    actions: [
-      {
-        type: 'Action.Submit',
-        title: 'Approve',
-        style: 'positive',
-        data: { relay: TEAMS_APPROVE, ...gate },
-      },
-      {
-        type: 'Action.Submit',
-        title: 'Reject',
-        style: 'destructive',
-        data: { relay: TEAMS_REJECT, ...gate },
-      },
-    ],
-  });
-}
-
 export interface RenderOptions {
   /** RELAY_SLACK_APPROVALS: a Slack channel's pending approval comes with buttons (REQ-461). */
   readonly slackApprovals?: boolean;
@@ -190,9 +155,7 @@ export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {
       const text = notificationText(payload);
       const gate = gateOf(payload);
       return JSON.stringify(
-        gate === null
-          ? teamsMessage({ body: [{ type: 'TextBlock', text, wrap: true }] })
-          : teamsApproval(text, gate),
+        teamsMessage(gate === null ? teamsLineCard(text) : teamsPendingCard(text, gate)),
       );
     }
   }

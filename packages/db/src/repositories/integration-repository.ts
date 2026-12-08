@@ -25,6 +25,7 @@ export interface IntegrationOperationSummaryRecord {
   readonly description: string | null;
   readonly method: string;
   readonly path: string;
+  readonly tags: readonly string[];
 }
 
 /** The current version in full, less the operations' schemas. JSON columns come back unparsed. */
@@ -33,6 +34,8 @@ export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
   /** The current version's source URL; null when its spec was sent inline. */
   readonly sourceUrl: string | null;
   readonly servers: readonly string[];
+  /** The current version's mapped security schemes; null when it was imported before they were kept. */
+  readonly authSchemes: unknown;
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly operations: readonly IntegrationOperationSummaryRecord[];
@@ -42,6 +45,11 @@ export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
 
 export interface IntegrationOperationRecord extends IntegrationOperationSummaryRecord {
   readonly version: number;
+  readonly servers: readonly string[];
+  /** Alternatives by scheme name, or null when no kept scheme can carry the operation's auth. */
+  readonly security: unknown;
+  /** The version's schemes; null when it was imported before they were kept, so auth is unknown. */
+  readonly authSchemes: unknown;
   readonly paramsSchema: unknown;
   readonly outputSchema: unknown;
   readonly paramsCheck: unknown;
@@ -61,6 +69,9 @@ export interface NewIntegrationOperation {
   readonly paramsCheck: unknown;
   readonly outputCheck: unknown;
   readonly defNames: readonly string[];
+  readonly tags: readonly string[];
+  /** Alternatives by scheme name; null when no kept scheme can carry the operation's auth. */
+  readonly security: readonly (readonly string[])[] | null;
 }
 
 export interface NewIntegrationVersion {
@@ -73,6 +84,8 @@ export interface NewIntegrationVersion {
   readonly specSha256: string;
   /** Null for a spec sent inline. */
   readonly sourceUrl: string | null;
+  /** Always a list in spec order: a null here would store the version as auth unknown. */
+  readonly authSchemes: readonly { readonly name: string; readonly scheme: unknown }[];
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly defs: ReadonlyMap<string, unknown>;
@@ -97,15 +110,25 @@ export interface IntegrationRepository {
    * Locks the integration row until the transaction ends, inserting it when new. Returns the
    * version to write and the current version's spec hash (null for a new integration).
    */
-  reserve(
-    name: string,
-  ): Promise<{ readonly version: number; readonly currentSha256: string | null }>;
+  reserve(name: string): Promise<{
+    readonly version: number;
+    readonly currentSha256: string | null;
+    /** False when the current version predates auth being kept, so the same text is worth storing again. */
+    readonly currentAuthRecorded: boolean;
+  }>;
   /** Adds the version with its defs and operations and points the integration at it. */
   addVersion(v: NewIntegrationVersion): Promise<void>;
   list(): Promise<readonly IntegrationSummaryRecord[]>;
   get(name: string): Promise<IntegrationDetailRecord | null>;
-  /** One operation of the current version, with its defs; null when either is missing. */
-  operation(name: string, operationId: string): Promise<IntegrationOperationRecord | null>;
+  /**
+   * One operation with its defs, of the current version or of `version` when given (a step pins
+   * one); null when any of them is missing.
+   */
+  operation(
+    name: string,
+    operationId: string,
+    version?: number,
+  ): Promise<IntegrationOperationRecord | null>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -141,6 +164,7 @@ export function createIntegrationRepository(
         'v.openapi',
         'v.source_url',
         'v.servers',
+        'v.auth_schemes',
         'v.skipped',
         'v.warnings',
       ])
@@ -166,7 +190,8 @@ export function createIntegrationRepository(
         .onConflict((oc) => oc.doNothing())
         .returning('name')
         .executeTakeFirst();
-      if (created !== undefined) return { version: 1, currentSha256: null };
+      if (created !== undefined)
+        return { version: 1, currentSha256: null, currentAuthRecorded: false };
       // Lock the integration row alone: a join here would be re-checked against the version row
       // read before the wait, which no longer matches once the other writer moves the pointer.
       const locked = await db
@@ -178,12 +203,16 @@ export function createIntegrationRepository(
         .executeTakeFirstOrThrow();
       const current = await db
         .selectFrom('integration_versions')
-        .select('spec_sha256')
+        .select(['spec_sha256', sql<boolean>`auth_schemes IS NOT NULL`.as('auth_recorded')])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .where('version', '=', locked.current_version)
         .executeTakeFirstOrThrow();
-      return { version: locked.current_version + 1, currentSha256: current.spec_sha256 };
+      return {
+        version: locked.current_version + 1,
+        currentSha256: current.spec_sha256,
+        currentAuthRecorded: current.auth_recorded,
+      };
     },
 
     async addVersion(v) {
@@ -199,6 +228,7 @@ export function createIntegrationRepository(
           servers: [...v.servers],
           spec_sha256: v.specSha256,
           source_url: v.sourceUrl,
+          auth_schemes: json(v.authSchemes),
           operation_count: v.operations.length,
           skipped: json(v.skipped),
           warnings: json(v.warnings),
@@ -237,6 +267,8 @@ export function createIntegrationRepository(
               params_check: json(op.paramsCheck),
               output_check: json(op.outputCheck),
               def_names: [...op.defNames],
+              tags: [...op.tags],
+              security: json(op.security),
             })),
           )
           .execute();
@@ -260,7 +292,7 @@ export function createIntegrationRepository(
       if (row === undefined) return null;
       const operations = await db
         .selectFrom('integration_operations')
-        .select(['operation_id', 'title', 'description', 'method', 'path'])
+        .select(['operation_id', 'title', 'description', 'method', 'path', 'tags'])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .where('version', '=', row.current_version)
@@ -279,6 +311,7 @@ export function createIntegrationRepository(
         openapi: row.openapi,
         sourceUrl: row.source_url,
         servers: row.servers,
+        authSchemes: row.auth_schemes,
         skipped: row.skipped,
         warnings: row.warnings,
         operations: operations.map((o) => ({
@@ -287,6 +320,7 @@ export function createIntegrationRepository(
           description: o.description,
           method: o.method,
           path: o.path,
+          tags: o.tags,
         })),
         versions: versions.map((r) => ({
           version: r.version,
@@ -298,14 +332,27 @@ export function createIntegrationRepository(
       };
     },
 
-    async operation(name, operationId) {
+    async operation(name, operationId, version) {
+      // A pinned version is read directly; otherwise the integration row names the current one.
+      const pinned =
+        version ??
+        (
+          await db
+            .selectFrom('integrations')
+            .select('current_version')
+            .where('workspace_id', '=', ws)
+            .where('name', '=', name)
+            .executeTakeFirst()
+        )?.current_version;
+      if (pinned === undefined) return null;
       const op = await db
-        .selectFrom('integrations as i')
+        // Versions before operations, the order writes and migrations take them.
+        .selectFrom('integration_versions as v')
         .innerJoin('integration_operations as o', (j) =>
           j
-            .onRef('o.workspace_id', '=', 'i.workspace_id')
-            .onRef('o.name', '=', 'i.name')
-            .onRef('o.version', '=', 'i.current_version'),
+            .onRef('o.workspace_id', '=', 'v.workspace_id')
+            .onRef('o.name', '=', 'v.name')
+            .onRef('o.version', '=', 'v.version'),
         )
         .select([
           'o.version',
@@ -319,9 +366,14 @@ export function createIntegrationRepository(
           'o.params_check',
           'o.output_check',
           'o.def_names',
+          'o.tags',
+          'o.security',
+          'v.servers',
+          'v.auth_schemes',
         ])
-        .where('i.workspace_id', '=', ws)
-        .where('i.name', '=', name)
+        .where('o.workspace_id', '=', ws)
+        .where('o.name', '=', name)
+        .where('o.version', '=', pinned)
         .where('o.operation_id', '=', operationId)
         .executeTakeFirst();
       if (op === undefined) return null;
@@ -344,6 +396,10 @@ export function createIntegrationRepository(
         description: op.description,
         method: op.method,
         path: op.path,
+        tags: op.tags,
+        servers: op.servers,
+        security: op.security,
+        authSchemes: op.auth_schemes,
         paramsSchema: op.params_schema,
         outputSchema: op.output_schema,
         paramsCheck: op.params_check,

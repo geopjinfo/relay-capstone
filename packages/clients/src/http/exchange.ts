@@ -14,7 +14,7 @@ export interface ExchangeOptions {
 }
 
 export interface ExchangeRequest {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly json?: unknown;
@@ -59,7 +59,7 @@ function codeOf(err: unknown): string | undefined {
 }
 
 /** The guard's refusal, whether undici passed it on as is or wrapped it as a cause. */
-function blockedBy(err: unknown): DestinationBlockedError | undefined {
+export function blockedBy(err: unknown): DestinationBlockedError | undefined {
   for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
     if (e instanceof DestinationBlockedError) return e;
   }
@@ -67,7 +67,11 @@ function blockedBy(err: unknown): DestinationBlockedError | undefined {
 }
 
 /** A failure to send or read: a refused request is permanent; a timeout, abort or connection error is transient (REQ-054). */
-function transportError(err: unknown, timeout: AbortSignal, signal: AbortSignal): UpstreamError {
+export function transportError(
+  err: unknown,
+  timeout: AbortSignal,
+  signal: AbortSignal,
+): UpstreamError {
   if (err instanceof UpstreamError) return err;
   // Nothing was sent, and the same URL resolves the same way next time, so retrying can't help.
   const blocked = blockedBy(err);
@@ -199,7 +203,8 @@ export async function exchange(
     const resHeaders = flatHeaders(res.headers);
     const declared = Number(resHeaders['content-length']);
     let bytes: Buffer | undefined;
-    if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
+    // A HEAD's content-length is the size of a GET's body; none of it comes back.
+    if (req.method !== 'HEAD' && Number.isFinite(declared) && declared > opts.maxResponseBytes) {
       discard(res.body);
     } else {
       bytes = await readCapped(res.body, opts.maxResponseBytes);

@@ -355,10 +355,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_OPENAPI_IMPORT',
     description:
-      'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
+      'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493); workers run call_operation steps (REQ-494)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {
@@ -381,7 +381,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_TEMPLATES',
-    description: 'Workflow templates (REQ-340)',
+    description: 'Workflow templates and the /templates routes (REQ-340, REQ-341)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -391,6 +391,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     name: 'RELAY_AGENT_NODE',
     description:
       "The extension catalog's agent node may be published: a bounded loop where every model turn and tool call is its own step, and tools that write wait for an approval per call; needs RELAY_EXT_CATALOG (REQ-286)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_RETRY_POLICIES',
+    description:
+      'Node retry policies: versioned attempts, backoff and retryable codes per node, kept outside the definition and pinned per run; the api needs every live worker to read them (REQ-584)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_MCP_CLIENT',
+    description:
+      "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -443,6 +461,8 @@ export const FLAG_NAMES = [
   'RELAY_AI_BUDGETS',
   'RELAY_TEMPLATES',
   'RELAY_AGENT_NODE',
+  'RELAY_RETRY_POLICIES',
+  'RELAY_MCP_CLIENT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
