@@ -1,0 +1,128 @@
+name: trial-images
+
+# Hosted trial images (D-1845): built here and pushed to GHCR, so the trial's VPS only pulls them
+# and never spends its one CPU on a build. Runs on main pushes that change what the images or the
+# trial's compose files hold, and by hand. Each image gets `sha-<commit>`; `trial` moves only once
+# every image of that commit is pushed.
+# deploy/hosted-trial/vps/deploy.sh keeps the same path list (IMAGE_PATHS) to tell a stale tag.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "templates/**"
+      - "pack/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig*.json"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
+      - ".npmrc"
+      - ".dockerignore"
+      - "compose.yaml"
+      - "compose.demo.yaml"
+      - "deploy/hosted-trial/**"
+      - ".github/workflows/trial-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The newest push of a ref wins; an older run has nothing left to add. A run cancelled while it
+# moves `trial` can leave the images' `trial` tags on two commits, so deploy.sh reads the commit
+# from the api's `trial` and pulls every image by that commit's `sha-` tag, which a run pushes in
+# full before it tags anything.
+concurrency:
+  group: trial-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        app: [api, worker, chaos, site]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/relay-trial-${{ matrix.app }}
+      # The landing page bakes its own and the trial's addresses in at build time.
+      SITE_URL: ${{ vars.RELAY_TRIAL_SITE_URL }}
+      TRY_URL: ${{ vars.RELAY_TRIAL_TRY_URL }}
+      APP: ${{ matrix.app }}
+    steps:
+      - name: Skip the site without its addresses
+        id: want
+        run: |
+          if [ "${APP}" = site ] && { [ -z "${SITE_URL}" ] || [ -z "${TRY_URL}" ]; }; then
+            echo "::notice::no RELAY_TRIAL_SITE_URL and RELAY_TRIAL_TRY_URL variables; site not built"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.want.outputs.build == 'true'
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.want.outputs.build == 'true'
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.want.outputs.build == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The VPS is amd64, so one platform; no QEMU.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.want.outputs.build == 'true'
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          build-args: |
+            ${{ matrix.app == 'site' && format('RELAY_SITE_URL={0}', env.SITE_URL) || '' }}
+            ${{ matrix.app == 'site' && format('RELAY_SITE_TRY_URL={0}', env.TRY_URL) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+  # Moves `trial` only after every image of this commit is in the registry.
+  trial-tag:
+    needs: images
+    # Only main's builds move `trial`; a manual run from a branch leaves its sha- tags alone.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      OWNER: ${{ github.repository_owner }}
+      SHA: ${{ github.sha }}
+      SITE: ${{ vars.RELAY_TRIAL_SITE_URL != '' && vars.RELAY_TRIAL_TRY_URL != '' }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the commit's images trial
+        # The api goes last: deploy.sh reads the commit from it, and by then the rest point there too.
+        run: |
+          apps="worker chaos"
+          if [ "${SITE}" = true ]; then apps="${apps} site"; fi
+          apps="${apps} api"
+          for app in ${apps}; do
+            image="ghcr.io/${OWNER}/relay-trial-${app}"
+            docker buildx imagetools create -t "${image}:trial" "${image}:sha-${SHA}"
+          done
