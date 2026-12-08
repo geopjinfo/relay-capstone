@@ -21,3 +21,33 @@ export const SettingsRollback = z.strictObject({
   versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
 });
 export type SettingsRollback = z.infer<typeof SettingsRollback>;
+
+const SettingValues = z.partialRecord(RuntimeSettingKey, z.nullable(z.int()));
+
+// A workspace's own runtime values (REQ-445); null means it inherits.
+export const SettingsDocument = z.strictObject({
+  relay_settings: z.literal(1),
+  runtime: SettingValues,
+});
+export type SettingsDocument = z.infer<typeof SettingsDocument>;
+
+export const SettingsImport = z.strictObject({
+  document: SettingsDocument,
+  apply: z.boolean(),
+  // The observed version of every key in the document; required to apply.
+  versions: z.optional(z.partialRecord(RuntimeSettingKey, SettingVersion)),
+});
+export type SettingsImport = z.infer<typeof SettingsImport>;
+
+export const SettingsImportChange = z.object({
+  key: RuntimeSettingKey,
+  before: z.nullable(z.int()),
+  after: z.nullable(z.int()),
+  version: SettingVersion,
+});
+export const SettingsImportResult = z.object({
+  applied: z.boolean(),
+  changes: z.array(SettingsImportChange),
+  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
+});
+export type SettingsImportResult = z.infer<typeof SettingsImportResult>;

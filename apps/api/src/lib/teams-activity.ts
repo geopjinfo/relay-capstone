@@ -1,8 +1,19 @@
-import { teamsServiceUrl } from '@relay/contract';
+import {
+  TEAMS_CARD_TEXT_MAX,
+  TEAMS_VERB_APPROVE,
+  TEAMS_VERB_REFRESH,
+  TEAMS_VERB_REJECT,
+  TeamsCardData,
+  teamsServiceUrl,
+} from '@relay/contract';
 import { z } from 'zod';
 
 const Id = z.string().min(1).max(512);
-const Account = z.looseObject({ id: Id, name: z.string().max(1_000).optional() });
+const Account = z.looseObject({
+  id: Id,
+  name: z.string().max(1_000).optional(),
+  aadObjectId: z.string().max(64).optional(),
+});
 
 /** The parts of a Bot Framework activity Relay reads; everything else is ignored. */
 export const TeamsActivityBody = z.looseObject({
@@ -33,6 +44,9 @@ export const TeamsActivityBody = z.looseObject({
   membersAdded: z.array(Account).max(1_000).optional(),
   membersRemoved: z.array(Account).max(1_000).optional(),
   action: z.string().max(64).optional(),
+  name: z.string().max(128).optional(),
+  // An invoke's payload; only an Adaptive Card action's is read, and checked where it is.
+  value: z.unknown().optional(),
 });
 export type TeamsActivityBody = z.infer<typeof TeamsActivityBody>;
 
@@ -49,7 +63,36 @@ export type TeamsEvent =
       readonly name: string;
     }
   | { readonly kind: 'removed'; readonly tenantId: string; readonly conversationId: string }
+  | {
+      readonly kind: 'press';
+      readonly tenantId: string;
+      readonly aadObjectId: string;
+      readonly userName: string;
+      readonly verb: TeamsVerb;
+      readonly runId: string;
+      readonly nodeId: string;
+      /** The card's own line, as the client sent it back; display only. */
+      readonly text: string | null;
+      /** The reason box, trimmed; absent when empty. */
+      readonly reason?: string;
+    }
   | { readonly kind: 'ignored'; readonly type: string };
+
+export type TeamsVerb = 'approve' | 'reject' | 'refresh';
+
+const VERBS: Readonly<Record<string, TeamsVerb>> = {
+  [TEAMS_VERB_APPROVE]: 'approve',
+  [TEAMS_VERB_REJECT]: 'reject',
+  [TEAMS_VERB_REFRESH]: 'refresh',
+};
+
+const AdaptiveCardAction = z.looseObject({
+  action: z.looseObject({
+    type: z.literal('Action.Execute'),
+    verb: z.string().max(64),
+    data: z.unknown(),
+  }),
+});
 
 /** Why an activity with a good token is still refused. */
 export type TeamsRefusal = 'not_teams' | 'other_tenant' | 'service_url' | 'malformed';
@@ -64,12 +107,15 @@ export function sameServiceUrl(claim: string, activity: string): boolean {
 }
 
 // Display text: control and bidi characters go, so a name can't spoof the console's picker.
-const display = (v: string | undefined): string =>
-  (v ?? '')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 200);
+const display = (v: string | undefined, max = 200): string =>
+  Array.from(
+    (v ?? '')
+      .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+    .slice(0, max)
+    .join('');
 
 function nameOf(a: TeamsActivityBody, type: ConversationType): string {
   if (type === 'channel') {
@@ -111,6 +157,12 @@ export function readTeamsActivity(
     event: { kind: 'removed' as const, tenantId, conversationId },
   };
 
+  if (a.type === 'invoke') {
+    if (a.name !== 'adaptiveCard/action')
+      return { ok: true, event: { kind: 'ignored', type: a.type } };
+    return readPress(a, tenantId);
+  }
+
   let adds = false;
   if (a.type === 'installationUpdate') {
     if (a.action === 'add' || a.action === 'add-upgrade') adds = true;
@@ -132,6 +184,41 @@ export function readTeamsActivity(
       conversationType,
       serviceUrl,
       name: nameOf(a, conversationType),
+    },
+  };
+}
+
+/**
+ * An Adaptive Card `Action.Execute` from Relay's approval card (REQ-462 part three, D-1358).
+ * The presser is named by their Entra object id; a press without one, or with data that isn't
+ * the card's, is malformed. A verb that isn't Relay's is ignored.
+ */
+function readPress(
+  a: TeamsActivityBody,
+  tenantId: string,
+): { ok: true; event: TeamsEvent } | { ok: false; reason: TeamsRefusal } {
+  const parsed = AdaptiveCardAction.safeParse(a.value);
+  if (!parsed.success) return { ok: false, reason: 'malformed' };
+  const verb = Object.hasOwn(VERBS, parsed.data.action.verb)
+    ? VERBS[parsed.data.action.verb]
+    : undefined;
+  if (verb === undefined) return { ok: true, event: { kind: 'ignored', type: 'invoke' } };
+  const aadObjectId = (a.from.aadObjectId ?? '').toLowerCase();
+  const data = TeamsCardData.safeParse(parsed.data.action.data);
+  if (!GUID.test(aadObjectId) || !data.success) return { ok: false, reason: 'malformed' };
+  const reason = data.data.reason?.trim();
+  return {
+    ok: true,
+    event: {
+      kind: 'press',
+      tenantId,
+      aadObjectId,
+      userName: a.from.name ?? '',
+      verb,
+      runId: data.data.r,
+      nodeId: data.data.n,
+      text: data.data.t === undefined ? null : display(data.data.t, TEAMS_CARD_TEXT_MAX) || null,
+      ...(reason === undefined || reason === '' ? {} : { reason }),
     },
   };
 }

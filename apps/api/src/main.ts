@@ -27,6 +27,7 @@ import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
+import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
@@ -48,6 +49,7 @@ import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } 
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+const TEMPLATES_URL = new URL('../../../templates/', import.meta.url);
 
 // Composition root (CODING_STANDARDS §10): config -> data sources -> services -> routes.
 function configOrExit(): ApiConfig {
@@ -67,8 +69,11 @@ const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
+// REQ-494: without the import flag no worker runs call_operation, so publish must not accept it.
+const omitNodeTypes = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation'];
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  omitNodeTypes,
 });
 const catalog = catalogs.pack;
 logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
@@ -247,7 +252,13 @@ const wired = wireApi({
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.teams === null
     ? {}
-    : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+    : {
+        teams: {
+          appId: config.teams.appId,
+          tenantId: config.teams.tenantId,
+          publicUrl: config.teams.publicUrl,
+        },
+      }),
   publicUrl: config.publicUrl,
   ...(config.secrets === null
     ? {}
@@ -255,7 +266,11 @@ const wired = wireApi({
         secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
       }),
-  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null, omitNodeTypes),
+  // Read once at startup: a broken manifest stops the api instead of serving a bad template.
+  ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
+    ? { templates: loadTemplates(TEMPLATES_URL) }
+    : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
 });

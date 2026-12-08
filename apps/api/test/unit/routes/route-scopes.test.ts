@@ -17,6 +17,7 @@ import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
+import { templateStoreOf } from '../../../src/lib/template-store.js';
 import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
 import {
   NO_KEY,
@@ -85,7 +86,14 @@ async function platformRoutesFor(
     ...(config.slack === null ? {} : { slack: config.slack }),
     ...(config.teams === null
       ? {}
-      : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
+          },
+        }),
+    ...(flagOn(config.flags, 'RELAY_TEMPLATES') ? { templates: templateStoreOf([]) } : {}),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -352,6 +360,7 @@ describe('route scopes', () => {
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
       RELAY_RETRY_POLICIES: 'true',
+      RELAY_TEMPLATES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -733,6 +742,11 @@ describe('route scopes', () => {
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
       'GET /stats/workflows': 'runs:read',
+      'GET /templates': 'workflows:read',
+      'GET /templates/:templateId': 'workflows:read',
+      'GET /templates/:templateId/thumbnail': 'workflows:read',
+      'POST /templates/:templateId/simulate': 'workflows:read',
+      'POST /templates/:templateId/instantiate': 'workflows:write',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
@@ -814,6 +828,9 @@ describe('route scopes', () => {
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
       'GET /settings/runtime': 'settings:manage',
+      'GET /settings/limits': 'settings:manage',
+      'GET /settings/export': 'settings:manage',
+      'POST /settings/import': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
       'GET /settings/runtime/:key/history': 'settings:manage',

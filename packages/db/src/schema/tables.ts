@@ -323,7 +323,8 @@ export type ConnectionTypeColumn =
   | 'basic'
   | 'hmac'
   | 'oauth2_client_credentials'
-  | 'oauth2_authorization_code';
+  | 'oauth2_authorization_code'
+  | 'mcp';
 export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
 
 /** A connection's current state (REQ-460); its versions hold settings and credentials. */

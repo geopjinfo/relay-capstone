@@ -15,6 +15,16 @@ export const TriggerDefinition = z.strictObject({
   signing_secret: z.string().optional(),
   /** v2 (REQ-224): with signing on, a repeated `webhook-id` replays the first run. */
   dedupe: z.boolean().optional(),
+  /**
+   * v2 (REQ-469): who signs with `signing_secret`: `standard_webhooks` (the default), `github`,
+   * `stripe`, `zendesk` or `intercom`. With a vendor scheme X-Relay-Secret is not required.
+   */
+  signature_scheme: z
+    .string()
+    .optional()
+    .describe(
+      "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+    ),
   /** v2 (REQ-233): the IANA zone a schedule's cron is read in; UTC when absent. */
   timezone: z.string().optional(),
   /** v2 (REQ-233): `skip` (default) or `allow` a fire while the previous scheduled run is live. */

@@ -840,6 +840,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      workspaceId: p.run.workspaceId,
     };
     const first = await executor.execute(toRun, {
       ...options,

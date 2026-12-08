@@ -373,6 +373,7 @@ export {
   type NewGrant,
   type WorkerGrant,
 } from './repositories/connection-grant-repository.js';
+export { createOperationReader } from './repositories/operation-reader.js';
 export {
   createConnectionReader,
   createConnectionRepository,

@@ -90,6 +90,48 @@ describe('HttpSideEffectClient', () => {
     expect(seen?.headers).not.toHaveProperty('idempotency-key');
   });
 
+  it('REQ-494: a PATCH sends its body and key; a HEAD sends no body, and its content-length is not a body over the cap; OPTIONS goes out', async () => {
+    const { pool, http } = client({ maxResponseBytes: 16 });
+    let patched: unknown;
+    pool.intercept({ path: '/orders/1', method: 'PATCH' }).reply((opts) => {
+      patched = { body: opts.body, headers: opts.headers };
+      return { statusCode: 200, data: { ok: true }, responseOptions: json };
+    });
+    let head: unknown = 'unset';
+    pool.intercept({ path: '/files/big', method: 'HEAD' }).reply((opts) => {
+      head = opts.body;
+      return {
+        statusCode: 200,
+        data: '',
+        responseOptions: { headers: { 'content-length': '1000000', 'content-type': 'text/plain' } },
+      };
+    });
+    await http.send(
+      {
+        method: 'PATCH',
+        url: 'http://world.test/orders/1',
+        headers: {},
+        body: { status: 'paid' },
+        idempotencyKey: 'run_1:2',
+      },
+      signal,
+    );
+    expect(patched).toMatchObject({
+      body: '{"status":"paid"}',
+      headers: { 'idempotency-key': 'run_1:2' },
+    });
+    const res = await http.send(
+      { method: 'HEAD', url: 'http://world.test/files/big', headers: {}, body: { x: 1 } },
+      signal,
+    );
+    expect(res).toEqual({ status: 200, body: '', replayed: false });
+    expect(head).toBeUndefined();
+    pool.intercept({ path: '/orders', method: 'OPTIONS' }).reply(204, '');
+    await expect(
+      http.send({ method: 'OPTIONS', url: 'http://world.test/orders', headers: {} }, signal),
+    ).resolves.toMatchObject({ status: 204 });
+  });
+
   it.each([
     [500, 'transient'],
     [503, 'transient'],

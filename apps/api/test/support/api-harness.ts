@@ -21,6 +21,7 @@ import type { SlackResponder } from '../../src/routes/slack-interaction-routes.j
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
@@ -33,6 +34,7 @@ import type { RetentionJob } from '../../src/services/retention-service.js';
 import type {
   ConnectionProbe,
   ConnectionTokenProbe,
+  McpToolsProbe,
 } from '../../src/services/connection-service.js';
 import type { CodeExchange } from '../../src/services/connection-consent-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
@@ -94,6 +96,7 @@ export async function startApi(
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
+    readonly mcpToolsProbe?: McpToolsProbe;
     readonly connectionCodeExchange?: CodeExchange;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
@@ -158,6 +161,10 @@ export async function startApi(
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
     catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
+    // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
+    ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
+      ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }
+      : {}),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },
     metrics,
@@ -182,6 +189,7 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
+    ...(opts.mcpToolsProbe === undefined ? {} : { mcpToolsProbe: opts.mcpToolsProbe }),
     ...(opts.connectionTokenProbe === undefined
       ? {}
       : { connectionTokenProbe: opts.connectionTokenProbe }),
@@ -216,6 +224,7 @@ export async function startApi(
           teams: {
             appId: config.teams.appId,
             tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
             verifier: createBotFrameworkVerifier({
               appId: config.teams.appId,
               fetchJson:
