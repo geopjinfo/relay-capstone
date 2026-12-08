@@ -8,6 +8,7 @@ export type FirstTry =
   | { kind: 'passed' }
   | { kind: 'repaired'; errors: readonly string[] }
   | { kind: 'failed'; errors: readonly string[] }
+  | { kind: 'unrepaired'; errors: readonly string[] }
   | { kind: 'unknown' };
 
 export interface Choice {
@@ -32,20 +33,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// The engine unwraps one ```json fence before parsing (executors/ai.ts); the card reads it the same way.
+const FENCED = /^```(?:json)?[ \t]*\n([\s\S]*?)\n```$/;
+
 function parsed(raw: string): unknown {
+  const trimmed = raw.trim();
   try {
-    return JSON.parse(raw);
+    return JSON.parse(FENCED.exec(trimmed)?.[1] ?? trimmed);
   } catch {
     return raw;
   }
 }
 
-function firstTryOf(calls: readonly AiCallAttempt[]): FirstTry {
-  const one = calls.find((c) => c.call === 1);
-  const two = calls.find((c) => c.call === 2);
+/** The last attempt's calls: a retried step keeps every attempt's calls in one list. */
+function lastPair(calls: readonly AiCallAttempt[]): {
+  one: AiCallAttempt | undefined;
+  two: AiCallAttempt | undefined;
+} {
+  const at = calls.findLastIndex((c) => c.call === 1);
+  if (at === -1) return { one: undefined, two: undefined };
+  const next = calls[at + 1];
+  return { one: calls[at], two: next?.call === 2 ? next : undefined };
+}
+
+function firstTryOf(one: AiCallAttempt | undefined, two: AiCallAttempt | undefined): FirstTry {
   if (one === undefined) return { kind: 'unknown' };
   if (one.validation_errors.length === 0) return { kind: 'passed' };
-  if (two !== undefined && two.validation_errors.length === 0)
+  if (two === undefined) return { kind: 'unrepaired', errors: one.validation_errors };
+  if (two.validation_errors.length === 0)
     return { kind: 'repaired', errors: one.validation_errors };
   return { kind: 'failed', errors: one.validation_errors };
 }
@@ -54,7 +69,7 @@ function choicesOf(output: unknown, schema: unknown): Choice[] {
   if (!isRecord(output) || !isRecord(schema) || !isRecord(schema['properties'])) return [];
   const out: Choice[] = [];
   for (const [field, prop] of Object.entries(schema['properties'])) {
-    if (!isRecord(prop) || !Array.isArray(prop['enum']) || !(field in output)) continue;
+    if (!isRecord(prop) || !Array.isArray(prop['enum']) || !Object.hasOwn(output, field)) continue;
     out.push({ field, value: output[field], options: prop['enum'] });
   }
   return out;
@@ -95,11 +110,10 @@ export function aiDecision(
   steps: readonly Step[],
 ): AiDecision {
   const calls = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
-  const one = calls.find((c) => c.call === 1);
-  const two = calls.find((c) => c.call === 2);
+  const { one, two } = lastPair(calls);
   const node = definition.nodes.find((n) => n.id === step.node_id);
   return {
-    firstTry: firstTryOf(calls),
+    firstTry: firstTryOf(one, two),
     choices: choicesOf(step.output, node?.params?.['output_schema']),
     way: wayOf(step, definition, steps),
     repair:
@@ -113,6 +127,7 @@ const FIRST_TRY: Record<FirstTry['kind'], string> = {
   passed: 'Matched the schema on the first try.',
   repaired: 'Call 1 didn’t match the schema; the repair call did.',
   failed: 'Neither call matched the schema.',
+  unrepaired: 'Call 1 didn’t match the schema, and no repair call is recorded.',
   unknown: 'No model call is recorded for this step.',
 };
 
@@ -159,7 +174,7 @@ export function AiDecisionCard(props: {
         AI decision
       </h3>
       <p className="m-0">{FIRST_TRY[d.firstTry.kind]}</p>
-      {(d.firstTry.kind === 'repaired' || d.firstTry.kind === 'failed') && (
+      {'errors' in d.firstTry && (
         <ul aria-label="Call 1 validation errors" className="m-0">
           {d.firstTry.errors.map((e, i) => (
             <li key={i}>{e}</li>

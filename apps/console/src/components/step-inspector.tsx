@@ -165,7 +165,8 @@ function InputOutputJson(props: { step: Step }): JSX.Element {
  * One step in tabs (REQ-245): Overview (timing, keys, the gate or condition, the error), Input
  * and output as fields (REQ-360), Attempts (each send, and any two attempts compared as a JSON
  * diff), AI for a model step's calls and tokens, and the raw JSON in the Developer view. Tabs
- * that would be empty aren't shown. An `ai` step's AI tab opens with its decision card (REQ-370). Keyed by the step, so a new step opens on Overview.
+ * that would be empty aren't shown. An `ai` step's AI tab opens with its decision card
+ * (REQ-370). Keyed by the step, so a new step opens on Overview.
  */
 export function StepInspector(props: {
   step: Step;

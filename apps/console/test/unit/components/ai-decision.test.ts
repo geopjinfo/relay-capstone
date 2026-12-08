@@ -126,4 +126,36 @@ describe('AI decision card model', () => {
       stepSeq: 4,
     });
   });
+
+  it('REQ-370: a retried step reads its last attempt’s calls, and a missing repair says so', () => {
+    const step = classify({
+      attempt: 2,
+      attempts: [
+        call(1, '{}', ['/ must have required property category']),
+        call(1, JSON.stringify(ok)),
+      ],
+    });
+    expect(aiDecision(step, definition, [step]).firstTry).toEqual({ kind: 'passed' });
+    expect(aiDecision(step, definition, [step]).repair).toBeNull();
+    const unrepaired = classify({ status: 'failed', attempts: [call(1, '{}', ['bad'])] });
+    expect(aiDecision(unrepaired, definition, [unrepaired]).firstTry).toEqual({
+      kind: 'unrepaired',
+      errors: ['bad'],
+    });
+  });
+
+  it('REQ-370: a fenced reply is unwrapped before the repair diff, as the engine does', () => {
+    const first = { ...ok, category: 'refund' };
+    const step = classify({
+      attempts: [
+        call(1, '```json\n' + JSON.stringify(first) + '\n```', ['/category: not allowed']),
+        call(2, JSON.stringify(ok)),
+      ],
+    });
+    expect(
+      aiDecision(step, definition, [step])
+        .repair?.filter((r) => r.changed)
+        .map((r) => r.field),
+    ).toEqual(['category']);
+  });
 });
