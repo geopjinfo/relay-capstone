@@ -102,6 +102,7 @@ export const API_ERROR_CODES = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  'approval_context_mismatch',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -167,6 +168,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  // The context header is read only with RELAY_APPROVAL_RECEIPTS, a production flag (REQ-383).
+  'approval_context_mismatch',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
