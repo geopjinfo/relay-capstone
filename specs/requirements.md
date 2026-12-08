@@ -3754,7 +3754,16 @@ Part one, the gateway:
 - The prism_gateway login holds no `INSERT` or `UPDATE` on `prism.keys`. It mints and revokes only through two `SECURITY DEFINER` functions from Prism migration 0022, `prism.mint_external_key` and `prism.revoke_external_key`: the first makes only `external` keys, refuses (SQLSTATE 22023) any value outside the admin API's own bounds (an `ext_` plus UUID id, a lowercase hex SHA-256 hash, a workspace id, a trimmed label of 1 to 100 characters, 1 to 20 distinct `connectionId/model` routes, 1 to 10,000 requests a minute, a budget of 0 to 1,000,000,000,000 micros), refuses to run outside READ COMMITTED (SQLSTATE 25001), and holds the 20-key limit under the per-workspace lock, the second only sets `revoked_at` from empty to now and disables the key. So that login can't make a key of another origin, change a key's hash, routes or limits, or bring a revoked key back. With the flag on, the gateway refuses to start without `EXECUTE` on both.
 - Review fixes (D-1610): the functions above replace table grants, the budget cap matches its comment, the list is capped, and the real meter is tested for an external key's 429 over its rate, 402 over its budget, refused stream and `auto`, and a key that never reaches a log line.
 
-Part two, the api and console: the api proxies the three routes for the session's workspace behind `ai:manage`, writing one `audit_events` row per mint and revoke that names the key's id and label but never the key (REQ-424); the console shows the list, the one-time key and revoke.
+Part two, the api (D-1616):
+
+- `RELAY_GATEWAY_KEYS=true` on the api serves `GET /ai/gateway-keys`, `POST /ai/gateway-keys` and `POST /ai/gateway-keys/{keyId}/revoke` for the session's own workspace. It is off by default, refused under graded, and the api refuses to start with it on unless `RELAY_PROVIDER_CONNECTIONS` is on. With it off, the three routes don't exist (404) and nothing reaches the gateway.
+- All three need `ai:manage`: owners and admins in a signed-in session, never an API key. Every answer is `Cache-Control: no-store`.
+- The api checks the mint body against the gateway's own bounds before it calls the gateway, so a bad label, route, rate or budget is a 400 that never reaches it. It checks each answer from the gateway against the contract and answers 500 for anything else, and a mint answer only passes with a well-formed `prism_` key.
+- The gateway's refusals come back as the api's own codes: a route the workspace doesn't serve is 400 `invalid_request`, the 21st active key 409 `key_limit_reached`, an unknown key 404 `not_found`.
+- A mint writes one `audit_events` row in the session's workspace, area `platform`, action `ai_gateway_key_minted`, target `ai_gateway_key` and the key id, with the label, routes, rate and budget; a revoke writes `ai_gateway_key_revoked` with the label. Neither holds the key, and no log line does.
+- A change the gateway made whose audit row then failed answers 500 and logs `gateway key change unaudited` with the key id; a mint or revoke whose answer was lost logs `gateway key change outcome unknown`, for an operator to check against the list.
+
+Part three, the console: Admin's AI section shows the list, a mint form with the one-time key and a copy button, and revoke after a confirmation (REQ-438).
 
 ### REQ-438 AI providers, routes and budgets screens (v2 Must, G8, size M)
 

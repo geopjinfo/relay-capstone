@@ -252,6 +252,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /ai/eval-runs/:id/cancel': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),
+  // Gateway keys for apps outside Relay (REQ-423): key metadata is credential data, admins only.
+  'GET /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys/:keyId/revoke': on('ai:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

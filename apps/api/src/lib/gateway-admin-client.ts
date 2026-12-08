@@ -6,6 +6,7 @@ import {
   type RouteRetire,
 } from '@relay/clients';
 import { isIP } from 'node:net';
+import type { GatewayKeyInput } from '@relay/contract';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
 
@@ -94,10 +95,24 @@ export type RunKeyAnswer =
    */
   | { readonly kind: 'unavailable'; readonly reason: string };
 
+export type GatewayKeyRequest =
+  | { readonly operation: 'list' }
+  | { readonly operation: 'mint'; readonly input: GatewayKeyInput }
+  | { readonly operation: 'revoke'; readonly keyId: string };
+
+export type GatewayKeyAnswer =
+  /** A mint's body holds the key: the caller returns it once and never logs it. */
+  | { readonly kind: 'ok'; readonly body: unknown }
+  | { readonly kind: 'refused' | 'unknown_route' | 'key_limit' | 'not_found' }
+  /** A mint or revoke may still have landed. The reason is for the log only. */
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
   /** A workspace's named routes (REQ-415). */
   route(workspaceId: string, request: RouteRequest): Promise<RouteAnswer>;
+  /** Keys for apps outside Relay (REQ-423); the gateway keeps only their hashes. */
+  gatewayKey(workspaceId: string, request: GatewayKeyRequest): Promise<GatewayKeyAnswer>;
   /** Mints the workspace's run key; the gateway keeps only its hash (REQ-416). */
   mintRunKey(workspaceId: string): Promise<RunKeyAnswer>;
   /** `GET /admin/requests` with these query parameters (REQ-419). */
@@ -287,6 +302,51 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
       } catch {
         return { kind: 'unavailable' };
       }
+    },
+    async gatewayKey(workspaceId, request) {
+      const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/gateway-keys`, base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
+      if (request.operation === 'revoke') {
+        url.pathname += `/${encodeURIComponent(request.keyId)}/revoke`;
+      }
+      let response;
+      try {
+        response = await exchange(
+          {
+            method: request.operation === 'list' ? 'GET' : 'POST',
+            url: url.toString(),
+            headers: { authorization: `Bearer ${s.adminToken}` },
+            ...(request.operation === 'mint' ? { json: request.input } : {}),
+          },
+          {
+            timeoutMs: s.timeoutMs,
+            maxResponseBytes: MAX_RESPONSE_BYTES,
+            signal: new AbortController().signal,
+          },
+        );
+      } catch (err) {
+        return {
+          kind: 'unavailable',
+          reason: err instanceof UpstreamError ? err.code : 'unreachable',
+        };
+      }
+      if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+      if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
+      const code = codeOf(response.body);
+      const expected = request.operation === 'mint' ? 201 : 200;
+      if (response.status === expected) return { kind: 'ok', body: response.body };
+      if (response.status === 400) {
+        return { kind: code === 'unknown_route' ? 'unknown_route' : 'refused' };
+      }
+      if (response.status === 409 && code === 'key_limit_reached') return { kind: 'key_limit' };
+      // Only the gateway's own not_found means no such key; a bare 404 is a gateway without the
+      // feature turned on, which is a misconfiguration.
+      if (response.status === 404 && request.operation === 'revoke' && code === 'not_found') {
+        return { kind: 'not_found' };
+      }
+      return { kind: 'unavailable', reason: `status_${String(response.status)}` };
     },
     async mintRunKey(workspaceId) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/run-key`, base);

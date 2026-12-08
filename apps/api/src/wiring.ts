@@ -319,6 +319,7 @@ import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { aiRouteRoutes } from './routes/ai-route-routes.js';
 import { aiRunKeyRoutes } from './routes/ai-run-key-routes.js';
+import { gatewayKeyRoutes } from './routes/gateway-key-routes.js';
 import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
 import {
   createAiRunKeyService,
@@ -343,10 +344,12 @@ import { createWorkflowRiskService } from './services/workflow-risk-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
+import { createGatewayKeyController } from './controllers/gateway-key-controller.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
+import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -1183,6 +1186,25 @@ export function wireApi(w: Wiring): WiredApi {
                     }),
                   ),
                 ),
+                // Keys for apps outside Relay (REQ-423): their own flag, on top of connections.
+                ...(flagOn(flags.flags, 'RELAY_GATEWAY_KEYS')
+                  ? [
+                      gatewayKeyRoutes(
+                        createGatewayKeyController(
+                          createGatewayKeyService({
+                            gateway: w.aiGateway,
+                            uow: (workspaceId) =>
+                              createUnitOfWork(
+                                w.db,
+                                (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                                { ...hooks, workspaceId },
+                              ),
+                            logger: w.logger,
+                          }),
+                        ),
+                      ),
+                    ]
+                  : []),
                 // The run key is sealed under the workspace key, so it needs the secrets store.
                 ...(w.secretCipher === undefined || !flagOn(flags.flags, 'RELAY_SECRETS')
                   ? []

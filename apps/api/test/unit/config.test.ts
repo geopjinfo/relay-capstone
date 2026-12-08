@@ -346,6 +346,24 @@ describe('api config', () => {
     ).toMatchObject({ trustedLocalOrigin: remote.AI_GATEWAY_ADMIN_URL });
   });
 
+  it('REQ-423: gateway keys need provider connections and are refused under graded', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+      RELAY_GATEWAY_KEYS: 'true',
+    };
+    expect(errorFor(env).variables).toEqual(['RELAY_PROVIDER_CONNECTIONS']);
+    expect(() => loadApiConfig({ ...env, RELAY_PROVIDER_CONNECTIONS: 'true' })).not.toThrow();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_GATEWAY_KEYS: 'true' }).variables,
+    ).toContain('RELAY_GATEWAY_KEYS');
+  });
+
   it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
     const env = {
       ...BASE,

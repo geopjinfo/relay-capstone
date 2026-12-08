@@ -681,6 +681,16 @@ export function loadApiConfig(
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_GATEWAY_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS')
+      ? [
+          {
+            path: 'RELAY_PROVIDER_CONNECTIONS',
+            message: 'is required with RELAY_GATEWAY_KEYS=true',
+          },
+        ]
+      : []),
+    ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'is required with RELAY_PROVIDER_CONNECTIONS=true' }]

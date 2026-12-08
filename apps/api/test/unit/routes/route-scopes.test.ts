@@ -38,6 +38,7 @@ const captureStubs = () => ({
   getContent: vi.fn(),
   route: vi.fn<GatewayAdmin['route']>(),
   mintRunKey: vi.fn<GatewayAdmin['mintRunKey']>(),
+  gatewayKey: vi.fn<GatewayAdmin['gatewayKey']>(),
 });
 
 const ENV = {
@@ -369,6 +370,7 @@ describe('route scopes', () => {
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
       RELAY_EVAL_SUITES: 'true',
+      RELAY_GATEWAY_KEYS: 'true',
       RELAY_RETRY_POLICIES: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
@@ -1012,6 +1014,7 @@ describe('route scopes', () => {
       setCapture,
       getContent,
       route: vi.fn(),
+      gatewayKey: vi.fn(),
     };
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
@@ -1221,6 +1224,9 @@ describe('route scopes', () => {
       'POST /ai/eval-runs/:id/cancel': 'workflows:write',
       'GET /ai/run-key': 'no_key',
       'POST /ai/run-key': 'no_key',
+      'GET /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys/:keyId/revoke': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -1394,6 +1400,9 @@ describe('route scopes', () => {
         'POST /ai/routes/:alias/retire',
         'GET /ai/run-key',
         'POST /ai/run-key',
+        'GET /ai/gateway-keys',
+        'POST /ai/gateway-keys',
+        'POST /ai/gateway-keys/:keyId/revoke',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

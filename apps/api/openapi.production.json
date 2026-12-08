@@ -201352,6 +201352,2889 @@
         }
       }
     },
+    "/ai/gateway-keys": {
+      "get": {
+        "tags": ["ai"],
+        "description": "The workspace's gateway keys for apps outside Relay, active first, at most 100: label, routes, limits and this month's spend. Never the key.",
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string", "pattern": "^ext_[0-9a-f-]{36}$" },
+                          "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+                          "routes": {
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                            },
+                            "description": "The `<connection>/<model>` routes it may call"
+                          },
+                          "rpm_limit": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                          "monthly_budget_micros": { "type": "string", "pattern": "^\\d{1,16}$" },
+                          "spent_this_month_micros": {
+                            "type": "string",
+                            "pattern": "^\\d{1,16}$",
+                            "description": "Spend so far this UTC month"
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "revoked_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              { "type": "null" }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "routes",
+                          "rpm_limit",
+                          "monthly_budget_micros",
+                          "spent_this_month_micros",
+                          "created_at",
+                          "revoked_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["keys"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["ai"],
+        "description": "Mint a gateway key scoped to routes the workspace's connections serve, with its own requests-per-minute and monthly budget. The answer is the only time the key is shown. At most 20 active keys. An audit event.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "routes": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                    }
+                  },
+                  "rpm_limit": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                  "monthly_budget_micros": { "type": "string", "pattern": "^\\d{1,13}$" }
+                },
+                "required": ["label", "routes", "rpm_limit", "monthly_budget_micros"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "pattern": "^ext_[0-9a-f-]{36}$" },
+                    "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+                    "routes": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                      },
+                      "description": "The `<connection>/<model>` routes it may call"
+                    },
+                    "rpm_limit": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                    "monthly_budget_micros": { "type": "string", "pattern": "^\\d{1,16}$" },
+                    "spent_this_month_micros": {
+                      "type": "string",
+                      "pattern": "^\\d{1,16}$",
+                      "description": "Spend so far this UTC month"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "revoked_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "key": { "type": "string", "pattern": "^prism_[A-Za-z0-9_-]{43}$" }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "routes",
+                    "rpm_limit",
+                    "monthly_budget_micros",
+                    "spent_this_month_micros",
+                    "created_at",
+                    "revoked_at",
+                    "key"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/gateway-keys/{keyId}/revoke": {
+      "post": {
+        "tags": ["ai"],
+        "description": "Revoke a gateway key from the next call on. Revoking twice keeps the first time. An audit event.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "pattern": "^ext_[0-9a-f-]{36}$" },
+            "in": "path",
+            "name": "keyId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "pattern": "^ext_[0-9a-f-]{36}$" },
+                    "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+                    "routes": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                      },
+                      "description": "The `<connection>/<model>` routes it may call"
+                    },
+                    "rpm_limit": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                    "monthly_budget_micros": { "type": "string", "pattern": "^\\d{1,16}$" },
+                    "spent_this_month_micros": {
+                      "type": "string",
+                      "pattern": "^\\d{1,16}$",
+                      "description": "Spend so far this UTC month"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "revoked_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "routes",
+                    "rpm_limit",
+                    "monthly_budget_micros",
+                    "spent_this_month_micros",
+                    "created_at",
+                    "revoked_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "invalid_ai_routes",
+                            "invalid_operation",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "workflow_managed_in_git",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "comment_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "approval_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "invalid_route_step",
+                            "route_version_conflict",
+                            "route_limit_reached",
+                            "route_version_limit_reached",
+                            "run_key_mint_in_progress",
+                            "run_key_taken",
+                            "eval_suite_version_conflict",
+                            "eval_suite_limit_reached",
+                            "eval_suite_version_limit_reached",
+                            "invalid_eval_case",
+                            "eval_run_limit_reached",
+                            "eval_run_finished",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ai/run-key": {
       "get": {
         "tags": ["ai"],

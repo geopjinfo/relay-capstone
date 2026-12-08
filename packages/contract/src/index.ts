@@ -387,6 +387,14 @@ export {
 } from './eval-suites.js';
 export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  GatewayKeyParams,
+  MAX_ACTIVE_GATEWAY_KEYS,
+  MintedGatewayKey,
+} from './gateway-keys.js';
+export {
   AiSpend,
   AiSpendBreakdown,
   AiSpendForecast,
