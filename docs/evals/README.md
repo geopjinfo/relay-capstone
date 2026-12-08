@@ -15,7 +15,7 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 
 ## Running everything on the pinned model
 
-`pnpm eval:real` runs the NL compiler eval with the question prompt three times and the routing eval once, on the model pinned in `examples/evals/pinned-model.ts` (D-1780). Export `OPENAI_API_KEY` and run it from a clean checkout; without the key it skips and exits 0. Add `--candidate` for the `gpt-6-luna` run D-590 needs before the switch. It writes the reports and `summary.json` to a temporary directory (or `--out-dir`, outside the repo) and prints the `eval:publish` command for the three NL reports. The TrustDesk eval still runs by hand, below.
+`pnpm eval:real` runs the NL compiler eval with the question prompt three times, the TrustDesk eval three times and the routing eval once, on the model pinned in `examples/evals/pinned-model.ts` (D-1780). Export `OPENAI_API_KEY` and run it from a clean checkout; without the key it skips and exits 0. Add `--candidate` for the `gpt-6-luna` run D-590 needs before the switch. It writes the reports and `summary.json` to a temporary directory (or `--out-dir`, outside the repo) and prints the `eval:publish` commands for the NL and TrustDesk reports. For the TrustDesk eval it brings up its own stack (compose project `relay-eval`, on the dev stack's host ports, so stop that first) and removes it with its volumes afterwards; `--keep-stack` leaves it up for a look (`docker compose -p relay-eval logs worker`; remove it with `docker compose -p relay-eval down -v`), and `--no-build` reuses built images. Ctrl-C takes the stack down too. `--only nl,routing` skips it. The by-hand steps below still work.
 
 ## Publishing an NL compiler run
 

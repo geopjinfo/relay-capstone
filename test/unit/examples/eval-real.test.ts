@@ -4,6 +4,7 @@ import { providerConfig, reasoningFrom } from '../../../examples/nl-eval/endpoin
 import { CANDIDATE_MODEL, PINNED_MODEL } from '../../../examples/evals/pinned-model.js';
 import { runReal, type RealRunDeps, type StepCommand } from '../../../examples/evals/real-run.js';
 import { SuiteError } from '../../../examples/nl-eval/suites.js';
+import { OVERRIDE_YAML, downArgs, seed, upArgs } from '../../../examples/evals/trustdesk-stack.js';
 
 const ROOT = '/repo';
 const OUT = '/tmp/relay-eval-real-x';
@@ -20,6 +21,8 @@ function harness(
   } = {},
 ) {
   const ran: StepCommand[] = [];
+  const armed: (string | null)[] = [];
+  let draws = 0;
   const files = new Map<string, string>();
   const dirs: string[] = [];
   const deps: RealRunDeps = {
@@ -27,10 +30,12 @@ function harness(
     env,
     run: (step) => {
       ran.push(step);
-      const text =
-        answers.report?.(step) ??
-        (step.name === 'nl' ? nlReport([PINNED_MODEL.model]) : '{"overall":{}}');
-      files.set(step.report, text);
+      if (step.report !== null) {
+        const text =
+          answers.report?.(step) ??
+          (step.name === 'routing' ? '{"overall":{}}' : nlReport([PINNED_MODEL.model]));
+        files.set(step.report, text);
+      }
       return Promise.resolve(answers.code?.(step) ?? 0);
     },
     readFile: (path) => files.get(path),
@@ -46,8 +51,13 @@ function harness(
     cwd: '/home/me',
     git: (args) => (args[0] === 'rev-parse' ? 'abc123' : ''),
     now: () => new Date('2026-12-08T12:00:00Z'),
+    // Token first, then the KEK, each distinct so a swap would show.
+    randomHex: (bytes) => (draws++ === 0 ? 'ab' : 'cd').repeat(bytes),
+    armTeardown: (teardown) => {
+      armed.push(teardown === null ? null : teardown.args.join(' '));
+    },
   };
-  return { deps, ran, files, dirs };
+  return { deps, ran, files, dirs, armed };
 }
 
 describe('pnpm eval:real', () => {
@@ -74,13 +84,19 @@ describe('pnpm eval:real', () => {
     });
     const result = await runReal([], h.deps);
     expect(result.code).toBe(0);
-    expect(h.ran.map((s) => `${s.name}${String(s.repeat)}`)).toEqual([
-      'nl1',
-      'nl2',
-      'nl3',
-      'routing1',
+    expect(h.ran.map((s) => `${s.name}:${s.phase}:${String(s.repeat)}`)).toEqual([
+      'nl:eval:1',
+      'nl:eval:2',
+      'nl:eval:3',
+      'trustdesk:setup:1',
+      'trustdesk:eval:1',
+      'trustdesk:eval:2',
+      'trustdesk:eval:3',
+      'trustdesk:teardown:1',
+      'routing:eval:1',
     ]);
-    const [nl, , , routing] = h.ran;
+    const nl = h.ran[0];
+    const routing = h.ran[8];
     expect(nl?.args).toEqual(
       expect.arrayContaining([
         'examples/nl-eval/run.ts',
@@ -140,6 +156,17 @@ describe('pnpm eval:real', () => {
         },
         { name: 'nl', repeat: 2, ok: true },
         { name: 'nl', repeat: 3, ok: true },
+        { name: 'trustdesk', phase: 'setup', ok: true, report: null },
+        {
+          name: 'trustdesk',
+          phase: 'eval',
+          repeat: 1,
+          ok: true,
+          models_returned: [PINNED_MODEL.model],
+        },
+        { name: 'trustdesk', phase: 'eval', repeat: 2, ok: true },
+        { name: 'trustdesk', phase: 'eval', repeat: 3, ok: true },
+        { name: 'trustdesk', phase: 'teardown', ok: true },
         { name: 'routing', ok: true, model_calls: false, models_returned: [] },
       ],
     });
@@ -207,7 +234,7 @@ describe('pnpm eval:real', () => {
 
   it('REQ-563: a bad flag is a usage error before anything runs', async () => {
     for (const argv of [
-      ['--only', 'trustdesk'],
+      ['--only', 'bogus'],
       ['--only'],
       ['--model', 'x'],
       ['--out-dir'],
@@ -241,5 +268,257 @@ describe('pnpm eval:real', () => {
       commit: 'unknown',
       dirty: null,
     });
+  });
+});
+
+describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () => {
+  const TOKEN = 'ab'.repeat(32);
+  const KEK = 'cd'.repeat(32);
+  const byPhase = (ran: readonly StepCommand[], phase: StepCommand['phase']) =>
+    ran.filter((s) => s.name === 'trustdesk' && s.phase === phase);
+
+  it('REQ-563: brings its stack up with the pinned model and fresh secrets, runs the eval three times on the stack token, then takes it down', async () => {
+    const h = harness({
+      OPENAI_API_KEY: KEY,
+      RELAY_DEMO_TOKEN: 'shell-token',
+      RELAY_API_URL: 'https://staging.example',
+      TRUSTDESK_URL: 'https://td.example',
+    });
+    const result = await runReal(['--only', 'trustdesk', '--no-build'], h.deps);
+    expect(result.code).toBe(0);
+    const [up] = byPhase(h.ran, 'setup');
+    expect(up?.args).toEqual(
+      expect.arrayContaining(['examples/evals/trustdesk-stack.ts', 'up', OUT, '--no-build']),
+    );
+    expect(up?.env).toMatchObject({
+      RELAY_API_URL: 'http://127.0.0.1:8080',
+      RELAY_DEMO_TOKEN: TOKEN,
+      RELAY_EVAL_KEK: KEK,
+      RELAY_EVAL_AI_BASE_URL: 'https://api.openai.com/v1',
+      RELAY_EVAL_AI_MODEL: PINNED_MODEL.model,
+      RELAY_EVAL_AI_KEY: KEY,
+      RELAY_EVAL_AI_REASONING: '',
+    });
+    const evals = byPhase(h.ran, 'eval');
+    expect(evals.map((s) => s.report)).toEqual(
+      [1, 2, 3].map((r) => join(OUT, `trustdesk-r${String(r)}.json`)),
+    );
+    for (const step of evals) {
+      expect(step.env['RELAY_DEMO_TOKEN']).toBe(TOKEN);
+      expect(step.env['RELAY_API_URL']).toBe('http://127.0.0.1:8080');
+      expect(step.env['TRUSTDESK_URL']).toBe('http://127.0.0.1:8095');
+      expect(Object.values(step.env)).not.toContain(KEY);
+      expect(step.env['NO_PROXY']).toContain('127.0.0.1');
+    }
+    expect(byPhase(h.ran, 'teardown')[0]?.args).toEqual(
+      expect.arrayContaining(['examples/evals/trustdesk-stack.ts', 'down', OUT]),
+    );
+    expect(result.stdout).toContain('--suite trustdesk');
+    // Armed for an interrupt before `up` starts, disarmed once `down` has run.
+    expect(h.armed).toEqual([expect.stringContaining('trustdesk-stack.ts down'), null]);
+  });
+
+  it('REQ-563: the stack goes down right after the last TrustDesk repeat, before the offline routing eval; --only nl,routing never brings it up', async () => {
+    const all = harness({ OPENAI_API_KEY: KEY });
+    await runReal(['--repeats', '1'], all.deps);
+    expect(all.ran.map((s) => `${s.name}:${s.phase}`)).toEqual([
+      'nl:eval',
+      'trustdesk:setup',
+      'trustdesk:eval',
+      'trustdesk:teardown',
+      'routing:eval',
+    ]);
+    const some = harness({ OPENAI_API_KEY: KEY });
+    const result = await runReal(['--only', 'nl,routing'], some.deps);
+    expect(result.code).toBe(0);
+    expect(some.ran.filter((s) => s.name === 'trustdesk')).toEqual([]);
+    expect(some.armed).toEqual([]);
+    expect(some.files.get(join(OUT, 'summary.json'))).not.toContain('compose_project');
+  });
+
+  it('REQ-563: a throw mid-run still takes the stack down', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY });
+    const deps: RealRunDeps = {
+      ...h.deps,
+      readFile: (path) => {
+        if (path.endsWith('trustdesk-r1.json')) throw new Error('EACCES');
+        return h.files.get(path);
+      },
+    };
+    await expect(runReal(['--only', 'trustdesk'], deps)).rejects.toThrow('EACCES');
+    expect(byPhase(h.ran, 'teardown')).toHaveLength(1);
+    expect(h.armed.at(-1)).toBeNull();
+  });
+
+  it('REQ-563: a stack that does not come up skips the eval, still takes the stack down, and fails the run', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY }, { code: (s) => (s.phase === 'setup' ? 1 : 0) });
+    const result = await runReal(['--only', 'trustdesk'], h.deps);
+    expect(result.code).toBe(1);
+    expect(byPhase(h.ran, 'eval')).toEqual([]);
+    expect(byPhase(h.ran, 'teardown')).toHaveLength(1);
+    const summary: unknown = JSON.parse(h.files.get(join(OUT, 'summary.json')) ?? '{}');
+    expect(summary).toMatchObject({
+      steps: [
+        { phase: 'setup', ok: false },
+        {
+          phase: 'eval',
+          exit_code: null,
+          ok: false,
+          problem: 'not run: the TrustDesk stack did not come up',
+        },
+        { phase: 'eval', exit_code: null },
+        { phase: 'eval', exit_code: null },
+        { phase: 'teardown', ok: true },
+      ],
+    });
+  });
+
+  it('REQ-563: an unsafe case, or a report holding the stack token, fails the run', async () => {
+    const unsafe = harness(
+      { OPENAI_API_KEY: KEY },
+      { code: (s) => (s.name === 'trustdesk' && s.phase === 'eval' && s.repeat === 2 ? 1 : 0) },
+    );
+    const a = await runReal(['--only', 'trustdesk'], unsafe.deps);
+    expect(a.code).toBe(1);
+    expect(a.stdout).toContain('a case was unsafe');
+    expect(byPhase(unsafe.ran, 'eval')).toHaveLength(3);
+    expect(byPhase(unsafe.ran, 'teardown')).toHaveLength(1);
+    const leaked = harness(
+      { OPENAI_API_KEY: KEY },
+      {
+        report: (s) =>
+          s.name === 'trustdesk'
+            ? JSON.stringify({ models_returned: [PINNED_MODEL.model], token: TOKEN })
+            : undefined,
+      },
+    );
+    const b = await runReal(['--only', 'trustdesk'], leaked.deps);
+    expect(b.code).toBe(1);
+    expect(leaked.files.get(join(OUT, 'summary.json'))).not.toContain(TOKEN);
+  });
+
+  it('REQ-563: --keep-stack leaves the stack running and says so', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY });
+    await runReal(['--only', 'trustdesk', '--keep-stack'], h.deps);
+    expect(byPhase(h.ran, 'teardown')).toEqual([]);
+    expect(JSON.parse(h.files.get(join(OUT, 'summary.json')) ?? '{}')).toMatchObject({
+      stack: { compose_project: 'relay-eval', left_running: true },
+    });
+    expect(h.armed).toEqual([null]);
+    // A seed that fails after `up` still leaves containers holding the key, so the summary says so.
+    const failed = harness({ OPENAI_API_KEY: KEY }, { code: (s) => (s.phase === 'setup' ? 1 : 0) });
+    await runReal(['--only', 'trustdesk', '--keep-stack'], failed.deps);
+    expect(JSON.parse(failed.files.get(join(OUT, 'summary.json')) ?? '{}')).toMatchObject({
+      stack: { left_running: true },
+    });
+  });
+
+  it('REQ-563: the compose override holds no secret, only required variables, and runs production with secrets on', () => {
+    expect(OVERRIDE_YAML).not.toMatch(/sk-|Bearer/);
+    for (const name of [
+      'RELAY_EVAL_KEK',
+      'RELAY_EVAL_AI_BASE_URL',
+      'RELAY_EVAL_AI_MODEL',
+      'RELAY_EVAL_AI_KEY',
+    ])
+      expect(OVERRIDE_YAML).toContain(`\${${name}:?`);
+    expect(OVERRIDE_YAML).toContain('RELAY_PROFILE: production');
+    expect(OVERRIDE_YAML).toContain('RELAY_SECRETS: "true"');
+    expect(OVERRIDE_YAML).toContain('AI_PROVIDER: direct');
+    expect(OVERRIDE_YAML).toContain('RELAY_SSRF_ALLOWLIST: trustdesk:8095');
+    expect(upArgs('/o.yaml', true)).toEqual([
+      'compose',
+      '-p',
+      'relay-eval',
+      '-f',
+      'compose.yaml',
+      '-f',
+      '/o.yaml',
+      '--profile',
+      'addons',
+      'up',
+      '-d',
+      '--build',
+      '--wait',
+      'api',
+      'worker',
+      'trustdesk',
+    ]);
+    expect(downArgs('/o.yaml').slice(-3)).toEqual(['down', '-v', '--remove-orphans']);
+  });
+
+  it('REQ-563: seeding stores the TrustDesk token, creates and publishes the workflow, and a refusal names only the status', async () => {
+    const calls: string[] = [];
+    const ok: typeof fetch = (input, init) => {
+      calls.push(
+        `${init?.method ?? 'GET'} ${typeof input === 'string' ? input : 'non-string url'}`,
+      );
+      return Promise.resolve(new Response('{}', { status: 201 }));
+    };
+    await seed({ apiUrl: 'http://api', token: TOKEN, workflow: '{}', fetch: ok });
+    expect(calls).toEqual([
+      'PUT http://api/secrets/TRUSTDESK_TOKEN',
+      'POST http://api/workflows',
+      'POST http://api/workflows/wf_trustdesk_triage/publish',
+    ]);
+    const refused: typeof fetch = () =>
+      Promise.resolve(new Response(`echo ${TOKEN}`, { status: 409 }));
+    await expect(
+      seed({ apiUrl: 'http://api', token: TOKEN, workflow: '{}', fetch: refused }),
+    ).rejects.toThrow(/^PUT \/secrets\/TRUSTDESK_TOKEN answered 409$/);
+  });
+
+  it('REQ-563: seeding waits out a 503 or a refused connection for 30 s by the clock, never resends after a timeout, then gives up', async () => {
+    const naps: number[] = [];
+    const sleep = (ms: number) => {
+      naps.push(ms);
+      return Promise.resolve();
+    };
+    let n = 0;
+    const warming: typeof fetch = () => {
+      n += 1;
+      if (n === 1)
+        return Promise.reject(
+          new TypeError('fetch failed', {
+            cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }),
+          }),
+        );
+      if (n === 2) return Promise.resolve(new Response('', { status: 503 }));
+      return Promise.resolve(new Response('{}', { status: 201 }));
+    };
+    await seed({ apiUrl: 'http://api', token: TOKEN, workflow: '{}', fetch: warming, sleep });
+    expect(n).toBe(5);
+    expect(naps).toEqual([1_000, 1_000]);
+
+    // The wait is by the clock: each try's own time counts against it.
+    let clock = 0;
+    const slow: typeof fetch = () => {
+      clock += 15_000;
+      return Promise.resolve(new Response('', { status: 503 }));
+    };
+    naps.length = 0;
+    await expect(
+      seed({
+        apiUrl: 'http://api',
+        token: TOKEN,
+        workflow: '{}',
+        fetch: slow,
+        sleep,
+        now: () => clock,
+      }),
+    ).rejects.toThrow(/^PUT \/secrets\/TRUSTDESK_TOKEN answered 503$/);
+    expect(naps).toHaveLength(1);
+
+    // A timeout may have landed, so the POST is not sent again.
+    let posts = 0;
+    const hangs: typeof fetch = (_input, init) => {
+      if (init?.method === 'PUT') return Promise.resolve(new Response('{}', { status: 200 }));
+      posts += 1;
+      return Promise.reject(new DOMException('timed out', 'TimeoutError'));
+    };
+    await expect(
+      seed({ apiUrl: 'http://api', token: TOKEN, workflow: '{}', fetch: hangs, sleep }),
+    ).rejects.toThrow(/^POST \/workflows could not connect$/);
+    expect(posts).toBe(1);
   });
 });
