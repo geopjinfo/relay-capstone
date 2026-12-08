@@ -181,6 +181,29 @@ describe('eval schedules on the worker', () => {
     expect(row?.last_fired_at).not.toBeNull();
   });
 
+  it('REQ-500: a worker finding the schedule held by another skips it at once, never waits, and it fires once', async () => {
+    await schedule('triage');
+    // A third connection holds the row as another worker's fire would.
+    const holder = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query("SELECT 1 FROM eval_schedules WHERE suite_name = 'triage' FOR UPDATE");
+      const started = Date.now();
+      const [a, b] = await Promise.all([fire(workerA), fire(workerB)]);
+      expect(a).toEqual([]);
+      expect(b).toEqual([]);
+      // Well under the 5 s statement timeout: SKIP LOCKED, not a wait.
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(await runsOf('triage')).toHaveLength(0);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+    const after = await Promise.all([fire(workerA), fire(workerB)]);
+    expect(after.flat().map((f) => f.outcome)).toEqual(['queued']);
+    expect(await runsOf('triage')).toHaveLength(1);
+  });
+
   it('REQ-500: a missed stretch fires once and moves on to the next occurrence after now', async () => {
     // Three days of missed hourly occurrences.
     await schedule('triage', { agoSeconds: 3 * 24 * 3600 });
@@ -200,7 +223,9 @@ describe('eval schedules on the worker', () => {
     expect(one).toMatchObject({ outcome: 'overlap', runId: null });
     expect((await runsOf('triage')).map((r) => r.id)).toEqual([manual]);
     const row = await scheduleRow('triage');
+    // A skipped occurrence records nothing about a fire.
     expect(row?.last_run_id).toBeNull();
+    expect(row?.last_fired_at).toBeNull();
     expect(row?.next_fire_at?.getTime()).toBeGreaterThan(Date.now());
   });
 
@@ -238,6 +263,9 @@ describe('eval schedules on the worker', () => {
       missing: 'no_suite',
       triage: 'bad_cron',
     });
+    // The cron's own error travels with the outcome, so the log says why it stopped.
+    expect(fires.find((f) => f.outcome === 'bad_cron')?.cronError).toBeInstanceOf(Error);
+    expect(fires.find((f) => f.outcome === 'no_suite')?.cronError).toBeNull();
     expect((await scheduleRow('triage'))?.next_fire_at).toBeNull();
     expect((await scheduleRow('missing'))?.next_fire_at).not.toBeNull();
     expect(await runsOf('triage')).toHaveLength(0);
@@ -272,7 +300,7 @@ describe('eval schedules on the worker', () => {
     expect(await fire(workerA, { ...OPTIONS, max: 2 })).toHaveLength(1);
   });
 
-  it('REQ-500: a runner pass fires the schedule and works the run it queued', async () => {
+  it('REQ-500: the runner fires the schedule and a pass works the run it queued', async () => {
     await schedule('triage');
     const provider: AiProvider = {
       complete: (req) =>
@@ -297,6 +325,7 @@ describe('eval schedules on the worker', () => {
       log,
       schedules: OPTIONS,
     });
+    expect(await runner.fireSchedules()).toBe(1);
     expect(await runner.pass()).toBe(1);
     const [run] = await runsOf('triage');
     expect(run?.state).toBe('succeeded');

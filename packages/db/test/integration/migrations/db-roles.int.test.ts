@@ -79,8 +79,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
     eval_runs: ['SELECT'],
     eval_results: ['SELECT'],
-    // A suite's one cron schedule (REQ-500): saved, paused and removed.
-    eval_schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // A suite's one cron schedule (REQ-500): saved and paused (column grants, checked below)
+    // and removed.
+    eval_schedules: ['DELETE', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -360,16 +361,34 @@ describe('database roles', () => {
       'relay_worker UPDATE started_at',
       'relay_worker UPDATE state',
     ]);
-    // REQ-500: firing moves a schedule on, and never changes its cron, zone or pause.
-    const fire = await db.pool.query<{ column_name: string }>(
-      `SELECT column_name FROM information_schema.role_column_grants
-       WHERE grantee = 'relay_worker' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name = 'eval_schedules' ORDER BY 1`,
+    // REQ-500: the api saves a schedule's cron, zone and pause and never what a fire records;
+    // firing moves a schedule on and never changes its cron, zone or pause.
+    const schedCols = await db.pool.query<{
+      grantee: string;
+      privilege_type: string;
+      column_name: string;
+    }>(
+      `SELECT grantee, privilege_type, column_name FROM information_schema.role_column_grants
+       WHERE grantee IN ('relay_api', 'relay_worker') AND table_schema = current_schema()
+         AND table_name = 'eval_schedules' AND privilege_type IN ('INSERT', 'UPDATE')
+       ORDER BY 1, 2, 3`,
     );
-    expect(fire.rows.map((r) => r.column_name)).toEqual([
-      'last_fired_at',
-      'last_run_id',
-      'next_fire_at',
+    expect(schedCols.rows.map((r) => `${r.grantee} ${r.privilege_type} ${r.column_name}`)).toEqual([
+      'relay_api INSERT created_by',
+      'relay_api INSERT cron',
+      'relay_api INSERT next_fire_at',
+      'relay_api INSERT paused_at',
+      'relay_api INSERT suite_name',
+      'relay_api INSERT timezone',
+      'relay_api INSERT workspace_id',
+      'relay_api UPDATE cron',
+      'relay_api UPDATE next_fire_at',
+      'relay_api UPDATE paused_at',
+      'relay_api UPDATE timezone',
+      'relay_api UPDATE updated_at',
+      'relay_worker UPDATE last_fired_at',
+      'relay_worker UPDATE last_run_id',
+      'relay_worker UPDATE next_fire_at',
     ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(

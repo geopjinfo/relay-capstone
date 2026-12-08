@@ -767,8 +767,10 @@ function startWebhooks(
 
 /** An eval run's lease; the heartbeat extends it every third of that while a case is out. */
 export const EVAL_LEASE_SECONDS = 60;
-/** Due eval schedules one pass fires before it claims a run. */
+/** Due eval schedules one fire pass takes; a full pass is followed by another at once. */
 export const EVAL_FIRES_PER_PASS = 10;
+/** How often a worker looks for due eval schedules. */
+export const EVAL_SCHEDULE_POLL_MS = 5_000;
 
 /** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
 function startEvalRuns(
@@ -810,10 +812,19 @@ function startEvalRuns(
     log,
     label: 'eval run',
   });
+  // Schedules fire on their own loop, so an occurrence isn't late while this worker works a run.
+  const fires = startWebhookLoop({
+    pass: () => runner.fireSchedules(),
+    batch: EVAL_FIRES_PER_PASS,
+    pollMs: EVAL_SCHEDULE_POLL_MS,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval schedule',
+  });
   return {
     stop: async () => {
       abort.abort();
-      await loop.stop();
+      await Promise.all([loop.stop(), fires.stop()]);
     },
   };
 }

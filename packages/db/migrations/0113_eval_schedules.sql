@@ -33,7 +33,12 @@ CREATE UNIQUE INDEX eval_runs_schedule_occurrence
   ON eval_runs (workspace_id, suite_name, scheduled_for) WHERE scheduled_for IS NOT NULL;
 
 -- The api keeps the schedule; the worker fires it and queues the run it fires.
-GRANT SELECT, INSERT, UPDATE, DELETE ON eval_schedules TO relay_api;
+-- Column grants: the api never writes what a fire records (last_fired_at, last_run_id) or a
+-- row's creation time.
+GRANT SELECT, DELETE ON eval_schedules TO relay_api;
+GRANT INSERT (workspace_id, suite_name, cron, timezone, next_fire_at, paused_at, created_by)
+  ON eval_schedules TO relay_api;
+GRANT UPDATE (cron, timezone, next_fire_at, paused_at, updated_at) ON eval_schedules TO relay_api;
 GRANT SELECT ON eval_schedules TO relay_worker;
 GRANT UPDATE (next_fire_at, last_fired_at, last_run_id) ON eval_schedules TO relay_worker;
 GRANT INSERT (id, workspace_id, suite_name, suite_version, model, cases_total, scheduled_for)

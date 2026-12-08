@@ -51,6 +51,8 @@ export interface EvalFire {
   readonly outcome: 'queued' | 'overlap' | 'limit' | 'no_suite' | 'duplicate' | 'bad_cron';
   readonly runId: string | null;
   readonly next: Date | null;
+  /** Why the cron can't be read, for `bad_cron`; null otherwise. */
+  readonly cronError: unknown;
 }
 
 /** A schedule whose fire threw and rolled back; it stays due and is tried again next call. */
@@ -166,21 +168,27 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
       took(s.workspace_id, s.suite_name);
       const occurrence = s.next_fire_at;
       let next: Date | null;
+      let cronError: unknown = null;
       let bad = false;
       try {
         next = options.nextAfter(s.cron, s.timezone, s.now);
-      } catch {
-        // The api checked it on save; a cron that stops parsing stops the schedule, loudly.
+      } catch (err) {
+        // The api checked it on save; a cron that stops parsing stops the schedule, and the
+        // caller logs why.
         next = null;
         bad = true;
+        cronError = err;
       }
       const fired = await queueFor(trx, s.workspace_id, s.suite_name, occurrence, bad, options);
       await trx
         .updateTable('eval_schedules')
         .set({
           next_fire_at: next,
-          last_fired_at: sql<Date>`now()`,
-          ...(fired.runId === null ? {} : { last_run_id: fired.runId }),
+          // Only a fire that queued a run moves these, so a skipped occurrence never looks like
+          // a run that went missing.
+          ...(fired.runId === null
+            ? {}
+            : { last_fired_at: sql<Date>`now()`, last_run_id: fired.runId }),
         })
         .where('workspace_id', '=', s.workspace_id)
         .where('suite_name', '=', s.suite_name)
@@ -192,6 +200,7 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
         outcome: fired.outcome,
         runId: fired.runId,
         next,
+        cronError,
       };
     });
   }

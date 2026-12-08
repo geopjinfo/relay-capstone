@@ -38,16 +38,18 @@ export interface EvalRunnerDeps {
   readonly shutdown: AbortSignal;
   readonly log: Logger;
   readonly clock?: () => number;
-  /** Eval schedules (REQ-500 part two): fired at the top of each pass, before the claim. */
+  /** Eval schedules (REQ-500 part two), fired by fireSchedules on their own timer. */
   readonly schedules?: FireOptions;
 }
 
 export interface EvalRunner {
-  /**
-   * Fires due eval schedules, then claims one due run and works it to the end, or until the
-   * lease is lost; 1 if one was claimed.
-   */
+  /** Claims one due run and works it to the end, or until the lease is lost; 1 if one was claimed. */
   pass(): Promise<number>;
+  /**
+   * Fires due eval schedules; how many were taken. Its own loop, so a long run in flight never
+   * holds up an occurrence.
+   */
+  fireSchedules(): Promise<number>;
 }
 
 const MILLION = 1_000_000n;
@@ -324,7 +326,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     await deps.repo.finish(run.id, deps.owner, { state: 'succeeded' });
   }
 
-  async function fire(options: FireOptions): Promise<void> {
+  async function fire(options: FireOptions): Promise<number> {
     try {
       const { fired, failed } = await deps.repo.fireDue(options);
       for (const f of failed) {
@@ -345,19 +347,20 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
         };
         if (f.outcome === 'queued') deps.log.info(fields, 'eval schedule fired');
         else if (f.outcome === 'bad_cron')
-          deps.log.error(fields, 'eval schedule stopped: bad cron');
+          deps.log.error({ ...fields, err: f.cronError }, 'eval schedule stopped: bad cron');
         else deps.log.warn(fields, 'eval schedule occurrence skipped');
       }
+      return fired.length + failed.length;
     } catch (err) {
-      // A failed fire rolls back and is retried next pass; queued runs still get worked.
+      // A failed fire rolls back and is retried next pass.
       deps.log.error({ err }, 'eval schedules fire failed');
+      return 0;
     }
   }
 
   return {
     async pass() {
       if (deps.shutdown.aborted) return 0;
-      if (deps.schedules !== undefined) await fire(deps.schedules);
       const run = await deps.repo.claim(deps.owner, deps.leaseSeconds);
       if (run === null) return 0;
       deps.log.info(
@@ -366,6 +369,11 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
       );
       await work(run);
       return 1;
+    },
+
+    async fireSchedules() {
+      if (deps.shutdown.aborted || deps.schedules === undefined) return 0;
+      return fire(deps.schedules);
     },
   };
 }
