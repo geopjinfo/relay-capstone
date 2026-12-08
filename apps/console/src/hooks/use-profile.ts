@@ -39,6 +39,14 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves builder presence only in production with `RELAY_BUILDER_PRESENCE` on (REQ-330). */
+export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_BUILDER_PRESENCE' && value)
+  );
+}
+
 /** The api serves AI spend only in production with `RELAY_COST_LEDGER` on (REQ-281). */
 export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   return (

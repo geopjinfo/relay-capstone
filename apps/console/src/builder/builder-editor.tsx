@@ -10,6 +10,8 @@ import {
 } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { PresenceBar } from './presence-bar.js';
+import { useBuilderPresence } from './use-presence.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
@@ -239,6 +241,7 @@ export function BuilderEditor(props: {
   const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
+  const presence = useBuilderPresence(props.workflowId, definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -510,6 +513,7 @@ export function BuilderEditor(props: {
 
   return (
     <div className="grid gap-3" onKeyDown={onBuilderKey}>
+      <PresenceBar presence={presence.presence} onTakeOver={presence.takeOver} />
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
