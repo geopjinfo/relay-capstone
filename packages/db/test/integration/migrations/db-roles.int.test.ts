@@ -119,6 +119,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Teams links and one-time codes (REQ-462), as Slack's.
     teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
     teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
+    // Hosted-trial visitors are minted and swept; their run links are only added (REQ-486).
+    demo_visitors: ['DELETE', 'INSERT', 'SELECT'],
+    demo_runs: ['INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -148,6 +151,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
+    workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

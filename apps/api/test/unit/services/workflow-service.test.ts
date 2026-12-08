@@ -311,7 +311,10 @@ it('REQ-497: when the pre-publish read fails, code steps are refused as unchecke
       message:
         'the code check could not read the workflow, so this source was not compiled; try again',
     });
-    expect(warn).toHaveBeenCalledWith(expect.anything(), 'code check could not read the workflow');
+    expect(warn).toHaveBeenCalledWith(
+      expect.anything(),
+      'publish checks could not read the workflow',
+    );
     expect(codeCheck).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   } finally {
@@ -381,6 +384,106 @@ it('REQ-451: a handler binding to a workflow in a project that caps the editor i
       ok: false,
       error: { code: 'forbidden', message: 'The viewer role does not allow runs:trigger' },
     });
+    expect(publish).not.toHaveBeenCalled();
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('REQ-470: publish checks MCP connections without the code check, and refuses when it could not read the draft', async () => {
+  const db = createDb(new Pool());
+  try {
+    const now = new Date(0);
+    const record: WorkflowRecord = {
+      id: 'wf_mcp_publish',
+      name: 'MCP',
+      description: null,
+      status: 'draft',
+      definition: {
+        id: 'wf_mcp_publish',
+        name: 'MCP',
+        trigger: { type: 'manual' },
+        entry: 'agent',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [
+          {
+            id: 'agent',
+            type: 'agent',
+            params: {
+              prompt: 'Triage',
+              output_schema: { type: 'object', properties: { done: { type: 'boolean' } } },
+              tools: {
+                search: {
+                  description: 'Searches issues.',
+                  input_schema: {
+                    type: 'object',
+                    properties: { query: { type: 'string' } },
+                    additionalProperties: false,
+                  },
+                  mcp: { connection: 'TRACKER', tool: 'search_issues' },
+                },
+              },
+            },
+            next: null,
+          },
+        ],
+      },
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+      publishedVersion: null,
+    };
+    const repositories = createRepositories(db);
+    const publish = vi
+      .spyOn(repositories.workflows, 'publish')
+      .mockResolvedValue({ kind: 'changed' });
+    vi.spyOn(repositories.workflows, 'get').mockResolvedValue(record);
+    // The extension catalog without a code check, as an api whose catalog has no code step runs.
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    const mcpConnections = vi.fn(() => Promise.resolve({ TRACKER: null }));
+    const actor: Actor = {
+      kind: 'session',
+      sessionId: 'ses_test',
+      userId: 'usr_test',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'admin',
+      grants: new Map(),
+      caps: new Map(),
+    };
+    const log = pino({ level: 'silent' });
+    const publishWith = (failFirstRead: boolean) => {
+      let calls = 0;
+      const service = createWorkflowService({
+        uow: {
+          transaction: (fn) => {
+            calls += 1;
+            return failFirstRead && calls === 1
+              ? Promise.reject(new Error('connection reset'))
+              : fn(repositories);
+          },
+        },
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        catalog: catalogs.pack,
+        extension: catalogs.extension,
+        agentNode: true,
+        mcpConnections,
+        pageKey: () => null,
+      });
+      return service.publish(record.id, log, auditSourceOf(actor, null, null), actor, '192.0.2.1');
+    };
+    const missing = await publishWith(false);
+    expect(mcpConnections).toHaveBeenCalledExactlyOnceWith(['TRACKER']);
+    expect(missing.ok ? null : missing.error.details?.[0]).toMatchObject({
+      code: 'invalid_connection_ref',
+      path: 'nodes.0.params.tools.search.mcp.connection',
+      message: 'connection TRACKER is missing or disabled',
+    });
+    const unread = await publishWith(true);
+    expect(unread.ok ? null : unread.error.details?.[0]).toMatchObject({
+      code: 'invalid_connection_ref',
+      message: 'publish could not read the workflow to check its MCP connections; try again',
+    });
+    expect(mcpConnections).toHaveBeenCalledOnce();
     expect(publish).not.toHaveBeenCalled();
   } finally {
     await db.destroy();

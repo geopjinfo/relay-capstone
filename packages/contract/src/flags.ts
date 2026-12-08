@@ -421,6 +421,33 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
       "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_INBOUND_EMAIL',
+    description:
+      "Inbound email trigger: a workflow's webhook takes Postmark's inbound posts at /hooks/{id}/email/postmark, parsed to trigger.body (REQ-468)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_GIT_WORKFLOWS',
+    description:
+      "Workflows kept in Git: /workflows/{id}/git-source links a workflow to a file in a repository, and a linked workflow refuses definition edits that don't send the Relay-Git-Commit header (REQ-504)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_HOSTED_DEMO',
+    description:
+      'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
     readBy: ['api'],
     reportInGraded: false,
   },
@@ -474,6 +501,9 @@ export const FLAG_NAMES = [
   'RELAY_AGENT_NODE',
   'RELAY_RETRY_POLICIES',
   'RELAY_MCP_CLIENT',
+  'RELAY_INBOUND_EMAIL',
+  'RELAY_GIT_WORKFLOWS',
+  'RELAY_HOSTED_DEMO',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

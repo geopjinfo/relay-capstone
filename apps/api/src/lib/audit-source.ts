@@ -9,6 +9,11 @@ export interface AuditSource {
   readonly requestId: string | null;
   /** The request's OpenTelemetry trace, when tracing is on. */
   readonly traceId: string | null;
+  /**
+   * The commit a Git deploy names in Relay-Git-Commit (REQ-504). Not a column: only workflow
+   * writes read it, and only with RELAY_GIT_WORKFLOWS on.
+   */
+  readonly gitCommit?: string;
 }
 
 /** A request's ids, for an auth row; who acted is known only once a sign-in succeeds (D-303). */

@@ -18,15 +18,25 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let prod: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
+let vendor: ApiHarness;
 beforeAll(async () => {
-  [prod, off, graded] = await Promise.all([
+  [prod, off, graded, vendor] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true' } }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi(),
+    startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TEMPLATES: 'true',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+        RELAY_TRIGGER_IDEMPOTENCY: 'true',
+      },
+    }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), off.close(), graded.close()]);
+  await Promise.all([prod.close(), off.close(), graded.close(), vendor.close()]);
 });
 
 const call = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unknown) =>
@@ -56,26 +66,13 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
-      'github_issue_triage',
-      'stripe_dispute_review',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
-      'zendesk_ticket_triage',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual([
-      'github_issue_triage',
-      'wf_support_triage',
-      'zendesk_ticket_triage',
-    ]);
-    expect(await ids('?trigger=webhook')).toEqual([
-      'github_issue_triage',
-      'stripe_dispute_review',
-      'wf_expense_approval',
-      'wf_support_triage',
-      'zendesk_ticket_triage',
-    ]);
+    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
+    expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);
@@ -240,5 +237,28 @@ describe('template APIs (REQ-341)', () => {
       expect((await call(h, 'GET', '/templates')).statusCode).toBe(404);
       expect((await call(h, 'POST', '/templates/wf_runaway/instantiate', {})).statusCode).toBe(404);
     }
+  });
+
+  it('REQ-341: a template whose required flags are off is not listed and cannot be read, tried or used', async () => {
+    const id = 'stripe_dispute_review';
+    expect(await ids('')).not.toContain(id);
+    for (const [method, url, body] of [
+      ['GET', `/templates/${id}`, undefined],
+      ['GET', `/templates/${id}/thumbnail`, undefined],
+      ['POST', `/templates/${id}/simulate`, { sample: 'x' }],
+      ['POST', `/templates/${id}/instantiate`, {}],
+    ] as const) {
+      const res = await call(prod, method, url, body);
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+      expect(errorCode(res.body), `${method} ${url}`).toBe('not_found');
+    }
+    // With its flags on, the same deployment lists it and can use it.
+    const listed = TemplateList.parse((await call(vendor, 'GET', '/templates')).json());
+    expect(listed.templates.map((t) => t.id)).toEqual(
+      expect.arrayContaining(['github_issue_triage', id, 'zendesk_ticket_triage']),
+    );
+    expect((await call(vendor, 'GET', `/templates/${id}`)).statusCode).toBe(200);
+    const made = await call(vendor, 'POST', `/templates/${id}/instantiate`, {});
+    expect(made.statusCode, made.body).toBe(201);
   });
 });
