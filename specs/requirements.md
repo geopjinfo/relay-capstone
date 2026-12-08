@@ -2021,6 +2021,7 @@ Depends on REQ-392 and REQ-507. Decision D-1580.
 - The run shows each fact its caption names: the AI step's repair call, the refund step's 503 on attempt 1 and 200 on attempt 2 under one idempotency key (the order service is down for the first send), the approval card on a phone while the run waits, and the finished run page.
 - Each screen is taken in the light and dark themes at twice its CSS size and checked in under `apps/site/public/shots/` as AVIF and WebP. The page picks the theme with `prefers-color-scheme`, falls back to WebP, loads them lazily, and gives every image its width and height so nothing shifts.
 - Every browser test run takes the shots again and fails when a screen no longer shows the facts its caption needs. `pnpm --filter @relay/site shots:record` takes them and writes the images and the page's sizes.
+- GitHub CI keeps the PNGs its browser run took as the `console-shots` artifact (light and dark, kept 14 days), also when the run fails, so a reviewer can compare the rendered screens with the checked-in images (D-1859).
 
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.

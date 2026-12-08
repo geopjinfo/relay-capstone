@@ -95,6 +95,23 @@ describe('graded gate', () => {
 });
 
 describe('browser tests', () => {
+  it('REQ-398: GitHub CI keeps the console screenshots its browser run took as an artifact', () => {
+    const yml = read('.github/workflows/ci.yml');
+    const browser = /- run: pnpm test:browser\n\s+env:\n\s+RELAY_SHOTS_OUT: (.+)\n/.exec(yml);
+    expect(browser?.[1]).toBe('${{ runner.temp }}/console-shots');
+    const upload =
+      /- uses: actions\/upload-artifact@([0-9a-f]{40}) # v[\d.]+\n([\s\S]*?)\n\s+- /.exec(
+        yml.slice(browser?.index ?? 0),
+      );
+    expect(upload?.[2]).toContain('name: console-shots');
+    expect(upload?.[2]).toContain('path: ${{ runner.temp }}/console-shots/');
+    // Also after a failed browser run, when the screens matter most.
+    expect(upload?.[2]).toContain('if: ${{ !cancelled() }}');
+    expect(read('test/browser/console-shots.browser.test.ts')).toContain(
+      "process.env['RELAY_SHOTS_OUT']",
+    );
+  });
+
   it('REQ-203b, D-281: both gates run the browser project after the build; pnpm test and graded never load it', async () => {
     for (const order of [ciYmlScripts(), ciLocalScripts()])
       expect(order.indexOf('test:browser')).toBeGreaterThan(order.indexOf('build'));
