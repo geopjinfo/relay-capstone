@@ -23,8 +23,9 @@ import {
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useSpendAnomaliesNav } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
+import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -186,6 +187,8 @@ function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
 function Attention(props: { range: OverviewRange }): JSX.Element {
   const approvals = useWaitingApprovals();
   const runs = useAttentionRuns(props.range);
+  // Open spend flags (REQ-598), only where the api serves them; a failed read is no all-clear.
+  const anomalies = useOpenSpendAnomalies(useSpendAnomaliesNav(useSignedIn()));
   const waiting = approvals.data?.approvals.slice(0, ATTENTION_ROWS) ?? [];
   const ended = runs.data?.runs.slice(0, ATTENTION_ROWS) ?? [];
   const loading = approvals.isPending || runs.isPending;
@@ -198,12 +201,16 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
       {runs.error !== null && <ErrorBanner error={runs.error} />}
       {loading && <Loading />}
       {/* Only when both lists answered: a failed one is not an all-clear. */}
-      {approvals.isSuccess && runs.isSuccess && waiting.length === 0 && ended.length === 0 && (
-        <p className="m-0 text-sm text-fg-muted">
-          Nothing needs attention: no approval is waiting and no run failed or was cancelled in the
-          last {OVERVIEW_RANGES[props.range].label}.
-        </p>
-      )}
+      {approvals.isSuccess &&
+        runs.isSuccess &&
+        anomalies.clear &&
+        waiting.length === 0 &&
+        ended.length === 0 && (
+          <p className="m-0 text-sm text-fg-muted">
+            Nothing needs attention: no approval is waiting and no run failed or was cancelled in
+            the last {OVERVIEW_RANGES[props.range].label}.
+          </p>
+        )}
       {waiting.length > 0 && (
         <>
           <h3 className="m-0 text-sm font-medium">Approvals waiting, oldest first</h3>
@@ -230,6 +237,7 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
           </a>
         </>
       )}
+      {anomalies.view}
     </section>
   );
 }

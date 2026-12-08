@@ -47,6 +47,14 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves spend flags only in production with `RELAY_SPEND_ANOMALIES` on (REQ-598). */
+export function spendAnomaliesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SPEND_ANOMALIES' && value)
+  );
+}
+
 /** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
 export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -81,6 +89,12 @@ export function useTemplatesNav(signedIn: boolean): boolean {
 export function useAiUsageNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();
   return signedIn && costLedgerEnabled(boot);
+}
+
+/** Whether the overview lists spend flags (REQ-598), read from the cache like the usage link. */
+export function useSpendAnomaliesNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && spendAnomaliesEnabled(boot);
 }
 
 /**

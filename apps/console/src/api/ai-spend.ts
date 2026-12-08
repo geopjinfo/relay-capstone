@@ -1,4 +1,10 @@
-import type { AiSpend, AiSpendBreakdown, AiSpendForecast } from '@relay/contract';
+import type {
+  AiSpend,
+  AiSpendAnomalies,
+  AiSpendAnomalyAcknowledged,
+  AiSpendBreakdown,
+  AiSpendForecast,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -32,4 +38,25 @@ export async function getAiSpendForecast(
 ): Promise<AiSpendForecast> {
   const path = '/stats/ai-spend/forecast';
   return (await client.request<AiSpendForecast>(path, { signal, cookieOnly: true })).body;
+}
+
+/** The workspace's spend anomaly flags, open ones first (REQ-598). */
+export async function getSpendAnomalies(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiSpendAnomalies> {
+  return (
+    await client.request<AiSpendAnomalies>('/ai/spend-anomalies', { signal, cookieOnly: true })
+  ).body;
+}
+
+/** Acknowledges one flag; an earlier acknowledgement comes back with `already: true`. */
+export async function acknowledgeSpendAnomaly(
+  client: ApiClient,
+  id: string,
+): Promise<AiSpendAnomalyAcknowledged> {
+  const path = `/ai/spend-anomalies/${encodeURIComponent(id)}/acknowledge`;
+  return (
+    await client.request<AiSpendAnomalyAcknowledged>(path, { method: 'POST', cookieOnly: true })
+  ).body;
 }

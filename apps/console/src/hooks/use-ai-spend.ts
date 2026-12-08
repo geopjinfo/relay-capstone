@@ -1,7 +1,25 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { AiSpend, AiSpendBreakdown, AiSpendForecast } from '@relay/contract';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import type {
+  AiSpend,
+  AiSpendAnomalies,
+  AiSpendAnomalyAcknowledged,
+  AiSpendBreakdown,
+  AiSpendForecast,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { getAiSpend, getAiSpendBreakdown, getAiSpendForecast } from '../api/ai-spend.js';
+import {
+  acknowledgeSpendAnomaly,
+  getAiSpend,
+  getAiSpendBreakdown,
+  getAiSpendForecast,
+  getSpendAnomalies,
+} from '../api/ai-spend.js';
 import { queryKeys } from './query-keys.js';
 
 /** One read per window: the roll-up is one snapshot, and a refetch on focus would move `to`. */
@@ -35,5 +53,45 @@ export function useAiSpendForecast(): UseQueryResult<AiSpendForecast> {
     queryFn: ({ signal }) => getAiSpendForecast(client, signal),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  });
+}
+
+const anomaliesKey = queryKeys.aiSpend('anomalies');
+
+/**
+ * The spend flags, shared by the usage page and the overview. The sweep judges a day once, so a
+ * minute-old list is fresh enough and moving between the two pages reads it once (REQ-598).
+ */
+export function useSpendAnomalies(enabled = true): UseQueryResult<AiSpendAnomalies> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: anomaliesKey,
+    enabled,
+    queryFn: ({ signal }) => getSpendAnomalies(client, signal),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Acknowledges one flag and puts the answer in the shared list; a 404 reads the list again. */
+export function useAcknowledgeSpendAnomaly(): UseMutationResult<
+  AiSpendAnomalyAcknowledged,
+  Error,
+  string
+> {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => acknowledgeSpendAnomaly(client, id),
+    onSuccess: ({ anomaly }) => {
+      queryClient.setQueryData<AiSpendAnomalies>(anomaliesKey, (old) =>
+        old === undefined
+          ? old
+          : { anomalies: old.anomalies.map((a) => (a.id === anomaly.id ? anomaly : a)) },
+      );
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: anomaliesKey });
+    },
   });
 }
