@@ -3225,6 +3225,18 @@ Part four, the splits on the page (D-1383):
 - Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
 - A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
+### REQ-438 AI providers, routes and budgets screens (v2 Must, G8, size M)
+
+Dependencies REQ-411 to REQ-424. Decisions D-1426 onward. The console for the AI gateway: provider connections (BYOK) and their health, routes, budgets and limits, data controls and external gateway keys. It shows only where `RELAY_AI_GATEWAY` is on. Built in parts: connections and budgets over the routes on main; then routes (with REQ-415's api), key rotation (REQ-412), data controls and gateway keys as their apis land.
+
+Part one, connections and budgets (D-1426):
+
+- Admin gets an AI group with one section, "AI providers and budgets" at `#/settings/admin/ai`. The group and the section show only in production with `RELAY_AI_GATEWAY` on; anywhere else the address says the section is off and calls nothing under `/ai/`.
+- Provider connections, for owners and admins (`provider_connections:manage`), with `RELAY_PROVIDER_CONNECTIONS` on: the list shows each connection's provider, base URL, models, the key's last four characters and whether it is on. A form adds one (provider, https base URL, one model per line, API key); the key goes out in that request only, is never kept in page state, the query cache or mutation variables, and the form clears it on every submit. A new connection starts off.
+- Each connection has Test, which shows whether the stored key worked, and Turn on or Turn off. A failed call shows the api's message beside that connection and leaves the rest of the page alone. A member without the permission sees a line saying only owners and admins manage connections, and no form.
+- Budgets, with `RELAY_AI_BUDGETS` on: anyone who reads runs sees the workspace budget, each workflow budget and the run caps, with this month's spend for the workspace and workflow budgets as exact dollars. Owners and admins set one (scope, workflow for a workflow budget or an optional one for a run cap, a dollar amount up to six decimal places) and remove one after confirming. A dollar amount is turned into micro-dollars without floating point. The api's 422 `budget_not_nested` message shows in the form as it came.
+- Either half with its flag off says which flag it needs and calls nothing for that half.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.
