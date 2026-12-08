@@ -162,10 +162,16 @@ describe('relay preview', () => {
     symlinkSync(join(outside, 'cases'), join(root, 'relay/tests/wf_old'));
     write(root, 'relay/workflows/wf_old.json', notify('wf_old', 'changed'));
     mkdirSync(join(root, 'relay/workflows/dir.json'));
+    // An id that walks out of relay/tests, and a tests path that is a file, give no cases.
+    write(root, 'relay/workflows/wf_walk.json', notify('../workflows', 'x'));
+    write(root, 'relay/tests/wf_file', 'not a folder');
+    write(root, 'relay/workflows/wf_file.json', notify('wf_file', 'x'));
     const { code: exit, md } = await preview(root, base);
     expect(md).not.toContain('runner-secret-value');
     expect(md).toContain(`#### ${inCode(`${W}leak.json`)}: added, invalid`);
     expect(md).toContain('not a regular file');
+    expect(md).not.toContain('Test cases:');
+    expect(md).toContain(`#### ${inCode(`${W}wf_file.json`)}: added, valid`);
     expect(exit).toBe(EXIT.failed);
   });
 

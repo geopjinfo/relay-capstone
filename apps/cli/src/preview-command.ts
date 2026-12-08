@@ -140,8 +140,12 @@ async function runCase(
   return { name, status: passed ? 'passed' : 'failed', lines };
 }
 
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+
 /** Case files for a workflow id, sorted, from the working tree. */
 function caseFiles(root: string, id: string): string[] {
+  // Only a plain id names a folder, so `../workflows` can't turn other files into test cases.
+  if (!ID.test(id)) return [];
   const dir = join(root, TESTS_DIR, id);
   try {
     if (!realpathSync(dir).startsWith(`${realpathSync(root)}${sep}`)) return [];
@@ -150,7 +154,13 @@ function caseFiles(root: string, id: string): string[] {
       .map((e) => e.name)
       .sort();
   } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return [];
+    if (
+      err instanceof Error &&
+      'code' in err &&
+      (err.code === 'ENOENT' || err.code === 'ENOTDIR')
+    ) {
+      return [];
+    }
     throw err;
   }
 }
@@ -170,8 +180,6 @@ function fileOfId(root: string, workflowsDir: string, id: string): string | null
   }
   return null;
 }
-
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** The id of a file that isn't a valid definition, when it names one a tests folder could use. */
 function rawId(text: string | null): string | null {
