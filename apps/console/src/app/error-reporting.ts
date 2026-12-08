@@ -6,6 +6,8 @@ type Report = (source: Source, error: unknown) => void;
 /** At most this many reports leave one page load, and each distinct error only once. */
 const MAX_REPORTS = 10;
 const MAX_FRAMES = 50;
+/** The contract's and the api's limit for one stack line. */
+const MAX_LINE = 500;
 const SEND_TIMEOUT_MS = 5_000;
 
 let current: Report = () => undefined;
@@ -21,11 +23,12 @@ export function reportConsoleError(source: Source, error: unknown): void {
 
 /** Chrome's "    at fn (url:1:2)" as is; Firefox and Safari's "fn@url:1:2" rewritten to it. */
 function frameLine(line: string): string | null {
-  if (/^ {4}at \S/.test(line)) return line.slice(0, 500);
-  const at = /^([^@\s]*)@(\S+:\d+:\d+)$/.exec(line.trim());
+  if (/^ {4}at \S/.test(line)) return line.slice(0, MAX_LINE);
+  // Safari names top-level code "global code"; Firefox writes eval frames as "url line 2 > eval".
+  const at = /^([^@]*)@(.+:\d+:\d+)$/.exec(line.trim());
   if (at === null) return null;
   const [, fn = '', where = ''] = at;
-  return (fn === '' ? `    at ${where}` : `    at ${fn} (${where})`).slice(0, 500);
+  return (fn === '' ? `    at ${where}` : `    at ${fn} (${where})`).slice(0, MAX_LINE);
 }
 
 /**
@@ -39,7 +42,14 @@ export function toClientErrorReport(source: Source, error: unknown): ClientError
   // Chrome's stack starts with "Name: message", and a message line can read like a frame.
   const stack = error.stack ?? '';
   const head = error.message === '' ? error.name : `${error.name}: ${error.message}`;
-  const body = stack.startsWith(head) ? stack.slice(head.length) : stack;
+  // A V8 header whose message changed after the stack was taken: skip as many lines as the
+  // message has. Firefox and Safari stacks carry no header, so they are read whole.
+  const v8Header = stack.startsWith(`${error.name}:`) || stack.split('\n')[0] === error.name;
+  const body = stack.startsWith(head)
+    ? stack.slice(head.length)
+    : v8Header
+      ? stack.split('\n').slice(head.split('\n').length).join('\n')
+      : stack;
   for (const line of body.split('\n')) {
     const frame = frameLine(line);
     if (frame !== null) frames.push(frame);

@@ -769,6 +769,7 @@ export function loadApiConfig(
           idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
           lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
         };
+  const errors = errorReportingConfig(e, profile.profile);
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
@@ -929,13 +930,12 @@ export function loadApiConfig(
       enabled: e.OTEL_ENABLED,
       ...otelTarget(e),
     },
-    errors: errorReportingConfig(e, profile.profile),
+    errors,
     telemetry: {
       tracing: e.OTEL_ENABLED,
       otlpPreset: e.RELAY_OTLP_PRESET ?? null,
-      errorReporting: e.SENTRY_DSN !== undefined,
-      errorEnvironment:
-        e.SENTRY_DSN === undefined ? null : (e.SENTRY_ENVIRONMENT ?? profile.profile),
+      errorReporting: errors !== null,
+      errorEnvironment: errors?.environment ?? null,
     },
   });
 }

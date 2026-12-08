@@ -51,6 +51,10 @@ describe('console errors to Sentry (REQ-474)', () => {
       '    at render (https://h/a.js:1:2)',
       '    at https://h/b.js:3:4',
     ]);
+    const safari = withStack('Error', 'x', 'global code@https://h/a.js:5:6');
+    expect(toClientErrorReport('page', safari)?.frames).toEqual([
+      '    at global code (https://h/a.js:5:6)',
+    ]);
     expect(toClientErrorReport('rejection', 'a string')).toBeNull();
     expect(toClientErrorReport('rejection', { message: 'x' })).toBeNull();
   });
@@ -84,5 +88,34 @@ describe('console errors to Sentry (REQ-474)', () => {
     expect(() => {
       reportConsoleError('page', new Error('x'));
     }).not.toThrow();
+    const sent: unknown[] = [];
+    const undo = installErrorReporting((input) => {
+      sent.push(input);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    undo();
+    reportConsoleError('page', new Error('after'));
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-474: at most 50 frames of 500 characters each, and a changed message never becomes a frame', () => {
+    const many = Array.from({ length: 60 }, (_, i) => `    at f${String(i)} (https://h/a.js:1:2)`);
+    const long = `    at ${'x'.repeat(600)} (https://h/a.js:1:2)`;
+    const report = toClientErrorReport(
+      'page',
+      withStack('Error', 'x', ['Error: x', long, ...many].join('\n')),
+    );
+    expect(report?.frames).toHaveLength(50);
+    expect(report?.frames[0]).toHaveLength(500);
+    // The stack was taken before the message changed, so it no longer starts with it.
+    const changed = withStack(
+      'Error',
+      'now different',
+      'Error: first\n    at evil (/secret/sk_live_1:1:2)\n    at real (https://h/a.js:1:2)',
+    );
+    changed.message = 'two\nlines';
+    expect(toClientErrorReport('page', changed)?.frames).toEqual([
+      '    at real (https://h/a.js:1:2)',
+    ]);
   });
 });

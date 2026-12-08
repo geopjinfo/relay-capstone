@@ -134,6 +134,37 @@ describe('REQ-433: System health in Admin > System', () => {
     );
   });
 
+  it('REQ-474: Sentry on names its environment, and an api from before part three shows neither row', async () => {
+    const base = report();
+    if (base.instance === undefined) throw new Error('fixture has an instance');
+    const { unmount } = renderSignedIn({
+      hash: SYSTEM,
+      routes: health(
+        report({
+          instance: {
+            ...base.instance,
+            telemetry: {
+              tracing: false,
+              otlp_preset: null,
+              error_reporting: true,
+              error_environment: 'production',
+            },
+          },
+        }),
+      ),
+    });
+    const panel = within(await screen.findByRole('region', { name: 'Health' }));
+    expect(await panel.findByText(/^On, to Sentry as production\./)).toBeInTheDocument();
+    expect(panel.getByText('Off (OTEL_ENABLED)')).toBeInTheDocument();
+    unmount();
+    // The fixture's instance has no telemetry, as an api from before part three answers.
+    renderSignedIn({ hash: SYSTEM, routes: health(report()) });
+    const old = within(await screen.findByRole('region', { name: 'Health' }));
+    expect(await old.findByText(overall(/^Overall:/))).toBeInTheDocument();
+    expect(old.queryByText('Traces')).toBeNull();
+    expect(old.queryByText('Error reports')).toBeNull();
+  });
+
   it('REQ-433: only a warning or failure links to its fix in the runbook', async () => {
     renderSignedIn({ hash: SYSTEM, routes: health() });
     const panel = within(await screen.findByRole('region', { name: 'Health' }));

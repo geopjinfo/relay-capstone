@@ -6,6 +6,7 @@ import type {
   HealthController,
   OpsController,
 } from '../controllers/ops-controller.js';
+import { CLIENT_ERROR_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 export const HealthResponse = z.strictObject({ status: z.literal('ok') });
@@ -79,9 +80,6 @@ export function opsHealthRoutes(controller: HealthController): RouteRegistrar {
     );
   };
 }
-
-/** Holds 50 stack lines of 500 characters with room to spare; anything bigger is refused. */
-const CLIENT_ERROR_BODY_BYTES = 32 * 1024;
 
 /**
  * Console errors (REQ-474 part three): production only, any signed-in member. Forwarded to

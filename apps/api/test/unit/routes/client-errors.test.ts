@@ -1,10 +1,13 @@
+import type { ClientErrorReport } from '@relay/contract';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { createClientErrorController } from '../../../src/controllers/ops-controller.js';
+import { CLIENT_ERROR_BODY_BYTES } from '../../../src/routes/body-limits.js';
 import { opsClientErrorRoutes } from '../../../src/routes/ops-routes.js';
 import {
+  CLIENT_ERRORS_PER_MINUTE,
   createClientErrorService,
   type ErrorSink,
 } from '../../../src/services/client-error-service.js';
@@ -55,7 +58,11 @@ describe('console errors to Sentry (REQ-474)', () => {
     expect(res.statusCode).toBe(204);
     expect(got).toHaveLength(1);
     expect(got[0]?.message).toBe('console page failed to render');
-    expect(got[0]?.fields).toMatchObject({ service: 'relay-console', component: 'page' });
+    expect(got[0]?.fields).toEqual({
+      service: 'relay-console',
+      component: 'page',
+      request_id: 'req-42',
+    });
     expect(got[0]?.err.name).toBe('TypeError');
     expect(got[0]?.err.stack).toBe(`TypeError: [Redacted]\n${FRAME}`);
     expect(got[0]?.err.stack).not.toContain('secret');
@@ -102,5 +109,24 @@ describe('console errors to Sentry (REQ-474)', () => {
       ).statusCode,
     ).toBe(400);
     expect((await post(ok, { 'content-type': 'application/json' })).statusCode).toBe(401);
+    const huge = { ...ok, frames: [FRAME], pad: 'x'.repeat(CLIENT_ERROR_BODY_BYTES) };
+    expect((await post(huge, { ...AUTH, 'content-type': 'application/json' })).statusCode).toBe(
+      413,
+    );
+  });
+
+  it('REQ-474: console reports have their own budget of 10 a minute per process, apart from the api', () => {
+    const { got, sink } = recorder();
+    let clock = 0;
+    const service = createClientErrorService(sink, { now: () => clock });
+    const one: ClientErrorReport = { source: 'page', name: 'Error', frames: [] };
+    for (let i = 0; i < 25; i += 1) service.report(one, `r${String(i)}`);
+    expect(got).toHaveLength(CLIENT_ERRORS_PER_MINUTE);
+    clock += 59_999;
+    service.report(one, 'late');
+    expect(got).toHaveLength(CLIENT_ERRORS_PER_MINUTE);
+    clock += 1;
+    service.report(one, 'next');
+    expect(got).toHaveLength(CLIENT_ERRORS_PER_MINUTE + 1);
   });
 });
