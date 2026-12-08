@@ -73,7 +73,8 @@ export class CheckCache implements CheckLookup {
   /**
    * These checks compiled now, held for one caller whatever this cache evicts later: publish
    * compiles before its transaction, and other publishes may push its entries out meanwhile
-   * (issue #538). A check outside the set falls back to the cache.
+   * (issue #538). A check outside the set falls back to the cache, so a caller that pinned too
+   * little is only slower, never wrong.
    */
   pin(checks: readonly unknown[]): CheckLookup {
     const own = new Map<string, Compiled>();

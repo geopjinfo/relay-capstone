@@ -437,6 +437,8 @@ export function createWorkflowService(deps: {
    * workspace (REQ-475, D-1665). Publish refuses a missing one.
    */
   readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
+  /** The compiled-check cache publishes share; the process-wide one unless a test passes its own. */
+  readonly operationCheckCache?: CheckCache;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -527,7 +529,8 @@ export function createWorkflowService(deps: {
     for (const op of operations.values()) {
       if (op !== null) checks.push(op.paramsCheck, op.outputCheck);
     }
-    return { ...withMcp, operations, operationChecks: operationChecks.pin(checks) };
+    const shared = deps.operationCheckCache ?? operationChecks;
+    return { ...withMcp, operations, operationChecks: shared.pin(checks) };
   };
 
   /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */
