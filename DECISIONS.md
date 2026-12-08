@@ -5734,3 +5734,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
 - **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
 
+
+## D-1900 The generated SDK types carry a stamp of their inputs, and CI checks the stamp
+- **Date:** 2026-12-08
+- **Decision:** `packages/sdk/src/generated/api.ts` gets a third header line: `// Stamp: source <sha256>, body <sha256>.` The source hash covers the production OpenAPI document's bytes, the openapi-typescript and Prettier versions, the generator and Prettier options, and the header. The body hash covers the generated text after the header. The REQ-228 check recomputes both, which takes about 140 ms. Regenerating happens only under `pnpm openapi:update` (`UPDATE_OPENAPI=1`), in a test that runs only then, like the E-012 measurement.
+- **Why:** `apps/api/openapi.production.json` is 16 MB and the types are 11 MB. Regenerating them took 7 to 12 s alone (2.4 s for openapi-typescript, 0.5 s to print, 4.8 s for Prettier), and under a busy CI runner it passed the 30 s limit. Raising the limit would only postpone the failure as the document grows. The stamp fails in the same cases as a full regeneration: a route change without an update, a generator or Prettier upgrade, an option change, or a hand edit.
+- **Trade-off:** a change in openapi-typescript's output that doesn't come with a version change would go unseen, but the exact pin rules that out. The update test is the only writer, so anyone who regenerates by another path must write the stamp too.

@@ -1,5 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
+// Stamp: source c331d2102b13c74c1e3d1d48bfbd478c462d6048fe400cdac5414f37cf7a050b, body ea5f77f42705eb78c689622c25827bc9fedfef725deb7e0b5a171bfe6805c84d.
 
 export interface paths {
   '/admin/features': {

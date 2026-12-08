@@ -654,6 +654,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The REQ-228 check of the generated SDK types no longer regenerates 11 MB of types on every test run (D-1900): `pnpm openapi:update` writes a stamp of the document and generator inputs into the file, and the check compares stamps in about 140 ms instead of 7 to 12 s, which passed 30 s under load.
 - The site analytics test that checks Caddy's log holds no host, userinfo or port from an absolute-form target now reads each line's keys, strings and whole numbers, so a timing such as 0.000049999 no longer fails it; the raw lines are still checked for the host and userinfo words (REQ-403).
 - Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
 - Field names in the console's diff tables (the AI decision card's repair diff and choices, the attempt comparison, the publish dialog's changes, the audit before-and-after) no longer break mid-word, as "Fiel d" or "cat ego ry", when a value is long (D-1870).
