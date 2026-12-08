@@ -68,6 +68,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
     ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // The weekly insight check stores a digest once; none is changed or deleted (REQ-599).
+    ai_insight_digests: ['INSERT', 'SELECT'],
     // Rollups are written once and deleted past the window; marking a day judged is a column
     // grant (checked below; REQ-598).
     ai_spend_anomaly_days: ['INSERT', 'SELECT'],
@@ -197,8 +199,11 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Review comments (REQ-331): written once; resolving is a column grant.
     workflow_comments: ['INSERT', 'SELECT'],
     workflow_test_cases: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    workflow_examples: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
+    workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

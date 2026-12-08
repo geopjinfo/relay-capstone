@@ -38,6 +38,8 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   call_workflow_step: 'RELAY_SUBWORKFLOWS',
   sheets_find_update_steps: 'RELAY_EXT_CATALOG',
   retrieve_step: 'RELAY_KNOWLEDGE_BASE',
+  ai_cache: 'RELAY_AI_CACHE',
+  secret_bindings: 'RELAY_SECRET_BINDINGS',
 };
 
 /**

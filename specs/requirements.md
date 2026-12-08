@@ -714,7 +714,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
 - It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
 - A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
-- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for every security claim (D-730).
 
 Depends on REQ-208. Decision D-730.
 
@@ -1350,6 +1350,7 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Without the flag, or under graded, the header is never read, no hash is served, no receipt is written and the route doesn't exist.
 - Console (D-1813): every way to decide (inbox, approval card, run page callout, the token tab's list and the support desk) sends back the `context_sha256` of the approval it showed as `Relay-Context-SHA256`, and sends no header when the api served none. A 409 `approval_context_mismatch` is shown as the api's error with its code, never as "already decided": the inbox puts the row back and reopens it, the card stays on the approval. The inbox detail and the card list the context hash (shortened, whole for screen readers, with copy).
 - Console: with the production profile and the flag on, run detail lists the run's receipt chain under "Approval receipts" (link, gate, decision, decider, channel or System, time, whether the context was matched or not sent, and the receipt hash) with "Chain consistent" or "Chain broken at link N". A run with no gate, a token tab or a flag that's off asks for nothing.
+- Console (D-1819): "Chain broken" alone when the api names no link. For an admin or owner the decider shows as the member's email from the roster, with the user id as its hover; anyone else sees the user id and the roster isn't asked for. Hash copy buttons are named "Copy context hash" and "Copy receipt hash, link N", not the hash.
 
 ## v2 G5 scale and operations
 
@@ -1685,7 +1686,7 @@ Part two, the last backup (D-1633):
 - A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
 - A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
 - Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval, with the cache on or off.
-- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
+- Relay's side (which workflows opt in, and never a repair call) is REQ-422.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
@@ -1838,6 +1839,7 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - With no view saved in this browser, a signed-in approver or viewer starts in the Simple view, and an owner, admin or editor starts in the Developer view. A session with no role, and the demo token, start in the Developer view. The default is applied before the first paint and is never saved, so a role change moves it on the next sign-in or reload. A saved choice, from Appearance or `Shift+D`, always wins. Clearing storage in another tab falls back to the role default.
 - Appearance's View select explains the two views, the role default and `Shift+D`.
 - In the approvals pane, the Simple view heads it "Approval", links the run as "Open the run", shows the trigger input and the previous step's output as fields instead of JSON, and tucks the approval id, the run id and the gate's node and step behind Technical details. The Developer view keeps the ids and JSON in place.
+- On the signed-in workflow page, the definition JSON sits behind Technical details in the Simple view, and an "Edit in builder" button sits under the description for every role but approver and viewer. In the Simple view the approval confirm reads "Approve this request?" or "Reject this request?" with the approval's message and no approval id, run id or gate; in the approvals inbox, the status line after a decision and the mobile card's confirm step leave the id and the worker out too (D-1818). The run page's own status line after a decision is not changed yet. The Developer view and the token pages keep the ids.
 
 ### REQ-360 Fields view (v2 Must, G7f, size M)
 - One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
@@ -2184,7 +2186,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render; part six the same trial on a shared VPS.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -2224,6 +2226,12 @@ Part five, the hosted showcase trial (D-1714, D-1715, D-1716):
 - The file holds no secret: the KEK, the chaos token, the GitHub token and `RELAY_DEMO_TOKEN` are generated, and shared values come from the service that owns them. Every variable it sets is one its service reads.
 - The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL; an empty `RELAY_SITE_URL` builds as unset. `render.yaml` is unchanged.
 
+Part six, the hosted trial on a shared VPS (D-1718):
+- `deploy/hosted-trial/vps/compose.vps.yaml`, loaded after the core and demo files, runs the demo as project `relay-trial` with its own network, volume and Postgres, and publishes only the edge on `127.0.0.1:18088` (and, with `--profile site`, the landing page on `127.0.0.1:18085`).
+- Every service has a CPU and memory limit, and the long-running ones restart unless stopped. No service mounts the Docker socket: the gate doesn't run, the controller has no gate token, and the Try page has no Kill worker.
+- The edge is the hosted edge, reading the visitor right to left past private hops. Proxy snippets for nginx, Caddy and Traefik forward to the loopback edge and append the visitor to `X-Forwarded-For`. With `RELAY_VPS_PROXY_NETWORK` and `RELAY_VPS_DOMAIN`, the edge also joins a containerised proxy's network as `relay-trial-edge`, with Traefik routing labels.
+- `deploy/hosted-trial/vps/deploy.sh up|status|logs|down` refuses Compose older than 2.24 and makes the trial's secrets once, in a mode-600 file outside the repository (`RELAY_VPS_ENV`), keeping them on later runs. `down` keeps the database volume.
+
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
 
@@ -2260,6 +2268,23 @@ Depends on REQ-275, REQ-483 and REQ-393. Decision D-1592.
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-594 A proof page for every claim (v2 Must, G14, size S)
+
+Extends REQ-484. Decisions D-1732 and D-1733. Builds on REQ-592's drills and REQ-492's threat model.
+
+- `apps/site/src/claims.json` lists every claim on the landing page and in the README, and the proofs it rests on. A proof is one of three things: a set of tests named by the REQ ids whose traceability rows list them, a result in `measured.json` (REQ-484), or a record or document such as the verification report or the threat model.
+- The landing page marks each claim with `data-claim` and links it to `/proof.html#claim-<id>`. The README marks each one with `<!-- claim: <id> -->` and links it to `docs/proof.md#claim-<id>`.
+- The proof page (`apps/site/proof.html`, built beside the landing page) and `docs/proof.md` are generated from the same list. Each proof shows the test or drill, the command to repeat it, the last result, the commit and the date. Security claims cite `docs/architecture/threat-model.md` (D-730).
+- `pnpm proof:update` runs the test files behind every tests proof (browser tests aside, which need `--mode browser` and run in ci:local) and records each one's pass count, today's date and HEAD. A file that fails, is never reported, or a run that exits non-zero records `FAILED`. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
+- The claims lint (`test/unit/tooling/claims.test.ts`, every PR) fails any of these:
+  - a claim marked on the page or in the README with no entry, or an entry not marked or not linked;
+  - a claim with no proof, or with no proof that has a recorded result;
+  - a claim with any dated result older than the last release in CHANGELOG.md;
+  - a tests proof whose last run wasn't a full pass, covered a different number of files than it names now, or whose REQ has no done traceability row;
+  - a security claim without the threat model;
+  - a recorded commit missing from history or dated after its result;
+  - a proof page or `docs/proof.md` that drifted from the list.
 
 ### REQ-620 Workflow usage contract (v2 Should, G2)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
@@ -3282,6 +3307,16 @@ Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800
 
 - With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
 
+### REQ-346 Example workflows loader (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1801. Never in the graded profile (B5).
+
+- With the production profile and `RELAY_EXAMPLES` on (off by default, forced off under graded), `POST /examples` (`workflows:write`) instantiates the showcase templates `wf_refund_once`, `wf_triage_guarded` and `wf_incident_rollback` as drafts with ids `example_<template>` (`_2` and on when another workspace holds that id) and tags each one as an example. A webhook example gets a random secret, shown once in the answer. A template already loaded in the workspace is listed in `skipped`, and one this deployment doesn't serve (a flag it needs is off) in `unavailable`. `RELAY_EXAMPLES` without `RELAY_TEMPLATES` fails startup.
+- `GET /examples` (`workflows:read`) lists the tagged examples, oldest first, with name and status.
+- `DELETE /examples` (`workflows:publish`) removes, in one call, every example that is still the untouched draft it was loaded as, with its cascaded child rows, and audits each as `deleted`. An example that was published (or has a version), has a run, or whose definition or builder draft changed is kept and listed with `published`, `has_runs` or `edited`; one someone attached settings to (grants, approval or retry policies, a Git link, schedules, comments, reviews, webhook endpoints, budgets) is kept as `configured`. A workflow that isn't a tagged `example_` draft of the caller's workspace is never deleted. Each removal commits on its own, so a call that fails part way can be repeated.
+- Migration 0114 adds `workflow_examples` (one row per template and workspace, workspace RLS, api SELECT and INSERT only) and `relay_remove_example(workflow_id)`, an owner function the api may execute, which takes the workspace from the transaction's `relay.workspace_id`, never from an argument; the api role keeps no DELETE on workflows.
+- Console (D-1816): with the flag on, the signed-in workflows list tags each example row "Example". For an editor and up it offers "Load examples", which says how many loaded, which were already there or aren't available, and shows each webhook secret once with a copy button, and "Remove untouched examples" behind a confirm, which names what it removed and why it kept the rest (published, has runs, edited, settings added). A viewer or approver sees the tags only; without the flag, or on a token tab, the page asks nothing about examples.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
@@ -3679,6 +3714,7 @@ Depends on part one and REQ-493. Decisions D-1791 (design) and D-1792 (SQL sign-
 - Upload and removal each write one audit row (area `platform`, `integration_mark_set` with the hash, whether there is a dark file and the stored sizes; `integration_mark_removed`), never the files.
 - List and get carry `mark: {sha256, has_dark}` when an integration has one, left out otherwise. Marks live in their own table, one row per integration, held to the api's workspace by row-level security like every tenant table.
 - The console's Imported APIs list (a signed-in page, so the session cookie authorises each `<img>`) shows the files by a URL carrying the hash, and the monogram where there are none and when a file fails to load. Owners and admins get a Change mark control: two file pickers, Upload mark and, when there is a mark, Remove mark. A file that isn't SVG or is over 32 KiB is stopped before any call, and the api's `invalid_mark` message is shown as written.
+- In the builder, a `call_operation` card and its Steps row show the uploaded mark of the integration the step names, read with one list call for the whole page and only where imports are on (the boot flags the shell already read); first-party steps keep their vendor's monogram. Read-only graphs keep the monogram.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
@@ -3965,8 +4001,10 @@ Part three (D-1756), the console's Tests page, production profile only:
 - `#/workflows/:id/tests`, linked from the workflow page, lists the saved cases by name with what each expects in words (the end status: "succeeded or stopped" with no `expect`, any end when `expect` names no status; the steps that succeed; what it sends; which outputs it checks) and when it was saved. With no cases it says how to add one.
 - "Run all tests" runs every case once on the simulator and shows the counts as a status ("2 passed, 1 failed, 1 couldn't run"; failed and couldn't-run only when there are some), then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
 - Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
+- A failed delete shows its error on that case's card until the next run or delete; a viewer or approver sees no Delete. With no cases the page points to Save as a test case in the builder, `relay test`, and the API's `PUT` with a `{case, revision}` body (D-1817).
 - Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
 - The builder's Simulation panel saves the result on screen as a test case (D-1757): a name (1 to 100 letters, digits, `_` or `-`, checked before any call) and "Save as a test case" store the fixtures that run used (no definition) with an `expect` of its end status, the steps that succeeded in order, and the sends it tried by the api's rule (left out when the catalog hasn't loaded). Saves create only: a name already taken says so and changes nothing. The form shows only under the production profile and only for a whole or up-to-a-step run whose draft hasn't changed since. Saved cases run against the definition the server holds, so when the draft differs from it the panel says to publish first and offers no form. A saved case links to the Tests page.
+- A case over 64 KiB is refused with what to trim (big pins or the trigger body), not the raw `payload_too_large`. A "Saved the sample." note clears when the next run or sample save starts (D-1817).
 
 ### REQ-378 Git sync via the CLI (v2 Should, G12, size M)
 
@@ -4038,6 +4076,18 @@ Part two, the CLI (D-1570):
 - A repository opts in with `relay/relay.config.json` at its root: `{"repository": "<https url>", "workflows": "<folder>"}`, `workflows` optional (default `relay/workflows`), both held to part one's rules and nothing else allowed. A config that breaks them is a usage error (exit 2) that names the file.
 - `relay deploy <file>` for a file inside such a repository first checks that Git has the file committed as it is (`git status --porcelain` empty for it), else exit 2 before any request. It then sends `Relay-Git-Commit: <HEAD>` on every request of the deploy and, after `deployed` or `unchanged`, `PUT /workflows/{id}/git-source` with the repository, the file's path from the root, the branch and the commit, printing `linked`. A detached HEAD needs `--ref <branch>`. A server without the feature (404) gets `not linked: ...` and the deploy still exits 0. `--no-git` deploys as REQ-502 does, with no header and no link; `--ref` outside a configured repository, or with `--no-git`, is a usage error.
 - `relay pull --all` writes every workflow's serving version (`--draft`: stored draft) as stable JSON to the repository's workflows folder, else `relay/workflows` under the current folder, following `next_cursor` (graded answers one list). An id that isn't a plain name, or a workflow with no serving version without `--draft`, is named on stderr and skipped, and the exit is then 1. It takes no workflow id and no `--out`. `relay pull <id>` without `--out` writes to the same folder.
+
+### REQ-384 Per-tenant secret bindings (v2 Could, G7, size M, GR)
+
+Depends on REQ-223, REQ-224 and REQ-212. Decision D-1689 (redesigned per the wave 5 review, B2: the tenant is bound to the authenticated caller, never a body field, and the binding lives outside the definition).
+
+- The v2 flag `RELAY_SECRET_BINDINGS` (off by default, refused under `graded`, hidden from graded `/ops/flags`, api only) needs `RELAY_SECRETS`; boot refuses it otherwise. With it off nothing reads or writes a binding, a key can't carry a tenant (400 naming the flag), and the routes don't exist.
+- `POST /api-keys` takes an optional `tenant` (`^[a-z0-9][a-z0-9_-]{0,63}$`), fixed for the key's life, audited in the key's `created` summary and listed on the key. A key without one lists none.
+- `PUT /workflows/{workflowId}/secret-bindings/{tenant}` (`secrets:manage`, no API key) replaces that tenant's whole map `{"bindings": {NAME: BOUND}}` (at most 50, both secret names); an empty map removes it. Each bound secret must have an active version (422 `secret_missing`). An unknown workflow is 404. Audited as `secret_bindings_set` with the tenant and the maps before and after, names only. `GET /workflows/{workflowId}/secret-bindings` (`workflows:read`) lists each tenant's map. Migration `0116_secret_bindings.sql` adds `workflow_secret_bindings` under the workspace RLS policies.
+- A manual trigger by a tenant key pins, for each name the definition references that the tenant binds, the bound secret's current version under the definition's name, and records `{tenant, aliases}` on the run. When any tenant binds a referenced name and the caller's tenant doesn't, the trigger is refused 422 `secret_missing` and no run is created. A failure handler and a sub-workflow child keep their source run's tenant. Untenanted keys, sessions, the demo token, webhooks and schedules pin as before. A tenant key's Idempotency-Key request digest covers its tenant, so another tenant reusing the key and body gets 422 `idempotency_key_reused`, never the first tenant's run.
+- The worker sends the bound secret at the pinned version; a revoked bound version fails the step `secret_revoked` naming it. A run with any alias needs the engine feature `secret_bindings`, which every worker with the secrets store declares, so an older worker never claims it, and the api's start guard checks it with the flag on.
+- A re-run keeps the original run's tenant and pins the bound secret's current version; a key for a different tenant gets 403 `forbidden`. A tenant key re-running an untenanted run makes the new run its own. A recovered run copies the binding and its need for `secret_bindings`; a key for a different tenant confirming a recovery gets 404, as for a run it can't see.
+- Under `graded`, routes, runs, hooks, triggers and the graded OpenAPI document are unchanged: no binding is read, and `/hooks` never answers 422 for one.
 
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 
@@ -4501,6 +4551,18 @@ Part four, the splits on the page (D-1383):
 - Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
 - A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
+### REQ-422 Exact-match cache for Relay's AI calls (v2 Could, G8, size S)
+
+Depends on REQ-280 (the gateway's exact-match cache) and REQ-410. Decision D-1774. Built in three parts: the opt-in per workflow (part one), the hit rate on the AI usage page (part two), then the opt-in per route (part three).
+
+Part one, per workflow:
+
+- `RELAY_AI_CACHE` (api, production only, off by default, refused under graded) lets a definition set `"ai_cache": true`. The api refuses to start with it on and `RELAY_AI_GATEWAY` off, since only the gateway has the cache. With the flag off, publish refuses the field as 422 `invalid_ai_cache`; under graded it is refused on create and edit as v1 refused any unknown key, and the graded document leaves it out. Only `true` is accepted.
+- A run whose snapshot sets `ai_cache` needs the `ai_cache` engine feature, which only a worker with `RELAY_AI_GATEWAY` on declares, so an older worker never claims a run it can't read and the api's start guard checks the workers before the flag goes on.
+- In such a run, each `ai` step's first call goes out with `x-prism-cache: allow`. The repair call never does, and the provider never sends the header on a repair even if asked. `agent` steps never ask. Every Relay call is at temperature 0, which the gateway's cache already requires.
+- The gateway never reads or writes the exact cache for a call marked `x-relay-call-phase: repair`, whatever the caller asks: the repair is about an answer that failed its schema, so it must get a new one.
+- Entries are kept per workspace: with the opt-in the worker also sends `x-prism-cache-scope: <workspace id>`, and the gateway adds the scope to its key (REQ-280's key, the alias, `max_tokens` and the whole request body, whose system message holds the output schema). Without the scope Relay never asks, since its one gateway key serves every workspace and a hit would show one workspace another's answer. A malformed scope turns the cache off for that call. A workspace route call never asks until part three.
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).
@@ -4516,7 +4578,16 @@ Part one, the gateway:
 - The prism_gateway login holds no `INSERT` or `UPDATE` on `prism.keys`. It mints and revokes only through two `SECURITY DEFINER` functions from Prism migration 0022, `prism.mint_external_key` and `prism.revoke_external_key`: the first makes only `external` keys, refuses (SQLSTATE 22023) any value outside the admin API's own bounds (an `ext_` plus UUID id, a lowercase hex SHA-256 hash, a workspace id, a trimmed label of 1 to 100 characters, 1 to 20 distinct `connectionId/model` routes, 1 to 10,000 requests a minute, a budget of 0 to 1,000,000,000,000 micros), refuses to run outside READ COMMITTED (SQLSTATE 25001), and holds the 20-key limit under the per-workspace lock, the second only sets `revoked_at` from empty to now and disables the key. So that login can't make a key of another origin, change a key's hash, routes or limits, or bring a revoked key back. With the flag on, the gateway refuses to start without `EXECUTE` on both.
 - Review fixes (D-1610): the functions above replace table grants, the budget cap matches its comment, the list is capped, and the real meter is tested for an external key's 429 over its rate, 402 over its budget, refused stream and `auto`, and a key that never reaches a log line.
 
-Part two, the api and console: the api proxies the three routes for the session's workspace behind `ai:manage`, writing one `audit_events` row per mint and revoke that names the key's id and label but never the key (REQ-424); the console shows the list, the one-time key and revoke.
+Part two, the api (D-1616):
+
+- `RELAY_GATEWAY_KEYS=true` on the api serves `GET /ai/gateway-keys`, `POST /ai/gateway-keys` and `POST /ai/gateway-keys/{keyId}/revoke` for the session's own workspace. It is off by default, refused under graded, and the api refuses to start with it on unless `RELAY_PROVIDER_CONNECTIONS` is on. With it off, the three routes don't exist (404) and nothing reaches the gateway.
+- All three need `ai:manage`: owners and admins in a signed-in session, never an API key. Every answer is `Cache-Control: no-store`.
+- The api checks the mint body against the gateway's own bounds before it calls the gateway, so a bad label, route, rate or budget is a 400 that never reaches it. It checks each answer from the gateway against the contract and answers 500 for anything else, and a mint answer only passes with a well-formed `prism_` key.
+- The gateway's refusals come back as the api's own codes: a route the workspace doesn't serve is 400 `invalid_request`, the 21st active key 409 `key_limit_reached`, an unknown key 404 `not_found`.
+- A mint writes one `audit_events` row in the session's workspace, area `platform`, action `ai_gateway_key_minted`, target `ai_gateway_key` and the key id, with the label, routes, rate and budget; a revoke writes `ai_gateway_key_revoked` with the label, once: the api reads the workspace's keys before the call and writes no row only when that read shows the key already revoked; a failed or incomplete read still writes the row. Neither holds the key, and no log line does.
+- A change the gateway made whose audit row then failed answers 500 and logs `gateway key change unaudited` with the key id; a mint or revoke whose answer was lost logs `gateway key change outcome unknown`, for an operator to check against the list.
+
+Part three, the console (D-1617): Admin > AI providers and budgets has a Gateway keys section, shown only with `RELAY_PROVIDER_CONNECTIONS` and `RELAY_GATEWAY_KEYS` on and only for admins and owners; otherwise it names the flag or the role and calls nothing under `/ai/gateway-keys`. It lists each key's label, routes, rate limit, this month's spend against its budget, creation time and revocation time. The mint form takes a label, routes one per line, requests per minute (default 60) and a monthly budget in dollars, and refuses a field the api would refuse before sending. The minted key shows once with a copy button until Done; it is held only in the page's state, never in the query or mutation cache, browser storage or the address. Leaving the page, or reloading it, while a mint is in flight or the key is on screen asks first; once left, the key is gone. Done moves focus to the mint form. Revoke asks for confirmation first (REQ-438). A revoke that answers 404 reads the list again and says the key no longer exists; any other failure says so and returns focus to that key's Revoke button. The form's label check refuses the same control characters the contract does, C1 included.
 
 ### REQ-438 AI providers, routes and budgets screens (v2 Must, G8, size M)
 
@@ -4575,7 +4646,7 @@ Part two, the panels (D-1615):
 
 ### REQ-599 AI spend insights (v2 Should, G8, size M)
 
-Dependencies REQ-598, REQ-415, REQ-418 and REQ-429. Decisions D-1741 onward. A weekly and on-demand plain-English summary of AI spend with suggestions. Every fact and candidate saving is computed first, from the ledger, the forecast and the spend flags; a model may later only word them, and a suggestion is never applied on its own. Built in parts: the computed insights and a templated summary in the api (part one); the weekly run, a summary worded through a gateway route and checked against the facts, and delivery through the REQ-440 channels (part two); the panel on the usage page (part three).
+Dependencies REQ-598, REQ-415, REQ-418 and REQ-429. Decisions D-1741 onward. A weekly and on-demand plain-English summary of AI spend with suggestions. Every fact and candidate saving is computed first, from the ledger, the forecast and the spend flags; a model may later only word them, and a suggestion is never applied on its own. Built in parts: the computed insights and a templated summary in the api (part one); the weekly digest, stored and sent through the REQ-440 channels (part two); a summary worded through a gateway route and checked against the facts (part three, once the api can make a call through a workspace route); the panel on the usage page (part four).
 
 Part one, the computed insights (D-1741):
 
@@ -4589,6 +4660,13 @@ Part one, the computed insights (D-1741):
   Each workflow suggestion links to `#/workflows/{id}`.
 - `summary.text` is written from those facts by a fixed template, and `summary.source` is `template`. Amounts read as dollars to the cent.
 - With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+
+Part two, the weekly digest (D-1742):
+
+- With `RELAY_AI_INSIGHTS` on, the api checks every hour whether the last whole week, Monday to Sunday in UTC, has a digest, from a minute after Monday starts. If not, it works out that week's insights as `GET /ai/insights?as_of=<that Monday>` would and stores them with their summary as one `ai_insight_digests` row. Only that week is made: weeks the api was down for are not made later. Several apis checking at once store one digest a week, and only the one that stored it sends it.
+- With `RELAY_WEBHOOKS` on, a new digest goes out as an `ai.spend_digest` delivery to every enabled endpoint that subscribes to it and isn't for one workflow. A standard endpoint gets the week, its spend and the week before's, the change, the open flags and the suggestions in the signed body; a Slack, Teams or email channel gets one line with the week, the spend, the change and how many suggestions there are, built from numbers and days only. Subscribing to `ai.spend_digest` without `RELAY_AI_INSIGHTS` is 400 `invalid_request`, and the console offers it only with the flag on.
+- `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
+- The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

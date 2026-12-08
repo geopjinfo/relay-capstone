@@ -62,6 +62,7 @@ import { describeRefusals, featureRefusals } from './services/feature-guard-serv
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
 import {
   changeFeedRepositories,
+  secretBindingsEnabled,
   wireApi,
   wireDemoSweep,
   wireLimitsSweeper,
@@ -344,6 +345,7 @@ const app = buildApi(config, {
 const feedRepositories = changeFeedRepositories({
   secrets: flagOn(config.flags, 'RELAY_SECRETS'),
   connections: flagOn(config.flags, 'RELAY_CONNECTIONS'),
+  secretBindings: secretBindingsEnabled(config.profile, config.flags),
 });
 const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
@@ -436,6 +438,7 @@ const shutdown = createShutdown({
       await wired.childRuns?.stop();
       await wired.spendAnomalies?.stop();
       await wired.aiDrift?.stop();
+      await wired.insightDigests?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -490,6 +493,7 @@ wired.approvalReminders?.start();
 wired.childRuns?.start();
 wired.spendAnomalies?.start();
 wired.aiDrift?.start();
+wired.insightDigests?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
 // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

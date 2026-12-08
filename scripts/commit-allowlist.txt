@@ -82,6 +82,7 @@ docs/traceability.md
 docs/verification-report.md
 docs/asvs-l2-report.md
 docs/inventory.md
+docs/proof.md
 docs/images/console-*.png
 docs/images/observability-*.png
 docs/assets/*.svg

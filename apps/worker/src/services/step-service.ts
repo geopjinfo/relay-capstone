@@ -101,8 +101,6 @@ export interface StepServiceDeps {
    * workflow's choices at its first claim and keeps them (D-1506).
    */
   readonly nodeModels?: NodeModels;
-  /** RELAY_AI_EXACT_CACHE: workflows whose ai steps may ask the gateway for a cached answer (REQ-422). */
-  readonly aiCacheWorkflows?: ReadonlySet<string>;
   /**
    * RELAY_RETRY_POLICIES: a failed attempt retries by the node retry policy its run pinned, read
    * in the result checkpoint; a node with none keeps `retry` (REQ-584).
@@ -922,8 +920,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
       ...(aiRoute === undefined ? {} : { aiRoute }),
+      ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
-      ...(deps.aiCacheWorkflows?.has(p.run.workflowId) === true ? { aiCache: true } : {}),
       workspaceId: p.run.workspaceId,
     };
     const first = await executor.execute(toRun, {

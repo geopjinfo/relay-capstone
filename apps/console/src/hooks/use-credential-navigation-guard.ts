@@ -2,18 +2,23 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
-/** Leaving during issuance can activate a credential the user never gets to copy. */
+/**
+ * Leaving during issuance can activate a credential the user never gets to copy. `busy` replaces
+ * the mutation check for a page that holds a credential in its own state; pass a stable function.
+ */
 export function useCredentialNavigationGuard(
   mutation: { mutationKey: readonly string[] },
   confirmLeaving: (cache: QueryClient) => boolean,
+  busy?: () => boolean,
 ): void {
   const cache = useQueryClient();
   const { history } = useRouter();
   useEffect(() => {
+    const active = (): boolean => (busy === undefined ? cache.isMutating(mutation) > 0 : busy());
     const unblock = history.block({
       blockerFn: ({ currentLocation, nextLocation }) =>
         currentLocation.href !== nextLocation.href && !confirmLeaving(cache),
-      enableBeforeUnload: () => cache.isMutating(mutation) > 0,
+      enableBeforeUnload: active,
     });
     function followHashLink(event: MouseEvent): void {
       if (
@@ -23,7 +28,7 @@ export function useCredentialNavigationGuard(
         event.ctrlKey ||
         event.metaKey ||
         event.shiftKey ||
-        cache.isMutating(mutation) === 0
+        !active()
       )
         return;
       const link = event.target instanceof Element ? event.target.closest('a[href^="#/"]') : null;
@@ -38,5 +43,5 @@ export function useCredentialNavigationGuard(
       unblock();
       document.removeEventListener('click', followHashLink);
     };
-  }, [cache, history, mutation, confirmLeaving]);
+  }, [cache, history, mutation, confirmLeaving, busy]);
 }

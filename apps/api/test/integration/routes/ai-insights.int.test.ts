@@ -83,8 +83,8 @@ describe('AI spend insights (REQ-599 part one)', () => {
       ['wf_a', '9000000', '4500000', 'big'],
       ['wf_b', '500000', '0', 'small'],
     ]);
-    // The open flag first, then savings dearest first: big to small on wf_a's tokens is
-    // 2M prompt and 0.2M completion tokens: 6.00 + 3.00 on big, 0.30 + 0.12 on small = 8.58.
+    // The open flag first, then savings dearest first: wf_a paid $9.00 on big for 2M prompt and
+    // 0.2M completion tokens, which cost 0.30 + 0.12 on small, so the saving is 8.58.
     expect(body.suggestions).toEqual([
       { kind: 'review_anomalies', count: 1, link: '#/ai/usage' },
       {

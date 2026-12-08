@@ -33,6 +33,7 @@ function toWire(r: ApiKeyView): ApiKey {
     expires_at: iso(r.expiresAt),
     revoked_at: iso(r.revokedAt),
     last_used_at: iso(r.lastUsedAt),
+    ...(r.tenant === undefined ? {} : { tenant: r.tenant }),
   };
 }
 
@@ -44,6 +45,7 @@ export function createApiKeyController(service: ApiKeyService): ApiKeyController
           name: body.name,
           scopes: body.scopes,
           expiresAt: body.expires_at == null ? null : new Date(body.expires_at),
+          ...(body.tenant === undefined ? {} : { tenant: body.tenant }),
         },
         source,
       );

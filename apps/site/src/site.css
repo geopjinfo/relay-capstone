@@ -912,3 +912,46 @@ code {
   margin: 0;
   padding-left: 1.25rem;
 }
+
+/* REQ-594: each claim links its proof entry, and the proof page lists them. */
+.claim-proof {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.claim-proof-line {
+  margin: 0;
+}
+
+.proof-page {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.claims,
+.proof-entries {
+  display: grid;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof-entries {
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.claim h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.proof-entry h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}

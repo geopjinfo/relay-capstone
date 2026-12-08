@@ -74,6 +74,8 @@ import { canRedo, canUndo, record, redo, startHistory, undo, type History } from
 import { withDefinition, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
+import { ImportedMarksContext } from './imported-marks.js';
+import { useImportedMarks } from '../hooks/use-integrations.js';
 import { nextProblem, type Fix } from './fixes.js';
 import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
@@ -291,6 +293,7 @@ export function BuilderEditor(props: {
   const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const badges = useStepIdempotency(definition);
+  const importedMarks = useImportedMarks();
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
     : catalog.isError
@@ -971,51 +974,55 @@ export function BuilderEditor(props: {
           }}
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
-            <IdempotencyContext.Provider value={badges}>
-              <DraftedContext.Provider value={drafted}>
-                <TestRunContext.Provider value={testRun}>
-                  <Canvas
-                    graph={drawn}
-                    label="Builder canvas"
-                    mode="edit"
-                    developer
-                    heightClass="h-[70vh]"
-                    selected={selected}
-                    onSelectionChange={onSelectionChange}
-                    {...(definition.on_failure === undefined
-                      ? {}
-                      : { onFailure: definition.on_failure.workflow_id })}
-                    arriving={review.arriving}
-                    pinned={pinned}
-                    onMove={onMove}
-                    {...(props.layout == null
-                      ? {}
-                      : {
-                          notes,
-                          groups,
-                          groupOf: liveGroupOf,
-                          onGroupFold: foldGroup,
-                        })}
-                    showRef={showCard}
-                  />
-                </TestRunContext.Provider>
-              </DraftedContext.Provider>
-            </IdempotencyContext.Provider>
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <IdempotencyContext.Provider value={badges}>
+                <DraftedContext.Provider value={drafted}>
+                  <TestRunContext.Provider value={testRun}>
+                    <Canvas
+                      graph={drawn}
+                      label="Builder canvas"
+                      mode="edit"
+                      developer
+                      heightClass="h-[70vh]"
+                      selected={selected}
+                      onSelectionChange={onSelectionChange}
+                      {...(definition.on_failure === undefined
+                        ? {}
+                        : { onFailure: definition.on_failure.workflow_id })}
+                      arriving={review.arriving}
+                      pinned={pinned}
+                      onMove={onMove}
+                      {...(props.layout == null
+                        ? {}
+                        : {
+                            notes,
+                            groups,
+                            groupOf: liveGroupOf,
+                            onGroupFold: foldGroup,
+                          })}
+                      showRef={showCard}
+                    />
+                  </TestRunContext.Provider>
+                </DraftedContext.Provider>
+              </IdempotencyContext.Provider>
+            </ImportedMarksContext.Provider>
           </div>
           <div className="order-first md:order-none">
-            <StepsList
-              definition={definition}
-              names={names}
-              typeNames={typeNames}
-              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
-              selected={selected}
-              onSelect={(next) => {
-                setSelected(new Set(next));
-                setStatus(selectionSaid(next));
-              }}
-              onAdd={openPalette}
-              onDelete={startDelete}
-            />
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <StepsList
+                definition={definition}
+                names={names}
+                typeNames={typeNames}
+                trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+                selected={selected}
+                onSelect={(next) => {
+                  setSelected(new Set(next));
+                  setStatus(selectionSaid(next));
+                }}
+                onAdd={openPalette}
+                onDelete={startDelete}
+              />
+            </ImportedMarksContext.Provider>
           </div>
         </div>
       </InsertContext.Provider>

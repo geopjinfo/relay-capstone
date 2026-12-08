@@ -13,6 +13,8 @@ export interface ApiKeyRecord {
   readonly expiresAt: Date | null;
   readonly revokedAt: Date | null;
   readonly lastUsedAt: Date | null;
+  /** The tenant whose runs the key starts (REQ-384); absent for an untenanted key. */
+  readonly tenant?: string;
 }
 
 export interface NewApiKey {
@@ -24,6 +26,8 @@ export interface NewApiKey {
   readonly scopes: readonly string[];
   readonly createdByUserId: string | null;
   readonly expiresAt: Date | null;
+  /** RELAY_SECRET_BINDINGS (REQ-384); fixed for the key's life. */
+  readonly tenant?: string;
 }
 
 export type RevokeOutcome = 'revoked' | 'already_revoked' | 'not_found';
@@ -43,6 +47,8 @@ export interface ApiKeyRepository {
   revoke(id: string): Promise<RevokeOutcome>;
   /** Records a use, at most once per `debounceSeconds` per key. True when it wrote. */
   touch(id: string, debounceSeconds: number): Promise<boolean>;
+  /** The key's tenant (REQ-384), in the scope's workspace; null for none or no such key. */
+  tenantOf(id: string): Promise<string | null>;
 }
 
 const COLUMNS = [
@@ -58,7 +64,15 @@ const COLUMNS = [
   'last_used_at',
 ] as const;
 
-type KeyRow = Pick<Selectable<ApiKeysTable>, (typeof COLUMNS)[number]>;
+/**
+ * What the console and the api list. The lookup by secret keeps COLUMNS: its owner function
+ * returns those, and authentication never needs the tenant.
+ */
+const LISTED = [...COLUMNS, 'tenant'] as const;
+
+type KeyRow = Pick<Selectable<ApiKeysTable>, (typeof COLUMNS)[number]> & {
+  readonly tenant?: string | null;
+};
 
 function toApiKey(row: KeyRow): ApiKeyRecord {
   return {
@@ -72,6 +86,7 @@ function toApiKey(row: KeyRow): ApiKeyRecord {
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
     lastUsedAt: row.last_used_at,
+    ...(row.tenant == null ? {} : { tenant: row.tenant }),
   };
 }
 
@@ -95,8 +110,9 @@ export function createApiKeyRepository(
           scopes: [...new Set(key.scopes)],
           created_by_user_id: key.createdByUserId,
           expires_at: key.expiresAt,
+          ...(key.tenant === undefined ? {} : { tenant: key.tenant }),
         })
-        .returning(COLUMNS)
+        .returning(LISTED)
         .executeTakeFirstOrThrow();
       return toApiKey(row);
     },
@@ -113,7 +129,7 @@ export function createApiKeyRepository(
     async list() {
       const rows = await db
         .selectFrom('api_keys')
-        .select(COLUMNS)
+        .select(LISTED)
         .where('workspace_id', '=', ws)
         .orderBy('created_at', 'desc')
         .orderBy('id')
@@ -124,7 +140,7 @@ export function createApiKeyRepository(
     async get(id) {
       const row = await db
         .selectFrom('api_keys')
-        .select(COLUMNS)
+        .select(LISTED)
         .where('id', '=', id)
         .where('workspace_id', '=', ws)
         .executeTakeFirst();
@@ -156,6 +172,16 @@ export function createApiKeyRepository(
         db,
       );
       return res.rows[0]?.touched === true;
+    },
+
+    async tenantOf(id) {
+      const row = await db
+        .selectFrom('api_keys')
+        .select('tenant')
+        .where('id', '=', id)
+        .where('workspace_id', '=', ws)
+        .executeTakeFirst();
+      return row?.tenant ?? null;
     },
   };
 }

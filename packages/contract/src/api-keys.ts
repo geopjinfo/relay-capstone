@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
+import { Tenant } from './secret-bindings.js';
 
 /**
  * What an API key may do (REQ-212). Read and write are split per resource, and deciding an
@@ -30,6 +31,11 @@ export const CreateApiKeyRequest = z.strictObject({
     .min(1)
     .max(API_KEY_SCOPES.length * 2),
   expires_at: Timestamp.nullish(),
+  /**
+   * RELAY_SECRET_BINDINGS (REQ-384): the tenant whose runs this key starts. Fixed for the key's
+   * life, so a run's tenant always names who could have started it.
+   */
+  tenant: Tenant.optional(),
 });
 export type CreateApiKeyRequest = z.infer<typeof CreateApiKeyRequest>;
 
@@ -47,6 +53,8 @@ export const ApiKey = z.strictObject({
   expires_at: Timestamp.nullable(),
   revoked_at: Timestamp.nullable(),
   last_used_at: Timestamp.nullable(),
+  /** Present only for a key that carries a tenant (REQ-384). */
+  tenant: z.string().optional(),
 });
 export type ApiKey = z.infer<typeof ApiKey>;
 

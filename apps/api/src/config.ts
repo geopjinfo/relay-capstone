@@ -712,6 +712,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // A binding names secrets in the store, and only the store pins versions (REQ-384).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SECRET_BINDINGS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_SECRET_BINDINGS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     // A budget's spend is read from the cost ledger (REQ-417), so without it every budget reads zero.
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
@@ -729,6 +735,12 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_AI_INSIGHTS') &&
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_INSIGHTS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // Only the gateway has the exact-match cache; a workflow's ai_cache would ask nothing (REQ-422).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_CACHE') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_CACHE', message: 'needs RELAY_AI_GATEWAY=true' }]
       : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
@@ -760,6 +772,16 @@ export function loadApiConfig(
       ? embeddingIssuesOf(parsed.data)
       : []),
     ...(parsed.success ? sentryIssues(parsed.data) : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_GATEWAY_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS')
+      ? [
+          {
+            path: 'RELAY_PROVIDER_CONNECTIONS',
+            message: 'is required with RELAY_GATEWAY_KEYS=true',
+          },
+        ]
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')

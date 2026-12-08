@@ -25,6 +25,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_redaction',
   'invalid_connection_ref',
   'invalid_ai_routes',
+  'invalid_ai_cache',
   'invalid_operation',
   'invalid_prompt_ref',
   'invalid_knowledge_base',
@@ -138,6 +139,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_connection_ref',
   // An ai_routes block is production-only (REQ-416), so graded publish never sends this.
   'invalid_ai_routes',
+  // ai_cache is production-only (REQ-422), so graded publish never sends this.
+  'invalid_ai_cache',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
   // Prompt references are production-only (REQ-282), so graded publish never sends this.

@@ -3,6 +3,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { plainText, stepSentence, type StepNames } from '@relay/contract/narrate';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { stepVendor } from '../components/integration-vendor.js';
+import { useStepMarkFiles } from './imported-marks.js';
 import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
 import type { EdgeRef } from './edits.js';
 import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
@@ -193,5 +194,6 @@ export function StepsList(props: {
 
 function RowMark(props: { type: string; params: unknown }): JSX.Element | null {
   const vendor = stepVendor(props.type, props.params);
-  return vendor === null ? null : <IntegrationMark name={vendor} />;
+  const files = useStepMarkFiles(props.type, vendor);
+  return vendor === null ? null : <IntegrationMark name={vendor} files={files} />;
 }

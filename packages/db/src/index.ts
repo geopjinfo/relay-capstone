@@ -109,6 +109,17 @@ export {
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
 export {
+  createExampleRepository,
+  type ExampleRemoval,
+  type ExampleRepository,
+  type ExampleWorkflow,
+} from './repositories/example-repository.js';
+export {
+  createWorkflowSecretBindingRepository,
+  type TenantBindings,
+  type WorkflowSecretBindingRepository,
+} from './repositories/workflow-secret-binding-repository.js';
+export {
   createWorkflowReviewRepository,
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,
@@ -315,6 +326,7 @@ export {
   type RunPageQuery,
   type RunRepository,
   type RunState,
+  type SecretBinding,
   type RunStatus,
   type RunSummary,
   type OpenRetry,
@@ -425,6 +437,13 @@ export {
   type AiInsightWeekQuery,
   type AiInsightWorkflow,
 } from './repositories/ai-insight-repository.js';
+export {
+  createAiInsightDigestRepository,
+  MAX_INSIGHT_DIGESTS,
+  type AiInsightDigest,
+  type AiInsightDigestRepository,
+  type NewAiInsightDigest,
+} from './repositories/ai-insight-digest-repository.js';
 export {
   createSpendAnomalyRepository,
   type AcknowledgeOutcome,

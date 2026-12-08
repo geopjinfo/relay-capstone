@@ -40,6 +40,9 @@ const TABLE: readonly (readonly [method: string, url: string, least: 'viewer' | 
   ['GET', '/ai/connections/:connectionId/keys', 'admin'],
   ['GET', '/ai/connections/health', 'admin'],
   ['POST', '/ai/routes/:alias/test', 'admin'],
+  ['GET', '/ai/gateway-keys', 'admin'],
+  ['POST', '/ai/gateway-keys', 'admin'],
+  ['POST', '/ai/gateway-keys/:keyId/revoke', 'admin'],
 ];
 
 // Routes outside REQ-424's list: eval suites and prompts follow workflow scopes (REQ-501, REQ-
@@ -50,6 +53,7 @@ const ELSEWHERE = new Set([
   'PUT /ai/route-gates',
   'GET /ai/spend-anomalies',
   'GET /ai/insights',
+  'GET /ai/insights/digests',
   'POST /ai/spend-anomalies/:id/acknowledge',
   'GET /ai/prompts',
   'GET /ai/prompts/:name',
