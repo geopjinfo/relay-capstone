@@ -70,6 +70,12 @@ export function airtableMatch(
   return { ok: true, wanted };
 }
 
+/** The match's problem as text, or null when it holds. */
+export function matchProblem(match: unknown): string | null {
+  const checked = airtableMatch(match);
+  return checked.ok ? null : checked.message;
+}
+
 // Airtable documents no escape rules; backslash before backslash and double quote is what its
 // formula parser accepts. The exact check after the answer is what decides a match anyway.
 const formulaString = (text: string): string =>

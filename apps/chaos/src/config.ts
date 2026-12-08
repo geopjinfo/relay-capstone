@@ -53,7 +53,8 @@ const GATE_ENV = GATE_ENV_SCHEMA.refine((e) => e.CHAOS_RESTART_AFTER_MS < e.CHAO
 export const CONTROLLER_ENV_SCHEMA = z.object({
   LOG_LEVEL: level,
   RELAY_CHAOS_TOKEN: token,
-  CHAOS_GATE_TOKEN: token,
+  // Unset on a host with no Docker socket (the Render trial, D-1714): no gate, so no kill route.
+  CHAOS_GATE_TOKEN: token.optional(),
   CHAOS_GATE_URL: z.url({ protocol: /^https?$/ }).default('http://chaos-gate:8097'),
   CHAOS_HOST: z.string().min(1).default('0.0.0.0'),
   CHAOS_PORT: int(1, 65_535).default(8_096),
@@ -63,18 +64,44 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   // How slowly the mock world answers, so a visitor can catch a step holding its lease. Below
   // the worker's 5 s HTTP_TIMEOUT_MS, or every call would time out. 0 leaves it alone.
   RELAY_DEMO_MOCK_LATENCY_MS: int(0, 4_000).default(0),
+  // The switchable email provider (REQ-585): the port the worker's NOTIFY_EMAIL_URL names.
+  // 0 runs no relay and offers no outage. An outage closes it for RELAY_DEMO_EMAIL_OUTAGE_MS,
+  // and a new one can start a minute after the last.
+  RELAY_DEMO_EMAIL_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_EMAIL_OUTAGE_MS: int(1_000, 55_000).default(45_000),
+  // Reset the mock world once any seeded order is refunded and no demo run is live, so the
+  // refund showcase keeps working (REQ-585). Off unless the demo overlay turns it on.
+  RELAY_DEMO_ORDER_RESET: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // The scripted demo model (REQ-509): the port the demo workers' AI_BASE_URL names, 0 for none.
+  // It answers the showcase templates' ai steps from their samples, read from this folder.
+  RELAY_DEMO_MODEL_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_TEMPLATES_DIR: z.string().min(1).default('/relay/templates'),
+  // The mock GitHub (REQ-509 part three): the port the incident showcase's seeded URL names, 0
+  // for none. It answers only a request carrying `Bearer <RELAY_DEMO_GITHUB_TOKEN>`, the value
+  // the demo stores as the template's GITHUB_TOKEN secret.
+  RELAY_DEMO_GITHUB_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_GITHUB_TOKEN: token.optional(),
 });
 
 // One leaked token must not open both doors: the gate's token reaches Docker directly.
 const CONTROLLER_ENV = CONTROLLER_ENV_SCHEMA.refine(
   (e) => e.RELAY_CHAOS_TOKEN !== e.CHAOS_GATE_TOKEN,
   { error: 'must differ from RELAY_CHAOS_TOKEN', path: ['CHAOS_GATE_TOKEN'] },
-);
+).refine((e) => e.RELAY_DEMO_GITHUB_PORT === 0 || e.RELAY_DEMO_GITHUB_TOKEN !== undefined, {
+  error: 'required with RELAY_DEMO_GITHUB_PORT',
+  path: ['RELAY_DEMO_GITHUB_TOKEN'],
+});
 
 export function loadGateConfig(env: Env = process.env) {
   return parse(GATE_ENV, withFiles(env, ['CHAOS_GATE_TOKEN']));
 }
 
 export function loadControllerConfig(env: Env = process.env) {
-  return parse(CONTROLLER_ENV, withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN']));
+  return parse(
+    CONTROLLER_ENV,
+    withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN', 'RELAY_DEMO_GITHUB_TOKEN']),
+  );
 }

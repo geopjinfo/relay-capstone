@@ -52,6 +52,18 @@ export interface JobRepository {
    */
   enqueue(runId: string, priorityMs?: number, concurrency?: JobConcurrency): Promise<void>;
   /**
+   * `enqueue` with RELAY_INTAKE_HOLD on (REQ-385): the workspace is written explicitly, and a run
+   * of a held workflow goes in `parked` with `intake_held_at` set, as the caller's gate decided
+   * under the workflow's KEY SHARE lock. Flag off keeps `enqueue`'s statement unchanged. A held
+   * job keeps its concurrency key (REQ-264), so release hands the keyed claim an ordinary keyed job.
+   */
+  enqueueAtIntake(
+    runId: string,
+    priorityMs: number,
+    held: boolean,
+    concurrency?: JobConcurrency,
+  ): Promise<void>;
+  /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
    * `required_features` are all in `features` qualify (REQ-223b, D-313); with none declared,
@@ -97,8 +109,11 @@ export interface JobRepository {
    * `last_error`, which stays cleared only if the checkpoint commits.
    */
   fence(lease: Lease): Promise<void>;
-  /** Same WHERE as the fence, in its own transaction. */
-  heartbeat(lease: Lease): Promise<void>;
+  /**
+   * Same WHERE as the fence, in its own transaction. With `timeoutMs` the statement and its lock
+   * wait give up after that long (SET LOCAL), so one stuck beat can't use up the lease (D-1692).
+   */
+  heartbeat(lease: Lease, timeoutMs?: number): Promise<void>;
   /** Back to `ready`, due after `delayMs` on the database clock, lease cleared. */
   release(lease: Lease, delayMs: number): Promise<void>;
   /** The poison-run release (SAD 9g): like `release`, and records the error on the job. */
@@ -159,7 +174,7 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
 /**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
  * the partial index into one flat jsonb map, read by the probes as an InitPlan, so walking past
- * thousands of a full key's due jobs costs one map lookup each instead of a count each (E-027);
+ * thousands of a full key's due jobs costs one map lookup each instead of a count each (E-029);
  * a join to the counts let the planner rescan them per walked job. Flat, because `->` on a nested
  * map copies the whole inner object for every walked job, which with 10,000 leased keys cost over
  * half a second per claim. The entry name leads with the workspace id's length, so no workspace
@@ -285,6 +300,24 @@ export function createJobRepository(
           state: 'ready',
           priority_ms: priorityMs,
           run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+          ...(concurrency === undefined
+            ? {}
+            : { concurrency_key: concurrency.key, concurrency_limit: concurrency.limit }),
+        })
+        .execute();
+    },
+
+    async enqueueAtIntake(runId, priorityMs, held, concurrency) {
+      if (ws === undefined) throw new Error('enqueueAtIntake needs a workspace scope');
+      await db
+        .insertInto('jobs')
+        .values({
+          run_id: runId,
+          workspace_id: ws,
+          state: held ? 'parked' : 'ready',
+          priority_ms: priorityMs,
+          run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+          intake_held_at: held ? sql<Date>`now()` : null,
           ...(concurrency === undefined
             ? {}
             : { concurrency_key: concurrency.key, concurrency_limit: concurrency.limit }),
@@ -569,7 +602,14 @@ export function createJobRepository(
       return toSafeInt(row.n, 'count(due ready jobs)');
     },
     fence: (lease) => renew(lease, true),
-    heartbeat: (lease) => renew(lease, false),
+    async heartbeat(lease, timeoutMs) {
+      if (timeoutMs !== undefined) {
+        const ms = String(Math.max(1, Math.floor(timeoutMs)));
+        await sql`SELECT set_config('statement_timeout', ${ms}, true),
+                         set_config('lock_timeout', ${ms}, true)`.execute(db);
+      }
+      await renew(lease, false);
+    },
     release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
     releaseAfterError: (lease, delayMs, message) => endLease(lease, 'ready', delayMs, message),
     finish: (lease) => endLease(lease, 'done', 0),

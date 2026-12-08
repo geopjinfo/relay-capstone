@@ -12,6 +12,7 @@ import type {
 } from '@relay/db';
 import { canonicalTimeZone, checkCron, nextFireAfter } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { AiRouteService } from './ai-route-service.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -51,18 +52,63 @@ export interface EvalRunSummary {
   readonly latencyMs: { readonly p50: number; readonly p95: number } | null;
 }
 
+export interface EvalCaseChange {
+  readonly caseId: string;
+  readonly change: 'fixed' | 'broke' | 'answer_changed';
+  readonly base: EvalResult;
+  readonly head: EvalResult;
+}
+
+export interface EvalRunComparison {
+  readonly base: EvalRun;
+  readonly head: EvalRun;
+  readonly passRate: {
+    readonly base: number | null;
+    readonly head: number | null;
+    readonly delta: number | null;
+  };
+  readonly counts: {
+    readonly compared: number;
+    readonly fixed: number;
+    readonly broke: number;
+    readonly answerChanged: number;
+    readonly unchanged: number;
+  };
+  readonly changes: readonly EvalCaseChange[];
+  readonly onlyInBase: readonly string[];
+  readonly onlyInHead: readonly string[];
+}
+
 export interface EvalRunView {
   readonly run: EvalRun;
   readonly summary: EvalRunSummary;
   readonly results: readonly EvalResult[];
 }
 
+/** What a start asks for: a suite version, and a route to call instead of the suite's model. */
+export interface EvalRunStartSpec {
+  readonly version?: number | undefined;
+  readonly route?: string | undefined;
+  readonly routeVersion?: number | undefined;
+}
+
 /** Eval runs of a workspace's suites (REQ-283 part two, D-1672). */
 export interface EvalRunService {
-  start(name: string, version: number | undefined, source: AuditSource): Promise<Result<EvalRun>>;
+  /** `workspaceId` is the one runs are stored in, whose gateway routes a start may name (REQ-500 part three). */
+  start(
+    name: string,
+    spec: EvalRunStartSpec,
+    workspaceId: string,
+    source: AuditSource,
+  ): Promise<Result<EvalRun>>;
   list(suite: string | undefined): Promise<Result<readonly EvalRun[]>>;
   get(id: string): Promise<Result<EvalRunView>>;
   cancel(id: string, source: AuditSource): Promise<Result<EvalRun>>;
+  /**
+   * Run `id` against the earlier run `against` of the same suite, case by case (REQ-501). Either
+   * may be unfinished: only cases both have scored are compared.
+   */
+  compare(id: string, against: string): Promise<Result<EvalRunComparison>>;
   /** A suite's schedule (REQ-500 part two, D-1676). */
   schedule(name: string): Promise<Result<EvalScheduleRow>>;
   /** Saves it, starting again from now; `created` when the suite had none. */
@@ -80,6 +126,79 @@ export interface EvalRunService {
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** JSON text with object keys sorted, so two answers compare by value, not key order. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (isObject(v)) {
+    const keys = Object.keys(v).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+const ratio = (n: number, of: number): number | null => (of === 0 ? null : n / of);
+
+/**
+ * Case-by-case diff of two runs' results, matched by case id so versions that reorder or add
+ * cases still line up. Pass rates are over the cases both scored (REQ-501).
+ */
+export function compareResults(
+  base: readonly EvalResult[],
+  head: readonly EvalResult[],
+): Omit<EvalRunComparison, 'base' | 'head'> {
+  const before = new Map(base.map((r) => [r.caseId, r]));
+  const headIds = new Set(head.map((r) => r.caseId));
+  const changes: EvalCaseChange[] = [];
+  let compared = 0;
+  let basePassed = 0;
+  let headPassed = 0;
+  let unchanged = 0;
+  for (const now of [...head].sort((a, b) => a.caseIndex - b.caseIndex)) {
+    const was = before.get(now.caseId);
+    if (was === undefined) continue;
+    compared += 1;
+    const wasPass = was.outcome === 'pass';
+    const isPass = now.outcome === 'pass';
+    if (wasPass) basePassed += 1;
+    if (isPass) headPassed += 1;
+    if (!wasPass && isPass)
+      changes.push({ caseId: now.caseId, change: 'fixed', base: was, head: now });
+    else if (wasPass && !isPass)
+      changes.push({ caseId: now.caseId, change: 'broke', base: was, head: now });
+    else if (
+      was.outcome !== now.outcome ||
+      was.errorCode !== now.errorCode ||
+      canonical(was.output) !== canonical(now.output) ||
+      canonical([...was.mismatched].sort()) !== canonical([...now.mismatched].sort())
+    )
+      changes.push({ caseId: now.caseId, change: 'answer_changed', base: was, head: now });
+    else unchanged += 1;
+  }
+  const b = ratio(basePassed, compared);
+  const h = ratio(headPassed, compared);
+  const count = (c: EvalCaseChange['change']): number =>
+    changes.filter((x) => x.change === c).length;
+  return {
+    passRate: { base: b, head: h, delta: b === null || h === null ? null : h - b },
+    counts: {
+      compared,
+      fixed: count('fixed'),
+      broke: count('broke'),
+      answerChanged: count('answer_changed'),
+      unchanged,
+    },
+    changes,
+    onlyInBase: [...base]
+      .sort((x, y) => x.caseIndex - y.caseIndex)
+      .filter((r) => !headIds.has(r.caseId))
+      .map((r) => r.caseId),
+    onlyInHead: [...head]
+      .sort((x, y) => x.caseIndex - y.caseIndex)
+      .filter((r) => !before.has(r.caseId))
+      .map((r) => r.caseId),
+  };
+}
 
 /** Nearest-rank percentile of sorted values. */
 function percentile(sorted: readonly number[], p: number): number {
@@ -153,11 +272,58 @@ export function summarize(suite: EvalSuite, results: readonly EvalResult[]): Eva
   };
 }
 
+const badRoute = (path: 'body.route' | 'body.route_version', message: string): Result<never> =>
+  fail('invalid_request', 'The eval run names a route it cannot call', [
+    { code: 'invalid_request', path, message },
+  ]);
+
+/**
+ * Checks a start's route at the gateway, before any transaction opens (REQ-500 part three,
+ * D-1678): the route must be live, and a version picked must be one of its versions that isn't
+ * the retirement itself. Null when the start names no route or the route checks out.
+ */
+async function routeRefusal(
+  routes: Pick<AiRouteService, 'list' | 'history'> | undefined,
+  workspaceId: string,
+  spec: EvalRunStartSpec,
+): Promise<Result<never> | null> {
+  const { route, routeVersion } = spec;
+  if (route === undefined) {
+    return routeVersion === undefined
+      ? null
+      : badRoute('body.route_version', 'route_version needs a route');
+  }
+  if (routes === undefined) {
+    return badRoute('body.route', 'routes need RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS on');
+  }
+  const listed = await routes.list(workspaceId);
+  if (!listed.ok) return { ok: false, error: listed.error };
+  if (!listed.value.some((r) => r.alias === route && !r.retired)) {
+    return badRoute('body.route', `no live route named ${route} in this workspace`);
+  }
+  if (routeVersion === undefined) return null;
+  const history = await routes.history(workspaceId, route);
+  if (!history.ok) return { ok: false, error: history.error };
+  if (!history.value.versions.some((v) => v.version === routeVersion && !v.retired)) {
+    return badRoute(
+      'body.route_version',
+      `route ${route} has no version ${String(routeVersion)} to call`,
+    );
+  }
+  return null;
+}
+
 export function createEvalRunService(deps: {
   readonly uow: UnitOfWork<EvalRunRepos>;
+  /** The gateway's routes; absent without RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS. */
+  readonly routes?: Pick<AiRouteService, 'list' | 'history'>;
 }): EvalRunService {
   return {
-    async start(name, version, source) {
+    async start(name, spec, workspaceId, source) {
+      const { version, route, routeVersion } = spec;
+      // A gateway call, so before the transaction: none is held open across the network.
+      const refused = await routeRefusal(deps.routes, workspaceId, spec);
+      if (refused !== null) return refused;
       return deps.uow.transaction(
         async ({ evalSuites, evalRuns, audit }): Promise<Result<EvalRun>> => {
           const suite =
@@ -184,8 +350,11 @@ export function createEvalRunService(deps: {
               id: `evr_${randomUUID()}`,
               suiteName: suite.name,
               suiteVersion: suite.version,
-              model: suite.model,
+              // A routed run's model is the route's to pick.
+              model: route === undefined ? suite.model : null,
               casesTotal: suite.caseCount,
+              ...(route === undefined ? {} : { route }),
+              ...(routeVersion === undefined ? {} : { routeVersion }),
             },
             source.actorId,
           );
@@ -194,7 +363,12 @@ export function createEvalRunService(deps: {
             action: 'eval_run_started',
             targetType: 'eval_run',
             targetId: run.id,
-            summary: { suite: suite.name, version: suite.version, run_id: run.id },
+            summary: {
+              suite: suite.name,
+              version: suite.version,
+              run_id: run.id,
+              ...(route === undefined ? {} : { route, route_version: routeVersion ?? null }),
+            },
           });
           return ok(run);
         },
@@ -219,6 +393,23 @@ export function createEvalRunService(deps: {
           return ok({ run, summary: summarize(suite, results), results });
         },
       );
+    },
+
+    async compare(id, against) {
+      return deps.uow.transaction(async ({ evalRuns }): Promise<Result<EvalRunComparison>> => {
+        const head = await evalRuns.get(id);
+        if (head === null) return fail('not_found', `eval run ${id} not found`);
+        const base = await evalRuns.get(against);
+        if (base === null) return fail('not_found', `eval run ${against} not found`);
+        if (base.suiteName !== head.suiteName) {
+          return fail(
+            'eval_runs_not_comparable',
+            `eval run ${against} is of suite ${base.suiteName}, not ${head.suiteName}`,
+          );
+        }
+        const diff = compareResults(await evalRuns.results(against), await evalRuns.results(id));
+        return ok({ base, head, ...diff });
+      });
     },
 
     async schedule(name) {

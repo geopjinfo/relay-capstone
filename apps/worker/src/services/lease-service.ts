@@ -20,6 +20,11 @@ export interface LeaseSettings {
   readonly owner: string;
   readonly leaseMs: number;
   readonly heartbeatMs: number;
+  /**
+   * How long one beat may wait in Postgres (D-1692): the interval, but never above the pool's
+   * statement timeout, which the client's own query timeout is sized against.
+   */
+  readonly beatTimeoutMs?: number;
   /** Over this many reclaims a run ends `failed` with `max_reclaims_exceeded` (REQ-058). */
   readonly maxReclaims: number;
   /**
@@ -242,7 +247,8 @@ export function createLeaseService(
     },
     async heartbeat(lease) {
       await uow.transaction(async (repos) => {
-        await repos.jobs.heartbeat(lease);
+        // Bounded by the interval: the next beat starts on time instead of after a stuck one.
+        await repos.jobs.heartbeat(lease, settings.beatTimeoutMs ?? settings.heartbeatMs);
         return { ok: true };
       });
     },

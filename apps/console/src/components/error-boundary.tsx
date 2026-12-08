@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportConsoleError } from '../app/error-reporting.js';
 
 interface State {
   failed: boolean;
@@ -15,9 +16,10 @@ export class PageErrorBoundary extends Component<
     return { failed: true };
   }
 
-  // No third-party reporting (SAD 5.7): the browser console is where this goes.
+  // The browser console, and Sentry through the api when it is on (REQ-474, SAD 5.7).
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
     console.error('console page failed to render', error, info.componentStack);
+    reportConsoleError('page', error);
   }
 
   override render(): ReactNode {

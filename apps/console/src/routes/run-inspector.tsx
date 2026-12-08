@@ -1,28 +1,29 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type JSX } from 'react';
-import type { Run } from '@relay/contract';
+import type { Run, RunLinks } from '@relay/contract';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
-import { Duration } from '../components/duration.js';
+import { formatDuration } from '../components/time.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
+import { ApprovalReceipts } from '../components/approval-receipts.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { RunStory } from '../components/run-story.js';
 import { latestNews, runStory } from '../narrator/run-story.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
-import { useRun } from '../hooks/use-runs.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useRun, useRunVersion } from '../hooks/use-runs.js';
+import { useAiUsageNav, useApprovalReceiptsOn, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -37,10 +38,11 @@ function readNews(value: string): [string, string] {
   return [typeof status === 'string' ? status : '', typeof line === 'string' ? line : ''];
 }
 
-// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
-const RunGraph = lazy(async () => {
-  const m = await import('../graph/graph-view.js');
-  return { default: m.RunGraph };
+// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk; its
+// playback (REQ-354) comes with it.
+const RunPlayback = lazy(async () => {
+  const m = await import('../graph/run-playback.js');
+  return { default: m.RunPlayback };
 });
 
 const TERM = 'text-fg-muted';
@@ -79,6 +81,69 @@ function RunAiCost(props: { run: Run }): JSX.Element | null {
   );
 }
 
+/**
+ * "Ran on v7 (current v9)" (REQ-374): the version a run executes, and a link to the workflow's
+ * comparison when another version serves now. Nothing while it loads, fails or has no version.
+ */
+function RunVersionNote(props: { runId: string }): JSX.Element | null {
+  const read = useRunVersion(props.runId);
+  const v = read.data;
+  if (v === undefined || v.workflow_version === null) return null;
+  const ran = v.workflow_version;
+  const current = v.current_version;
+  const compare =
+    current === null
+      ? null
+      : `${hrefFor({ name: 'workflow', workflowId: v.workflow_id })}?${new URLSearchParams({
+          from: String(ran),
+          to: String(current),
+        }).toString()}`;
+  return (
+    <span className="text-sm">
+      Ran on v{ran}
+      {compare !== null && current !== ran && (
+        <>
+          {' '}
+          (<a href={compare}>current v{current}</a>)
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The run that called this one and the runs it called (REQ-285). Only a production api with
+ * sub-workflows on sends them, so on every other run this renders nothing.
+ */
+function CallLinks(props: { run: Run & RunLinks }): JSX.Element | null {
+  const { parent_run: parent, child_runs: children = [] } = props.run;
+  if (parent === undefined && children.length === 0) return null;
+  return (
+    <div className="grid gap-1 text-sm">
+      {parent !== undefined && (
+        <p className="m-0">
+          Called by step {parent.step_seq} of{' '}
+          <a href={runStepHref(parent.run_id, parent.step_seq)}>{parent.run_id}</a>
+        </p>
+      )}
+      {children.length > 0 && (
+        <div>
+          <p className="m-0 text-fg-muted">Called runs</p>
+          <ul aria-label="Called runs" className="m-0 list-none p-0">
+            {children.map((c) => (
+              <li key={c.run_id} className="flex flex-wrap items-center gap-x-2">
+                <span className="text-fg-muted">Step {c.step_seq}</span>
+                <a href={hrefFor({ name: 'run', runId: c.run_id })}>{c.workflow_id}</a>
+                <LiveStatusChip status={c.status} labelled />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
 function Summary(props: { run: Run; now: number }): JSX.Element {
   const { run, now } = props;
@@ -94,6 +159,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
             re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
           </span>
         )}
+        <RunVersionNote runId={run.run_id} />
       </p>
       <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <div className="flex gap-2">
@@ -108,9 +174,8 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Duration</dt>
-          <dd className={VALUE}>
-            <Duration ms={run.duration_ms} />
-          </dd>
+          {/* A header value, not a column: sans like its neighbours, digits still even (#662). */}
+          <dd className={`${VALUE} tabular-nums`}>{formatDuration(run.duration_ms)}</dd>
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Steps</dt>
@@ -124,6 +189,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
         </div>
         <RunAiCost run={run} />
       </dl>
+      <CallLinks run={run} />
     </div>
   );
 }
@@ -137,6 +203,9 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const { runId } = props;
   const run = useRun(runId);
   const simple = useView() === 'simple';
+  // The retries route is production only (REQ-386); other profiles never ask for it.
+  const retries = useBootFlagsQuery().data?.profile === 'production';
+  const receiptsOn = useApprovalReceiptsOn(useSignedIn());
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -205,7 +274,12 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
         <>
           <Summary run={run.data} now={now} />
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
+          <div
+            className={`grid gap-4 ${
+              // The inspector column only while a step is open, so the graph gets the width (#662).
+              props.step === null ? '' : 'xl:grid-cols-[minmax(0,1fr)_28rem]'
+            }`}
+          >
             <div className="grid min-w-0 content-start gap-3">
               <RunStory lines={story} stepHref={stepHref} />
               {run.data.steps.length === 0 ? (
@@ -226,10 +300,13 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                 </h2>
                 <SectionBoundary fallback="The graph couldn't be drawn. The timeline above has every step.">
                   <Suspense fallback={<Loading />}>
-                    <RunGraph run={run.data} selectedStep={props.step} stepHref={stepHref} />
+                    <RunPlayback run={run.data} selectedStep={props.step} stepHref={stepHref} />
                   </Suspense>
                 </SectionBoundary>
               </section>
+              <SectionBoundary fallback="The approval receipts couldn't be shown. Each approval keeps its own record.">
+                <ApprovalReceipts run={run.data} enabled={receiptsOn} />
+              </SectionBoundary>
               {simple ? (
                 // The Simple view's readers come for what was sent, so it is open, not a disclosure.
                 <section aria-labelledby="trigger-input-title" className="grid gap-2">
@@ -283,6 +360,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                     step={step}
                     definition={run.data.definition}
                     steps={run.data.steps}
+                    {...(retries ? { runId } : {})}
                   />
                   <a href={runStepHref(runId, null)} className="text-sm">
                     Close step {step.step_seq}

@@ -33,12 +33,21 @@ export interface TriggerTarget {
   readonly definition: WorkflowDefinition;
 }
 
+/** The Git deploy that published a version (REQ-506). */
+export interface WorkflowVersionGit {
+  readonly commit: string;
+  /** The pull request that merged the commit, when the deploy named one. */
+  readonly pullRequest: string | null;
+}
+
 /** One frozen version (REQ-220). */
 export interface WorkflowVersionRecord {
   readonly workflowId: string;
   readonly version: number;
   readonly definition: WorkflowDefinition;
   readonly createdAt: Date;
+  /** Null for a version not published by a Git deploy. */
+  readonly git: WorkflowVersionGit | null;
 }
 
 /** A published workflow as callers see it: its serving version, never a live-edit draft (REQ-621). */
@@ -58,6 +67,7 @@ export interface ServingPage {
 export interface WorkflowVersionSummary {
   readonly version: number;
   readonly createdAt: Date;
+  readonly git: WorkflowVersionGit | null;
 }
 
 export interface VersionPageQuery {
@@ -129,10 +139,23 @@ export interface WorkflowRepository {
    * just validated, so a concurrent edit can't publish unchecked. Freezes it as the next version,
    * or serves the latest version again when the definition equals it, so publishing twice makes
    * one version (REQ-220). Locks the workflow row first (FOR NO KEY UPDATE), so concurrent
-   * publishes number in turn while triggers keep inserting runs.
+   * publishes number in turn while triggers keep inserting runs. `frozen` is what the version
+   * holds when it differs from the draft: the draft with its prompt references resolved (REQ-282). A new version also records `git`, the
+   * deploy that published it (REQ-506); a version served again keeps what it recorded first.
    */
-  publish(id: string, validated: WorkflowDefinition): Promise<PublishOutcome>;
+  publish(
+    id: string,
+    validated: WorkflowDefinition,
+    frozen?: WorkflowDefinition,
+    git?: WorkflowVersionGit,
+  ): Promise<PublishOutcome>;
 }
+
+const gitOf = (row: {
+  readonly git_commit: string | null;
+  readonly git_pull_request: string | null;
+}): WorkflowVersionGit | null =>
+  row.git_commit === null ? null : { commit: row.git_commit, pullRequest: row.git_pull_request };
 
 /** The most rows one workflows page holds (REQ-225). */
 export const WORKFLOW_PAGE_MAX = 200;
@@ -340,7 +363,7 @@ export function createWorkflowRepository(
         );
       let q = db
         .selectFrom('workflow_versions')
-        .select(['version', 'created_at'])
+        .select(['version', 'created_at', 'git_commit', 'git_pull_request'])
         .where('workflow_id', '=', workflowId)
         .where((eb) => (ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws)))
         .orderBy('version', 'desc')
@@ -350,7 +373,11 @@ export function createWorkflowRepository(
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
-        versions: page.map((r) => ({ version: r.version, createdAt: r.created_at })),
+        versions: page.map((r) => ({
+          version: r.version,
+          createdAt: r.created_at,
+          git: gitOf(r),
+        })),
         nextBefore: rows.length > limit && last !== undefined ? last.version : null,
       };
     },
@@ -358,7 +385,14 @@ export function createWorkflowRepository(
     async getVersion(workflowId, version) {
       const row = await db
         .selectFrom('workflow_versions')
-        .select(['workflow_id', 'version', 'definition', 'created_at'])
+        .select([
+          'workflow_id',
+          'version',
+          'definition',
+          'created_at',
+          'git_commit',
+          'git_pull_request',
+        ])
         .where('workflow_id', '=', workflowId)
         .where('version', '=', version)
         .where((eb) => (ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws)))
@@ -369,6 +403,7 @@ export function createWorkflowRepository(
         version: row.version,
         definition: parsed(workflowId, 'workflow_versions.definition', row.definition),
         createdAt: row.created_at,
+        git: gitOf(row),
       };
     },
 
@@ -505,8 +540,9 @@ export function createWorkflowRepository(
         : { kind: 'updated', workflow: toWorkflow(row) };
     },
 
-    async publish(id, validated) {
+    async publish(id, validated, frozen = validated, git) {
       const body = json(validated);
+      const versionBody = json(frozen);
       const locked = await db
         .selectFrom('workflows')
         .select(['workspace_id', sql<boolean>`definition = ${body}::jsonb`.as('same')])
@@ -519,7 +555,7 @@ export function createWorkflowRepository(
       if (!locked.same) return { kind: 'changed' };
       const latest = await db
         .selectFrom('workflow_versions')
-        .select(['version', sql<boolean>`definition = ${body}::jsonb`.as('same')])
+        .select(['version', sql<boolean>`definition = ${versionBody}::jsonb`.as('same')])
         .where('workspace_id', '=', locked.workspace_id)
         .where('workflow_id', '=', id)
         .orderBy('version', 'desc')
@@ -535,7 +571,9 @@ export function createWorkflowRepository(
             workspace_id: locked.workspace_id,
             workflow_id: id,
             version,
-            definition: body,
+            definition: versionBody,
+            git_commit: git?.commit ?? null,
+            git_pull_request: git?.pullRequest ?? null,
           })
           .execute();
       }

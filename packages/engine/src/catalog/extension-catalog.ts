@@ -530,5 +530,130 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         "The child starts from the workflow's serving version with its own step cap and limits, at most 3 calls deep. output is the child's last succeeded step output when it succeeded, else null. A timeout fails the step with child_run_timed_out and cancels the child; so does any other end of the parent while the child runs.",
     }),
+    Object.freeze({
+      type: 'sheets_find_rows',
+      description:
+        'Finds the rows of a Google Sheets tab whose cells equal the given values (REQ-473). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: an OAuth2 (scope spreadsheets) or bearer connection that allows https://sheets.googleapis.com; needs RELAY_CONNECTIONS',
+        }),
+        spreadsheet_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the id in the spreadsheet's URL, between /d/ and /edit",
+        }),
+        sheet: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the tab, by its title, such as Sheet1',
+        }),
+        match: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the cells to match, keyed by column letter, 1 to 10, each equal to text, a number or true/false: {"B": "{{trigger.body.email}}"}. "" matches an empty cell',
+        }),
+        first_row: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'the first row to read, such as 2 to skip a header; 1 when left out',
+        }),
+        last_column: Object.freeze({
+          type: 'string',
+          required: false,
+          description:
+            'the last column to read, A to ZZ; Z when left out. Match columns must sit at or before it',
+        }),
+        limit: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'at most this many rows, 1 to 100; 10 when left out',
+        }),
+      }),
+      output: Object.freeze({ rows: 'array', count: 'number', truncated: 'boolean' }),
+      notes:
+        "Each row is {row, values}, with row its number on the tab and values keyed by column letter. Sheets cannot filter by value, so the step reads 1,000 rows from first_row as unformatted values (numbers as numbers, dates as shown) and compares each cell exactly: text compares case and all, and a number never equals its text. It reads the tab's grid size first (one small request), so truncated is true when more rows matched than limit or the tab goes on past the block; a tab with many blank rows past its data can report truncated with nothing left to find. A first_row past the grid lists nothing, a missing tab fails the step, and a tab too wide for the answer cap fails it too; set last_column lower.",
+    }),
+    Object.freeze({
+      type: 'sheets_update_row',
+      description:
+        'Sets cells in one row of a Google Sheets tab (REQ-473). A side effect, but writing the same values again leaves the same row, so a timeout is retried.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: an OAuth2 (scope spreadsheets) or bearer connection that allows https://sheets.googleapis.com; needs RELAY_CONNECTIONS',
+        }),
+        spreadsheet_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the id in the spreadsheet's URL, between /d/ and /edit",
+        }),
+        sheet: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the tab, by its title, such as Sheet1',
+        }),
+        row: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the row number, such as "7", often {{nodes.<find>.output.rows.0.row}}',
+        }),
+        columns: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the cells to set, keyed by column letter (A to ZZ, at most 200): {"D": "done"}. Columns left out keep their values; null or "" clears a cell. Values are written as typed, never as formulas',
+        }),
+      }),
+      output: Object.freeze({ spreadsheet_id: 'string', row: 'number', updated_cells: 'number' }),
+      notes:
+        'Each named cell is its own range, so the cells between stay as they are. updated_cells counts the cells written; writing the same values again counts them again. A row or column past the tab\'s grid fails the step (400) rather than growing the tab. A literal row is text, such as "7".',
+    }),
+    Object.freeze({
+      type: 'retrieve',
+      description:
+        'Finds the passages of a workspace knowledge base nearest in meaning to a query, for the next AI step to read (REQ-475). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        knowledge_base: Object.freeze({
+          type: 'string',
+          required: true,
+          description: 'the base to search, by name; it must exist in the workspace at publish',
+        }),
+        query: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            'what to look for, often {{trigger.body.question}}; at most 8,000 characters',
+        }),
+        top_k: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'how many passages, 1 to 20; 5 when left out',
+        }),
+      }),
+      output: Object.freeze({ passages: 'array', count: 'number' }),
+      notes:
+        'Each passage is {text, score, document_id, chunk, title, source}, nearest first; score is cosine similarity, 1 for the same direction. A base with no documents gives count 0. Passages are uploaded text: an AI step that reads them treats them as untrusted input, like any run data. The worker embeds the query with its EMBEDDINGS_MODEL, which must be the model the base was filled with, or the step fails with knowledge_base_unavailable.',
+    }),
   ]),
 });

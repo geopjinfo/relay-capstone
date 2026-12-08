@@ -55,6 +55,20 @@ describe('run error hero (REQ-308)', () => {
     expect(details).toHaveTextContent('upstream_http: order_action answered 503');
   });
 
+  it('REQ-308: a step cap says in plain words how many steps ran and that it may be a loop', () => {
+    const run = { ...failedRun('max_steps_exceeded', 'step cap of 12 reached'), max_steps: 12 };
+    render(<RunCallouts run={run} now={0} stepHref={stepHref} />);
+    const hero = screen.getByRole('note', { name: 'Run error' });
+    expect(hero).toHaveTextContent(
+      'This run stopped after 12 steps, the most this workflow allows. It may be stuck in a loop.',
+    );
+    expect(hero).not.toHaveTextContent(/raise the cap/);
+    // The engine's reason, naming the cap, stays as sent under Technical details.
+    expect(hero.querySelector('details')).toHaveTextContent(
+      'max_steps_exceeded: step cap of 12 reached',
+    );
+  });
+
   it('REQ-308: a step cap links to the workflow, and a rejection offers nothing to fix', () => {
     const { unmount } = render(
       <RunCallouts

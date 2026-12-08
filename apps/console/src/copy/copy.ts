@@ -223,6 +223,18 @@ export const EMPTY_STATES = {
   },
 } as const satisfies Readonly<Record<string, EmptyStateCopy>>;
 
+/**
+ * One tip per screen (REQ-367), each saying only what that screen does. Shown under the heading
+ * until dismissed; Help brings them back.
+ */
+export const HINTS = {
+  workflows:
+    'Open a workflow in the builder to see its steps as a graph and try it on sample data.',
+  runs: 'Filter the list, then save the filters as a view to come back to them in one click.',
+  approvals: 'A run waits here until someone decides: Approve lets it go on, Reject stops it.',
+  builder: 'Select a step and press an arrow key to move it; Tidy puts every step back in place.',
+} as const satisfies Readonly<Record<string, string>>;
+
 /*
  * Words the product never shows (ADR-0003): overclaims, alarm words and the product speaking
  * as "we". Each pattern is matched against every user-facing string, case-insensitively.

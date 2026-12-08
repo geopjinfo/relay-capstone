@@ -380,7 +380,51 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Re-run for the published proof (REQ-484):** main at `bac8fe3b` on 2026-12-08, clean tree, `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api`: report `complete: true`, `dirty: false`; the receiver that ignores the key gave 10 duplicates from 10 kills, and the stand-in 0 from 10. Stripe itself is still waiting on a sandbox key.
 - **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
 
-## E-027 Keyed claim walking past full keys (REQ-264)
+## E-027 Duplicates per vendor after kill -9 at the send (REQ-592)
+- **Question:** how many duplicate effects does one worker crash right after a send cause on Resend, Slack and GitHub issues, counted on each vendor's own API?
+- **Setup:** branch `feature/vendor-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after the send returned and before the checkpoint; another worker reclaims the run with the same step key.
+- **Command:** `RELAY_DRILL_ROUNDS=2 RELAY_DRILL_TARGET=stand-in pnpm drill:vendors` for the stand-ins; the live run takes the keys listed in the RUNBOOK's "Vendor duplicate drills".
+- **Result:** stand-ins only, which check the drill, not the vendors. Resend stand-in: 2 kills, 2 effects, 0 duplicates. Slack stand-in: 2 kills, 4 effects, 2 duplicates. GitHub stand-in: 2 kills, 4 effects, 2 duplicates. With no keys set, all three vendors are skipped with the variable to set. The live run is pending sandbox accounts for the three vendors.
+- **Part two, lost answer (D-1731):** the same stand-ins behind the lossy relay, 2 rounds per mode. `retried`: Resend 2 effects, 0 duplicates; Slack 4 effects, 2 duplicates; GitHub 4 effects, 2 duplicates. `checked_first` with one attempt plus recovery: Slack 2 effects, 0 duplicates; GitHub 2 effects, 0 duplicates. Report `complete: true`.
+- **Decision:** Slack and GitHub duplicates are published as measured (D-1730). The live rows get filled from the first complete run on a clean tree, and REQ-594 publishes them with their date and commit.
+
+## E-026 Lease length against takeover time and false reclaims (REQ-575)
+- **Question:** how much faster does a run move off a `kill -9`ed worker with a shorter lease, and does a shorter lease make live workers lose leases when they're starved?
+- **Setup:** branch `feature/faster-takeover` (worker image built from it, with the fixed-cadence, bounded heartbeat of D-1692), core compose stack under the graded profile with the lease numbers set per arm (the profile changes only the defaults, not lease behaviour), 3 workers at `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=6`, poll 500 ms, mock world latency 3 s, `wf_expense_approval` (one email send per run). 4 vCPU, 15 GB cloud container, Docker 29.9, Postgres 16.16.
+- **Command:** `pnpm drill:takeover --arms 20000:5000,10000:2500,6000:1500 --trials 4 --pressure-runs 120 --worker-cpus 0.03 --postgres-cpus 0.15`. Each trial kills a worker with SIGKILL while it holds a `dispatching` send and times kill to the run's next claim, polling Postgres through `docker compose exec psql` (a few hundred ms per read, so times are coarse to that). The pressure phase runs 120 runs with no kill, first unthrottled, then with every worker capped to 3% of a CPU and Postgres to 15% by `docker update --cpus`; the caps are lifted afterwards by setting them back to the host's CPU count. Any reclaim there is a live worker's run moving; the drill splits reclaims into database-failure hand-backs (REQ-646, from the worker log) and leases that lapsed.
+- **Result:**
+
+  | Lease / heartbeat | Takeover p50 | Takeover max | Reclaims with no kill (unthrottled + starved) | Starved batch time | Job row updates per run | HOT ratio |
+  |---|---|---|---|---|---|---|
+  | 20 s / 5 s | 19.6 s | 19.9 s | 0 + 0 | 64.4 s | 4.8 to 5.5 | 0.60 |
+  | 10 s / 2.5 s | 9.6 s | 9.8 s | 0 + 0 | 65.5 s | 5.8 to 6.6 | 0.67 |
+  | 6 s / 1.5 s | 5.6 s | 5.8 s | 0 + 0 | 67.5 s | 6.8 to 7.9 | 0.72 |
+
+  `duplication_check.py` exited 0 after every arm. No worker logged `lease lost` or `heartbeat failed`. Takeover was the lease left at the kill plus at most 0.43 s.
+- **Earlier passes:** two passes on main's worker (before D-1692), also with a 4 s / 1 s arm (takeover p50 3.5 s), gave the same takeover times. Their CPU caps were never lifted (`docker update --cpus 0` changes nothing), so after each arm's starved phase Postgres stayed capped for the arms that followed. One starved reclaim at 20 s was logged as a database-failure hand-back, and one at 10 s had no cause logged; neither repeated in the pass above.
+- **What the numbers say:** takeover tracks the lease, so halving the lease halves recovery after a crash, for about one more `jobs` update per run that HOT keeps cheap. Heavy CPU starvation didn't make a live worker lose a lease at 6 s or above. What the drill can't reproduce: long GC pauses, a host that sleeps, database stalls near the statement timeout, and a worker that stalls instead of dying (D-1691).
+- **Decision:** production defaults to 10 s and 2.5 s (D-1691); graded keeps 20 s and 5 s (D-025). `compose.bench.yaml` runs the production profile, so benchmarks after this run at 10 s; E-024's were at 20 s. Raw output: the drill's JSON lines, kept outside the repository with the other run output.
+
+## E-028 Retention purge at 1M and 5M steps, before partitioning run tables (REQ-589)
+- **Question:** does REQ-267's batched purge (a `DELETE` of finished runs, their steps and jobs going by cascade) slow down, or slow live step writes, as the history grows? That is what partitioning steps by month would fix.
+- **Setup:** main at 2de232ff plus the bench script. `pnpm bench:retention` starts a fresh Postgres 16.16 per size (the compose image, `shared_buffers=512MB`, `max_wal_size=4GB`, otherwise default, autovacuum on) and migrates it. It seeds finished runs of 10 succeeded `http_request` steps each, half finished 40 to 70 days ago and half in the last 20 days. Steps are written step number first across each chunk of 50,000 runs, so a run's steps sit on different pages, as concurrent runs' do. It then runs the repository's `purgeBatch` (500 runs per transaction, retention 30 days) over the expired half: the first half of that alone, right after a Postgres checkpoint, then the rest while 4 connections step live runs as fast as they can (jobs update, step insert, runs update per transaction). WAL is read from the WAL itself with `pg_walinspect` over the purge-alone phase, autovacuum's records in that window included. 4 vCPU, 16 GB cloud container, Docker 29.
+- **Not covered:** it purges as the superuser rather than `relay_purge` (whose policies are `USING (true)`), its writers' jobs update isn't fenced on `lease_version`, it skips the audit row the job writes after each batch, and seeds no approvals, trigger keys, waitpoints, deliveries or change feed rows, so those cascades and the pending-events check run against empty tables. At 5M steps the database is a few GB on a 16 GB host, so it stays in memory.
+- **Command:** `pnpm bench:retention --steps 1000000,5000000 --out retention.json` (seeding took 64 s and 287 s; the purges 20 s and 94 s).
+- **Result:**
+
+  | Steps seeded | Runs purged | Purge time | Steps/s | Batch p50 / p99 | Purge alone: WAL per step, full-page images | Dead step tuples after | `VACUUM steps` | Step write p99 idle / during purge | Step write max during purge |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 1,000,000 | 50,000 | 19.6 s | 25,541 | 194 / 262 ms | 372 B, 74 of 93 MB | 89,217 | 0.1 s | 6.9 / 6.9 ms | 20 ms |
+  | 5,000,000 | 250,000 | 93.6 s | 26,714 | 184 / 246 ms | 385 B, 386 of 482 MB | 2,488,124 | 2.1 s | 5.0 / 6.4 ms | 37 ms |
+
+- **What the numbers say:**
+  - With the data in memory, throughput held at about 26,000 deleted steps a second and a batch at about 0.2 s from 1M to 5M steps. Batch time didn't grow from 1M to 5M. Two sizes, in memory, are what this shows; a history larger than RAM would add reads.
+  - Live step writes barely noticed: p99 stayed within about 1.5 ms of the idle figure.
+  - WAL is about 380 bytes per deleted step, four fifths of it full-page images of the pages a batch touches first after a checkpoint. That is the price of deleting rows instead of dropping a partition: 482 MB for 1.25M steps, which a replica or WAL archive has to take.
+  - Autovacuum hadn't caught up on any of the three tables right after the purge: at 5M, 2.5M dead step tuples, 250,000 dead runs and 166,000 dead jobs. A manual `VACUUM steps` cleared the steps in 2 s.
+  - With the defaults (`RELAY_PURGE_BATCH=500`, 20 batches a pass, `RELAY_PURGE_EVERY_SECONDS=3600`) the job deletes at most 10,000 runs an hour, about 4 s of work. A workspace finishing more than that falls behind, and should raise the batch or shorten the interval before anything else.
+- **Decision:** don't partition `steps`, `approvals` or `runs` in v2 (D-1702), and no ADR. Revisit if a measurement shows batch time growing with the table (for example a history larger than memory), or purge WAL that replicas can't absorb. The JSON output is kept with the project files, outside the repo.
+## E-029 Keyed claim walking past full keys (REQ-264)
 - **Question:** what does the keyed claim's probe cost when every older due job belongs to a key already at its limit, and does it stay inside the 10 ms claim budget (SAD section 2)?
 - **Setup:** branch `feature/concurrency-keys`, `packages/db/test/integration/claim-keyed-depth.int.test.ts`: five keys, each with `limit` leased jobs and 2,000 due ready jobs, older than one unkeyed due job; `VACUUM ANALYZE` after seeding. Postgres 16.16 in Docker on a 4 vCPU, 15 GB cloud container. Five `EXPLAIN (ANALYZE, BUFFERS)` runs of the probe statement `claimKeyed` sends, at limit 1 and at limit 1,000.
 - **Result:**

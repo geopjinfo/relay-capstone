@@ -589,6 +589,18 @@ describe('agent node', () => {
     expect(new Set(provider.requests.map((r) => r.stepKey)).size).toBe(1);
   });
 
+  it('REQ-422: an agent turn never asks the cache, even in a run that opted in', async () => {
+    const provider = new ScriptedProvider([finish]);
+    await agentExecutor(deps(provider)).execute(step(), {
+      ...ctx,
+      aiCache: true,
+      workspaceId: 'ws_a',
+    });
+    expect(provider.requests.map((r) => [r.cacheAllowed, r.cacheScope])).toEqual([
+      [undefined, undefined],
+    ]);
+  });
+
   it('REQ-286: a long tool result is cut in the prompt, never in the row', async () => {
     const body = { text: 'x'.repeat(AGENT_RESULT_PROMPT_CHARS * 2) };
     const history: StepHistoryEntry[] = [

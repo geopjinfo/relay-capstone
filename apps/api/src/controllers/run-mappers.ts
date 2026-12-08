@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import type { Run, RunList, RunOverview, Step, StepSummary } from '@relay/contract';
+import type {
+  ProductionRunList,
+  ProductionRunSummary,
+  Run,
+  RunList,
+  RunOverview,
+  Step,
+  StepSummary,
+} from '@relay/contract';
 import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
 import type { RunListPage, RunTrace, StepView } from '../services/run-service.js';
 
@@ -175,6 +183,19 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
     ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
     ...(run.recoveryOf == null ? {} : { recovery_of: run.recoveryOf }),
     ...(t.recoveryChildId === undefined ? {} : { recovery_child_id: t.recoveryChildId }),
+    ...(t.parentRun === undefined
+      ? {}
+      : { parent_run: { run_id: t.parentRun.runId, step_seq: t.parentRun.stepSeq } }),
+    ...(t.childRuns === undefined
+      ? {}
+      : {
+          child_runs: t.childRuns.map((c) => ({
+            run_id: c.runId,
+            step_seq: c.stepSeq,
+            workflow_id: c.workflowId,
+            status: c.status,
+          })),
+        }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };
@@ -195,11 +216,11 @@ export function toRunOverview(t: RunTrace): RunOverview {
   };
 }
 
-type RunSummaryRow = RunListPage['runs'][number];
+type RunListRow = RunListPage['runs'][number];
 
 /** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
-function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
-  return {
+function toRunSummary(r: RunListRow): ProductionRunSummary | RunList['runs'][number] {
+  const row = {
     run_id: r.id,
     workflow_id: r.workflowId,
     workflow_name: r.workflowName,
@@ -218,8 +239,21 @@ function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
     finished_at: isoOrNull(r.finishedAt),
     duration_ms: durationMs(r.startedAt, r.finishedAt),
   };
+  if (r.retry === undefined) return row;
+  return {
+    ...row,
+    retry:
+      r.retry === null
+        ? null
+        : {
+            node_id: r.retry.nodeId,
+            step_seq: r.retry.stepSeq,
+            failed_attempts: r.retry.failedAttempts,
+            next_attempt_at: iso(r.retry.nextAttemptAt),
+          },
+  };
 }
 
-export function toRunList(page: RunListPage): RunList {
+export function toRunList(page: RunListPage): RunList | ProductionRunList {
   return { runs: page.runs.map(toRunSummary), next_cursor: page.nextCursor };
 }

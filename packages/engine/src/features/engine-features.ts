@@ -47,6 +47,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `ai_routes` is needed by a run whose snapshot declares `ai_routes` and guards
  * RELAY_PROVIDER_CONNECTIONS: an older worker would call the model it was configured with
  * instead of the node's route (REQ-416, D-1640).
+ * `ai_cache` is needed by a run whose snapshot sets `ai_cache` and guards RELAY_AI_CACHE: an older
+ * worker can't read the snapshot (REQ-422). A worker declares it only when it calls the gateway.
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
  * run retries by whichever worker happened to claim it (REQ-584).
@@ -59,9 +61,16 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `airtable_record_step` for an `airtable_create_record` node and `notion_page_step` for a
  * `notion_create_page` node (REQ-473); `airtable_find_update_steps` covers both
  * `airtable_find_records` and `airtable_update_record` (REQ-473 part three), and
- * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four).
+ * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four), and
+ * `sheets_find_update_steps` both `sheets_find_rows` and `sheets_update_row` (part five).
  * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
  * RELAY_SUBWORKFLOWS (REQ-285).
+ * `retrieve_step` is needed by a run with a `retrieve` node (REQ-475) and guards
+ * RELAY_KNOWLEDGE_BASE. A worker declares it only when it can embed a query and read the
+ * knowledge base tables, which that flag turns on.
+ * `secret_bindings` is needed by a run whose trigger bound a tenant's secrets in place of the
+ * names its definition uses (REQ-384) and guards RELAY_SECRET_BINDINGS: an older worker would
+ * send the workspace's default secret instead of the tenant's.
  * `concurrency_keys` is needed by a run whose job carries a concurrency key and guards
  * RELAY_CONCURRENCY_KEYS (REQ-264): only a worker with the keyed claim keeps a key under its limit.
  */
@@ -94,6 +103,10 @@ export const ENGINE_FEATURES = [
   'airtable_find_update_steps',
   'notion_query_update_steps',
   'call_workflow_step',
+  'sheets_find_update_steps',
+  'retrieve_step',
+  'ai_cache',
+  'secret_bindings',
   'concurrency_keys',
 ] as const;
 
@@ -134,6 +147,9 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     notion_query_pages: 'notion_query_update_steps',
     notion_update_page: 'notion_query_update_steps',
     call_workflow: 'call_workflow_step',
+    sheets_find_rows: 'sheets_find_update_steps',
+    sheets_update_row: 'sheets_find_update_steps',
+    retrieve: 'retrieve_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */
@@ -148,13 +164,15 @@ export function extensionStepFeatures(nodeTypes: readonly string[]): EngineFeatu
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** Definition name to the tenant's bound secret (REQ-384); absent or empty means none. */
+  readonly secretAliases?: Readonly<Record<string, string>>;
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   /** The run's job carries a concurrency key (REQ-264). */
   readonly concurrencyKey?: boolean;
   readonly snapshot?: Pick<
     WorkflowDefinition,
-    'on_failure' | 'trigger' | 'guards' | 'ai_routes'
+    'on_failure' | 'trigger' | 'guards' | 'ai_routes' | 'ai_cache'
   > & {
     readonly nodes?: readonly {
       readonly type: string;
@@ -172,6 +190,7 @@ export function requiredFeatures(run: {
   if (run.snapshot?.ai_routes !== undefined && Object.keys(run.snapshot.ai_routes).length > 0) {
     needs.push('ai_routes');
   }
+  if (run.snapshot?.ai_cache === true) needs.push('ai_cache');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||
@@ -183,6 +202,9 @@ export function requiredFeatures(run: {
   if (run.concurrencyKey === true) needs.push('concurrency_keys');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
+  }
+  if (run.secretAliases !== undefined && Object.keys(run.secretAliases).length > 0) {
+    needs.push('secret_bindings');
   }
   if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
     needs.push('connection_refs');

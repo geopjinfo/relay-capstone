@@ -138,6 +138,24 @@ describe('builder sidecar routes', () => {
     expect(BuilderView.parse(JSON.parse((await read(prod, 'wf_b_bad')).body)).revision).toBe(0);
   });
 
+  it('REQ-328: a step\'s "AI drafted" fingerprint is stored and read back; anything but 16 hex digits is refused', async () => {
+    await create(prod, 'wf_b_drafted');
+    for (const bad of ['ABCDEF0123456789', '0123', 'not-a-fingerprint!', 7]) {
+      const res = await save(
+        prod,
+        'wf_b_drafted',
+        layout({ nodes: { say: { x: 0, y: 0, drafted: bad } } }),
+        '0',
+      );
+      expect(res.statusCode).toBe(400);
+      expect(errorCode(res.body)).toBe('invalid_request');
+    }
+    const ui = layout({ nodes: { say: { x: 0, y: 0, drafted: '0123456789abcdef' } } });
+    expect((await save(prod, 'wf_b_drafted', ui, '0')).statusCode).toBe(200);
+    const view = BuilderView.parse(JSON.parse((await read(prod, 'wf_b_drafted')).body));
+    expect(view.ui.nodes['say']?.drafted).toBe('0123456789abcdef');
+  });
+
   it('REQ-313: a layout too big to save is refused by its schema before the body limit', async () => {
     await create(prod, 'wf_b_big');
     const heavy = (count: number) =>

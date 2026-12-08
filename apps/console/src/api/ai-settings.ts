@@ -1,5 +1,30 @@
-import type { AiBudgetChange, AiBudgetKeyQuery, AiBudgets, AiBudgetUpdate } from '@relay/contract';
+import type {
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetUpdate,
+  AiDefaultRoute,
+  AiDefaultRouteWrite,
+  AiRunKey,
+  AiRouteGates,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  MintedGatewayKey,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
+
+/**
+ * Where a connection's provider keeps data, as the gateway operator vouches for it (REQ-420).
+ * Null means the operator didn't say, which meets no route requirement.
+ */
+export interface DataControls {
+  region: 'eu' | 'us' | 'global' | null;
+  zeroRetention: boolean;
+  dataCollection: 'deny' | null;
+}
 
 /**
  * A provider connection as `GET /ai/connections` answers it (REQ-411). The api checks it against
@@ -13,6 +38,8 @@ export interface ProviderConnection {
   enabled: boolean;
   keyLastFour: string;
   keyFingerprint: string;
+  /** Absent from a gateway older than REQ-420. */
+  dataControls?: DataControls;
 }
 
 export interface ProviderConnectionInput {
@@ -110,10 +137,17 @@ export interface RouteStep {
   fallback: boolean;
 }
 
+/** What a route asks of its connections (REQ-420); absent means no requirement. */
+export interface RouteRequires {
+  region?: 'eu' | 'us';
+  zeroRetention?: true;
+}
+
 export interface RouteVersion {
   alias: string;
   version: number;
   steps: RouteStep[];
+  requires?: RouteRequires;
   retired: boolean;
   createdAt: string;
 }
@@ -129,6 +163,26 @@ export type RouteStepChange =
   | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
   | { kind: 'moved'; from: number; to: number; step: RouteStep };
 
+/** One test prompt through a route (REQ-426); a failed call is a result too. */
+export type RouteTestResult =
+  | {
+      alias: string;
+      ok: true;
+      status: number;
+      latencyMs: number;
+      connectionId: string | null;
+      model: string | null;
+      fallback: boolean;
+      answer: string;
+    }
+  | {
+      alias: string;
+      ok: false;
+      status: number;
+      latencyMs: number;
+      error: { code: string; message: string };
+    };
+
 export interface RouteChange {
   route: RouteVersion;
   previousVersion: number | null;
@@ -137,7 +191,11 @@ export interface RouteChange {
 
 export interface RouteInput {
   steps: RouteStep[];
+  requires?: RouteRequires;
   expectedVersion?: number;
+  /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
+  evidence?: RouteChangeEvidence;
+  override?: RouteChangeOverride;
 }
 
 export interface ProviderModel {
@@ -185,6 +243,21 @@ export async function retireRoute(
   ).body;
 }
 
+export async function testRoute(client: ApiClient, alias: string): Promise<RouteTestResult> {
+  return (
+    await client.request<RouteTestResult>(`${routePath(alias)}/test`, {
+      ...SESSION,
+      method: 'POST',
+      body: {},
+    })
+  ).body;
+}
+
+/** The workspace's route gates (REQ-501 part two); only served with eval suites on. */
+export async function getRouteGates(client: ApiClient, signal: AbortSignal): Promise<AiRouteGates> {
+  return (await client.request<AiRouteGates>('/ai/route-gates', { ...SESSION, signal })).body;
+}
+
 export async function listConnectionModels(
   client: ApiClient,
   id: string,
@@ -196,4 +269,94 @@ export async function listConnectionModels(
       { ...SESSION, signal },
     )
   ).body.models;
+}
+
+/** The workspace's run key, which its runs call routes with (REQ-416): never the key itself. */
+export async function getRunKey(client: ApiClient, signal: AbortSignal): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, signal })).body;
+}
+
+export async function mintRunKey(client: ApiClient): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, method: 'POST' })).body;
+}
+
+/** The route the builder starts new AI steps on (REQ-416 part four). */
+export async function getDefaultRoute(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiDefaultRoute> {
+  return (await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, signal })).body;
+}
+
+export async function putDefaultRoute(
+  client: ApiClient,
+  body: AiDefaultRouteWrite,
+): Promise<AiDefaultRoute> {
+  return (
+    await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, method: 'PUT', body })
+  ).body;
+}
+
+/**
+ * Each connection's breaker and last 5 minutes, as `GET /ai/connections/health` answers it
+ * (REQ-421), restated from packages/clients like the connection itself.
+ */
+export interface ConnectionHealth {
+  connectionId: string;
+  state: 'closed' | 'open' | 'half_open';
+  consecutiveFailures: number;
+  retryInMs: number | null;
+  window: {
+    calls: number;
+    failures: number;
+    errorRate: number | null;
+    p50Ms: number | null;
+    p95Ms: number | null;
+  };
+}
+
+export interface ConnectionHealthList {
+  breaker: boolean;
+  windowMs: number;
+  connections: ConnectionHealth[];
+}
+
+export async function getConnectionHealth(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<ConnectionHealthList> {
+  return (
+    await client.request<ConnectionHealthList>('/ai/connections/health', { ...SESSION, signal })
+  ).body;
+}
+
+/** Keys for apps outside Relay (REQ-423). The mint answer holds the key once. */
+export async function listGatewayKeys(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<GatewayKey[]> {
+  return (await client.request<GatewayKeyList>('/ai/gateway-keys', { ...SESSION, signal })).body
+    .keys;
+}
+
+export async function mintGatewayKey(
+  client: ApiClient,
+  body: GatewayKeyInput,
+): Promise<MintedGatewayKey> {
+  return (
+    await client.request<MintedGatewayKey>('/ai/gateway-keys', {
+      ...SESSION,
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+export async function revokeGatewayKey(client: ApiClient, keyId: string): Promise<GatewayKey> {
+  return (
+    await client.request<GatewayKey>(`/ai/gateway-keys/${encodeURIComponent(keyId)}/revoke`, {
+      ...SESSION,
+      method: 'POST',
+    })
+  ).body;
 }

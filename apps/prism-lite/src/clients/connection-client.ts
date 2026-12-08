@@ -30,8 +30,10 @@ const MAX_PROBE_TIMEOUT_MS = 3_000;
 export function createConnectionClient(options: {
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
+  /** Private `host:port` pairs the guard lets through; only a test provider sets any (REQ-427). */
+  readonly allow?: readonly string[];
 }) {
-  const dispatcher = createSsrfGuardedAgent({ allow: [] });
+  const dispatcher = createSsrfGuardedAgent({ allow: options.allow ?? [] });
   const request = (req: Parameters<typeof exchange>[0], timeoutMs: number) =>
     exchange(req, {
       dispatcher,
@@ -71,7 +73,13 @@ export function createConnectionClient(options: {
     const mapped = toMessagesRequest(req.body, req.target.model);
     // Refused before any call, so no provider sees half a request and nothing is charged.
     if (!mapped.ok)
-      return { kind: 'failed', failure: 'rejected', status: 400, message: mapped.reason };
+      return {
+        kind: 'failed',
+        failure: 'rejected',
+        status: 400,
+        message: mapped.reason,
+        local: true,
+      };
     try {
       const response = await request(
         {

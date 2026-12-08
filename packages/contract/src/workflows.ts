@@ -194,6 +194,12 @@ export const WorkflowDefinition = z.strictObject({
     .record(z.string(), z.string())
     .optional()
     .describe("Which of the workspace's AI routes an ai node calls, by node id (REQ-416)"),
+  ai_cache: z
+    .literal(true)
+    .optional()
+    .describe(
+      "The run's ai steps may be answered from the gateway's exact-match cache; first calls only, never a repair (REQ-422)",
+    ),
   entry: NodeRef,
   limits: Limits,
   nodes: z.array(NodeDefinition),

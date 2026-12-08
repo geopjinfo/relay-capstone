@@ -40,7 +40,7 @@ export interface OverLimitKey {
 export interface OverLimit extends OverLimitKey {
   readonly reason: CancelReason;
 }
-export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'on_failure';
+export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
 
 export interface RunError {
   readonly code: string;
@@ -97,6 +97,12 @@ export interface RunState {
   readonly workspaceId: string;
   /** Secret name to the version the trigger pinned (REQ-223); empty when none is referenced. */
   readonly secretPins: Readonly<Record<string, number>>;
+  /**
+   * The tenant whose bindings the trigger applied, and each definition name it replaced with
+   * that tenant's secret (REQ-384); `secretPins` holds the bound secret's version under the
+   * definition name. Absent for every other run.
+   */
+  readonly secretBinding?: SecretBinding;
   /** Connection name to the version the trigger pinned (REQ-460); absent in fakes means none. */
   readonly connectionPins?: Readonly<Record<string, number>>;
   /** AI route name to the version the run pinned on first use (REQ-416); absent in fakes means none. */
@@ -114,6 +120,12 @@ export interface RunState {
   /** Node id to model, pinned at the first claim with RELAY_AI_NODE_MODELS on (REQ-289); null until then. */
   readonly aiNodeModels?: Readonly<Record<string, string>> | null;
 }
+
+const secretBinding = z.strictObject({
+  tenant: z.string().min(1),
+  aliases: z.record(z.string(), z.string()),
+});
+export type SecretBinding = z.infer<typeof secretBinding>;
 
 const recoveryContinuation = z.strictObject({
   gateStepSeq: z.int().positive(),
@@ -139,6 +151,8 @@ export interface NewRun {
   readonly traceParent: string | null;
   /** The secret versions this run uses (REQ-223); omitted means none. */
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** A tenant's bindings applied to `secretPins` (REQ-384); omitted means none. */
+  readonly secretBinding?: SecretBinding;
   /** The connection versions this run uses (REQ-460); omitted means none. */
   readonly connectionPins?: Readonly<Record<string, number>>;
   /** Its job will carry priority credit (REQ-265), so only a credit-aware worker may claim it. */
@@ -153,6 +167,16 @@ export interface NewRun {
   readonly rerunOf?: string;
   /** The source failure claimed by a run created by the failures consumer (REQ-238). */
   readonly failureOf?: string;
+  /**
+   * The `call_workflow` step that starts this child run (REQ-285); with it the trigger type must
+   * be `call_workflow`. A second child for one parent step inserts nothing and is a duplicate.
+   */
+  readonly parent?: {
+    readonly runId: string;
+    readonly stepSeq: number;
+    /** The child's depth: the parent's plus one, at most 3. */
+    readonly depth: number;
+  };
   /**
    * Record `workflowVersion` even if another version serves now: a re-run of the original version
    * (REQ-230, D-326). The workflow must still be published. Without it the insert checks that
@@ -222,6 +246,19 @@ export interface RunListFilter {
   readonly createdTo?: string;
   /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
   readonly idPrefix?: string;
+  /** Only runs with no `acknowledged` audit row (REQ-372); served by 0106's partial index. */
+  readonly unacknowledged?: boolean;
+  /** Only running runs with a step in `retry_wait` (REQ-369); a probe of steps_one_open_per_run. */
+  readonly retrying?: boolean;
+}
+
+/** A run's step waiting for its next attempt (REQ-369). */
+export interface OpenRetry {
+  readonly nodeId: string;
+  readonly stepSeq: number;
+  /** The step's `attempt`: how many attempts have failed so far. */
+  readonly failedAttempts: number;
+  readonly nextAttemptAt: Date;
 }
 
 export interface RunPageQuery extends RunListFilter {
@@ -266,6 +303,8 @@ export interface RunRepository {
   createQueued(run: NewRun): Promise<CreateRunOutcome>;
   /** Looks up a failed run's existing handler in the repository's workspace (REQ-238). */
   findFailureHandlerRunId(failureOf: string): Promise<string | null>;
+  /** The child a parent's call_workflow step started, if any (REQ-285). */
+  findChildRunId(parentRunId: string, stepSeq: number): Promise<string | null>;
   /**
    * `keyShare` holds the row against a delete until commit, as a re-run does for its original
    * (REQ-230): a retention purge then skips it, or, if the purge locked it first, this waits and
@@ -310,6 +349,11 @@ export interface RunRepository {
     readonly queueTtlSeconds: number;
     readonly limit: number;
     readonly after?: OverLimitKey;
+    /**
+     * RELAY_INTAKE_HOLD (REQ-385): a run waiting on a hold isn't expired, and a released one's
+     * TTL counts from its release. Absent: v1's statement.
+     */
+    readonly intakeHold?: true;
   }): Promise<readonly OverLimit[]>;
   /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
@@ -330,6 +374,18 @@ export interface RunRepository {
    * `invalid_argument` for a limit out of range or a malformed key.
    */
   listPage(query: RunPageQuery): Promise<RunPage>;
+  /** Each listed run's step in `retry_wait`, by run id; runs without one are left out (REQ-369). */
+  openRetries(runIds: readonly string[]): Promise<ReadonlyMap<string, OpenRetry>>;
+  /**
+   * When this workspace first acknowledged the run (REQ-372), null if nobody has. Read it after
+   * `lockAcknowledgement`; a row from before that lock existed still counts, the earliest first.
+   */
+  acknowledgedAt(runId: string): Promise<Date | null>;
+  /**
+   * Serializes acknowledgements of one run until the transaction ends (REQ-372), so two at once
+   * write one audit row. An advisory lock: it touches no table, so the D-037 order is unchanged.
+   */
+  lockAcknowledgement(runId: string): Promise<void>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -372,6 +428,7 @@ const COLUMNS = [
   'recovery_failure_of',
   'recovery_continuation',
   'ai_node_models',
+  'secret_binding',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -443,7 +500,16 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
       ? {}
       : { recoveryContinuation: recoveryContinuation.parse(row.recovery_continuation) }),
     aiNodeModels: parseAiNodeModels(row.id, row.ai_node_models),
+    ...(row.secret_binding == null
+      ? {}
+      : { secretBinding: parseSecretBinding(row.id, row.secret_binding) }),
   };
+}
+
+function parseSecretBinding(id: string, value: unknown): SecretBinding {
+  const parsed = secretBinding.safeParse(value);
+  if (!parsed.success) throw bad(id, 'secret_binding', parsed.error);
+  return parsed.data;
 }
 
 const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
@@ -459,6 +525,20 @@ export function checkRunFilter(f: RunListFilter): void {
     if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
       throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
 }
+
+/**
+ * The audit rows that acknowledge the outer `runs` row (REQ-372). The predicate is 0106's partial
+ * index word for word, so the planner can serve the NOT EXISTS from it.
+ */
+const ACKNOWLEDGEMENTS_OF = sql`SELECT occurred_at FROM audit_events
+  WHERE audit_events.workspace_id = runs.workspace_id AND audit_events.target_id = runs.id
+    AND audit_events.area = 'runs' AND audit_events.action = 'acknowledged'
+    AND audit_events.target_type = 'run' AND audit_events.outcome = 'success'`;
+
+/** The outer `runs` row's step waiting to retry (REQ-369). */
+const RETRY_WAIT_OF = sql`SELECT 1 FROM steps
+  WHERE steps.run_id = runs.id AND steps.workspace_id = runs.workspace_id
+    AND steps.status = 'retry_wait'`;
 
 /**
  * The run list filters (REQ-225) as one condition, shared by the list and by bulk actions
@@ -482,6 +562,12 @@ export function runFilterWhere(
   // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
   if (f.idPrefix !== undefined)
     parts.push(eb(sql<string>`id COLLATE "C"`, 'like', `${f.idPrefix.replaceAll('_', '\\_')}%`));
+  // An acknowledgement is an audit row, never a run column (REQ-372, D-1683).
+  if (f.unacknowledged === true) parts.push(sql<SqlBool>`NOT EXISTS (${ACKNOWLEDGEMENTS_OF})`);
+  // A retry_wait row is open, so steps_one_open_per_run serves the probe; a run that ended with
+  // one left behind isn't retrying anything.
+  if (f.retrying === true)
+    parts.push(eb('status', '=', 'running'), sql<SqlBool>`EXISTS (${RETRY_WAIT_OF})`);
   return eb.and(parts);
 }
 
@@ -525,8 +611,20 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     return row?.id ?? null;
   }
 
+  async function findChildRunId(parentRunId: string, stepSeq: number): Promise<string | null> {
+    const row = await db
+      .selectFrom('runs')
+      .select('id')
+      .where('parent_run_id', '=', parentRunId)
+      .where('parent_step_seq', '=', stepSeq)
+      .where(runInWorkspace)
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
+
   return {
     findFailureHandlerRunId,
+    findChildRunId,
     async createQueued(run) {
       const snapshot = JSON.stringify(run.snapshot);
       const row = await db
@@ -543,6 +641,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_parent',
           'workspace_id',
           'secret_pins',
+          'secret_binding',
           'connection_pins',
           'triggered_by_user_id',
           'workflow_version',
@@ -550,6 +649,9 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'scheduled_for',
           'rerun_of',
           'failure_of',
+          'parent_run_id',
+          'parent_step_seq',
+          'call_depth',
         ])
         .expression((eb) =>
           eb
@@ -566,6 +668,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
+              sql<
+                string | null
+              >`${run.secretBinding === undefined ? null : JSON.stringify(run.secretBinding)}::jsonb`.as(
+                'secret_binding',
+              ),
               sql<string>`${JSON.stringify(run.connectionPins ?? {})}::jsonb`.as('connection_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
               // A re-run of the original version pins that version; every other run takes the
@@ -575,19 +682,42 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
                 : 'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
               withPinnedConnectionFeatures(
-                requiredFeatures(run),
+                requiredFeatures({
+                  ...run,
+                  ...(run.secretBinding === undefined
+                    ? {}
+                    : { secretAliases: run.secretBinding.aliases }),
+                }),
                 sql`${JSON.stringify(run.connectionPins ?? {})}::jsonb`,
                 sql.ref('workflows.workspace_id'),
               ).as('required_features'),
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
               sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
               sql<string | null>`${run.failureOf ?? null}`.as('failure_of'),
+              sql<string | null>`${run.parent?.runId ?? null}`.as('parent_run_id'),
+              sql<number | null>`${run.parent?.stepSeq ?? null}::integer`.as('parent_step_seq'),
+              sql<number>`${run.parent?.depth ?? 0}::smallint`.as('call_depth'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
             .$if(run.pinVersion !== true, (qb) =>
               qb.where('published_version', '=', run.workflowVersion),
+            )
+            .$if(run.parent !== undefined, (qb) =>
+              // As for a handler below: a second child never reaches the BEFORE INSERT trigger,
+              // which would write a queued event for a run that never exists.
+              qb.where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('runs as child')
+                      .select('child.id')
+                      .where('child.parent_run_id', '=', run.parent?.runId ?? null)
+                      .where('child.parent_step_seq', '=', run.parent?.stepSeq ?? null),
+                  ),
+                ),
+              ),
             )
             .$if(run.failureOf !== undefined, (qb) =>
               qb
@@ -609,6 +739,15 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         )
         // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
         // insert names the arbiter, so manual and webhook runs never depend on that index.
+        // One child per parent step (REQ-285): only a child insert names this arbiter.
+        .$if(run.parent !== undefined, (qb) =>
+          qb.onConflict((oc) =>
+            oc
+              .columns(['parent_run_id', 'parent_step_seq'])
+              .where('parent_run_id', 'is not', null)
+              .doNothing(),
+          ),
+        )
         .$if(run.scheduledFor !== undefined, (qb) =>
           qb.onConflict((oc) =>
             oc
@@ -629,6 +768,10 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           .where(runInWorkspace)
           .executeTakeFirst();
         if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
+      }
+      if (run.parent !== undefined) {
+        const taken = await findChildRunId(run.parent.runId, run.parent.stepSeq);
+        if (taken !== null) return { kind: 'duplicate', runId: taken };
       }
       if (run.failureOf !== undefined) {
         const taken = await findFailureHandlerRunId(run.failureOf);
@@ -856,6 +999,53 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       };
     },
 
+    async openRetries(runIds) {
+      if (runIds.length === 0) return new Map();
+      const rows = await db
+        .selectFrom('steps')
+        .select(['run_id', 'node_id', 'step_seq', 'attempt', 'next_attempt_at'])
+        .where('run_id', 'in', runIds)
+        .where('status', '=', 'retry_wait')
+        .where(stepInWorkspace)
+        .execute();
+      return new Map(
+        rows.map((row) => {
+          // steps_retry_wait_has_time makes a null here a broken row.
+          if (row.next_attempt_at === null) throw bad(row.run_id, 'next_attempt_at');
+          return [
+            row.run_id,
+            {
+              nodeId: row.node_id,
+              stepSeq: row.step_seq,
+              failedAttempts: row.attempt,
+              nextAttemptAt: row.next_attempt_at,
+            },
+          ];
+        }),
+      );
+    },
+
+    async acknowledgedAt(runId) {
+      // Scoped through the run, so another workspace's run reads as never acknowledged.
+      const row = await db
+        .selectFrom('runs')
+        .select(
+          sql<Date | null>`(SELECT min(ack.occurred_at) FROM (${ACKNOWLEDGEMENTS_OF}) ack)`.as(
+            'at',
+          ),
+        )
+        .where('id', '=', runId)
+        .where(runInWorkspace)
+        .executeTakeFirst();
+      return row?.at ?? null;
+    },
+
+    async lockAcknowledgement(runId) {
+      // Run ids are unique across workspaces, so every caller on one run takes the same key.
+      const key = `relay.run_ack:${runId}`;
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(db);
+    },
+
     async limitCancelError(runId) {
       const row = await db
         .selectFrom('runs')
@@ -867,7 +1057,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return row.cancel_reason === null ? null : CANCEL_REASON_ERRORS[row.cancel_reason];
     },
 
-    async overLimits({ queueTtlSeconds, limit, after }) {
+    async overLimits({ queueTtlSeconds, limit, after, intakeHold }) {
       // Live runs only (the status index), so the scan is the live set, not history. Compared as
       // numeric seconds, so no valid timeout can overflow a timestamp; the CASE keeps the cast
       // off anything that isn't a JSON number.
@@ -897,11 +1087,23 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               eb(sql`${queueTtlSeconds}::integer`, '>', 0),
               eb('started_at', 'is', null),
               eb('status', '=', 'queued'),
-              eb(
-                sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
-                '<=',
-                sql`now()`,
-              ),
+              intakeHold === true
+                ? eb.and([
+                    // Literal state, so the partial held index matches (D-1760 C6).
+                    sql<boolean>`NOT EXISTS (SELECT 1 FROM jobs hj WHERE hj.run_id = runs.id
+                      AND hj.intake_held_at IS NOT NULL AND hj.state = 'parked')`,
+                    eb(
+                      sql`greatest(created_at, (SELECT rj.intake_released_at FROM jobs rj WHERE rj.run_id = runs.id))
+                        + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                      '<=',
+                      sql`now()`,
+                    ),
+                  ])
+                : eb(
+                    sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                    '<=',
+                    sql`now()`,
+                  ),
             ]),
           ]),
         )

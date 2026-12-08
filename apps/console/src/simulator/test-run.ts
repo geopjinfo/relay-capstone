@@ -24,6 +24,8 @@ export interface TestVisit {
   /** How often the path reached this step, loops included. */
   readonly visits: number;
   readonly pinned: boolean;
+  /** The route a real run would call for this AI step (REQ-416); the simulation answers itself. */
+  readonly route: string | null;
   /** Requests the latest visit would make in a real run, summed over its attempts. */
   readonly sends: number;
   /** The latest visit's result lines, each saying what would happen. */
@@ -101,6 +103,7 @@ export function testRunOf(
             attempts: 0,
             visits: (prev?.visits ?? 0) + 1,
             pinned: false,
+            route: null,
             sends: 0,
             lines: [],
           }
@@ -115,6 +118,7 @@ export function testRunOf(
         ms: e.at_ms - open.start,
         attempts: e.attempt,
         pinned: e.pinned === true,
+        route: e.route ?? null,
         sends: [...perAttempt.values()].reduce((a, b) => a + b, 0),
         lines: [...base.lines, line],
       });
@@ -139,6 +143,7 @@ export function testRunOf(
         attempts: 0,
         visits: 0,
         pinned: false,
+        route: null,
         sends: 0,
         lines: [],
       },

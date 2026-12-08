@@ -14,10 +14,11 @@ const MEMBERS = '/workspace/members';
 export type MemberChange = { member: WorkspaceMember; role: WorkspaceRole | null };
 
 /** The workspace roster (REQ-435); admins and owners only, so a 403 is an answer, not a fault. */
-export function useMembers() {
+export function useMembers(enabled = true) {
   const { client } = useApi();
   return useQuery({
     queryKey: queryKeys.members(),
+    enabled,
     queryFn: async ({ signal }) =>
       (await client.request<WorkspaceMembers>(MEMBERS, { signal, cookieOnly: true })).body,
   });

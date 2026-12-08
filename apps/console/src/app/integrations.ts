@@ -78,6 +78,17 @@ export const INTEGRATIONS: readonly Integration[] = [
     docs: `${RUNBOOK}#connections`,
   },
   {
+    id: 'knowledge-bases',
+    name: 'Knowledge bases',
+    summary: 'Upload text once, and a retrieve step finds the passages that answer a question.',
+    needs:
+      'An operator turns on knowledge bases and the extension steps, and sets an embeddings provider for the api and the workers.',
+    flags: ['RELAY_KNOWLEDGE_BASE', 'RELAY_EXT_CATALOG'],
+    admin: null,
+    adminsOnly: false,
+    docs: `${RUNBOOK}#knowledge-bases`,
+  },
+  {
     id: 'api-keys',
     name: 'API keys',
     summary: 'Scripts and other services call Relay with a key that only does what you allow.',

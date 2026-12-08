@@ -5,10 +5,12 @@ import type {
   EvalSuiteRepository,
   EvalSuiteSummary,
   NewEvalSuite,
+  PromptRepository,
   UnitOfWork,
 } from '@relay/db';
 import { compileOutputSchema } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import { promptHash } from '../lib/prompt-hash.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -24,7 +26,13 @@ const OUTPUT_SCHEMA_MAX_BYTES = 16 * 1024;
 export interface EvalSuiteRepos {
   readonly evalSuites: EvalSuiteRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
+  readonly prompts: Pick<PromptRepository, 'bodiesByHash'>;
 }
+
+/** A save's prompt: its text, or a registry version's sha256 to freeze in (REQ-500, REQ-282). */
+export type EvalSuitePrompt = string | { readonly $prompt: string };
+
+export type EvalSuiteInput = Omit<NewEvalSuite, 'prompt'> & { readonly prompt: EvalSuitePrompt };
 
 /** What a save did: a new version, or the newest one again when nothing changed. */
 export interface EvalSuiteSaved {
@@ -41,10 +49,13 @@ export interface EvalSuiteService {
   save(
     name: string,
     expectedVersion: number,
-    suite: NewEvalSuite,
+    suite: EvalSuiteInput,
     source: AuditSource,
   ): Promise<Result<EvalSuiteSaved>>;
 }
+
+const badRef = <T>(message: string): Result<T> =>
+  fail('invalid_prompt_ref', message, [{ code: 'invalid_prompt_ref', path: 'prompt', message }]);
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -102,6 +113,8 @@ const notFound = <T>(name: string): Result<T> => fail('not_found', `eval suite $
 
 export function createEvalSuiteService(deps: {
   readonly uow: UnitOfWork<EvalSuiteRepos>;
+  /** RELAY_PROMPT_REGISTRY: a save's prompt may name a registry version by its sha256. */
+  readonly promptRegistry?: boolean;
 }): EvalSuiteService {
   return {
     async list() {
@@ -135,21 +148,28 @@ export function createEvalSuiteService(deps: {
       );
     },
 
-    async save(name, expectedVersion, suite, source) {
-      const schemaBytes = Buffer.byteLength(JSON.stringify(suite.outputSchema), 'utf8');
+    async save(name, expectedVersion, input, source) {
+      const ref = typeof input.prompt === 'string' ? undefined : input.prompt.$prompt;
+      if (ref !== undefined && deps.promptRegistry !== true) {
+        return badRef('prompt references need the prompt registry (RELAY_PROMPT_REGISTRY)');
+      }
+      // Checked before the transaction, so a bad suite never waits on the suite lock; none of
+      // these checks reads the prompt.
+      const checked: NewEvalSuite = { ...input, prompt: '' };
+      const schemaBytes = Buffer.byteLength(JSON.stringify(checked.outputSchema), 'utf8');
       if (schemaBytes > OUTPUT_SCHEMA_MAX_BYTES) {
         const message = `output_schema is ${String(schemaBytes)} bytes; at most ${String(OUTPUT_SCHEMA_MAX_BYTES)}`;
         return fail('invalid_output_schema', message, [
           { code: 'invalid_output_schema', path: 'output_schema', message },
         ]);
       }
-      const compiled = compileOutputSchema(suite.outputSchema);
+      const compiled = compileOutputSchema(checked.outputSchema);
       if (!compiled.ok) {
         return fail('invalid_output_schema', `output_schema does not compile: ${compiled.reason}`, [
           { code: 'invalid_output_schema', path: 'output_schema', message: compiled.reason },
         ]);
       }
-      const issues = caseIssues(suite);
+      const issues = caseIssues(checked);
       if (issues.length > 0) {
         return fail(
           'invalid_eval_case',
@@ -158,7 +178,22 @@ export function createEvalSuiteService(deps: {
         );
       }
       return deps.uow.transaction(
-        async ({ evalSuites, audit }): Promise<Result<EvalSuiteSaved>> => {
+        async ({ evalSuites, audit, prompts }): Promise<Result<EvalSuiteSaved>> => {
+          let prompt: string;
+          if (typeof input.prompt === 'string') {
+            prompt = input.prompt;
+          } else {
+            const hash = input.prompt.$prompt;
+            // The text is frozen into the version, as publish does: a newer registry version
+            // never changes a saved suite, and runs never read the registry.
+            const body = (await prompts.bodiesByHash([hash])).get(hash);
+            if (body === undefined) return badRef(`no prompt in the workspace has hash ${hash}`);
+            if (promptHash(body) !== hash) {
+              return badRef(`the stored prompt for ${hash} does not hash to it`);
+            }
+            prompt = body;
+          }
+          const suite: NewEvalSuite = { ...input, prompt };
           await evalSuites.lock();
           const latest = await evalSuites.latest(name);
           const current = latest?.version ?? 0;
@@ -195,6 +230,7 @@ export function createEvalSuiteService(deps: {
               version: saved.version,
               model: saved.model,
               case_count: saved.caseCount,
+              ...(ref === undefined ? {} : { prompt_ref: ref }),
             },
           });
           return ok({ created: true, suite: saved });

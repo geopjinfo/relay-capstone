@@ -3,10 +3,17 @@ import { hostname } from 'node:os';
 import { z } from 'zod';
 import {
   allowKey,
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type LocalKeks,
   OTLP_ENV_SHAPE,
-  otlpExportConfig,
+  otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -86,9 +93,9 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_METRICS_PORT: int(0, 65_535).default(9_464),
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
-    // D-025: 20 s TTL and a 5 s heartbeat, both on the database clock.
-    WORKER_LEASE_MS: int().default(20_000),
-    WORKER_HEARTBEAT_MS: int().default(5_000),
+    // Unset takes the profile's numbers (leaseNumbers); both run on the database clock.
+    WORKER_LEASE_MS: int().optional(),
+    WORKER_HEARTBEAT_MS: int().optional(),
     WORKER_POLL_MS: int().default(500),
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
@@ -101,6 +108,12 @@ export const WORKER_ENV_SCHEMA = z
     MOCK_WORLD_URL: url
       .refine((v) => !v.endsWith('/'), 'must not end with /')
       .default('http://localhost:9210'),
+    // REQ-585: email notifications to another host than the mock world, so a demo can take email
+    // down alone. Unset sends them to MOCK_WORLD_URL, as before.
+    NOTIFY_EMAIL_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      url.refine((v) => !v.endsWith('/'), 'must not end with /').optional(),
+    ),
     // REQ-545: sent as a bearer token on order_action calls only, so the mock world (TrustDesk's
     // refund review tool) can tell the gated node from any other step. Unset sends none.
     ORDER_ACTION_TOKEN: z.preprocess(
@@ -199,9 +212,13 @@ export const WORKER_ENV_SCHEMA = z
         .optional(),
     ),
     OTEL_ENABLED: bool.default(false),
-    OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
-    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    // REQ-377: prompts and answers on ai.complete spans, the GenAI instrumentations' own switch.
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: bool.default(false),
+    // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
+    // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
     // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
     WORKER_LOOPBACK_TARGET: z
       .string()
@@ -295,14 +312,13 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every(isHostPort),
         'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
       ),
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     const issue = (path: string, message: string): void => {
       ctx.addIssue({ code: 'custom', path: [path], message });
     };
-    if (env.WORKER_HEARTBEAT_MS >= env.WORKER_LEASE_MS / 2) {
-      issue('WORKER_HEARTBEAT_MS', 'must be below WORKER_LEASE_MS / 2');
-    }
     // One connection per in-flight run plus one for the claim loop (SAD 13.1.5).
     if (env.DATABASE_POOL_MAX < env.WORKER_CONCURRENCY + 1) {
       issue('DATABASE_POOL_MAX', 'must be at least WORKER_CONCURRENCY + 1');
@@ -411,6 +427,7 @@ function floatingOpenRouterModel(model: string): boolean {
 }
 
 export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];
+type WorkerEnv = z.infer<typeof WORKER_ENV_SCHEMA>;
 
 export interface WorkerConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
@@ -424,6 +441,7 @@ export interface WorkerConfig {
     readonly owner: string;
     readonly leaseMs: number;
     readonly heartbeatMs: number;
+    readonly beatTimeoutMs: number;
     readonly maxReclaims: number;
   };
   readonly runner: {
@@ -446,6 +464,8 @@ export interface WorkerConfig {
     readonly baseUrl: string;
     /** ORDER_ACTION_TOKEN (REQ-545), or null. Never logged. */
     readonly orderActionToken: string | null;
+    /** NOTIFY_EMAIL_URL (REQ-585): where email notifications go; null sends them to baseUrl. */
+    readonly notifyEmailUrl: string | null;
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
   };
@@ -475,9 +495,13 @@ export interface WorkerConfig {
   readonly otel: {
     readonly enabled: boolean;
     readonly endpoint: string;
+    /** OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT (REQ-377): prompts and answers on spans. */
+    readonly captureAiContent: boolean;
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
   /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
@@ -492,6 +516,11 @@ export interface WorkerConfig {
     readonly appPassword: string;
     readonly tenantId: string;
   } | null;
+  /**
+   * Set only when RELAY_KNOWLEDGE_BASE is on: how a retrieve step embeds its query (REQ-475). The
+   * model must be the api's, which filled the bases. The key is never logged.
+   */
+  readonly embeddings: EmbeddingsEnv | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -534,6 +563,22 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * The lease TTL and heartbeat in force (REQ-575, D-1691). Graded keeps D-025's 20 s and 5 s;
+ * production takes over a dead worker's runs in about 10 s (E-026). Either variable overrides,
+ * and an unset heartbeat is a quarter of the lease, so it lands about three times per lease.
+ */
+export function leaseNumbers(
+  profile: RelayProfile,
+  env: {
+    readonly WORKER_LEASE_MS?: number | undefined;
+    readonly WORKER_HEARTBEAT_MS?: number | undefined;
+  },
+): { readonly leaseMs: number; readonly heartbeatMs: number } {
+  const leaseMs = env.WORKER_LEASE_MS ?? (profile === 'graded' ? 20_000 : 10_000);
+  return { leaseMs, heartbeatMs: env.WORKER_HEARTBEAT_MS ?? Math.max(1, Math.floor(leaseMs / 4)) };
+}
+
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadWorkerConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
@@ -543,7 +588,13 @@ export function loadWorkerConfig(
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
   const files = resolveSecretFiles(
     rawEnv,
-    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET', 'RELAY_TEAMS_APP_PASSWORD'],
+    [
+      'AI_API_KEY',
+      'ORDER_ACTION_TOKEN',
+      'RELAY_APPROVAL_LINK_SECRET',
+      'RELAY_TEAMS_APP_PASSWORD',
+      'EMBEDDINGS_API_KEY',
+    ],
     readFile,
   );
   const env = files.env;
@@ -558,6 +609,7 @@ export function loadWorkerConfig(
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
         })
       : null;
+  const lease = parsed.success && profile.ok ? leaseNumbers(profile.profile, parsed.data) : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -565,6 +617,9 @@ export function loadWorkerConfig(
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(lease !== null && lease.heartbeatMs >= lease.leaseMs / 2
+      ? [{ path: 'WORKER_HEARTBEAT_MS', message: 'must be below WORKER_LEASE_MS / 2' }]
+      : []),
     ...files.issues,
     ...(keks !== null && !keks.ok ? keks.issues : []),
     // Delivery opens each endpoint's sealed signing secret (REQ-237).
@@ -618,6 +673,7 @@ export function loadWorkerConfig(
           .map((name) => ({ path: name, message: 'is required when RELAY_EMAIL_APPROVALS=true' }))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
     // direct provider may send response_format (REQ-428).
     ...(parsed.success &&
@@ -645,6 +701,29 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'prism'
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
       : []),
+    // REQ-377: prompt text on spans leaves the database's retention and access rules, so it is a
+    // production choice made with tracing on, never a silent no-op or a graded default.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    profile.profile === 'graded'
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'is refused under the graded profile',
+          },
+        ]
+      : []),
+    ...(parsed.success &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    !parsed.data.OTEL_ENABLED
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'needs OTEL_ENABLED=true',
+          },
+        ]
+      : []),
     // Graded answers come from the pack's mock; replayed answers would change what it grades (REQ-551).
     ...(parsed.success &&
     profile.ok &&
@@ -671,6 +750,10 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER === 'prism' &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'AI_PROVIDER', message: 'prism needs RELAY_AI_GATEWAY=true under production' }]
+      : []),
+    // Stray EMBEDDINGS_* values are inert with the flag off, as on the api.
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
       : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
@@ -709,8 +792,11 @@ export function loadWorkerConfig(
     },
     lease: {
       owner: workerId,
-      leaseMs: e.WORKER_LEASE_MS,
-      heartbeatMs: e.WORKER_HEARTBEAT_MS,
+      ...leaseNumbers(profile.profile, e),
+      beatTimeoutMs: Math.min(
+        leaseNumbers(profile.profile, e).heartbeatMs,
+        e.DATABASE_STATEMENT_TIMEOUT_MS,
+      ),
       maxReclaims: e.MAX_RECLAIMS,
     },
     runner: {
@@ -731,6 +817,7 @@ export function loadWorkerConfig(
     mockWorld: {
       baseUrl: e.MOCK_WORLD_URL,
       orderActionToken: e.ORDER_ACTION_TOKEN ?? null,
+      notifyEmailUrl: e.NOTIFY_EMAIL_URL ?? null,
       timeoutMs: e.HTTP_TIMEOUT_MS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
@@ -758,9 +845,10 @@ export function loadWorkerConfig(
     },
     otel: {
       enabled: e.OTEL_ENABLED,
-      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
-      export: otlpExportConfig(e),
+      ...otelTarget(e),
+      captureAiContent: e.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT,
     },
+    errors: errorReportingConfig(e, profile.profile),
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
@@ -768,6 +856,7 @@ export function loadWorkerConfig(
         e.MOCK_WORLD_URL,
         e.WORKER_LOOPBACK_TARGET !== undefined,
         e.RELAY_SSRF_ALLOWLIST,
+        e.NOTIFY_EMAIL_URL,
       ),
     },
     secrets: keks?.ok === true ? keks.keks : null,
@@ -804,7 +893,19 @@ export function loadWorkerConfig(
             tenantId: e.RELAY_TEAMS_TENANT_ID.toLowerCase(),
           }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
   });
+}
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, as the api checks them. */
+function embeddingIssuesOf(e: WorkerEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: WorkerEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
 }
 
 /**
@@ -818,9 +919,12 @@ export function ssrfAllowlist(
   mockWorldUrl: string,
   forwarder: boolean,
   extra: readonly string[],
+  notifyEmailUrl?: string,
 ): readonly string[] {
   const keyOf = (u: URL): string => allowKey(u.hostname, u.port, u.protocol);
   const entries = [keyOf(new URL(mockWorldUrl))];
+  // The email host stands in for the mock world's email route, so it is trusted the same way.
+  if (notifyEmailUrl !== undefined) entries.push(keyOf(new URL(notifyEmailUrl)));
   // An entry for port 80 parses to an empty port, which allowKey fills back in.
   for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
   if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
@@ -848,7 +952,7 @@ export const MIGRATE_ENV_SCHEMA = z.object({
   DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
   NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
   RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
-  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
+  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false', 'showcase']).optional()),
 });
 
 export interface MigrateConfig {
@@ -859,6 +963,13 @@ export interface MigrateConfig {
    * they would be live hooks anyone can call (REQ-276, ASVS 15.2.3).
    */
   readonly seed: boolean;
+  /**
+   * The demo overlay's showcase templates (REQ-509, D-1712): only with RELAY_SEED_DEMO=showcase,
+   * which also seeds the pack's workflows. Their AI steps need the demo's scripted model and the
+   * api's input guard flag, which only compose.demo.yaml sets, so `true` (the bench, the Render
+   * trial) leaves them out.
+   */
+  readonly showcase: boolean;
 }
 
 export function loadMigrateConfig(
@@ -873,7 +984,13 @@ export function loadMigrateConfig(
         .map((v) =>
           v === 'DATABASE_URL'
             ? '  DATABASE_URL: must be a postgres: URL'
-            : `  ${v}: ${v === 'RELAY_PROFILE' ? 'graded or production' : 'true or false'}`,
+            : `  ${v}: ${
+                v === 'RELAY_PROFILE'
+                  ? 'graded or production'
+                  : v === 'RELAY_SEED_DEMO'
+                    ? 'true, false or showcase'
+                    : 'true or false'
+              }`,
         )
         .join('\n')}`,
     );
@@ -889,10 +1006,55 @@ export function loadMigrateConfig(
   }
   return {
     databaseUrl: DATABASE_URL,
-    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
+    seed:
+      RELAY_PROFILE !== 'production' ||
+      RELAY_SEED_DEMO === 'true' ||
+      RELAY_SEED_DEMO === 'showcase',
+    showcase: RELAY_SEED_DEMO === 'showcase',
   };
 }
 
 export function loadMigrateConfigFromProcess(): MigrateConfig {
   return loadMigrateConfig(process.env);
+}
+
+/**
+ * Read only when RELAY_SEED_DEMO=showcase (D-1715), so graded and production migrate still read
+ * nothing past MIGRATE_ENV_SCHEMA: where the incident showcase's GitHub calls go. The demo
+ * overlay's alias by default; a host whose private names carry a suffix (Render) sets it.
+ */
+export const SHOWCASE_ENV_SCHEMA = z.object({
+  RELAY_DEMO_GITHUB_URL: z.preprocess(
+    unsetIfEmpty,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((v) => {
+        const u = URL.parse(v);
+        return (
+          u !== null &&
+          u.pathname === '/' &&
+          u.search === '' &&
+          u.hash === '' &&
+          u.username === '' &&
+          u.password === ''
+        );
+      }, 'scheme, host and port only')
+      .default('http://mock-github:9213'),
+  ),
+});
+
+export function loadShowcaseConfig(env: Readonly<Record<string, string | undefined>>): {
+  readonly githubUrl: string;
+} {
+  const parsed = SHOWCASE_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success)
+    throw new ConfigError(
+      ['RELAY_DEMO_GITHUB_URL'],
+      'invalid migrate config\n  RELAY_DEMO_GITHUB_URL: an http(s) URL with scheme, host and port only',
+    );
+  return { githubUrl: new URL(parsed.data.RELAY_DEMO_GITHUB_URL).origin };
+}
+
+export function loadShowcaseConfigFromProcess(): { readonly githubUrl: string } {
+  return loadShowcaseConfig(process.env);
 }

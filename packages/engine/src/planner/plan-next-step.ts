@@ -288,6 +288,8 @@ const TYPED_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<string, rea
   ['airtable_find_records', ['match']],
   ['notion_query_pages', ['match']],
   ['notion_update_page', ['properties']],
+  ['sheets_find_rows', ['match']],
+  ['sheets_update_row', ['columns']],
 ]);
 
 /**

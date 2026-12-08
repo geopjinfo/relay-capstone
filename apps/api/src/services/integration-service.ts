@@ -8,8 +8,10 @@ import {
   SkippedOperation,
   type Integration,
   type IntegrationDiff,
+  type IntegrationMark,
   type IntegrationOperation,
   type IntegrationSummary,
+  type PutIntegrationMarkRequest,
   type PutIntegrationRequest,
 } from '@relay/contract';
 import type {
@@ -32,6 +34,7 @@ import {
   type Json,
 } from '@relay/openapi-import';
 import type { AuditSource } from '../lib/audit-source.js';
+import { sanitiseMark } from '../lib/svg-mark.js';
 import type { SpecImporter } from '../openapi-import-worker.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -83,6 +86,18 @@ export interface IntegrationService {
   ): Promise<Result<IntegrationOperation>>;
   /** What changed between two stored versions; by default the current one and the one before. */
   diff(name: string, from?: number, to?: number): Promise<Result<IntegrationDiff>>;
+  /** Sanitises and stores the mark, replacing any earlier one (REQ-511). */
+  setMark(
+    name: string,
+    body: PutIntegrationMarkRequest,
+    source: AuditSource,
+  ): Promise<Result<IntegrationMark>>;
+  removeMark(name: string, source: AuditSource): Promise<Result<null>>;
+  /** One stored file; dark falls back to light when only a light one was sent. */
+  markFile(
+    name: string,
+    theme: 'light' | 'dark',
+  ): Promise<Result<{ readonly svg: string; readonly sha256: string }>>;
 }
 
 // Stored JSON comes back as `unknown`: these read it into the wire shapes, and a row that doesn't
@@ -100,6 +115,7 @@ function toSummary(s: IntegrationSummaryRecord): IntegrationSummary {
     api_version: s.apiVersion,
     operation_count: s.operationCount,
     updated_at: s.updatedAt.toISOString(),
+    ...(s.mark === null ? {} : { mark: { sha256: s.mark.sha256, has_dark: s.mark.hasDark } }),
   };
 }
 
@@ -422,6 +438,66 @@ export function createIntegrationService(deps: {
         return found === null
           ? notFound(`operation ${operationId} of integration ${name}`)
           : ok(toOperation(name, found));
+      }),
+
+    async setMark(name, body, source) {
+      const files: [field: 'light' | 'dark', text: string][] = [['light', body.light]];
+      if (body.dark !== undefined && body.dark !== null) files.push(['dark', body.dark]);
+      const clean: Partial<Record<'light' | 'dark', string>> = {};
+      for (const [field, text] of files) {
+        const res = sanitiseMark(text);
+        if (!res.ok) {
+          const message = `${field}: ${res.problem}`;
+          return fail('invalid_mark', message, [{ code: 'invalid_mark', path: field, message }]);
+        }
+        clean[field] = res.svg;
+      }
+      const light = clean.light;
+      if (light === undefined) throw new Error('a mark without its light file');
+      const dark = clean.dark ?? null;
+      // Over the stored text, so the same upload twice keeps the URL the browser cached.
+      const sha256 = createHash('sha256')
+        .update(JSON.stringify([light, dark]), 'utf8')
+        .digest('hex');
+      return deps.uow.transaction(async ({ integrations, audit }) => {
+        if (!(await integrations.setMark(name, { light, dark, sha256 })))
+          return notFound(`integration ${name}`);
+        // REQ-215: what was stored, never the files.
+        await recordAudit(audit, source, {
+          area: 'platform',
+          action: 'integration_mark_set',
+          targetType: 'integration',
+          targetId: name,
+          summary: {
+            sha256,
+            has_dark: dark !== null,
+            light_bytes: Buffer.byteLength(light, 'utf8'),
+            dark_bytes: dark === null ? null : Buffer.byteLength(dark, 'utf8'),
+          },
+        });
+        return ok({ sha256, has_dark: dark !== null });
+      });
+    },
+
+    removeMark: (name, source) =>
+      deps.uow.transaction(async ({ integrations, audit }) => {
+        if (!(await integrations.removeMark(name))) return notFound(`mark of integration ${name}`);
+        await recordAudit(audit, source, {
+          area: 'platform',
+          action: 'integration_mark_removed',
+          targetType: 'integration',
+          targetId: name,
+          summary: {},
+        });
+        return ok(null);
+      }),
+
+    markFile: (name, theme) =>
+      deps.uow.transaction(async ({ integrations }) => {
+        const mark = await integrations.mark(name);
+        if (mark === null) return notFound(`mark of integration ${name}`);
+        const svg = theme === 'dark' ? (mark.dark ?? mark.light) : mark.light;
+        return ok({ svg, sha256: mark.sha256 });
       }),
 
     async diff(name, fromAsked, toAsked) {

@@ -8,6 +8,7 @@ import {
 import {
   DEFAULT_BUDGET,
   simulate,
+  type LiveModel,
   type SimulatedCode,
   type SimulationBudget,
   type SimulationEvent,
@@ -34,6 +35,8 @@ export interface SimulateRequestOptions {
   readonly onEvent?: (event: SimulationEvent) => void;
   /** With the extension catalog on: `code` steps validate and run (REQ-497). */
   readonly code?: SimulatedCode;
+  /** ai steps call the real model through the caller (REQ-338); fixtures for them are ignored. */
+  readonly live?: LiveModel;
 }
 
 /**
@@ -88,6 +91,7 @@ export async function simulateRequest(
       ...(request.http === undefined ? {} : { http: request.http }),
       ...(request.approvals === undefined ? {} : { approvals: request.approvals }),
       ...(request.events === undefined ? {} : { events: request.events }),
+      ...(request.children === undefined ? {} : { children: request.children }),
       ...(request.tools === undefined ? {} : { tools: request.tools }),
       ...(request.pins === undefined ? {} : { pins: request.pins }),
       ...(stop === undefined ? {} : { stopAfter: stop }),
@@ -97,6 +101,7 @@ export async function simulateRequest(
     options.onError,
     options.onEvent,
     options.code ?? null,
+    options.live ?? null,
   );
   return { ok: true, events };
 }

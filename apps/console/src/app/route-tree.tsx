@@ -7,7 +7,7 @@ import {
   useRouterState,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
@@ -25,6 +25,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
@@ -159,14 +160,31 @@ const WorkflowDetailPage = lazy(async () => {
   return { default: module.WorkflowDetailPage };
 });
 
+/** `?from=&to=` opens the Changes section on those two versions (REQ-374); kept as text. */
+export interface WorkflowSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows/$workflowId',
+  validateSearch: (search: Record<string, unknown>): WorkflowSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
+    const { from, to } = workflowRoute.useSearch();
+    const older = version(from);
+    const newer = version(to);
     return (
       <Suspense fallback={<Loading />}>
-        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+        <WorkflowDetailPage
+          key={workflowId}
+          workflowId={workflowId}
+          compare={older === null || newer === null ? null : { from: older, to: newer }}
+        />
       </Suspense>
     );
   },
@@ -179,6 +197,10 @@ const builderRoute = createRoute({
   component: function BuilderRoute(): JSX.Element {
     const { workflowId } = builderRoute.useParams();
     const signedIn = useSignedIn();
+    useEffect(() => {
+      // Ticks the getting-started list (REQ-365); only a session can open the builder.
+      if (signedIn) markBuilderOpened();
+    }, [signedIn]);
     if (!signedIn) {
       return (
         <section aria-labelledby="builder-title">
@@ -190,6 +212,29 @@ const builderRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <BuilderPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
+  },
+});
+
+/** `#/workflows/:id/tests`: the saved test cases (REQ-337), for a signed-in session only. */
+const workflowTestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows/$workflowId/tests',
+  component: function WorkflowTestsRoute(): JSX.Element {
+    const { workflowId } = workflowTestsRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="tests-title">
+          <h1 id="tests-title">Tests</h1>
+          <p>Saved test cases need a signed-in session. A token tab can&apos;t open them.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <WorkflowTestsPage key={workflowId} workflowId={workflowId} />
       </Suspense>
     );
   },
@@ -214,6 +259,7 @@ const runsRoute = createRoute({
       range: text(search['range']),
       q: text(search['q']),
       sort: text(search['sort']),
+      retrying: text(search['retrying']),
     };
   },
   component: function RunsRoute(): JSX.Element {
@@ -247,6 +293,11 @@ const runsRoute = createRoute({
 const BuilderPage = lazy(async () => {
   const module = await import('../builder/builder-page.js');
   return { default: module.BuilderPage };
+});
+
+const WorkflowTestsPage = lazy(async () => {
+  const module = await import('../routes/workflow-tests-page.js');
+  return { default: module.WorkflowTestsPage };
 });
 
 const RunInspector = lazy(async () => {
@@ -447,6 +498,34 @@ const integrationChangesRoute = createRoute({
   },
 });
 
+const KnowledgeBasePage = lazy(async () => {
+  const module = await import('../routes/knowledge-base-page.js');
+  return { default: module.KnowledgeBasePage };
+});
+
+/** `#/knowledge/{name}`: one knowledge base's documents (REQ-475), a signed-in session only. */
+const knowledgeBaseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'knowledge/$base',
+  component: function KnowledgeBaseRoute(): JSX.Element {
+    const { base } = knowledgeBaseRoute.useParams();
+    const navigate = knowledgeBaseRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <KnowledgeBasePage
+          key={base}
+          base={base}
+          onRemoved={() => {
+            void navigate({ to: '/integrations' });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const TemplatesPage = lazy(async () => {
   const module = await import('../routes/templates-page.js');
   return { default: module.TemplatesPage };
@@ -508,6 +587,26 @@ const describeRoute = createRoute({
   },
 });
 
+const NewWorkflowPage = lazy(async () => {
+  const module = await import('../routes/new-workflow-page.js');
+  return { default: module.NewWorkflowPage };
+});
+
+/** `#/new`: the new-workflow start screen (REQ-519), a signed-in session only. */
+const newWorkflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'new',
+  component: function NewWorkflowRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <NewWorkflowPage />
+      </Suspense>
+    );
+  },
+});
+
 export interface IntegrationsSearch {
   connection?: string | undefined;
   consent?: string | undefined;
@@ -561,6 +660,30 @@ const auditRoute = createRoute({
 
 /** `#/ai/requests?…`: the AI gateway's request log (REQ-419), its filters in the URL. */
 export type AiRequestsSearch = AiRequestsSearchText;
+
+const SampleRunPage = lazy(async () => {
+  const module = await import('../routes/sample-run-page.js');
+  return { default: module.SampleRunPage };
+});
+
+/** `#/getting-started/sample-run?step=N`: the recorded run (REQ-365), a signed-in session only. */
+const sampleRunRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'getting-started/sample-run',
+  validateSearch: (search: Record<string, unknown>): RunSearch => {
+    return { step: text(search['step']) };
+  },
+  component: function SampleRunRoute(): JSX.Element {
+    const { step } = sampleRunRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SampleRunPage step={parseStepSeq(step)} />
+      </Suspense>
+    );
+  },
+});
 
 const AI_REQUEST_KEYS = [
   'route',
@@ -774,8 +897,10 @@ export const routeTree = rootRoute.addChildren([
   workflowsRoute,
   workflowRoute,
   builderRoute,
+  workflowTestsRoute,
   runsRoute,
   runRoute,
+  sampleRunRoute,
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
@@ -786,9 +911,11 @@ export const routeTree = rootRoute.addChildren([
   aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
+  knowledgeBaseRoute,
   templatesRoute,
   templateUseRoute,
   describeRoute,
+  newWorkflowRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

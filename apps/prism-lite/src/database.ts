@@ -7,11 +7,13 @@ const roleCheck = z.object({
   ready: z.boolean(),
   migrations_ready: z.boolean(),
   provider_grants_ready: z.boolean(),
+  external_grants_ready: z.boolean(),
 });
 
 export async function createPrismPool(
   connectionString: string,
   providerConnections = false,
+  externalKeys = false,
 ): Promise<pg.Pool> {
   const pool = new pg.Pool({
     connectionString,
@@ -49,6 +51,7 @@ export async function createPrismPool(
               ('requests', ARRAY['SELECT', 'INSERT']),
               ('rate', ARRAY['SELECT', 'INSERT', 'UPDATE']),
               ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+              ('semantic_cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
               ('capture_settings', ARRAY['SELECT', 'UPDATE']),
               ('request_bodies', ARRAY['SELECT', 'INSERT', 'DELETE']),
               ('model_prices', ARRAY['SELECT']),
@@ -89,6 +92,8 @@ export async function createPrismPool(
               OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version'))
             AND attnum > 0 AND NOT attisdropped
         )
+        -- 0023: the semantic cache's table (REQ-524).
+        AND pg_catalog.to_regclass('prism.semantic_cache') IS NOT NULL
       ) AS migrations_ready,
       CASE WHEN $2 THEN coalesce(
         pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'SELECT')
@@ -98,6 +103,12 @@ export async function createPrismPool(
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
+        -- 0024: routes are read only with connections on, and every read selects requires.
+        AND EXISTS (
+          SELECT 1 FROM pg_catalog.pg_attribute
+          WHERE attrelid = pg_catalog.to_regclass('prism.workspace_routes')
+            AND attname = 'requires' AND attnum > 0 AND NOT attisdropped
+        )
         AND pg_catalog.has_function_privilege(
           pg_catalog.to_regprocedure('prism.set_run_key(text,text,integer,bigint)'), 'EXECUTE'
         )
@@ -118,24 +129,44 @@ export async function createPrismPool(
           ) AS g (t, c)
         ),
         false
-      ) ELSE true END AS provider_grants_ready
+      ) ELSE true END AS provider_grants_ready,
+      CASE WHEN $3 THEN coalesce(
+        pg_catalog.has_function_privilege(
+          pg_catalog.to_regprocedure(
+            'prism.mint_external_key(text, text, text, text, text[], integer, bigint)'
+          ),
+          'EXECUTE'
+        )
+        AND pg_catalog.has_function_privilege(
+          pg_catalog.to_regprocedure('prism.revoke_external_key(text, text)'),
+          'EXECUTE'
+        ),
+        false
+      ) ELSE true END AS external_grants_ready
     `,
-      [PRISM_POOL_MAX, providerConnections],
+      [PRISM_POOL_MAX, providerConnections, externalKeys],
     );
     const check = roleCheck.parse(result.rows[0]);
+    // Migrations first: a table a missing migration would add also fails the grant check, and
+    // the migration is what to fix.
+    if (!check.migrations_ready) {
+      throw new Error(
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version and 0023_semantic_cache (RUNBOOK)',
+      );
+    }
     if (!check.ready) {
       throw new Error(
         'PRISM_DATABASE_URL must use the provisioned prism_gateway login with its required grants (RUNBOOK)',
       );
     }
-    if (!check.migrations_ready) {
-      throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed and 0021_replay_route_version (RUNBOOK)',
-      );
-    }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'With provider connections on, Prism needs migrations 0018_workspace_routes and 0019_run_keys, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
+        'With provider connections on, Prism needs migrations 0018_workspace_routes, 0019_run_keys and 0024_route_requirements, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
+      );
+    }
+    if (!check.external_grants_ready) {
+      throw new Error(
+        'prism_gateway needs migration 0022_external_keys and EXECUTE on its key functions (RUNBOOK)',
       );
     }
     return pool;

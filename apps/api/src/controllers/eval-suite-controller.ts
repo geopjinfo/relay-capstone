@@ -7,6 +7,7 @@ import type {
   EvalSuiteVersions,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
+import { promptHash } from '../lib/prompt-hash.js';
 import type {
   EvalSuite,
   EvalSuiteService,
@@ -39,6 +40,7 @@ const summaryOf = (s: EvalSuiteSummary): EvalSuiteSummaryBody => ({
 const suiteOf = (s: EvalSuite): EvalSuiteBody => ({
   ...summaryOf(s),
   prompt: s.prompt,
+  prompt_sha256: promptHash(s.prompt),
   output_schema: { ...s.outputSchema },
   cases: s.cases.map((c) => ({ id: c.id, input: { ...c.input }, expected: { ...c.expected } })),
 });

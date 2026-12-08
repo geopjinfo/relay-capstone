@@ -3,7 +3,7 @@ import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type { GatewayAdmin, GatewayAnswer } from '../../../src/lib/gateway-admin-client.js';
+import type { GatewayAdmin, GatewayAnswer } from '../../../src/adapters/gateway-admin-client.js';
 import { createAiCaptureService } from '../../../src/services/ai-capture-service.js';
 
 const SOURCE: AuditSource = {
@@ -42,6 +42,7 @@ function harness(
     listRequests: () => Promise.reject(new Error('not called')),
     route: () => Promise.reject(new Error('not called')),
     mintRunKey: () => Promise.reject(new Error('not called')),
+    gatewayKey: () => Promise.reject(new Error('not called')),
     getCapture: () => Promise.resolve(opts.view ?? { kind: 'ok', body: OFF }),
     setCapture(change) {
       puts.push(change);

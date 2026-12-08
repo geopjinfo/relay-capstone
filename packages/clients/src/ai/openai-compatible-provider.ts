@@ -174,6 +174,14 @@ function stepHeaders(req: AiRequest): Record<string, string> {
       ? {}
       : { 'x-relay-call-phase': req.callPhase }),
     ...(req.traceId === undefined ? {} : { 'x-relay-trace-id': req.traceId }),
+    // Never on a repair, even if asked: its answer must be new. Never without a scope, so one
+    // workspace can't read another's entries, nor on a routed call until routes opt in (REQ-422).
+    ...(req.cacheAllowed === true &&
+    req.callPhase !== 'repair' &&
+    req.cacheScope !== undefined &&
+    req.route === undefined
+      ? { 'x-prism-cache': 'allow', 'x-prism-cache-scope': req.cacheScope }
+      : {}),
   };
 }
 

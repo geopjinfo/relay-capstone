@@ -53,6 +53,19 @@ const TIMEOUT_CODES = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
+// Failures to open the connection: nothing of the request was written (REQ-585, D-1604). A reset,
+// a TLS failure or an unreachable route are left out, since a reset can follow a written request.
+const NOT_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+/** True only when every connection attempt behind the error failed before connecting. */
+function neverConnected(err: unknown): boolean {
+  // Happy Eyeballs tries each address and reports them together; all of them must be refusals.
+  if (err instanceof AggregateError && err.errors.length > 0) {
+    return err.errors.every((e) => neverConnected(e));
+  }
+  return NOT_CONNECTED_CODES.has(codeOf(err) ?? '');
+}
+
 function codeOf(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
   return typeof err.code === 'string' ? err.code : undefined;
@@ -107,6 +120,7 @@ export function transportError(
     `upstream connection failed: ${detail}`,
     {
       cause: err,
+      ...(neverConnected(err) ? { notSent: true } : {}),
     },
   );
 }

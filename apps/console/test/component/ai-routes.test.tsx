@@ -194,8 +194,8 @@ describe('REQ-415: AI routes in Admin', () => {
     await user.click(card.getByRole('button', { name: 'Edit' }));
     const form = within(screen.getByRole('form', { name: 'Edit fast' }));
     expect(form.getByRole('textbox', { name: 'Name' })).toHaveAttribute('readonly');
-    expect(form.getByRole('button', { name: 'Move step 1 up' })).toBeDisabled();
-    await user.click(form.getByRole('button', { name: 'Move step 2 up' }));
+    expect(form.getByRole('button', { name: 'Move up step 1' })).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Move up step 2' }));
     expect(
       within(form.getByRole('group', { name: 'Step 1' })).getByRole('combobox', { name: 'Model' }),
     ).toHaveValue('m-1');
@@ -501,5 +501,415 @@ describe('REQ-415: AI routes in Admin', () => {
       await screen.findByText(/Routes use provider connections, which are off/),
     ).toHaveTextContent('RELAY_PROVIDER_CONNECTIONS');
     expect(calls.some(({ path }) => path.startsWith('/ai/routes'))).toBe(false);
+  });
+
+  describe('REQ-501: eval gates on route changes', () => {
+    const run = (
+      id: string,
+      route: string | null,
+      version: number | null,
+      state = 'succeeded',
+    ) => ({
+      id: `evr_00000000-0000-0000-0000-00000000000${id}`,
+      suite: 'triage',
+      suite_version: 1,
+      model: null,
+      state,
+      cases_total: 3,
+      error: null,
+      created_by: null,
+      created_at: at,
+      started_at: at,
+      finished_at: state === 'succeeded' ? at : null,
+      scheduled_for: null,
+      route,
+      route_version: version,
+    });
+    const BASE = run('1', 'fast', 2);
+    const HEAD = run('2', 'fast-next', 1);
+    const FAST_GATE = { fast: { suite: 'triage', max_drop_points: 5 } };
+    function gated(routes: Record<string, Responder>) {
+      return open({
+        'GET /ops/flags': flags([...ON, 'RELAY_EVAL_SUITES']),
+        'GET /ai/route-gates': () => json(200, { gates: FAST_GATE, version: 1 }),
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, {
+            // A queued run and one on an older version of fast are not offered as the base.
+            runs: [BASE, HEAD, run('3', 'fast', 1), run('4', 'fast', 2, 'queued')],
+          }),
+        ...routes,
+      });
+    }
+    const saved = () =>
+      json(200, { route: { ...fast, version: 3 }, previousVersion: 2, changes: [] });
+
+    it('REQ-501: a gated route says so, and its change is sent with the two runs picked', async () => {
+      const user = userEvent.setup();
+      const { calls } = gated({ 'POST /ai/routes/fast': saved });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      expect(
+        await card.findByText(
+          (_, el) =>
+            el?.tagName === 'P' &&
+            el.textContent ===
+              'Changes are scored on the triage eval suite and may lose at most 5 points.',
+        ),
+      ).toBeInTheDocument();
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      const gate = within(form.getByRole('group', { name: 'Eval gate' }));
+      // Nothing picked: the form says what it needs and sends nothing.
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await gate.findByRole('alert')).toHaveTextContent(
+        'Choose a run on the version this change replaces.',
+      );
+      await waitFor(() => {
+        expect(gate.getByRole('alert')).toHaveFocus();
+      });
+      const baseSelect = gate.getByRole('combobox', { name: 'Run on version 2' });
+      const values = (select: HTMLElement) =>
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.getAttribute('value'));
+      expect(values(baseSelect)).toEqual(['', BASE.id]);
+      // Every other finished pinned run can hold the new steps, fast v1 included.
+      expect(values(gate.getByRole('combobox', { name: 'Run on the new steps' }))).toEqual([
+        '',
+        HEAD.id,
+        run('3', 'fast', 1).id,
+      ]);
+      await user.selectOptions(baseSelect, BASE.id);
+      await user.selectOptions(
+        gate.getByRole('combobox', { name: 'Run on the new steps' }),
+        HEAD.id,
+      );
+      // Scoped to the gate: jsdom has no canvas, so axe errors on the step buttons' name check.
+      expect(await axeViolations(form.getByRole('group', { name: 'Eval gate' }))).toEqual([]);
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+      expect(posts(calls)).toEqual([
+        {
+          path: '/ai/routes/fast',
+          body: {
+            steps: [first, second],
+            expectedVersion: 2,
+            evidence: { base_run: BASE.id, head_run: HEAD.id },
+          },
+        },
+      ]);
+    });
+
+    it('REQ-501: a change can go ahead without the gate only with a reason', async () => {
+      const user = userEvent.setup();
+      const { calls } = gated({ 'POST /ai/routes/fast': saved });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      const gate = within(form.getByRole('group', { name: 'Eval gate' }));
+      await user.click(gate.getByRole('radio', { name: 'Save without the gate, giving a reason' }));
+      const reason = gate.getByRole('textbox', { name: 'Why save without the gate' });
+      expect(reason).toHaveAttribute('maxlength', '500');
+      // Spaces alone are no reason.
+      await user.type(reason, '   ');
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await gate.findByRole('alert')).toHaveTextContent(
+        'Say why this change skips its eval gate.',
+      );
+      await user.clear(reason);
+      await user.type(reason, '  vendor outage  ');
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+      expect(posts(calls).map(({ body }) => body)).toEqual([
+        { steps: [first, second], expectedVersion: 2, override: { reason: 'vendor outage' } },
+      ]);
+    });
+
+    it('REQ-501: a refusal from the gate shows by the gate, not on a step', async () => {
+      const user = userEvent.setup();
+      gated({
+        'POST /ai/routes/fast': () =>
+          apiError(
+            409,
+            'route_eval_below_threshold',
+            'Route fast: the pass rate fell 40 points over 3 cases; the gate allows 5',
+          ),
+      });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      const gate = within(form.getByRole('group', { name: 'Eval gate' }));
+      await user.selectOptions(gate.getByRole('combobox', { name: 'Run on version 2' }), BASE.id);
+      await user.selectOptions(
+        gate.getByRole('combobox', { name: 'Run on the new steps' }),
+        HEAD.id,
+      );
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await gate.findByRole('alert')).toHaveTextContent('the pass rate fell 40 points');
+      expect(gate.getByRole('combobox', { name: 'Run on version 2' })).toHaveAccessibleDescription(
+        /the pass rate fell 40 points/,
+      );
+      await waitFor(() => {
+        expect(gate.getByRole('alert')).toHaveFocus();
+      });
+    });
+
+    it.each([
+      ['route_eval_required', 'Route fast is gated on suite triage: send evidence or an override'],
+      ['invalid_route_evidence', 'evidence.head_run: run did not run on the new steps'],
+    ])('REQ-501: the api refusal %s shows by the gate and takes focus', async (code, message) => {
+      const user = userEvent.setup();
+      gated({
+        'POST /ai/routes/fast': () =>
+          apiError(code === 'route_eval_required' ? 409 : 422, code, message),
+      });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      const gate = within(form.getByRole('group', { name: 'Eval gate' }));
+      await user.selectOptions(gate.getByRole('combobox', { name: 'Run on version 2' }), BASE.id);
+      await user.selectOptions(
+        gate.getByRole('combobox', { name: 'Run on the new steps' }),
+        HEAD.id,
+      );
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await gate.findByRole('alert')).toHaveTextContent(message);
+      await waitFor(() => {
+        expect(gate.getByRole('alert')).toHaveFocus();
+      });
+    });
+
+    it('REQ-501: a gate the console has not read yet still shows its refusal, then the gate', async () => {
+      const user = userEvent.setup();
+      let reads = 0;
+      const { calls } = gated({
+        // The first read predates the gate; the refusal makes the console read them again.
+        'GET /ai/route-gates': () => {
+          reads += 1;
+          return json(200, { gates: reads === 1 ? {} : FAST_GATE, version: reads });
+        },
+        'POST /ai/routes/fast': () =>
+          apiError(409, 'route_eval_required', 'Route fast is gated: send evidence or an override'),
+      });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      expect(form.queryByRole('group', { name: 'Eval gate' })).not.toBeInTheDocument();
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      // An ungated change carries no proof.
+      expect(posts(calls).map(({ body }) => body)).toEqual([
+        { steps: [first, second], expectedVersion: 2 },
+      ]);
+      const gate = within(await form.findByRole('group', { name: 'Eval gate' }));
+      expect(gate.getByRole('alert')).toHaveTextContent('send evidence or an override');
+      await waitFor(() => {
+        expect(gate.getByRole('alert')).toHaveFocus();
+      });
+      expect(reads).toBe(2);
+    });
+
+    it('REQ-501: bringing back a retired gated route asks for a reason', async () => {
+      const user = userEvent.setup();
+      const retired = { ...old, steps: [first] };
+      const { calls } = gated({
+        'GET /ai/routes': () => json(200, [retired, fast]),
+        'GET /ai/route-gates': () =>
+          json(200, {
+            gates: { ...FAST_GATE, archive: { suite: 'triage', max_drop_points: 0 } },
+            version: 1,
+          }),
+        'POST /ai/routes/archive': () =>
+          json(200, {
+            route: { ...retired, version: 4, retired: false },
+            previousVersion: 3,
+            changes: [],
+          }),
+      });
+      const card = within(await screen.findByRole('article', { name: 'archive' }));
+      await user.click(card.getByRole('button', { name: 'Bring back' }));
+      const form = within(screen.getByRole('form', { name: 'Bring back archive' }));
+      const gate = within(form.getByRole('group', { name: 'Eval gate' }));
+      expect(gate.getByText(/A retired version has no eval runs/)).toBeInTheDocument();
+      expect(
+        gate.getByRole('radio', { name: 'Score this change on two eval runs' }),
+      ).toBeDisabled();
+      expect(
+        gate.getByRole('radio', { name: 'Save without the gate, giving a reason' }),
+      ).toBeChecked();
+      await user.type(
+        gate.getByRole('textbox', { name: 'Why save without the gate' }),
+        'needed again',
+      );
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await screen.findByText('Saved archive as version 4.')).toBeInTheDocument();
+      expect(posts(calls).map(({ body }) => body)).toEqual([
+        { steps: [first], expectedVersion: 3, override: { reason: 'needed again' } },
+      ]);
+    });
+
+    it('REQ-501: a picked run that leaves the list is cleared, not sent', async () => {
+      const user = userEvent.setup();
+      let reads = 0;
+      gated({
+        // A queued run keeps the list polling; the second read no longer has the base run.
+        'GET /ai/eval-runs?suite=triage': () => {
+          reads += 1;
+          return json(200, {
+            runs:
+              reads === 1
+                ? [BASE, HEAD, run('4', 'fast', 2, 'queued')]
+                : [HEAD, run('4', 'fast', 2, 'queued')],
+          });
+        },
+      });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const gate = within(screen.getByRole('group', { name: 'Eval gate' }));
+      const baseSelect = gate.getByRole('combobox', { name: 'Run on version 2' });
+      await waitFor(() => {
+        expect(within(baseSelect).getAllByRole('option')).toHaveLength(2);
+      });
+      await user.selectOptions(baseSelect, BASE.id);
+      expect(baseSelect).toHaveValue(BASE.id);
+      await waitFor(
+        () => {
+          expect(baseSelect).toHaveValue('');
+        },
+        { timeout: 5_000 },
+      );
+    });
+
+    it('REQ-501: a new route and an ungated route show no gate', async () => {
+      const user = userEvent.setup();
+      gated({});
+      await user.click(await screen.findByRole('button', { name: 'New route' }));
+      expect(
+        within(screen.getByRole('form', { name: 'New route' })).queryByRole('group', {
+          name: 'Eval gate',
+        }),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      const archive = within(await screen.findByRole('article', { name: 'archive' }));
+      await user.click(archive.getByRole('button', { name: 'Bring back' }));
+      expect(screen.queryByRole('group', { name: 'Eval gate' })).not.toBeInTheDocument();
+    });
+
+    it('REQ-501: without eval suites the gates are never read and a change saves ungated', async () => {
+      const user = userEvent.setup();
+      const { calls } = open({ 'POST /ai/routes/fast': saved });
+      const card = within(await screen.findByRole('article', { name: 'fast' }));
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+      expect(form.queryByRole('group', { name: 'Eval gate' })).not.toBeInTheDocument();
+      await user.click(form.getByRole('button', { name: 'Save route' }));
+      expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+      expect(posts(calls).map(({ body }) => body)).toEqual([
+        { steps: [first, second], expectedVersion: 2 },
+      ]);
+      expect(calls.some(({ path }) => path === '/ai/route-gates')).toBe(false);
+    });
+  });
+});
+
+describe('REQ-420: data requirements on routes', () => {
+  const marked = (id: string, provider: string, region: 'eu' | 'us') => ({
+    ...connection(id, provider),
+    dataControls: { region, zeroRetention: region === 'eu', dataCollection: null },
+  });
+  const euFast = { ...fast, requires: { region: 'eu' } };
+
+  it('REQ-420: shows the rule, flags a step that misses it before saving, and keeps or clears it on save', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/connections': () => json(200, [marked(A, 'openai', 'eu'), marked(B, 'acme', 'us')]),
+      'GET /ai/routes': () => json(200, [euFast]),
+      'POST /ai/routes/fast': () =>
+        json(200, {
+          route: { ...fast, version: 3, requires: { zeroRetention: true } },
+          previousVersion: 2,
+          changes: [],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText('Data requirements: EU only')).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    const requirements = within(form.getByRole('group', { name: 'Data requirements' }));
+    expect(requirements.getByRole('combobox', { name: 'Region' })).toHaveValue('eu');
+
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    // The message shows on the step and above Save, as every step problem does.
+    expect(
+      await form.findAllByText(
+        "Step 2: the route is EU only, and this connection isn't marked EU.",
+      ),
+    ).toHaveLength(2);
+    const connectionOf2 = within(form.getByRole('group', { name: 'Step 2' })).getByRole(
+      'combobox',
+      { name: 'Connection' },
+    );
+    expect(connectionOf2).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => {
+      expect(connectionOf2).toHaveFocus();
+    });
+    expect(posts(calls)).toEqual([]);
+
+    await user.selectOptions(requirements.getByRole('combobox', { name: 'Region' }), '');
+    await user.click(requirements.getByRole('checkbox', { name: 'No data retention' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(
+      await form.findAllByText(
+        "Step 2: the route needs no data retention, and this connection doesn't promise it.",
+      ),
+    ).toHaveLength(2);
+    expect(posts(calls)).toEqual([]);
+
+    await user.click(
+      within(form.getByRole('group', { name: 'Step 2' })).getByRole('button', {
+        name: 'Remove step 2',
+      }),
+    );
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Data requirements: EU only became no data retention.'),
+    ).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first], requires: { zeroRetention: true }, expectedVersion: 2 },
+      },
+    ]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("REQ-420: a connection the gateway doesn't report on is left to its check, whose refusal lands on that step", async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [euFast]),
+      'POST /ai/routes/fast': () =>
+        apiError(
+          400,
+          'invalid_route_step',
+          "Step 2 names a connection that doesn't meet the route's data requirements",
+        ),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    const connectionOf2 = within(form.getByRole('group', { name: 'Step 2' })).getByRole(
+      'combobox',
+      { name: 'Connection' },
+    );
+    await waitFor(() => {
+      expect(connectionOf2).toHaveFocus();
+    });
+    expect(connectionOf2).toHaveAttribute('aria-invalid', 'true');
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first, second], requires: { region: 'eu' }, expectedVersion: 2 },
+      },
+    ]);
   });
 });

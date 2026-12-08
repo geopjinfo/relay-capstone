@@ -1,7 +1,7 @@
 import type { AuditRepository, NewAuditEvent, StoredSetting, UnitOfWork } from '@relay/db';
 import { describe, expect, it } from 'vitest';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type { RouteList } from '../../../src/lib/gateway-admin-client.js';
+import type { RouteList } from '../../../src/lib/gateway-schemas.js';
 import {
   createAiDefaultRouteService,
   DEFAULT_ROUTE_KEY,

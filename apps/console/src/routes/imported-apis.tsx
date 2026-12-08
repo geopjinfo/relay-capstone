@@ -1,15 +1,18 @@
 import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { IntegrationMark } from '../components/integration-mark.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
-import { useIntegrations } from '../hooks/use-integrations.js';
+import { markFilesOf, useIntegrations } from '../hooks/use-integrations.js';
+import { IntegrationMarkEditor } from './integration-mark-editor.js';
 
 /**
  * The OpenAPI specs imported into this workspace (REQ-493), each with a link to what changed in
- * its latest import (REQ-495). Shown only where the import flag is on.
+ * its latest import (REQ-495), and its uploaded mark (REQ-511). Shown only where the import flag
+ * is on; `canEditMarks` for the roles the api lets upload one.
  */
-export function ImportedApis(): JSX.Element {
+export function ImportedApis(props: { canEditMarks?: boolean }): JSX.Element {
   const list = useIntegrations();
   return (
     <section aria-labelledby="imported-apis-title" className="grid gap-3">
@@ -33,7 +36,10 @@ export function ImportedApis(): JSX.Element {
               className="flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-border bg-surface p-3"
             >
               <div className="grid gap-1">
-                <span className="font-mono wrap-anywhere">{i.name}</span>
+                <span className="flex items-center gap-2">
+                  <IntegrationMark name={i.name} size="md" files={markFilesOf(i)} />
+                  <span className="font-mono wrap-anywhere">{i.name}</span>
+                </span>
                 <span className="text-sm text-fg-muted">
                   {i.title}, version {i.current_version}, {i.operation_count}{' '}
                   {i.operation_count === 1 ? 'operation' : 'operations'}, updated{' '}
@@ -53,6 +59,9 @@ export function ImportedApis(): JSX.Element {
                 </a>
               ) : (
                 <span className="text-sm text-fg-muted">One version so far</span>
+              )}
+              {props.canEditMarks === true && (
+                <IntegrationMarkEditor name={i.name} hasMark={i.mark !== undefined} />
               )}
             </li>
           ))}

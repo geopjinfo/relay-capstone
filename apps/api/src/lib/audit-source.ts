@@ -14,6 +14,8 @@ export interface AuditSource {
    * writes read it, and only with RELAY_GIT_WORKFLOWS on.
    */
   readonly gitCommit?: string;
+  /** The pull request a Git deploy names in Relay-Git-Pull-Request (REQ-506); only with a commit. */
+  readonly gitPullRequest?: string;
 }
 
 /** A request's ids, for an auth row; who acted is known only once a sign-in succeeds (D-303). */
@@ -67,6 +69,15 @@ export const SCHEDULER_SOURCE: AuditSource = {
 
 /** Failure routing starting a failed run's handler (REQ-238); no request, no person. */
 export const FAILURE_ROUTER_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'system',
+  requestId: null,
+  traceId: null,
+};
+
+/** The child-run router (REQ-285): a parent's call_workflow step started it, not a person. */
+export const CHILD_RUN_SOURCE: AuditSource = {
   actorType: 'system',
   actorId: null,
   channel: 'system',

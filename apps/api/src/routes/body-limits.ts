@@ -17,6 +17,8 @@ export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
 export const DESCRIBE_BODY_BYTES = 25 * 1_024;
 /** A builder sample or pin (REQ-334): the contract caps the data at 256 KiB. */
 export const SAMPLE_BODY_BYTES = 320 * 1_024;
+/** A saved test case (REQ-337): the service caps the case at 64 KiB; this leaves room for the wrapper. */
+export const TEST_CASE_BODY_BYTES = 80 * 1_024;
 /** A wait_event delivery (REQ-284): the contract caps the payload at 64 KiB, plus name and key. */
 export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
 /**
@@ -25,3 +27,13 @@ export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
  * is 15 MB escaped; twice the cap leaves room for a YAML spec heavy on quotes and newlines.
  */
 export const INTEGRATION_SPEC_BODY_BYTES = 32 * 1_024 * 1_024;
+/**
+ * A console error report (REQ-474 part three): up to 50 stack lines of 500 characters, each up to
+ * 6 bytes once JSON-escaped, plus a 100-character name, so any valid one fits.
+ */
+export const CLIENT_ERROR_BODY_BYTES = 150 * 1_024;
+/**
+ * An integration mark (REQ-511): two SVG files of at most 32 KiB each, each byte at most 6 once
+ * JSON-escaped (`\uXXXX`), plus the wrapper, so any file the sanitiser could take fits.
+ */
+export const INTEGRATION_MARK_BODY_BYTES = 2 * 6 * 32 * 1_024 + 1_024;

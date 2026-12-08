@@ -4,7 +4,7 @@ import {
   createMeterRepository,
   type MeterRepository,
 } from '../../src/repositories/meter-repository.js';
-import type { Admission } from '../../src/services/ports.js';
+import type { Admission } from '../../src/domain/ports.js';
 import { awayFromMinuteEdge, createPrismDb, usage, type PrismDb } from '../support/prism-db.js';
 
 let db: PrismDb;

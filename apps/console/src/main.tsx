@@ -5,6 +5,7 @@ import { createVisitorStore } from './api/demo-visitor-store.js';
 import { createSessionStore } from './api/session-store.js';
 import { createTokenStore } from './api/token-store.js';
 import { App } from './app/app.js';
+import { installErrorReporting } from './app/error-reporting.js';
 import { installGlobalErrorLogging } from './app/global-errors.js';
 import { applyStoredPreferences, followPreferencesFromOtherTabs } from './app/settings.js';
 import { createQueryClient } from './app/query-client.js';
@@ -21,6 +22,7 @@ if (!root) throw new Error('index.html is missing #root');
 applyStoredPreferences();
 followPreferencesFromOtherTabs(window);
 installGlobalErrorLogging(window);
+installErrorReporting(window.fetch.bind(window));
 pauseWhileHidden();
 const tokens = createTokenStore(window.sessionStorage);
 // Bound, so the browser's fetch keeps its `this` when called through the client.

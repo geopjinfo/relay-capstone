@@ -1,0 +1,27 @@
+# Copy to .github/workflows/relay-preview-comment.yml beside relay-preview.yml.
+# Runs after a preview finishes, in the base repository with a token that can comment. It never
+# checks out the pull request: it reads the preview's report as data, checks it, and renders the
+# comment from the pinned action's own code, editing its earlier comment on each push.
+name: relay-preview-comment
+on:
+  workflow_run:
+    workflows: [relay-preview]
+    types: [completed]
+permissions:
+  actions: read
+  pull-requests: write
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relay-preview
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/relay-preview
+      - uses: geopjinfo/relay-capstone/.github/actions/relay-preview@<sha>
+        with:
+          mode: comment
+          report: ${{ runner.temp }}/relay-preview/relay-preview.json

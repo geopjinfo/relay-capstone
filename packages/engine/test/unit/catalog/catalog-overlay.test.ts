@@ -144,6 +144,9 @@ describe('catalog overlay', () => {
       'notion_query_pages',
       'notion_update_page',
       'call_workflow',
+      'sheets_find_rows',
+      'sheets_update_row',
+      'retrieve',
     ]);
     expect(on.extension?.triggerTypes).toEqual([]);
     // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
@@ -193,6 +196,9 @@ describe('catalog overlay', () => {
       'notion_query_pages',
       'notion_update_page',
       'call_workflow',
+      'sheets_find_rows',
+      'sheets_update_row',
+      'retrieve',
     ]);
     expect(loaded.extension?.has('call_operation')).toBe(false);
   });

@@ -18,6 +18,8 @@ export interface LimitsSweeperOptions {
   readonly cancel: Pick<CancelService, 'cancel'>;
   /** A queued run never started this long after creation is cancelled; 0 turns that off. */
   readonly queueTtlSeconds: number;
+  /** RELAY_INTAKE_HOLD (REQ-385): held runs don't expire, released ones count from release. */
+  readonly intakeHold?: boolean;
   readonly everyMs: number;
   /** Runs per pass; a full pass goes again at once. */
   readonly batch: number;
@@ -54,6 +56,7 @@ export function createLimitsSweeper(opts: LimitsSweeperOptions): LimitsSweeper {
         queueTtlSeconds: opts.queueTtlSeconds,
         limit: opts.batch,
         ...(after === undefined ? {} : { after }),
+        ...(opts.intakeHold === true ? { intakeHold: true } : {}),
       }),
     }));
     let acted = 0;

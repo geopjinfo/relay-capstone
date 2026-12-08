@@ -78,10 +78,21 @@ export const EvalSuiteSave = z
       .max(1000)
       .describe('The newest version this save was based on; 0 for a new suite'),
     prompt: z
-      .string()
-      .min(1)
-      .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB')
-      .describe("The template an ai node takes; a case's input fills {{trigger.body.…}}"),
+      .union([
+        z
+          .string()
+          .min(1)
+          .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB'),
+        z.strictObject({
+          $prompt: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/, 'a lowercase hex sha256')
+            .describe('A prompt registry version; its text is frozen into the suite version'),
+        }),
+      ])
+      .describe(
+        'The template an ai node takes, or {"$prompt": "<sha256>"} with RELAY_PROMPT_REGISTRY on; a case\'s input fills {{trigger.body.…}}',
+      ),
     output_schema: JsonObject.describe(
       "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
     ),
@@ -125,6 +136,9 @@ export const EvalSuiteSummary = z.strictObject({
 
 export const EvalSuite = EvalSuiteSummary.extend({
   prompt: z.string(),
+  prompt_sha256: z
+    .string()
+    .describe('The sha256 of the prompt text: what {"$prompt": hash} names in the registry'),
   output_schema: JsonObject,
   cases: z.array(EvalCase),
 });
@@ -138,9 +152,21 @@ export const EvalSuiteVersionParams = z.strictObject({
   version: QueryInt.pipe(z.int().min(1).max(1000)),
 });
 
+// The gateway's route alias rule, as AiDefaultRoute names it.
+const RouteName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+
 /** `POST /ai/eval-suites/{name}/runs`: which version to run; the newest when left out. */
 export const EvalRunStart = z.strictObject({
   version: z.int().min(1).max(1000).optional(),
+  route: RouteName.optional().describe(
+    "A live route of the workspace's gateway to call instead of the suite's model",
+  ),
+  route_version: z
+    .int()
+    .min(1)
+    .max(9999)
+    .optional()
+    .describe("The route's version to call; left out, the first answer pins one"),
 });
 
 export const EvalRunState = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
@@ -160,6 +186,12 @@ export const EvalRun = z.strictObject({
   scheduled_for: Timestamp.nullable().describe(
     'The schedule occurrence the run fired for; null when started by hand',
   ),
+  route: RouteName.nullable().describe('The route the run calls instead of a model; null for none'),
+  route_version: z
+    .int()
+    .min(1)
+    .nullable()
+    .describe('The route version every case calls; null until the first answer pins one'),
 });
 
 const Micros = z.string().regex(/^\d{1,30}$/);
@@ -231,6 +263,51 @@ export const EvalSchedule = z.strictObject({
   created_by: z.string().nullable(),
   updated_at: Timestamp,
 });
+/** `GET /ai/eval-runs/{id}/compare?against=` (REQ-501): the run to compare with. */
+export const EvalRunCompareQuery = z.strictObject({
+  against: z.string().min(1).max(64).describe('The earlier run, read as the baseline'),
+});
+
+const CaseSide = z.strictObject({
+  outcome: z.enum(['pass', 'fail', 'error']),
+  output: z.unknown(),
+  mismatched: z.array(z.string()),
+  error_code: z.string().nullable(),
+});
+
+export const EvalCaseChange = z.strictObject({
+  case_id: z.string(),
+  change: z
+    .enum(['fixed', 'broke', 'answer_changed'])
+    .describe(
+      'fixed: passes now and did not; broke: passed and does not now; answer_changed: same pass or not, different answer or outcome',
+    ),
+  base: CaseSide,
+  head: CaseSide,
+});
+
+export const EvalRunComparison = z.strictObject({
+  base: EvalRun.describe('The run named by `against`'),
+  head: EvalRun.describe('The run in the path'),
+  pass_rate: z
+    .strictObject({
+      base: z.number().min(0).max(1).nullable(),
+      head: z.number().min(0).max(1).nullable(),
+      delta: z.number().min(-1).max(1).nullable().describe('head minus base; null if either is'),
+    })
+    .describe('Over the cases both runs scored, so a missing case moves neither side'),
+  counts: z.strictObject({
+    compared: z.int().min(0),
+    fixed: z.int().min(0),
+    broke: z.int().min(0),
+    answer_changed: z.int().min(0),
+    unchanged: z.int().min(0),
+  }),
+  changes: z.array(EvalCaseChange).describe("In the head run's case order"),
+  only_in_base: z.array(z.string()).describe('Case ids scored by the base run only'),
+  only_in_head: z.array(z.string()).describe('Case ids scored by the head run only'),
+});
+
 export const EvalRunParams = z.strictObject({ id: z.string().min(1).max(64) });
 export const EvalRunListQuery = z.strictObject({ suite: EvalSuiteName.optional() });
 
@@ -243,6 +320,9 @@ export type EvalRunList = z.infer<typeof EvalRunList>;
 export type EvalScheduleSave = z.infer<typeof EvalScheduleSave>;
 export type EvalSchedule = z.infer<typeof EvalSchedule>;
 export type EvalRunParams = z.infer<typeof EvalRunParams>;
+export type EvalRunCompareQuery = z.infer<typeof EvalRunCompareQuery>;
+export type EvalCaseChange = z.infer<typeof EvalCaseChange>;
+export type EvalRunComparison = z.infer<typeof EvalRunComparison>;
 export type EvalRunListQuery = z.infer<typeof EvalRunListQuery>;
 export type EvalCase = z.infer<typeof EvalCase>;
 export type EvalSuiteSave = z.infer<typeof EvalSuiteSave>;

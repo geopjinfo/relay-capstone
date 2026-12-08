@@ -66,6 +66,17 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_prices: ['SELECT'],
     // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
+    // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
+    ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // The weekly insight check stores a digest once; none is changed or deleted (REQ-599).
+    ai_insight_digests: ['INSERT', 'SELECT'],
+    // Rollups are written once and deleted past the window; marking a day judged is a column
+    // grant (checked below; REQ-598).
+    ai_spend_anomaly_days: ['INSERT', 'SELECT'],
+    ai_spend_daily: ['DELETE', 'INSERT', 'SELECT'],
+    // The drift sweep records flags and marks judged days; nothing changes or deletes one (REQ-376).
+    ai_health_drifts: ['INSERT', 'SELECT'],
+    ai_health_drift_days: ['INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
@@ -74,6 +85,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
     approval_notices: ['INSERT', 'SELECT'],
+    // A receipt is never changed or removed by the api (REQ-383).
+    approval_receipts: ['INSERT', 'SELECT'],
     // Append-only suite versions (REQ-283): nothing changes or deletes a version.
     eval_suites: ['INSERT', 'SELECT'],
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
@@ -82,6 +95,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // A suite's one cron schedule (REQ-500): saved and paused (column grants, checked below)
     // and removed.
     eval_schedules: ['DELETE', 'SELECT'],
+    // Bases, documents and chunks are added and removed whole, never rewritten (REQ-475).
+    knowledge_bases: ['DELETE', 'INSERT', 'SELECT'],
+    kb_documents: ['DELETE', 'INSERT', 'SELECT'],
+    kb_chunks: ['DELETE', 'INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -101,6 +118,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
+    // An integration's mark (REQ-511) is replaced and removed whole.
+    integration_marks: ['DELETE', 'INSERT', 'SELECT'],
     integration_operations: ['INSERT', 'SELECT'],
     integration_versions: ['INSERT', 'SELECT'],
     integrations: ['INSERT', 'SELECT'],
@@ -112,6 +131,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // UPDATE only on role and created_by, a column grant (checked below; REQ-451).
     project_grants: ['DELETE', 'INSERT', 'SELECT'],
     projects: ['DELETE', 'SELECT'],
+    // Append-only prompt versions (REQ-282); workers never read them.
+    prompts: ['INSERT', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Append-only node retry policy versions (REQ-584), like approval policies.
@@ -124,6 +145,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Accepted security risks (REQ-602): revoking is a column grant (checked below).
     security_acceptances: ['INSERT', 'SELECT'],
+    // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
+    workflow_reviews: ['INSERT', 'SELECT'],
+    // Review comments (REQ-591 part two): only added, never edited or deleted.
+    workflow_review_comments: ['INSERT', 'SELECT'],
+    // Intake holds (REQ-385): placed and released, never updated.
+    workflow_intake_holds: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -171,8 +198,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Review comments (REQ-331): written once; resolving is a column grant.
     workflow_comments: ['INSERT', 'SELECT'],
+    workflow_test_cases: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    workflow_examples: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
+    workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -198,6 +229,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     eval_results: ['INSERT', 'SELECT'],
     // Fires due schedules (REQ-500): moves a schedule on (a column grant) and queues its run.
     eval_schedules: ['SELECT'],
+    // Searches its run's knowledge base (REQ-475).
+    knowledge_bases: ['SELECT'],
+    kb_documents: ['SELECT'],
+    kb_chunks: ['SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
@@ -251,6 +286,21 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
   });
 
   it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
@@ -312,7 +362,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -325,6 +375,18 @@ describe('database roles', () => {
       { table_name: 'ai_run_keys', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'minted_at', privilege_type: 'UPDATE' },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_at',
+        privilege_type: 'UPDATE',
+      },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_by',
+        privilege_type: 'UPDATE',
+      },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
@@ -335,6 +397,10 @@ describe('database roles', () => {
       { table_name: 'eval_runs', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'state', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'dark', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'light', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'sha256', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
@@ -346,6 +412,10 @@ describe('database roles', () => {
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);
@@ -372,6 +442,9 @@ describe('database roles', () => {
       'relay_api INSERT created_by',
       'relay_api INSERT id',
       'relay_api INSERT model',
+      // REQ-500 part three: the route a run calls, and the version when the caller picks one.
+      'relay_api INSERT route',
+      'relay_api INSERT route_version',
       'relay_api INSERT suite_name',
       'relay_api INSERT suite_version',
       'relay_api INSERT workspace_id',
@@ -392,6 +465,8 @@ describe('database roles', () => {
       'relay_worker UPDATE finished_at',
       'relay_worker UPDATE lease_expires_at',
       'relay_worker UPDATE lease_owner',
+      // REQ-500 part three: the version pinned on the first answer, never the route itself.
+      'relay_worker UPDATE route_version',
       'relay_worker UPDATE started_at',
       'relay_worker UPDATE state',
     ]);

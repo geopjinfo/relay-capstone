@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import type { EvalRun } from '@relay/contract';
 import type { RouteChange, RouteStep, RouteVersion } from '../../../src/api/ai-settings.js';
 import {
   checkDraft,
   describeChanges,
+  describeRequires,
   draftOf,
   emptyStep,
+  gateProof,
+  gateRuns,
   moveStep,
   refusedStep,
+  requiresOf,
+  requiresText,
   sortRoutes,
   stepDetail,
   type RouteDraft,
@@ -208,6 +214,16 @@ describe('REQ-415: route editor helpers', () => {
     expect(stepDetail(step({ timeoutMs: 120_000 }))).toBe('120 s, then the next step');
   });
 
+  it("REQ-420: an edit keeps the route's data requirements in the body it saves", () => {
+    const requires = { region: 'eu', zeroRetention: true } as const;
+    const d = draftOf(version({ requires }));
+    expect(d.requires).toEqual(requires);
+    const checked = checkDraft(d, 1);
+    expect(checked.ok && checked.input.requires).toEqual(requires);
+    const plain = checkDraft(draftOf(version({})), 1);
+    expect(plain.ok && 'requires' in plain.input).toBe(false);
+  });
+
   it('REQ-415: lists live routes by name before retired ones', () => {
     const sorted = sortRoutes([
       version({ alias: 'zeta' }),
@@ -215,5 +231,110 @@ describe('REQ-415: route editor helpers', () => {
       version({ alias: 'beta' }),
     ]);
     expect(sorted.map((r) => r.alias)).toEqual(['beta', 'zeta', 'alpha']);
+  });
+});
+
+describe('REQ-501: route gate helpers', () => {
+  const run = (id: string, over: Partial<EvalRun>): EvalRun => ({
+    id,
+    suite: 'triage',
+    suite_version: 1,
+    model: null,
+    state: 'succeeded',
+    cases_total: 1,
+    error: null,
+    created_by: null,
+    created_at: at,
+    started_at: at,
+    finished_at: at,
+    scheduled_for: null,
+    route: 'fast',
+    route_version: 2,
+    ...over,
+  });
+
+  it('REQ-501: splits finished pinned runs into the replaced version and the rest', () => {
+    const runs = [
+      run('a', {}),
+      run('b', { route: 'fast-next', route_version: 1 }),
+      run('c', { route_version: 1 }),
+      run('d', { state: 'failed' }),
+      run('e', { route: null, route_version: null }),
+    ];
+    const { base, head } = gateRuns(runs, 'fast', 2);
+    expect(base.map((r) => r.id)).toEqual(['a']);
+    expect(head.map((r) => r.id)).toEqual(['b', 'c']);
+  });
+
+  it('REQ-501: a reason is trimmed and held to 1 to 500 characters', () => {
+    expect(gateProof({ mode: 'override', reason: ' \n ' })).toEqual({
+      ok: false,
+      message: 'Say why this change skips its eval gate.',
+    });
+    expect(gateProof({ mode: 'override', reason: 'x'.repeat(501) })).toEqual({
+      ok: false,
+      message: 'Keep the reason to 500 characters.',
+    });
+    expect(gateProof({ mode: 'override', reason: ` ${'x'.repeat(500)} ` })).toEqual({
+      ok: true,
+      proof: { override: { reason: 'x'.repeat(500) } },
+    });
+  });
+
+  it('REQ-501: evidence needs both runs, the replaced version first', () => {
+    expect(gateProof({ mode: 'evidence', base: '', head: 'h' })).toMatchObject({ ok: false });
+    expect(gateProof({ mode: 'evidence', base: 'b', head: '' })).toEqual({
+      ok: false,
+      message: 'Choose a run on the new steps.',
+    });
+    expect(gateProof({ mode: 'evidence', base: 'b', head: 'h' })).toEqual({
+      ok: true,
+      proof: { evidence: { base_run: 'b', head_run: 'h' } },
+    });
+  });
+});
+
+describe('REQ-420: route data requirement helpers', () => {
+  it('REQ-420: the form controls become the stored rule, and no rule is stored as none', () => {
+    expect(requiresOf('', false)).toBeUndefined();
+    expect(requiresOf('eu', false)).toEqual({ region: 'eu' });
+    expect(requiresOf('', true)).toEqual({ zeroRetention: true });
+    expect(requiresOf('us', true)).toEqual({ region: 'us', zeroRetention: true });
+    expect(requiresText(undefined)).toBe('None');
+    expect(requiresText({ region: 'eu', zeroRetention: true })).toBe('EU only, no data retention');
+    expect(describeRequires({ region: 'eu' }, { region: 'eu' })).toBeNull();
+    expect(describeRequires(undefined, { region: 'us' })).toBe(
+      'Data requirements: None became US only.',
+    );
+  });
+
+  it("REQ-420: puts the gateway's data-requirement refusal on that step's connection", () => {
+    expect(
+      refusedStep("Step 2 names a connection that doesn't meet the route's data requirements"),
+    ).toEqual({ index: 1, part: 'connection' });
+  });
+
+  it("REQ-420: checks each step's connection against the rule, leaving unreported ones to the gateway", () => {
+    const d = { ...draft('eu-only', [{ connectionId: A, model: 'gpt-a', timeoutSeconds: '30' }]) };
+    const eu = { region: 'eu', zeroRetention: false, dataCollection: null } as const;
+    const withRule = (requires: RouteDraft['requires']) => ({ ...d, requires });
+    expect(checkDraft(withRule({ region: 'eu' }), null, new Set(), () => eu).ok).toBe(true);
+    expect(checkDraft(withRule({ region: 'us' }), null, new Set(), () => eu)).toEqual({
+      ok: false,
+      problem: {
+        field: 'step',
+        index: 0,
+        part: 'connection',
+        message: "Step 1: the route is US only, and this connection isn't marked US.",
+      },
+    });
+    expect(checkDraft(withRule({ zeroRetention: true }), null, new Set(), () => eu)).toMatchObject({
+      ok: false,
+      problem: { index: 0, part: 'connection' },
+    });
+    expect(checkDraft(withRule({ region: 'us' }), null, new Set(), () => undefined).ok).toBe(true);
+    // A removed provider reports no region and no retention, so it meets no requirement.
+    const gone = { region: null, zeroRetention: false, dataCollection: null };
+    expect(checkDraft(withRule({ region: 'eu' }), null, new Set(), () => gone).ok).toBe(false);
   });
 });

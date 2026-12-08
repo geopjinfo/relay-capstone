@@ -91,6 +91,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   operation_unavailable: 'permanent',
   invalid_params: 'permanent',
   output_mismatch: 'permanent',
+  // REQ-475: a missing base or one filled by another model needs a person, not another try.
+  knowledge_base_unavailable: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',
@@ -137,6 +139,15 @@ export function decideRetry(
 
 function isStepCode(code: string): code is StepErrorCode {
   return Object.hasOwn(CODE_CLASS, code);
+}
+
+/**
+ * How decideRetry treats a stored error code, for readers explaining a past decision (REQ-386):
+ * `permanent` never retries, `caller` follows the failure's own class, null is a code this engine
+ * doesn't know.
+ */
+export function stepCodeClass(code: string): 'permanent' | 'caller' | null {
+  return isStepCode(code) ? CODE_CLASS[code] : null;
 }
 
 /**

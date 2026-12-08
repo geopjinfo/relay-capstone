@@ -151,6 +151,8 @@ export interface DecisionInput {
   decision: Decision;
   /** Trimmed; undefined sends no body. */
   comment: string | undefined;
+  /** The hash of the approval as shown (REQ-383); undefined when the api served none. */
+  contextSha256: string | undefined;
 }
 
 /**
@@ -164,7 +166,7 @@ export function useInboxDecision(onOutcome: (outcome: DecisionOutcome) => void) 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: DecisionInput) =>
-      decideApproval(client, input.approvalId, input.decision, input.comment),
+      decideApproval(client, input.approvalId, input.decision, input.comment, input.contextSha256),
     onSuccess: (response, input) => {
       onOutcome({
         kind: 'decided',

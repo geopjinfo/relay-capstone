@@ -17,7 +17,9 @@ import {
   planNextStep,
   resumeApproval,
   resumeDelay,
+  resumeCallWorkflow,
   resumeWaitEvent,
+  runCallWorkflow,
   runWaitEvent,
   UpstreamError,
   classifyHttpStatus,
@@ -29,6 +31,7 @@ import {
   type EmailTransport,
   type ExtensionCatalog,
   type AiRequest,
+  type AiResponse,
   type Catalog,
   type GateRow,
   type NodeExecutor,
@@ -39,6 +42,7 @@ import {
   type RetryPolicy,
   type StepHistoryEntry,
   type SideEffectClient,
+  type StepErrorCode,
   type StepResult,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -101,10 +105,36 @@ export interface SimulationInput {
    * one), or a timeout; a node with no entry receives `{}`.
    */
   readonly events?: Readonly<Record<string, { readonly payload?: unknown } | 'timeout'>>;
+  /**
+   * Per call_workflow node: how the called run ends, or a timeout; a node with no entry gets a
+   * child that succeeds with `{}` (REQ-285). The simulator never runs the called workflow.
+   */
+  readonly children?: Readonly<Record<string, SimulatedChild | 'timeout'>>;
   /** Per node: an output used in place of running it (REQ-334 pins). Ignored on branching nodes. */
   readonly pins?: Readonly<Record<string, unknown>>;
   /** End after this node's step succeeds ("test up to here"). */
   readonly stopAfter?: string;
+}
+
+export interface SimulatedChild {
+  readonly status: 'succeeded' | 'failed' | 'cancelled' | 'refused';
+  readonly output?: unknown;
+  readonly error?: { readonly code: string; readonly message: string } | undefined;
+}
+
+/** The payload the child-run router would deliver for a fixture; run ids are simulated. */
+function childResult(seq: number, child: SimulatedChild | undefined): Record<string, unknown> {
+  const status = child?.status ?? 'succeeded';
+  const ended = status === 'succeeded';
+  return {
+    run_id: status === 'refused' ? null : `sim_child_${String(seq)}`,
+    status,
+    output: ended ? (child?.output ?? {}) : null,
+    // The router sends no error for a child that succeeded, whatever the fixture says.
+    error: ended
+      ? null
+      : (child?.error ?? { code: `child_${status}`, message: `the called run ended ${status}` }),
+  };
 }
 
 /** With the extension catalog on, how a `code` step runs (REQ-497): the real sandbox, as in the worker. */
@@ -319,6 +349,73 @@ function simulatedModel(
         model: 'simulated',
         finishReason: 'stop',
       });
+    },
+  };
+}
+
+/**
+ * The real model for a simulation's ai steps (REQ-338). The caller picks the step's route and
+ * sends the call; every other step stays simulated.
+ */
+export interface LiveModel {
+  complete(nodeId: string, request: AiRequest, signal: AbortSignal): Promise<AiResponse>;
+  /** Model calls one simulation may make, repairs and retries included. */
+  readonly maxCalls: number;
+}
+
+/** Thrown by a LiveModel when the call can't be made at all; the step fails with its code. */
+export class LiveModelRefusal extends Error {
+  override readonly name = 'LiveModelRefusal';
+  constructor(
+    readonly code: StepErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// A step's first call and its one repair: a step starts only when both still fit the cap.
+const CALLS_PER_STEP = 2;
+const LIVE_TIMEOUT_MS = 35_000;
+
+function liveAiExecutor(live: LiveModel): NodeExecutor {
+  let calls = 0;
+  let nodeId = '';
+  const executor = aiExecutor({
+    provider: {
+      complete(request, signal) {
+        calls += 1;
+        return live.complete(nodeId, request, signal);
+      },
+    },
+    model: 'route',
+    maxTokens: 1_024,
+    timeoutMs: LIVE_TIMEOUT_MS,
+  });
+  return {
+    type: 'ai',
+    async execute(step, context) {
+      if (calls + CALLS_PER_STEP > live.maxCalls) {
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: {
+            code: 'ai_budget_exceeded',
+            message: `the simulation has used ${String(calls)} of its ${String(live.maxCalls)} live model calls`,
+          },
+        };
+      }
+      nodeId = step.node.id;
+      try {
+        return await executor.execute(step, context);
+      } catch (err) {
+        if (!(err instanceof LiveModelRefusal)) throw err;
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: err.code, message: err.message },
+        };
+      }
     },
   };
 }
@@ -548,6 +645,8 @@ export async function simulate(
   onError: (err: unknown) => void = () => undefined,
   onEvent: (event: SimulationEvent) => void = () => undefined,
   code: SimulatedCode | null = null,
+  /** ai steps call the real model instead of their fixtures (REQ-338). */
+  live: LiveModel | null = null,
 ): Promise<SimulationEvent[]> {
   const events: SimulationEvent[] = [];
   const started = now();
@@ -564,7 +663,7 @@ export async function simulate(
   let guardApproval: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
-  const ai = simulatedAiExecutor(input.ai);
+  const ai = live === null ? simulatedAiExecutor(input.ai) : liveAiExecutor(live);
   const codeStep = code === null ? null : codeExecutor({ runner: code.runner });
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =
@@ -573,6 +672,8 @@ export async function simulate(
     code?.extension.nodeTypes.includes('agent') === true ? simulatedAgentExecutor(input.ai) : null;
   // The simulator plays the event's sender from the request's fixtures (REQ-284).
   const waitEvents = code?.extension.nodeTypes.includes('wait_event') === true;
+  // The called run is played from the `children` fixtures, never run (REQ-285).
+  const callWorkflow = code?.extension.nodeTypes.includes('call_workflow') === true;
   // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
   const emailSent: { current: OutboundRequest[] } = { current: [] };
   const sendEmail =
@@ -691,6 +792,8 @@ export async function simulate(
           });
         } else if (node.type === 'wait_event' && waitEvents) {
           result = runWaitEvent(planned);
+        } else if (node.type === 'call_workflow' && callWorkflow) {
+          result = runCallWorkflow(planned);
         } else if (node.type === 'send_email' && sendEmail !== null) {
           emailSent.current = sent;
           result = await sendEmail.execute(withSecretMarks(planned), {
@@ -760,9 +863,21 @@ export async function simulate(
           at_ms: clock,
         };
         if (!push(waiting)) return overBudget();
-        const fixture = own(input.events, node.id);
         const { event, key } = result;
-        if (fixture === 'timeout') {
+        const child = planned.nodeType === 'call_workflow' ? own(input.children, node.id) : null;
+        const fixture = child === null ? own(input.events, node.id) : undefined;
+        if (child === 'timeout') {
+          clock += result.timeoutMs;
+          result = resumeCallWorkflow(planned, { status: 'timed_out', event, key });
+        } else if (child !== null) {
+          result = resumeCallWorkflow(planned, {
+            status: 'received',
+            event,
+            key,
+            payload: childResult(planned.stepSeq, child),
+            receivedAt: new Date(SIMULATED_EPOCH_MS + clock),
+          });
+        } else if (fixture === 'timeout') {
           clock += result.timeoutMs;
           result = resumeWaitEvent(planned, { status: 'timed_out', event, key });
         } else {

@@ -123,6 +123,8 @@ const definitionSchema = z.strictObject({
   on_failure: onFailureSchema.optional(),
   redaction: redactionSchema.optional(),
   ai_routes: aiRoutesSchema.optional(),
+  // v2 (REQ-422): the run's ai steps may ask the gateway's exact-match cache; checked at publish.
+  ai_cache: z.literal(true).optional(),
   entry: nodeRef,
   limits: limitsSchema,
   nodes: z.array(nodeSchema),

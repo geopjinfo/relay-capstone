@@ -9,7 +9,7 @@ import { createChatController } from '../../src/controllers/chat-controller.js';
 import { ALIASES } from '../../src/domain/aliases.js';
 import { PRICES } from '../../src/domain/prices.js';
 import { createGatewayService, type ChatRequest } from '../../src/services/gateway-service.js';
-import type { CaptureStore, UpstreamResult } from '../../src/services/ports.js';
+import type { CaptureStore, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
   ConnectionRepository,

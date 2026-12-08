@@ -8,7 +8,7 @@ import {
   type JSX,
   type KeyboardEvent,
 } from 'react';
-import type { WorkflowDefinition } from '@relay/contract';
+import type { WorkflowDefinition, WorkflowUi } from '@relay/contract';
 import type { UndoAction } from '@relay/contract/undo-handler';
 import { Button } from '../components/button.js';
 import { PresenceBar } from './presence-bar.js';
@@ -26,10 +26,25 @@ import type { CodeStepEvent } from './code-editor.js';
 import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
-import { Canvas } from './canvas.js';
+import { Canvas, type CardMove } from './canvas.js';
 import { ComparePanel } from './compare-panel.js';
+import { newNotePlace, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
+import { NotesPanel } from './notes-panel.js';
+import { GroupsPanel } from './groups-panel.js';
+import {
+  GROUPS_MAX,
+  groupName,
+  membersOf,
+  newGroupId,
+  nextGroupLabel,
+  withMembers,
+  type Group,
+} from './groups.js';
+import { NOTE_SIZE, newNoteId, noteCardId, type Note } from './notes.js';
+import { layoutGraph } from './layout.js';
 import { UndoSection } from './undo-section.js';
 import { handlerIdFor, undoModeOf, undoSaveOf, withUndoRouting } from './undo-model.js';
+import { useLayoutSave } from './use-layout-save.js';
 import { useUndoHandler } from './use-undo-handler.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
@@ -56,8 +71,11 @@ import {
 } from './edits.js';
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
+import { withDefinition, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
+import { ImportedMarksContext } from './imported-marks.js';
+import { useImportedMarks } from '../hooks/use-integrations.js';
 import { nextProblem, type Fix } from './fixes.js';
 import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
@@ -83,9 +101,15 @@ import {
   draftedSteps,
   dropHandoff,
   heldHandoff,
+  markedSteps,
+  printOf,
+  stepPrint,
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
+import { StepRoutePicker } from './step-route-picker.js';
+import { pruneRoutes, routeOf, setRoute } from './step-routes.js';
+import { useRouteChoices } from '../hooks/use-ai-settings.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -180,9 +204,29 @@ function WayOut(props: {
 export function BuilderEditor(props: {
   workflowId: string;
   definition: WorkflowDefinition;
+  /** The stored layout and its revision; null keeps the layout as page state (graded). */
+  layout?: { readonly ui: WorkflowUi; readonly revision: number } | null;
 }): JSX.Element {
-  const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
-    startHistory(props.definition),
+  // Seeded once from the stored layout: names, branch names and cards placed by hand.
+  const [seed] = useState<LayoutSeed>(() =>
+    props.layout == null
+      ? {
+          names: {},
+          branchNames: {},
+          pinned: {},
+          notes: [],
+          knownNotes: new Set(),
+          groups: [],
+          groupOf: {},
+          knownGroups: new Set(),
+          drafted: {},
+        }
+      : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
+  );
+  // Where cards and notes sit is undone with the steps, so a move is an edit like any other
+  // (REQ-518).
+  const [history, setHistory] = useState<History<Draft>>(() =>
+    startHistory({ definition: props.definition, pinned: seed.pinned, notes: seed.notes }),
   );
   // Undos (REQ-583) are kept apart from the edit history and saved into their own handler; the
   // definition carries the matching on_failure, so the checks, canvas and publish all see it.
@@ -194,7 +238,7 @@ export function BuilderEditor(props: {
   // The definition as the server holds it, for the publish dialog's diff (REQ-323) and
   // the undo handler check (REQ-583).
   const [saved, setSaved] = useState(props.definition);
-  const present = history.present;
+  const { definition: present, pinned, notes } = history.present;
   const catalog = useCatalog();
   const catalogNodes = catalog.data?.nodes;
   const requiresApproval = useMemo(
@@ -231,6 +275,9 @@ export function BuilderEditor(props: {
   const setStatus = useCallback((text: string) => {
     setSaid((prev) => ({ text, n: prev.n + 1 }));
   }, []);
+  const saveLayout = useLayoutSave(props.workflowId, props.layout ?? null, (message) => {
+    setStatus(`The layout didn't save: ${message}.`);
+  });
   // After a panel action the button pressed may be gone; focus goes to the panel's heading.
   const heading = useRef<HTMLHeadingElement>(null);
   const [focusHeading, setFocusHeading] = useState(0);
@@ -246,6 +293,7 @@ export function BuilderEditor(props: {
   const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const badges = useStepIdempotency(definition);
+  const importedMarks = useImportedMarks();
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
     : catalog.isError
@@ -256,11 +304,51 @@ export function BuilderEditor(props: {
     () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
     [catalog.data],
   );
-  // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
-  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  // Plain step names, kept in the layout sidecar in production (REQ-313, REQ-326 part three).
+  const [names, setNames] = useState<Readonly<Record<string, string>>>(seed.names);
   // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
-  // Branch names are page state the same way (`branch_labels`, REQ-320).
-  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>({});
+  // Branch names are kept the same way (`branch_labels`, REQ-320).
+  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>(
+    seed.branchNames,
+  );
+  // Canvas notes are kept in the layout sidecar (REQ-326 part four); every id this page had, so
+  // a note deleted here isn't taken back from another tab's save.
+  const knownNotes = useRef(new Set(seed.knownNotes));
+  // Groups and each grouped step's group, kept like notes (REQ-326 part four).
+  const [groups, setGroups] = useState<readonly Group[]>(seed.groups);
+  const [groupOf, setGroupOf] = useState<Readonly<Record<string, string>>>(seed.groupOf);
+  const knownGroups = useRef(new Set(seed.knownGroups));
+  const liveIds = useMemo(() => new Set(definition.nodes.map((n) => n.id)), [definition]);
+  const members = useMemo(() => membersOf(groupOf, liveIds), [groupOf, liveIds]);
+  // What the canvas frames: deleted steps keep their group only for undo.
+  const liveGroupOf = useMemo(
+    () => Object.fromEntries(Object.entries(groupOf).filter(([step]) => liveIds.has(step))),
+    [groupOf, liveIds],
+  );
+  const foldGroup = (id: string, folded: boolean): void => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        // Unfolded is stored as no flag, as a group starts.
+        return folded ? { ...g, collapsed: true } : { id: g.id, label: g.label };
+      }),
+    );
+    const group = groups.find((g) => g.id === id);
+    const name = group === undefined ? 'the group' : groupName(group);
+    setStatus(folded ? `Folded ${name} into one card.` : `Unfolded ${name}.`);
+  };
+  /** Applies new memberships and drops the groups they leave empty, saying which. */
+  const regroup = (next: Readonly<Record<string, string>>, added?: Group): string => {
+    const all = added === undefined ? groups : [...groups, added];
+    const kept = withMembers(all, next);
+    const emptied = all.filter((g) => !kept.includes(g)).map(groupName);
+    setGroupOf(next);
+    setGroups(kept);
+    if (emptied.length === 0) return '';
+    return ` ${emptied.join(', ')} had no steps left and ${emptied.length === 1 ? 'is' : 'are'} gone.`;
+  };
+  // The canvas's "go to a card", so the Notes list can show a note.
+  const showCard = useRef<((id: string) => void) | null>(null);
   const forget = (ids: readonly string[]): void => {
     const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
       ids.some((id) => Object.hasOwn(prev, id))
@@ -268,6 +356,7 @@ export function BuilderEditor(props: {
         : prev;
     setNames(drop);
     setBranchNames(drop);
+    setGroupOf(drop);
   };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
   // to the same field is its own undo step.
@@ -310,6 +399,14 @@ export function BuilderEditor(props: {
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Fingerprints of the marked steps: the stored ones, plus the compiler's on a handoff. They
+  // are saved in the layout sidecar, so the marks outlast this visit (REQ-328 part three).
+  const [prints, setPrints] = useState<Readonly<Record<string, string>>>(() => {
+    if (fromDescription === null) return seed.drafted;
+    const handed: Record<string, string> = { ...seed.drafted };
+    for (const [id, json] of fromDescription.steps) handed[id] = printOf(json);
+    return handed;
+  });
   // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
   useEffect(() => {
     dropHandoff(props.workflowId);
@@ -318,10 +415,7 @@ export function BuilderEditor(props: {
   // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
   // canvas doesn't lay itself out again (a card moved by hand stays put).
   const draftedKey = useMemo(() => {
-    const marks =
-      fromDescription === null
-        ? new Set<string>()
-        : draftedSteps(fromDescription.steps, definition);
+    const marks = markedSteps(prints, definition);
     if (described !== null) {
       // In a describe review, the steps the description wrote or changed.
       const before = stepsOf(described.previous.nodes);
@@ -331,7 +425,7 @@ export function BuilderEditor(props: {
       }
     }
     return [...marks].sort().join('\n');
-  }, [fromDescription, described, definition]);
+  }, [prints, described, definition]);
   const drafted = useMemo(
     () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
     [draftedKey],
@@ -353,6 +447,46 @@ export function BuilderEditor(props: {
   const [kept, setKept] = useState(() => ({ from: fresh, graph: fresh }));
   const drawn = kept.from === fresh ? kept.graph : keepUnchanged(kept.graph, fresh);
   if (kept.from !== fresh) setKept({ from: fresh, graph: drawn });
+  // What the stored layout depends on: the cards and links, names and hand placements. Badges,
+  // checks, paths and test runs change the drawn cards but never this, so they save nothing.
+  const layoutKey = useMemo(
+    () =>
+      JSON.stringify([
+        graph.nodes.map((n) => n.id),
+        graph.edges.map((e) => [e.source, e.target, e.data?.branch ?? '']),
+        names,
+        branchNames,
+        pinned,
+        notes,
+        groups,
+        groupOf,
+        prints,
+      ]),
+    [graph, names, branchNames, pinned, notes, groups, groupOf, prints],
+  );
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing, except a
+  // handoff from the describe page, whose marks are saved at once (REQ-328 part three).
+  const lastLayout = useRef(fromDescription === null ? layoutKey : '');
+  useEffect(() => {
+    if (lastLayout.current === layoutKey) return;
+    lastLayout.current = layoutKey;
+    const seed = {
+      names,
+      branchNames,
+      pinned,
+      notes,
+      knownNotes: knownNotes.current,
+      groups,
+      groupOf,
+      knownGroups: knownGroups.current,
+      drafted: prints,
+    };
+    // Built when the save runs, from the definition as it is then.
+    saveLayout((stored) => {
+      const at = shownNow.current;
+      return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
+    });
+  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, prints, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -367,7 +501,9 @@ export function BuilderEditor(props: {
       setStatus(result.message);
       return;
     }
-    setHistory((h) => record(h, result.definition));
+    // Every command's result drops routes of steps it removed, fixes and pastes included, so
+    // publish never sees an `ai_routes` entry for a missing step (D-1645).
+    setHistory((h) => withDefinition(h, pruneRoutes(result.definition)));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
@@ -387,6 +523,24 @@ export function BuilderEditor(props: {
     // the list it was in, never to the page.
     if (result.select !== undefined || from === 'step') toHeading();
     else setIssuesFocus((n) => n + 1);
+  };
+  // A drag is one undo step; a run of arrow presses on the same cards is one too (REQ-518).
+  const onMove = (move: CardMove): void => {
+    setHistory((h) =>
+      record(
+        h,
+        {
+          ...h.present,
+          ...(move.pinned === undefined ? {} : { pinned: move.pinned }),
+          ...(move.notes === undefined ? {} : { notes: move.notes }),
+        },
+        move.keys === undefined ? undefined : `keys\u0000${move.keys.run}`,
+      ),
+    );
+    if (move.keys !== undefined) setStatus(move.keys.said);
+  };
+  const changeNotes = (change: (prev: readonly Note[]) => Note[], typing?: string): void => {
+    setHistory((h) => record(h, { ...h.present, notes: change(h.present.notes) }, typing));
   };
   const step = (move: typeof undo, verb: string): void => {
     const next = move(history);
@@ -410,6 +564,13 @@ export function BuilderEditor(props: {
   const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const exampleInput = example?.input;
+  // Routes are served only in production with the gateway and provider connections on.
+  const routesOn =
+    boot?.profile === 'production' &&
+    ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'].every((flag) =>
+      boot.flags.some(({ name, value }) => name === flag && value),
+    );
+  const routeChoices = useRouteChoices(routesOn);
   const schedulesOn =
     boot === undefined
       ? undefined
@@ -508,7 +669,7 @@ export function BuilderEditor(props: {
     // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
     // the whole value typed into one field.
     setHistory((h) =>
-      record(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
+      withDefinition(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
     );
   };
 
@@ -519,9 +680,10 @@ export function BuilderEditor(props: {
     update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
   ): void => {
     setHistory((h) => {
-      const node = h.present.nodes.find((n) => n.id === id);
-      const result = node === undefined ? null : setParams(h.present, id, update(node.params));
-      return result?.ok === true ? record(h, result.definition) : h;
+      const node = h.present.definition.nodes.find((n) => n.id === id);
+      const result =
+        node === undefined ? null : setParams(h.present.definition, id, update(node.params));
+      return result?.ok === true ? withDefinition(h, result.definition) : h;
     });
     setStatus(`Picked an operation for ${id}.`);
   };
@@ -534,7 +696,16 @@ export function BuilderEditor(props: {
     apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
   };
   const insert = (edge: EdgeRef, type: string): void => {
-    const result = insertStep(definition, edge, { type });
+    const added = insertStep(definition, edge, { type });
+    // A new AI step starts on the live default route (D-1642), and never on a route left behind
+    // under a reused id; one undo takes the step and its route back.
+    const fallback = routeChoices.fallback.data?.route ?? null;
+    const live = routeChoices.routes.data?.some((r) => r.alias === fallback && !r.retired);
+    const start = routesOn && live === true ? fallback : null;
+    const result =
+      added.ok && added.id !== undefined && type === 'ai'
+        ? { ...setRoute(added.definition, added.id, start), id: added.id }
+        : added;
     if (result.id !== undefined) forget([result.id]);
     apply(
       result,
@@ -707,7 +878,7 @@ export function BuilderEditor(props: {
           ui={{ names, branch_labels: branchNames }}
           onApply={(next) => {
             // Like a typed field: one undo step per visit to the box, not per keystroke.
-            setHistory((h) => record(h, next, `json\u0000${String(typingRound)}`));
+            setHistory((h) => withDefinition(h, next, `json\u0000${String(typingRound)}`));
           }}
           onLeave={endTyping}
         />
@@ -731,6 +902,13 @@ export function BuilderEditor(props: {
           onKeep={() => {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
+              // The kept review's marks are stored like a handoff's (REQ-328 part three).
+              // From the committed definition, so a step the server normalised isn't left unmarked.
+              const keptMarks = kept.definition.nodes.filter((n) => drafted.has(n.id));
+              setPrints((p) => ({
+                ...p,
+                ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),
+              }));
               setSaved(kept.definition);
               setStatus('Kept. The workflow now has what the editor shows.');
               toHeading();
@@ -739,7 +917,7 @@ export function BuilderEditor(props: {
           onDiscard={() => {
             void review.discard().then((previous) => {
               if (previous === null) return;
-              setHistory((h) => record(h, previous));
+              setHistory((h) => withDefinition(h, previous));
               setStatus('Discarded. The editor shows what it had before.');
               toHeading();
             });
@@ -752,7 +930,7 @@ export function BuilderEditor(props: {
             current={definition}
             onDrafted={(d) => {
               const before = shownNow.current;
-              setHistory((h) => record(h, d.drafted));
+              setHistory((h) => withDefinition(h, d.drafted));
               setSelected(new Set());
               review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
               const n = d.drafted.nodes.length;
@@ -796,40 +974,55 @@ export function BuilderEditor(props: {
           }}
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
-            <IdempotencyContext.Provider value={badges}>
-              <DraftedContext.Provider value={drafted}>
-                <TestRunContext.Provider value={testRun}>
-                  <Canvas
-                    graph={drawn}
-                    label="Builder canvas"
-                    mode="edit"
-                    developer
-                    heightClass="h-[70vh]"
-                    selected={selected}
-                    onSelectionChange={onSelectionChange}
-                    {...(definition.on_failure === undefined
-                      ? {}
-                      : { onFailure: definition.on_failure.workflow_id })}
-                    arriving={review.arriving}
-                  />
-                </TestRunContext.Provider>
-              </DraftedContext.Provider>
-            </IdempotencyContext.Provider>
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <IdempotencyContext.Provider value={badges}>
+                <DraftedContext.Provider value={drafted}>
+                  <TestRunContext.Provider value={testRun}>
+                    <Canvas
+                      graph={drawn}
+                      label="Builder canvas"
+                      mode="edit"
+                      developer
+                      heightClass="h-[70vh]"
+                      selected={selected}
+                      onSelectionChange={onSelectionChange}
+                      {...(definition.on_failure === undefined
+                        ? {}
+                        : { onFailure: definition.on_failure.workflow_id })}
+                      arriving={review.arriving}
+                      pinned={pinned}
+                      onMove={onMove}
+                      {...(props.layout == null
+                        ? {}
+                        : {
+                            notes,
+                            groups,
+                            groupOf: liveGroupOf,
+                            onGroupFold: foldGroup,
+                          })}
+                      showRef={showCard}
+                    />
+                  </TestRunContext.Provider>
+                </DraftedContext.Provider>
+              </IdempotencyContext.Provider>
+            </ImportedMarksContext.Provider>
           </div>
           <div className="order-first md:order-none">
-            <StepsList
-              definition={definition}
-              names={names}
-              typeNames={typeNames}
-              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
-              selected={selected}
-              onSelect={(next) => {
-                setSelected(new Set(next));
-                setStatus(selectionSaid(next));
-              }}
-              onAdd={openPalette}
-              onDelete={startDelete}
-            />
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <StepsList
+                definition={definition}
+                names={names}
+                typeNames={typeNames}
+                trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+                selected={selected}
+                onSelect={(next) => {
+                  setSelected(new Set(next));
+                  setStatus(selectionSaid(next));
+                }}
+                onAdd={openPalette}
+                onDelete={startDelete}
+              />
+            </ImportedMarksContext.Provider>
           </div>
         </div>
       </InsertContext.Provider>
@@ -904,6 +1097,22 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {routesOn && only.type === 'ai' && (
+              <StepRoutePicker
+                key={`${only.id}:route`}
+                value={routeOf(definition, only.id)}
+                routes={routeChoices.routes.data}
+                failed={routeChoices.routes.isError}
+                onChange={(route) => {
+                  apply(
+                    setRoute(definition, only.id, route),
+                    route === null
+                      ? `${only.id} now uses the worker's model.`
+                      : `${only.id} now calls ${route}.`,
+                  );
+                }}
+              />
+            )}
             {onlyTest !== undefined && (
               <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
             )}
@@ -988,9 +1197,112 @@ export function BuilderEditor(props: {
             >
               {picked.length === 1 ? 'Delete step' : 'Delete steps'}
             </Button>
+            {props.layout != null && (
+              <Button
+                variant="secondary"
+                className={SMALL}
+                aria-disabled={groups.length >= GROUPS_MAX}
+                onClick={() => {
+                  if (groups.length >= GROUPS_MAX) {
+                    setStatus(`A workflow keeps up to ${String(GROUPS_MAX)} groups.`);
+                    return;
+                  }
+                  const id = newGroupId(groups);
+                  const label = nextGroupLabel(groups);
+                  knownGroups.current.add(id);
+                  const gone = regroup(
+                    { ...groupOf, ...Object.fromEntries(picked.map((step) => [step, id])) },
+                    { id, label },
+                  );
+                  const n = picked.length;
+                  setStatus(
+                    `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.${gone}`,
+                  );
+                }}
+              >
+                Group
+              </Button>
+            )}
+            {props.layout != null && picked.some((step) => (groupOf[step] ?? '') !== '') && (
+              <Button
+                variant="secondary"
+                className={SMALL}
+                onClick={() => {
+                  // '' records "ungrouped here", so a conflict save can't take another tab's group.
+                  const gone = regroup({
+                    ...groupOf,
+                    ...Object.fromEntries(picked.map((step) => [step, ''])),
+                  });
+                  setStatus(
+                    `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
+                  );
+                }}
+              >
+                Remove from group
+              </Button>
+            )}
           </div>
         )}
       </section>
+      {props.layout != null && (
+        <GroupsPanel
+          groups={groups}
+          members={members}
+          onRename={(id, label) => {
+            setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, label } : g)));
+          }}
+          onSelect={(steps) => {
+            setSelected(new Set(steps));
+            setStatus(selectionSaid(steps));
+          }}
+          onFold={foldGroup}
+          onUngroup={(id) => {
+            const group = groups.find((g) => g.id === id);
+            const label = group === undefined ? 'the group' : groupName(group);
+            setGroups((prev) => prev.filter((g) => g.id !== id));
+            setGroupOf((prev) =>
+              Object.fromEntries(Object.entries(prev).map(([s, g]) => [s, g === id ? '' : g])),
+            );
+            setStatus(`Ungrouped ${label}. Its steps stay where they are.`);
+          }}
+        />
+      )}
+      {props.layout != null && (
+        <NotesPanel
+          notes={notes}
+          onWrite={(id, text) => {
+            changeNotes(
+              (prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)),
+              `note\u0000${id}`,
+            );
+          }}
+          onAdd={() => {
+            const id = newNoteId(notes);
+            knownNotes.current.add(id);
+            changeNotes((prev) => [
+              ...prev,
+              {
+                id,
+                ...newNotePlace(shownNow.current, pinned, prev.length),
+                w: NOTE_SIZE.w,
+                h: NOTE_SIZE.h,
+                text: '',
+              },
+            ]);
+            setStatus('Added a note above the steps. Write it here; move it on the canvas.');
+            return id;
+          }}
+          onDelete={(id) => {
+            changeNotes((prev) => prev.filter((n) => n.id !== id));
+            setStatus('Deleted the note.');
+          }}
+          onShow={(id) => {
+            // Under 768 px the canvas waits behind a button; showing a note opens it.
+            setShowCanvas(true);
+            showCard.current?.(noteCardId(id));
+          }}
+        />
+      )}
       <TriggerPanel
         workflowId={props.workflowId}
         trigger={definition.trigger}
@@ -1044,6 +1356,7 @@ export function BuilderEditor(props: {
       />
       <TestPanel
         definition={definition}
+        saved={saved}
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}

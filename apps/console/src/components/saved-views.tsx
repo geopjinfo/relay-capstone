@@ -1,6 +1,10 @@
-import { useState, type JSX, type SyntheticEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
+import { useAnnounce } from '../app/announcer.js';
 import type { SavedView } from '../hooks/use-saved-views.js';
 import { Button } from './button.js';
+import { ArrowDown, ArrowUp, GripVertical, ICON, X } from './icons.js';
+
+type Direction = 'up' | 'down';
 
 /**
  * Saved views as links (REQ-246): each opens the page with the filters it saved, so it works
@@ -13,8 +17,83 @@ export function SavedViews(props: {
   hrefOf: (query: string) => string;
   onSave: (view: SavedView) => void;
   onRemove: (name: string) => void;
+  /** Puts a view at a new place in the list (REQ-358). */
+  onMove: (name: string, index: number) => void;
 }): JSX.Element {
+  const { views, onMove } = props;
   const [name, setName] = useState('');
+  // The view being dragged, and the index of the view under the pointer.
+  const [drag, setDrag] = useState<{ name: string; over: number | null } | null>(null);
+  // The last view moved or sent back, so it settles or snaps back once.
+  const [landed, setLanded] = useState<{ name: string; how: 'settle' | 'snap-back' } | null>(null);
+  const dropped = useRef(false);
+  const announce = useAnnounce();
+  const said = useRef(0);
+  // Each move is news of its own, so none waits behind the last one's announcer gap.
+  const say = (text: string): void => {
+    said.current += 1;
+    announce(`saved-view-move-${String(said.current)}`, text);
+  };
+  // Keyed by name, the moved row's button is a new place in the DOM; focus follows it there.
+  const refocus = useRef<{ name: string; dir: Direction } | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // Before paint, so a screen reader never lands on the page body between the two.
+  useLayoutEffect(() => {
+    const want = refocus.current;
+    if (want === null) return;
+    refocus.current = null;
+    list.current
+      ?.querySelector<HTMLElement>(
+        `[data-view="${CSS.escape(want.name)}"] [data-move="${want.dir}"]`,
+      )
+      ?.focus();
+  }, [views]);
+
+  const row: RowHandlers = {
+    start(view) {
+      dropped.current = false;
+      setLanded(null);
+      setDrag({ name: view, over: null });
+    },
+    over(index) {
+      if (drag !== null && drag.over !== index) setDrag({ name: drag.name, over: index });
+    },
+    drop(index) {
+      if (drag === null) return;
+      const from = views.findIndex((v) => v.name === drag.name);
+      if (from === index) return;
+      dropped.current = true;
+      // Firefox may not fire dragend on a row the move took out of the DOM, so the lift ends here.
+      setDrag(null);
+      moveTo(drag.name, index);
+    },
+    end() {
+      if (drag !== null && !dropped.current) {
+        setLanded({ name: drag.name, how: 'snap-back' });
+        say(`View ${drag.name} not moved.`);
+      }
+      setDrag(null);
+    },
+    step(view, index, dir) {
+      refocus.current = { name: view, dir };
+      moveTo(view, dir === 'up' ? index - 1 : index + 1);
+    },
+    settled() {
+      setLanded(null);
+    },
+    remove(view) {
+      props.onRemove(view);
+    },
+  };
+
+  const dragFrom = drag === null ? -1 : views.findIndex((v) => v.name === drag.name);
+  const moveTo = (view: string, index: number): void => {
+    const to = Math.max(0, Math.min(index, views.length - 1));
+    onMove(view, to);
+    setLanded({ name: view, how: 'settle' });
+    say(`Moved view ${view} to position ${String(to + 1)} of ${String(views.length)}.`);
+  };
+
   const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
     e.preventDefault();
     const trimmed = name.trim();
@@ -27,26 +106,31 @@ export function SavedViews(props: {
       <h2 id="saved-views-title" className="m-0 label-caps font-normal text-fg-muted">
         Saved views
       </h2>
-      {props.views.length === 0 ? (
+      {views.length === 0 ? (
         <p className="m-0 text-sm text-fg-muted">None yet. Filter the list, then save it here.</p>
       ) : (
-        <ul className="m-0 grid list-none gap-1 p-0">
-          {props.views.map((view) => (
-            <li key={view.name} className="flex items-center gap-1">
-              <a href={props.hrefOf(view.query)} className="min-w-0 flex-1 truncate">
-                {view.name}
-              </a>
-              <Button
-                variant="ghost"
-                className="px-1! py-0!"
-                aria-label={`Delete view ${view.name}`}
-                onClick={() => {
-                  props.onRemove(view.name);
-                }}
-              >
-                ×
-              </Button>
-            </li>
+        <ul
+          ref={list}
+          className="m-0 grid list-none gap-1 p-0"
+          onDragLeave={(e) => {
+            if (drag === null) return;
+            const to = e.relatedTarget;
+            if (to instanceof Node && e.currentTarget.contains(to)) return;
+            setDrag({ name: drag.name, over: null });
+          }}
+        >
+          {views.map((view, index) => (
+            <ViewRow
+              key={view.name}
+              view={view}
+              index={index}
+              count={views.length}
+              href={props.hrefOf(view.query)}
+              drag={drag}
+              from={dragFrom}
+              landed={landed?.name === view.name ? landed.how : null}
+              on={row}
+            />
           ))}
         </ul>
       )}
@@ -59,6 +143,9 @@ export function SavedViews(props: {
           value={name}
           maxLength={40}
           placeholder="Name this view"
+          // A text input's intrinsic width is 20 characters, which pushed Save past a 13 rem
+          // facet column (#662); flex-1 sizes it instead.
+          size={1}
           disabled={props.current === ''}
           onChange={(e) => {
             setName(e.currentTarget.value);
@@ -74,5 +161,100 @@ export function SavedViews(props: {
         </Button>
       </form>
     </section>
+  );
+}
+
+// 24 px at least, so three buttons side by side stay apart enough to hit (WCAG 2.5.8).
+const TARGET = 'min-h-6 min-w-6 px-1! py-0!';
+
+interface RowHandlers {
+  start: (view: string) => void;
+  over: (index: number) => void;
+  drop: (index: number) => void;
+  end: () => void;
+  step: (view: string, index: number, dir: Direction) => void;
+  settled: () => void;
+  remove: (view: string) => void;
+}
+
+function ViewRow(props: {
+  view: SavedView;
+  index: number;
+  count: number;
+  href: string;
+  drag: { name: string; over: number | null } | null;
+  /** Where the dragged view started, -1 with no drag. */
+  from: number;
+  landed: 'settle' | 'snap-back' | null;
+  on: RowHandlers;
+}): JSX.Element {
+  const { view, index, count, drag, from, on } = props;
+  const lifted = drag?.name === view.name;
+  const target = drag !== null && drag.over === index && from !== index;
+  const many = count > 1;
+  return (
+    <li
+      data-view={view.name}
+      draggable={many}
+      {...(lifted ? { 'data-drag': 'lifted' } : {})}
+      {...(target ? { 'data-drop': from < index ? 'after' : 'before' } : {})}
+      {...(props.landed !== null && !lifted ? { 'data-landed': props.landed } : {})}
+      onAnimationEnd={on.settled}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        // Firefox starts a drag only with some data set.
+        e.dataTransfer.setData('text/plain', view.name);
+        on.start(view.name);
+      }}
+      onDragOver={(e) => {
+        if (drag === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        on.over(index);
+      }}
+      onDrop={(e) => {
+        if (drag === null) return;
+        e.preventDefault();
+        on.drop(index);
+      }}
+      onDragEnd={on.end}
+      className="saved-view flex items-center gap-1 rounded-control"
+    >
+      {many && <GripVertical {...ICON} className="shrink-0 cursor-grab text-fg-muted" />}
+      <a href={props.href} draggable={false} className="min-w-0 flex-1 truncate">
+        {view.name}
+      </a>
+      {many &&
+        (['up', 'down'] as const).map((dir) => {
+          const end = dir === 'up' ? index === 0 : index === count - 1;
+          const Icon = dir === 'up' ? ArrowUp : ArrowDown;
+          return (
+            <Button
+              key={dir}
+              variant="ghost"
+              className={`${TARGET} aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent`}
+              data-move={dir}
+              aria-label={`Move view ${view.name} ${dir}`}
+              // aria-disabled, not disabled, so focus stays on a view moved to the end.
+              aria-disabled={end}
+              onClick={() => {
+                if (!end) on.step(view.name, index, dir);
+              }}
+            >
+              <Icon {...ICON} />
+            </Button>
+          );
+        })}
+      <Button
+        variant="ghost"
+        className={TARGET}
+        aria-label={`Delete view ${view.name}`}
+        onClick={() => {
+          on.remove(view.name);
+        }}
+      >
+        <X {...ICON} />
+      </Button>
+    </li>
   );
 }

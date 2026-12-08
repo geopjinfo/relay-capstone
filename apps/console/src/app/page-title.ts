@@ -15,12 +15,16 @@ export function titleFor(route: Route): string {
       return `Workflow ${route.workflowId} · ${PRODUCT}`;
     case 'builder':
       return `Builder: ${route.workflowId} · ${PRODUCT}`;
+    case 'workflow_tests':
+      return `Tests: ${route.workflowId} · ${PRODUCT}`;
     case 'runs':
       return route.workflowId === null
         ? `Runs · ${PRODUCT}`
         : `Runs of ${route.workflowId} · ${PRODUCT}`;
     case 'run':
       return `Run ${route.runId} · ${PRODUCT}`;
+    case 'sample_run':
+      return `Sample run · ${PRODUCT}`;
     case 'approvals':
       return `Approvals · ${PRODUCT}`;
     case 'approval_card':
@@ -41,10 +45,14 @@ export function titleFor(route: Route): string {
       return `Integrations · ${PRODUCT}`;
     case 'integration_changes':
       return `${route.integration} changes · ${PRODUCT}`;
+    case 'knowledge_base':
+      return `${route.base} knowledge base · ${PRODUCT}`;
     case 'templates':
       return `Templates · ${PRODUCT}`;
     case 'describe':
       return `Start from plain English · ${PRODUCT}`;
+    case 'new_workflow':
+      return `New workflow · ${PRODUCT}`;
     case 'template_use':
       return `Use template ${route.templateId} · ${PRODUCT}`;
     case 'support_desk':
@@ -63,12 +71,15 @@ export type NavSection =
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
     case 'overview':
+    case 'sample_run':
       return 'overview';
     case 'sign_in':
     case 'workflows':
     case 'describe':
+    case 'new_workflow':
     case 'workflow':
     case 'builder':
+    case 'workflow_tests':
       return 'workflows';
     case 'runs':
     case 'run':
@@ -84,6 +95,7 @@ export function sectionOf(route: Route): NavSection | null {
       return 'ai';
     case 'integrations':
     case 'integration_changes':
+    case 'knowledge_base':
       return 'integrations';
     case 'templates':
     case 'template_use':

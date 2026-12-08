@@ -13,14 +13,37 @@ import {
   UsageError,
   type ExitCode,
 } from './common.js';
-import { GIT_COMMIT_HEADER, type DiscoveredWorkflow } from '@relay/contract';
+import {
+  GIT_COMMIT_HEADER,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
+  type DiscoveredWorkflow,
+} from '@relay/contract';
 import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
 import { cliPackageJson } from './embedded.js';
+import { previewComment } from './preview-comment.js';
+import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
 import { gitDeployOf } from './git-repo.js';
 import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
+import { exportBundle, importBundle, parseSecretMap } from './bundle-commands.js';
+import { deployChanged } from './deploy-changed.js';
+
+function usage(message: string): never {
+  throw new UsageError(message);
+}
+
+/** `--pull-request`, checked as the api checks it so a bad link fails before anything is sent. */
+function pullRequestOf(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value.length > GIT_PULL_REQUEST_MAX || !GIT_PULL_REQUEST_PATTERN.test(value)) {
+    throw new UsageError('--pull-request must be a plain https link: a host and a path, no query');
+  }
+  return value;
+}
 
 export { EXIT, type ExitCode } from './common.js';
 
@@ -72,7 +95,8 @@ Commands:
   run <workflowId>                trigger --tail, with trigger's options
   login [--url <url>]             Check the token piped on stdin and save it with the url
   logout                          Delete the saved login
-  pull <workflowId>               Write the serving version as stable JSON
+  pull <workflowId>               Write the serving version as stable JSON, and its saved
+                                  test cases to relay/tests/<id>/ (production profile)
       --out <file>                Where (default relay/workflows/<id>.json, or the
                                   repository's folder in relay/relay.config.json)
       --draft                     The stored draft instead
@@ -82,12 +106,41 @@ Commands:
   test <file.json>                Simulate the definition here, with no server (exit 0 on success)
       --fixtures <file.json>      trigger, ai, http, approvals, pins and stop_after, as /sandbox/simulate
       --stop-after <nodeId>       End after this node succeeds
-  deploy <file.json>              Validate, create or update, then publish
+  preview --base <commit>         For a pull request: every relay/workflows file changed since
+                                  the commit, checked, diffed, narrated and its test cases in
+                                  relay/tests/<id>/ simulated, as Markdown (exit 1 if any fails)
+      --out <file>                Write the Markdown there and print one line per workflow
+      --report <file>             Also write the report as data, for preview-comment
+  preview-comment <report.json>   Render a --report file and create or edit the one preview
+                                  comment on the pull request (GITHUB_TOKEN, GITHUB_REPOSITORY)
+      --head-sha <commit>         The commit previewed; the pull request must still be at it
+      --pr <number>               The pull request, or
+      --head <owner:branch>       its head, to find a fork's pull request
+      --author <login>            Whose earlier comment to edit (default github-actions[bot])
+  deploy <file.json>              Validate, create or update, then publish, then save each
+                                  changed test case in relay/tests/<id>/ (none is deleted)
       --force                     Even when nothing changed (a secret-only change)
       --ref <branch>              The branch a detached checkout deploys (Git link)
       --no-git                    Don't send the commit or set the Git link
                                   (a file in a repository with relay/relay.config.json
                                   must be committed; the server records its commit)
+      --pull-request <url>        The pull request that merged the commit, recorded
+                                  on the new version (Git deploys only)
+  deploy-changed                  Deploy the workflow files that changed: by default
+                                  each file changed since Relay last deployed it
+      --base <commit>             Instead, the files changed since this commit, or
+      --all                       every file
+      --ref <branch>              The branch deployed, for a detached checkout
+      --pull-request <url>        The pull request that merged it, or
+      --find-pull-request         ask GitHub which one did (GITHUB_TOKEN, GITHUB_REPOSITORY)
+  export [workflowId ...]         Serving versions of these workflows, or all, into one bundle
+      --out <bundle.json>         with the names (never values) of the secrets they use
+      --draft                     Stored drafts instead
+  import <bundle.json>            Deploy each workflow in a bundle, as deploy does; refuses
+                                  before any write when a secret it needs is missing here
+      --map-secrets OLD=NEW,...   Rename secret references on the way in
+      --dry-run                   Print what would be created or updated, write nothing
+      --force                     Even when a workflow is unchanged
   settings export                 Print the workspace's own runtime settings as YAML
       --out <file>                Write them to a file instead
   settings import <file>          Show what a settings file would change (YAML or JSON)
@@ -396,6 +449,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       ...(headers === undefined ? {} : { headers }),
     });
   const client = clientWith();
+  /** A client whose every write names the deploy's commit, and its pull request if known. */
+  const gitWriter = (commit: string, pr: string | undefined) =>
+    clientWith({
+      [GIT_COMMIT_HEADER]: commit,
+      ...(pr === undefined ? {} : { [GIT_PULL_REQUEST_HEADER]: pr }),
+    });
   try {
     const { values, positionals } = parseArgs({
       args: [...rest],
@@ -421,6 +480,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         all: { type: 'boolean' },
         ref: { type: 'string' },
         'no-git': { type: 'boolean' },
+        'pull-request': { type: 'string' },
+        'find-pull-request': { type: 'boolean' },
+        base: { type: 'string' },
+        report: { type: 'string' },
+        'head-sha': { type: 'string' },
+        head: { type: 'string' },
+        pr: { type: 'string' },
+        author: { type: 'string' },
+        'map-secrets': { type: 'string' },
+        'dry-run': { type: 'boolean' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -465,6 +534,44 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           one(positionals, 'definition file'),
           values['exit-code'] === true,
         );
+      case 'preview': {
+        if (positionals.length > 0)
+          throw new UsageError('preview takes --base, --out and --report only');
+        if (values.base === undefined) throw new UsageError('preview needs --base <commit>');
+        return await previewCommand(io, {
+          base: values.base,
+          out: values.out,
+          json: values.report,
+          cwd: io.cwd ?? process.cwd(),
+        });
+      }
+      case 'preview-comment': {
+        const github = io.config.github ?? {};
+        const token = github.token;
+        if (token === undefined) {
+          throw new UsageError('preview-comment needs GITHUB_TOKEN');
+        }
+        if (values['head-sha'] === undefined) {
+          throw new UsageError('preview-comment needs --head-sha <commit>');
+        }
+        return await previewComment(
+          io,
+          {
+            token,
+            repository: github.repository ?? '',
+            apiUrl: github.apiUrl ?? 'https://api.github.com',
+            summaryFile: github.summaryFile,
+          },
+          {
+            report: one(positionals, 'report file'),
+            headSha: values['head-sha'],
+            pr: values.pr === undefined ? undefined : positiveInt(values.pr, 1, 'pr'),
+            head: values.head,
+            author: values.author ?? 'github-actions[bot]',
+          },
+          io.fetch,
+        );
+      }
       case 'test':
         return await testCommand(io, one(positionals, 'definition file'), {
           fixtures: values.fixtures,
@@ -479,10 +586,55 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         if (git === null && values.ref !== undefined) {
           throw new UsageError(`--ref needs ${file} in a repository with relay/relay.config.json`);
         }
+        const pr = pullRequestOf(values['pull-request']);
+        if (pr !== undefined && git === null) {
+          throw new UsageError('--pull-request needs a Git deploy; drop --no-git');
+        }
         // Every write of a Git deploy names its commit, so a workflow managed in Git takes it.
-        const writer = git === null ? client : clientWith({ [GIT_COMMIT_HEADER]: git.commit });
+        const writer = git === null ? client : gitWriter(git.commit, pr);
         return await deploy(writer, io, file, values.force === true, git);
       }
+      case 'deploy-changed': {
+        if (positionals.length > 0) throw new UsageError('deploy-changed takes options only');
+        if (values.all === true && values.base !== undefined) {
+          throw new UsageError('deploy-changed takes --base or --all, not both');
+        }
+        if (values['pull-request'] !== undefined && values['find-pull-request'] === true) {
+          throw new UsageError('pass --pull-request or --find-pull-request, not both');
+        }
+        const github = io.config.github ?? {};
+        return await deployChanged(gitWriter, io, {
+          // --all is the zero base: every file, as a branch's first push deploys.
+          base: values.all === true ? '0'.repeat(40) : values.base,
+          ref: values.ref,
+          cwd: io.cwd ?? process.cwd(),
+          pullRequest: pullRequestOf(values['pull-request']),
+          github:
+            values['find-pull-request'] !== true
+              ? undefined
+              : github.token === undefined || github.repository === undefined
+                ? usage('--find-pull-request needs GITHUB_TOKEN and GITHUB_REPOSITORY')
+                : {
+                    token: github.token,
+                    repository: github.repository,
+                    apiUrl: github.apiUrl ?? 'https://api.github.com',
+                  },
+          fetch: io.fetch ?? globalThis.fetch,
+        });
+      }
+      case 'export': {
+        if (values.out === undefined) throw new UsageError('export needs --out <bundle.json>');
+        return await exportBundle(client, io, positionals, {
+          out: values.out,
+          draft: values.draft === true,
+        });
+      }
+      case 'import':
+        return await importBundle(client, io, one(positionals, 'bundle file'), {
+          map: parseSecretMap(values['map-secrets']),
+          dryRun: values['dry-run'] === true,
+          force: values.force === true,
+        });
       case 'discover': {
         if (positionals.length > 1) throw new UsageError('expected at most one workflow id');
         return await discover(client, io, positionals[0]);

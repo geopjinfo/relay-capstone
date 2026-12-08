@@ -1,0 +1,14 @@
+# Accepted image findings for scripts/scan-images.sh (REQ-271): one CVE id per line, each under a
+# comment giving the reason and a date to look again. Empty means nothing is accepted.
+
+# linux-pam path traversal in pam_namespace. Debian has the fix (deb12u3) but node:22-slim
+# (pinned digest, D-172) hasn't been rebuilt with it. Nothing in the image logs in through PAM.
+# Look again 2027-01-08, or when the node base digest moves.
+CVE-2025-6020
+# zstd uninitialised buffer read. Fixed in Debian (deb12u1), not yet in node:22-slim; node uses
+# its own bundled zstd, not libzstd1. Look again 2027-01-08, or when the node base digest moves.
+CVE-2026-124851
+# zlib heap overflow in gz_vacate (gzip file writes). Fixed in Debian (deb12u1), not yet in
+# node:22-slim; node bundles its own zlib and Relay never calls the gz* file API.
+# Look again 2027-01-08, or when the node base digest moves.
+CVE-2026-85091

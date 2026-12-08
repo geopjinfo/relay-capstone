@@ -1,4 +1,14 @@
-import type { ErrorBody, Run, RunList, RunOverview, Step } from '@relay/contract';
+import type {
+  ErrorBody,
+  Run,
+  RunAcknowledgement,
+  ProductionRunList,
+  RunList,
+  RunOverview,
+  RunVersion,
+  Step,
+} from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { RunListRequest, RunService } from '../services/run-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toRun, toRunList, toRunOverview, toStep } from './run-mappers.js';
@@ -6,7 +16,12 @@ import { toRun, toRunList, toRunOverview, toStep } from './run-mappers.js';
 export interface RunController {
   get(runId: string, summary?: boolean): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
   getStep(runId: string, stepSeq: number): Promise<HttpResult<Step | ErrorBody>>;
-  list(req: RunListRequest): Promise<HttpResult<RunList | ErrorBody>>;
+  version(runId: string): Promise<HttpResult<RunVersion | ErrorBody>>;
+  list(req: RunListRequest): Promise<HttpResult<RunList | ProductionRunList | ErrorBody>>;
+  acknowledge(
+    runId: string,
+    source: AuditSource,
+  ): Promise<HttpResult<RunAcknowledgement | ErrorBody>>;
 }
 
 export function createRunController(service: RunService): RunController {
@@ -19,6 +34,20 @@ export function createRunController(service: RunService): RunController {
         body: summary ? toRunOverview(res.value) : toRun(res.value),
       };
     },
+    async version(runId) {
+      const res = await service.version(runId);
+      return res.ok
+        ? {
+            status: SUCCESS_STATUS.getRunVersion,
+            body: {
+              run_id: res.value.runId,
+              workflow_id: res.value.workflowId,
+              workflow_version: res.value.workflowVersion,
+              current_version: res.value.currentVersion,
+            },
+          }
+        : toErrorResult(res.error);
+    },
     async getStep(runId, stepSeq) {
       const res = await service.getStep(runId, stepSeq);
       return res.ok
@@ -29,6 +58,18 @@ export function createRunController(service: RunService): RunController {
       const res = await service.list(req);
       return res.ok
         ? { status: SUCCESS_STATUS.listRuns, body: toRunList(res.value) }
+        : toErrorResult(res.error);
+    },
+    async acknowledge(runId, source) {
+      const res = await service.acknowledge(runId, source);
+      return res.ok
+        ? {
+            status: SUCCESS_STATUS.acknowledgeRun,
+            body: {
+              run_id: res.value.runId,
+              acknowledged_at: res.value.acknowledgedAt.toISOString(),
+            },
+          }
         : toErrorResult(res.error);
     },
   };
