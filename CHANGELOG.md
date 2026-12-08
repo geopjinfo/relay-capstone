@@ -459,6 +459,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - The run page's step timeline no longer breaks words in its cells when a step is open beside it (REQ-398).
+- The traceability row for Teams interactive approvals (REQ-462) reads `done`: all three parts are on main.
 - The TrustDesk eval stack's own pg pool listens for errors, so `DROP DATABASE ... WITH (FORCE)` at teardown can't fail the run with an uncaught `57P01`, and the pool guard test now scans test support modules too, not only test files (D-1553).
 - The TrustDesk tool and guard HTTP integration tests no longer fail the suite with an uncaught `57P01` (admin shutdown): they use the test database's own pool, which listens for the error its `DROP DATABASE ... WITH (FORCE)` can raise on a socket still closing after `pool.end()`. A tooling test now fails any test file that opens a `pg.Pool` without an error listener (D-1551).
 - Console tests no longer flake under a busy full suite (REQ-359 role view, REQ-252 Secrets): the shared jsdom setup waits up to 3 s for an element instead of 1 s and gives each test 10 s instead of 5 s, because a file's first lazy page suspends once and React holds that reveal about 300 ms (D-1552).
