@@ -35,7 +35,10 @@ interface RouteAdmin {
 
 /** Sends one test prompt through a route as the workspace's run key (REQ-426). */
 interface RouteTesting {
-  test(workspaceId: string, alias: string): Promise<RouteTestResult | { kind: 'run_key_missing' }>;
+  test(
+    workspaceId: string,
+    alias: string,
+  ): Promise<RouteTestResult | { kind: 'run_key_missing' } | { kind: 'not_found' }>;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -167,6 +170,9 @@ export function workspaceRouteRoutes(
           if (!scope.success || !params.success)
             return reply.code(400).send(error('invalid_request', 'invalid route'));
           const out = await tester.test(scope.data, params.data.alias);
+          if ('kind' in out && out.kind === 'not_found') {
+            return reply.code(404).send(error('not_found', 'route not found'));
+          }
           if ('kind' in out) {
             return reply
               .code(409)

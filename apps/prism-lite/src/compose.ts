@@ -160,7 +160,12 @@ export async function composeGateway(
       : {
           routes: {
             ...routes,
-            tester: createRouteTester({ keys, gateway, now: () => performance.now() }),
+            tester: createRouteTester({
+              keys,
+              routes: routeRepo ?? { find: () => Promise.resolve(undefined) },
+              gateway,
+              now: () => performance.now(),
+            }),
           },
         }),
     ...(runKeys === undefined ? {} : { runKeys }),

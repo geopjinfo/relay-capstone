@@ -10,7 +10,7 @@ import type {
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
-import { createRouteTester, TEST_PROMPT } from '../../src/services/route-test.js';
+import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
 import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
@@ -76,6 +76,7 @@ async function setup(
     allowed?: string[];
     keyWorkspace?: string;
     answerReplay?: boolean;
+    admission?: Parameters<typeof fakeMeter>[0];
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -143,7 +144,7 @@ async function setup(
       createdAt: '2026-12-07T23:00:00.000000Z',
     });
   };
-  const meter = fakeMeter();
+  const meter = fakeMeter(opts.admission);
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -416,9 +417,17 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
     allowedModels: [ANY_ROUTE],
     ...over,
   });
-  const tester = (gateway: Parameters<typeof createRouteTester>[0]['gateway'], key?: VirtualKey) =>
+  const tester = (
+    gateway: Parameters<typeof createRouteTester>[0]['gateway'],
+    key?: VirtualKey,
+    retired = false,
+  ) =>
     createRouteTester({
       keys: { findById: (id) => Promise.resolve(id === key?.id ? key : undefined) },
+      routes: {
+        find: (ws, alias) =>
+          Promise.resolve(ws === workspace && alias === 'smart' ? { retired } : undefined),
+      },
       gateway,
       now: () => 0,
     });
@@ -462,18 +471,47 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
       status: 502,
       error: { code: 'upstream_unavailable' },
     });
-    const unknown = await tester(s.gateway, runKey()).test(workspace, 'nope');
-    expect(unknown).toMatchObject({ ok: false, error: { code: 'model_not_allowed' } });
     const calls = s.complete.mock.calls.length;
+    expect(await tester(s.gateway, runKey()).test(workspace, 'nope')).toEqual({
+      kind: 'not_found',
+    });
+    expect(await tester(s.gateway, runKey(), true).test(workspace, 'smart')).toEqual({
+      kind: 'not_found',
+    });
     for (const key of [
       undefined,
       runKey({ enabled: false }),
       runKey({ workspaceId: 'ws_other' }),
+      // An operator's key that took the run key's id is not the key runs use.
+      runKey({ allowedModels: ['smart'] }),
+      runKey({ policy: { ...VKEY.policy, origin: 'showcase' } }),
     ]) {
       expect(await tester(s.gateway, key).test(workspace, 'smart')).toEqual({
         kind: 'run_key_missing',
       });
     }
     expect(s.complete.mock.calls.length).toBe(calls);
+  });
+
+  it("REQ-426: a test is cut to 30 seconds whatever the step's timeout, and the run key's limits refuse it like a run's call", async () => {
+    const s = await setup();
+    s.save([{ connection: 'a', model: 'vendor/smart', timeoutMs: 120_000 }]);
+    expect(await tester(s.gateway, runKey()).test(workspace, 'smart')).toMatchObject({ ok: true });
+    const [first] = s.calledWith();
+    expect(first?.timeoutMs).toBeGreaterThan(0);
+    expect(first?.timeoutMs).toBeLessThanOrEqual(TEST_DEADLINE_MS);
+
+    for (const [admission, status] of [
+      ['rate_limited', 429],
+      ['budget_exhausted', 402],
+    ] as const) {
+      const limited = await setup({ admission });
+      limited.save([{ connection: 'a', model: 'vendor/smart' }]);
+      expect(await tester(limited.gateway, runKey()).test(workspace, 'smart')).toMatchObject({
+        ok: false,
+        status,
+      });
+      expect(limited.complete).not.toHaveBeenCalled();
+    }
   });
 });

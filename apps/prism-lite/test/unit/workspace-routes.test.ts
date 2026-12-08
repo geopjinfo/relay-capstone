@@ -326,7 +326,7 @@ describe('workspace routes (REQ-415 part one)', () => {
 });
 
 describe('route test admin route (REQ-426 part one)', () => {
-  it('REQ-426: POST .../routes/{alias}/test runs the tester under the admin token; no run key is 409', async () => {
+  it('REQ-426: POST .../routes/{alias}/test runs the tester under the admin token; no run key is 409, no live route 404', async () => {
     const { routes } = service();
     const adminToken = randomUUID();
     const result = {
@@ -339,8 +339,14 @@ describe('route test admin route (REQ-426 part one)', () => {
       fallback: false,
       answer: 'ready',
     };
-    const test = vi.fn((ws: string) =>
-      Promise.resolve(ws === workspace ? result : { kind: 'run_key_missing' as const }),
+    const test = vi.fn((ws: string, alias: string) =>
+      Promise.resolve(
+        ws !== workspace
+          ? { kind: 'run_key_missing' as const }
+          : alias === 'gone'
+            ? { kind: 'not_found' as const }
+            : result,
+      ),
     );
     const app = buildApp({
       logger: pino({ level: 'silent' }),
@@ -360,10 +366,13 @@ describe('route test admin route (REQ-426 part one)', () => {
       const missing = await app.inject({ method: 'POST', url: at('ws_none', 'smart'), headers });
       expect(missing.statusCode).toBe(409);
       expect(missing.json()).toMatchObject({ error: { code: 'run_key_missing' } });
+      const gone = await app.inject({ method: 'POST', url: at(workspace, 'gone'), headers });
+      expect(gone.statusCode).toBe(404);
+      expect(gone.json()).toMatchObject({ error: { code: 'not_found' } });
       expect(
         (await app.inject({ method: 'POST', url: at(workspace, 'Bad'), headers })).statusCode,
       ).toBe(400);
-      expect(test).toHaveBeenCalledTimes(2);
+      expect(test).toHaveBeenCalledTimes(3);
     } finally {
       await app.close();
     }
