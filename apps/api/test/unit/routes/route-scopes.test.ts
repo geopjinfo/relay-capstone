@@ -32,7 +32,12 @@ const packFile: unknown = JSON.parse(
 );
 const catalog = loadCatalog(packFile);
 
-const captureStubs = () => ({ getCapture: vi.fn(), setCapture: vi.fn(), getContent: vi.fn() });
+const captureStubs = () => ({
+  getCapture: vi.fn(),
+  setCapture: vi.fn(),
+  getContent: vi.fn(),
+  route: vi.fn<GatewayAdmin['route']>(),
+});
 
 const ENV = {
   NODE_ENV: 'test',
@@ -361,6 +366,7 @@ describe('route scopes', () => {
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
       RELAY_RETRY_POLICIES: 'true',
+      RELAY_GIT_WORKFLOWS: 'true',
       RELAY_TEMPLATES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
@@ -614,6 +620,247 @@ describe('route scopes', () => {
     }
   });
 
+  it("REQ-414: a connection's model catalog needs an admin session, uses its workspace, and passes only a valid list", async () => {
+    const workspaceId = 'ws_model_catalog';
+    const connectionId = randomUUID();
+    const catalog = {
+      connectionId,
+      models: [
+        {
+          model: 'vendor/chat',
+          structuredOutput: true,
+          contextTokens: 128_000,
+          inputPerMillion: 100,
+          outputPerMillion: 200,
+        },
+      ],
+    };
+    const connection = vi
+      .fn<GatewayAdmin['connection']>()
+      .mockResolvedValueOnce({ kind: 'ok', body: catalog })
+      .mockResolvedValueOnce({ kind: 'not_found' })
+      .mockResolvedValueOnce({ kind: 'ok', body: { ...catalog, models: [{ model: 'x' }] } });
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () =>
+            Promise.resolve({ role: 'admin' as const, grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection, listRequests: vi.fn(), ...captureStubs() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const url = `/ai/connections/${connectionId}/models`;
+    try {
+      expect((await api.inject({ url })).statusCode).toBe(401);
+      const listed = await api.inject({ url, headers });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.json()).toEqual(catalog);
+      expect(listed.headers['cache-control']).toBe('no-store');
+      expect(connection).toHaveBeenLastCalledWith(workspaceId, {
+        operation: 'models',
+        id: connectionId,
+      });
+      expect((await api.inject({ url, headers })).statusCode).toBe(404);
+      expect((await api.inject({ url, headers })).statusCode).toBe(500);
+      expect((await api.inject({ url: '/ai/connections/nope/models', headers })).statusCode).toBe(
+        400,
+      );
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-415: any member reads routes, only an admin saves or retires one, and both use the session workspace', async () => {
+    const workspaceId = 'ws_routes';
+    const connectionId = randomUUID();
+    const version = {
+      alias: 'smart',
+      version: 2,
+      steps: [{ connectionId, model: 'vendor/chat', timeoutMs: 20_000, fallback: true }],
+      retired: false,
+      createdAt: '2026-12-07T23:00:00.000000Z',
+    };
+    const change = { route: version, previousVersion: 1, changes: [] };
+    let role: 'viewer' | 'admin' = 'viewer';
+    const route = vi.fn<GatewayAdmin['route']>((_ws, request) =>
+      Promise.resolve(
+        request.operation === 'list'
+          ? { kind: 'ok', body: [version] }
+          : request.operation === 'history'
+            ? { kind: 'ok', body: { alias: 'smart', versions: [version] } }
+            : { kind: 'ok', body: change },
+      ),
+    );
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () => Promise.resolve({ role, grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection: vi.fn(), listRequests: vi.fn(), ...captureStubs(), route },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const payload = { steps: version.steps, expectedVersion: 1 };
+    try {
+      expect((await api.inject({ url: '/ai/routes' })).statusCode).toBe(401);
+      const listed = await api.inject({ url: '/ai/routes', headers });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.json()).toEqual([version]);
+      expect(listed.headers['cache-control']).toBe('no-store');
+      expect((await api.inject({ url: '/ai/routes/smart', headers })).statusCode).toBe(200);
+      expect(route).toHaveBeenLastCalledWith(workspaceId, { operation: 'history', alias: 'smart' });
+      const viewerSave = await api.inject({
+        method: 'POST',
+        url: '/ai/routes/smart',
+        headers,
+        payload,
+      });
+      expect(viewerSave.statusCode).toBe(403);
+      const calls = route.mock.calls.length;
+      role = 'admin';
+      const saved = await api.inject({ method: 'POST', url: '/ai/routes/smart', headers, payload });
+      expect(route.mock.calls.length).toBe(calls + 1);
+      expect(route).toHaveBeenLastCalledWith(workspaceId, {
+        operation: 'save',
+        alias: 'smart',
+        input: payload,
+      });
+      // The pool never connects, so the audit row can't be written: a 500, never a silent success.
+      expect(saved.statusCode).toBe(500);
+      for (const url of ['/ai/routes/Bad', '/ai/routes/has%2Fslash']) {
+        expect((await api.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(400);
+      }
+      expect(
+        (
+          await api.inject({
+            method: 'POST',
+            url: '/ai/routes/smart',
+            headers,
+            payload: { steps: [{ ...version.steps[0], connectionId: connectionId.toUpperCase() }] },
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(route.mock.calls.length).toBe(calls + 1);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-415: the route endpoints are absent with either flag off and refuse an API key', async () => {
+    const base = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const session = {
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId: 'ws_default',
+        accessOf: () =>
+          Promise.resolve({ role: 'owner' as const, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    };
+    const route = vi.fn<GatewayAdmin['route']>();
+    const gateway = { connection: vi.fn(), listRequests: vi.fn(), ...captureStubs(), route };
+    const key = mintApiKey('test').key;
+    const noConnections = await platformRoutesFor(
+      { ...base, RELAY_PROVIDER_CONNECTIONS: 'false' },
+      session,
+      gateway,
+    );
+    const noGateway = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        // Connections need the gateway flag (config refuses the pair), so gateway off means both off.
+        RELAY_AI_GATEWAY: 'false',
+        RELAY_PROVIDER_CONNECTIONS: 'false',
+      },
+      session,
+      gateway,
+    );
+    const withKey = await platformRoutesFor(
+      { ...base, RELAY_DEMO_TOKEN_DISABLED: 'false', RELAY_RATE_LIMITS: 'false' },
+      {
+        apiKeys: {
+          env: 'test',
+          servedWorkspaceId: 'ws_default',
+          find: () =>
+            Promise.resolve({
+              id: 'key_1',
+              workspaceId: 'ws_default',
+              scopes: [...API_KEY_SCOPES],
+            }),
+          touch: () => undefined,
+        },
+      },
+      gateway,
+    );
+    const cookie = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const bearer = { authorization: `Bearer ${key}` };
+    const payload = {
+      steps: [{ connectionId: randomUUID(), model: 'm', timeoutMs: 5_000, fallback: true }],
+    };
+    const requests = [
+      { method: 'GET', url: '/ai/routes' },
+      { method: 'GET', url: '/ai/routes/smart' },
+      { method: 'POST', url: '/ai/routes/smart', payload },
+      { method: 'POST', url: '/ai/routes/smart/retire', payload: {} },
+    ] as const;
+    try {
+      for (const api of [noConnections, noGateway]) {
+        expect(api.routes.filter((r) => r.includes('/ai/routes'))).toEqual([]);
+        for (const req of requests) {
+          const res = await api.inject({ ...req, headers: cookie });
+          expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
+        }
+      }
+      for (const req of requests) {
+        const res = await withKey.inject({ ...req, headers: bearer });
+        expect(res.statusCode, `${req.method} ${req.url}`).toBe(403);
+      }
+      expect(route).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([noConnections.close(), noGateway.close(), withKey.close()]);
+    }
+  });
+
   it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
     const env = {
       RELAY_PROFILE: 'production',
@@ -656,6 +903,7 @@ describe('route scopes', () => {
       getCapture,
       setCapture,
       getContent,
+      route: vi.fn(),
     };
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
@@ -779,6 +1027,9 @@ describe('route scopes', () => {
       'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
       'GET /workflows/:workflowId/retry-policies': 'workflows:read',
       'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
+      'GET /workflows/:workflowId/git-source': 'workflows:read',
+      'PUT /workflows/:workflowId/git-source': 'workflows:write',
+      'DELETE /workflows/:workflowId/git-source': 'workflows:write',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
@@ -829,9 +1080,14 @@ describe('route scopes', () => {
       'POST /ai/connections': 'no_key',
       'POST /ai/connections/:connectionId/test': 'no_key',
       'PUT /ai/connections/:connectionId/enabled': 'no_key',
+      'GET /ai/connections/:connectionId/models': 'no_key',
       'GET /ai/connections/:connectionId/keys': 'no_key',
       'POST /ai/connections/:connectionId/keys': 'no_key',
       'POST /ai/connections/:connectionId/keys/:keyId/revoke': 'no_key',
+      'GET /ai/routes': 'no_key',
+      'GET /ai/routes/:alias': 'no_key',
+      'POST /ai/routes/:alias': 'no_key',
+      'POST /ai/routes/:alias/retire': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -994,9 +1250,14 @@ describe('route scopes', () => {
         'POST /ai/connections',
         'POST /ai/connections/:connectionId/test',
         'PUT /ai/connections/:connectionId/enabled',
+        'GET /ai/connections/:connectionId/models',
         'GET /ai/connections/:connectionId/keys',
         'POST /ai/connections/:connectionId/keys',
         'POST /ai/connections/:connectionId/keys/:keyId/revoke',
+        'GET /ai/routes',
+        'GET /ai/routes/:alias',
+        'POST /ai/routes/:alias',
+        'POST /ai/routes/:alias/retire',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

@@ -29,6 +29,7 @@ function summaryOf(m: TemplateManifest): TemplateSummary {
     id: m.id,
     name: d.name,
     description: d.description ?? null,
+    why: m.why ?? null,
     trigger_type: d.trigger.type,
     step_count: d.nodes.length,
     step_types: [...new Set(d.nodes.map((n) => n.type))].sort(),

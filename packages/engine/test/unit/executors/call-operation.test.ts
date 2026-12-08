@@ -1,8 +1,13 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
 import { DatabaseFailureError } from '../../../src/lease.js';
 import { parseDefinition } from '../../../src/definition/definition.js';
-import { callOperationExecutor, CheckCache } from '../../../src/executors/call-operation.js';
+import {
+  callOperationExecutor,
+  CheckCache,
+  operationOrigin,
+} from '../../../src/executors/call-operation.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
 import type {
@@ -13,6 +18,12 @@ import type {
 import { UpstreamError } from '../../../src/ports/side-effect-client.js';
 import { FakeSideEffectClient } from '../../support/fake-side-effect-client.js';
 import { readPackJson } from '../../support/pack-data.js';
+import { definitionConnectionNames } from '../../../src/secrets/connection-ref.js';
+import {
+  operationKey,
+  validateDefinition,
+  type PublishOperation,
+} from '../../../src/validate/validate-definition.js';
 
 const { pack, extension } = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
 const ctx = { attempt: 1, signal: new AbortController().signal, workspaceId: 'ws_1' };
@@ -541,5 +552,187 @@ describe('call_operation (REQ-494 part three)', () => {
         },
       }),
     ).toEqual(['call_operation_step']);
+  });
+});
+
+describe('call_operation auth from connections (REQ-494 part three B)', () => {
+  const definition = (params: Record<string, unknown>) => {
+    const parsed = parseDefinition({
+      id: 'wf_call_auth',
+      name: 'Call auth',
+      trigger: { type: 'manual' },
+      entry: 'call',
+      limits: { max_steps: 5 },
+      nodes: [{ id: 'call', type: 'call_operation', params, next: null }],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    return parsed.definition;
+  };
+  const errors = (params: Record<string, unknown>, connections = true) => {
+    const res = validateDefinition(definition(params), pack, { extension, connections });
+    return res.ok ? [] : res.errors.map((e) => [e.code, e.path]);
+  };
+
+  it('REQ-494: publish accepts connection references in auth and the run pins them', () => {
+    const params = { ...chargeParams, auth: { Authorization: { $connection: 'pay_key' } } };
+    expect(errors(params)).toEqual([]);
+    expect(definitionConnectionNames(definition(params))).toEqual(['pay_key']);
+  });
+
+  it('REQ-494: publish refuses a literal or templated auth value, and auth without connections', () => {
+    expect(errors({ ...chargeParams, auth: { Authorization: 'Bearer sk_live' } })).toContainEqual([
+      'invalid_connection_ref',
+      'nodes.0.params.auth.Authorization',
+    ]);
+    expect(
+      errors({ ...chargeParams, auth: { Authorization: '{{trigger.body.token}}' } }).map(
+        ([code]) => code,
+      ),
+    ).toContain('invalid_connection_ref');
+    expect(
+      errors({ ...chargeParams, auth: { Authorization: { $connection: 'pay_key' } } }, false),
+    ).toContainEqual(['invalid_connection_ref', 'nodes.0.params.auth']);
+  });
+
+  it('REQ-494: publish refuses a header that names an auth header in another case, and a reference in header', () => {
+    expect(
+      errors({
+        ...chargeParams,
+        header: { authorization: 'Bearer mine' },
+        auth: { Authorization: { $connection: 'pay_key' } },
+      }),
+    ).toContainEqual(['invalid_connection_ref', 'nodes.0.params.header.authorization']);
+    expect(
+      errors({ ...chargeParams, header: { 'X-Request-Tag': { $connection: 'pay_key' } } }),
+    ).toContainEqual(['invalid_connection_ref', 'nodes.0.params.header.X-Request-Tag']);
+  });
+
+  it('REQ-494: the opened credential is sent, outside the params check', async () => {
+    const step = planned(
+      { ...chargeParams, auth: { Authorization: { $connection: 'pay_key' } } },
+      { customer: 'c', amount: 3 },
+    );
+    const client = new FakeSideEffectClient().answer({
+      status: 201,
+      body: { id: 'ch_1' },
+      replayed: false,
+    });
+    const result = await callOperationExecutor({ client, operations }).execute(
+      { ...step, input: { ...step.input, auth: { Authorization: 'Bearer tok' } } },
+      ctx,
+    );
+    expect(result.kind).toBe('succeeded');
+    expect(client.requests[0]?.headers['authorization']).toBe('Bearer tok');
+  });
+
+  it('REQ-494: an hmac signing key signs the body into its auth header', async () => {
+    const step = planned(
+      { ...chargeParams, auth: { 'X-Signature': { $connection: 'pay_sign' } } },
+      { customer: 'c', amount: 3 },
+    );
+    const client = new FakeSideEffectClient().answer({
+      status: 201,
+      body: { id: 'ch_1' },
+      replayed: false,
+    });
+    const result = await callOperationExecutor({ client, operations }).execute(step, {
+      ...ctx,
+      signing: { header: 'X-Signature', algorithm: 'sha256', encoding: 'hex', key: 'k' },
+    });
+    expect(result.kind).toBe('succeeded');
+    const sent = client.requests[0];
+    expect(sent?.rawBody).toBe('{"amount":3}');
+    expect(sent?.headers['x-signature']).toBe(
+      createHmac('sha256', 'k').update('{"amount":3}').digest('hex'),
+    );
+  });
+
+  it('REQ-494: the operation origin is the first usable server', () => {
+    expect(operationOrigin(charge)).toBe('https://api.example.test');
+    expect(operationOrigin({ ...charge, servers: ['/v1'] })).toBeNull();
+  });
+});
+
+describe('call_operation publish check (REQ-494 part three C)', () => {
+  const definition = (params: Record<string, unknown>) => {
+    const parsed = parseDefinition({
+      id: 'wf_call_pin',
+      name: 'Call pin',
+      trigger: { type: 'manual' },
+      entry: 'call',
+      limits: { max_steps: 5 },
+      nodes: [{ id: 'call', type: 'call_operation', params, next: null }],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    return parsed.definition;
+  };
+  const key = operationKey('payments', 2, 'create_charge');
+  const stored: PublishOperation = {
+    method: 'post',
+    paramsCheck: charge.paramsCheck,
+    outputCheck: charge.outputCheck,
+  };
+  const errors = (
+    params: Record<string, unknown>,
+    operations?: ReadonlyMap<string, PublishOperation | null>,
+  ) => {
+    const res = validateDefinition(definition(params), pack, {
+      extension,
+      ...(operations === undefined ? {} : { operations }),
+    });
+    return res.ok ? [] : res.errors.map((e) => [e.code, e.path, e.message]);
+  };
+  const literal = {
+    ...chargeParams,
+    path: { customer: 'cus_1' },
+    body: { amount: 5 },
+  };
+
+  it('REQ-494: an operation the workspace does not have is refused at publish', () => {
+    expect(errors(literal, new Map([[key, null]]))).toEqual([
+      [
+        'invalid_operation',
+        'nodes.0.params.operation',
+        'payments v2 create_charge is not imported in this workspace; pick an operation again',
+      ],
+    ]);
+  });
+
+  it("REQ-494: a method other than the operation's is refused at publish", () => {
+    expect(errors({ ...literal, method: 'PUT' }, new Map([[key, stored]]))).toEqual([
+      ['invalid_operation', 'nodes.0.params.method', 'payments v2 create_charge is POST, not PUT'],
+    ]);
+  });
+
+  it('REQ-494: literal values must pass the params check; templated ones wait for the run', () => {
+    expect(errors(literal, new Map([[key, stored]]))).toEqual([]);
+    const bad = errors({ ...literal, body: { amount: 0 } }, new Map([[key, stored]]));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.slice(0, 2)).toEqual(['invalid_operation', 'nodes.0.params']);
+    expect(bad[0]?.[2]).toContain('/body/amount');
+    // A header named twice in another case can only fail at run time, so publish says so now.
+    expect(
+      errors(
+        { ...literal, header: { 'X-Request-Tag': 'a', 'x-request-tag': 'b' } },
+        new Map([[key, stored]]),
+      ).map((e) => e[0]),
+    ).toEqual(['invalid_operation']);
+    expect(errors(chargeParams, new Map([[key, stored]]))).toEqual([]);
+  });
+
+  it("REQ-494: a stored check that won't compile is refused at publish", () => {
+    for (const broken of [
+      { ...stored, paramsCheck: 'not a schema' },
+      { ...stored, outputCheck: 'not a schema' },
+    ]) {
+      expect(errors(chargeParams, new Map([[key, broken]])).map((e) => e[1])).toEqual([
+        'nodes.0.params.operation',
+      ]);
+    }
+  });
+
+  it('REQ-494: with no operations read, or none for this pin, publish checks nothing more', () => {
+    expect(errors({ ...literal, body: { amount: 0 } })).toEqual([]);
+    expect(errors({ ...literal, body: { amount: 0 } }, new Map())).toEqual([]);
   });
 });

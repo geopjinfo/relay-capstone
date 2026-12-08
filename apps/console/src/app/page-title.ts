@@ -37,6 +37,8 @@ export function titleFor(route: Route): string {
       return `AI usage · ${PRODUCT}`;
     case 'integrations':
       return `Integrations · ${PRODUCT}`;
+    case 'integration_changes':
+      return `${route.integration} changes · ${PRODUCT}`;
     case 'templates':
       return `Templates · ${PRODUCT}`;
     case 'template_use':
@@ -75,6 +77,7 @@ export function sectionOf(route: Route): NavSection | null {
     case 'ai_usage':
       return 'ai';
     case 'integrations':
+    case 'integration_changes':
       return 'integrations';
     case 'templates':
     case 'template_use':

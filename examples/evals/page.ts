@@ -20,7 +20,10 @@ export const PAGE_FIELDS = [
   'Misses',
 ] as const;
 
-const SUITE_TITLES = { trustdesk: 'TrustDesk support triage' } as const;
+const SUITE_TITLES = {
+  trustdesk: 'TrustDesk support triage',
+  nl: 'NL workflow compiler',
+} as const;
 const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const show = (v: number | null): string => (v === null ? 'n/a' : String(v));
 
