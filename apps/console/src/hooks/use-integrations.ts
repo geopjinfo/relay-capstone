@@ -1,7 +1,20 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { Integration, IntegrationDiff, IntegrationList } from '@relay/contract';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type {
+  Integration,
+  IntegrationDiff,
+  IntegrationList,
+  IntegrationSummary,
+  PutIntegrationMarkRequest,
+} from '@relay/contract';
+import type { MarkFiles } from '../components/integration-mark.js';
 import { useApi } from '../api/api-context.js';
-import { getIntegration, getIntegrationDiff, listIntegrations } from '../api/integrations.js';
+import {
+  deleteIntegrationMark,
+  getIntegration,
+  getIntegrationDiff,
+  listIntegrations,
+  putIntegrationMark,
+} from '../api/integrations.js';
 import { queryKeys } from './query-keys.js';
 
 /** `enabled` holds a read until it's needed; `staleTime` lets a picker reuse one for a while. */
@@ -52,4 +65,37 @@ export function useIntegrationDiff(
     queryFn: ({ signal }) => getIntegrationDiff(client, name, { from, to }, signal),
     enabled,
   });
+}
+
+/** Uploads or removes an integration's mark (REQ-511); either refreshes every integration read. */
+export function useIntegrationMark(name: string) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const refresh = () => cache.invalidateQueries({ queryKey: queryKeys.integrations() });
+  const upload = useMutation({
+    mutationFn: (body: PutIntegrationMarkRequest) => putIntegrationMark(client, name, body),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: () => deleteIntegrationMark(client, name),
+    onSuccess: refresh,
+  });
+  return { upload, remove };
+}
+
+/** The contract's cap on one mark file, restated: the console imports contract types only. */
+export const MARK_MAX_BYTES = 32 * 1024;
+
+/**
+ * Where an integration's uploaded mark is served (REQ-511), or null when it has none. The hash
+ * in the URL lets the browser keep the file until the mark changes.
+ */
+export function markFilesOf(i: Pick<IntegrationSummary, 'name' | 'mark'>): MarkFiles | null {
+  if (i.mark === undefined) return null;
+  const base = `/integrations/${encodeURIComponent(i.name)}/mark`;
+  const v = `?v=${i.mark.sha256}`;
+  return {
+    light: `${base}/light.svg${v}`,
+    dark: i.mark.has_dark ? `${base}/dark.svg${v}` : null,
+  };
 }

@@ -32,3 +32,8 @@ export const INTEGRATION_SPEC_BODY_BYTES = 32 * 1_024 * 1_024;
  * 6 bytes once JSON-escaped, plus a 100-character name, so any valid one fits.
  */
 export const CLIENT_ERROR_BODY_BYTES = 150 * 1_024;
+/**
+ * An integration mark (REQ-511): two SVG files of at most 32 KiB each, each byte at most 6 once
+ * JSON-escaped (`\uXXXX`), plus the wrapper, so any file the sanitiser could take fits.
+ */
+export const INTEGRATION_MARK_BODY_BYTES = 2 * 6 * 32 * 1_024 + 1_024;

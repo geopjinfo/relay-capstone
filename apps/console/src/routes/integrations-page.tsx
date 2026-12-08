@@ -41,6 +41,8 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
     CONNECTIONS !== undefined &&
     integrationStatus(CONNECTIONS, boot.data).state === 'ready' &&
     (role === 'owner' || role === 'admin');
+  // settings:manage, which a mark upload needs, is the owner's and admin's (REQ-511).
+  const canEditMarks = role === 'owner' || role === 'admin';
   return (
     <section aria-labelledby="integrations-title" className="grid gap-4">
       <h1 id="integrations-title" className="m-0">
@@ -57,7 +59,7 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
         <IntegrationList boot={boot.data} />
       )}
       {boot.data !== undefined && integrationStatus(OPENAPI_IMPORT, boot.data).state === 'ready' ? (
-        <ImportedApis />
+        <ImportedApis canEditMarks={canEditMarks} />
       ) : null}
       {boot.data !== undefined && integrationStatus(KNOWLEDGE, boot.data).state === 'ready' ? (
         <KnowledgeBases canEdit={canEditKnowledge(role)} />

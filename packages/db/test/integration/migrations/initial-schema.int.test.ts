@@ -151,6 +151,7 @@ describe('initial migration', () => {
       '0110_intake_hold_index',
       '0111_ai_health_drift',
       '0112_approval_receipts',
+      '0113_integration_marks',
     ]);
   });
 

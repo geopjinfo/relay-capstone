@@ -116,6 +116,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
+    // An integration's mark (REQ-511) is replaced and removed whole.
+    integration_marks: ['DELETE', 'INSERT', 'SELECT'],
     integration_operations: ['INSERT', 'SELECT'],
     integration_versions: ['INSERT', 'SELECT'],
     integrations: ['INSERT', 'SELECT'],
@@ -355,7 +357,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -390,6 +392,10 @@ describe('database roles', () => {
       { table_name: 'eval_runs', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'state', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'dark', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'light', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'sha256', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },

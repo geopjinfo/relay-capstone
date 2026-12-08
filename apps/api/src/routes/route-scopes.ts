@@ -255,6 +255,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /integrations/:name': on('workflows:read'),
   'GET /integrations/:name/operations/:operation_id': on('workflows:read'),
   'GET /integrations/:name/diff': on('workflows:read'),
+  'PUT /integrations/:name/mark': on('settings:manage'),
+  'DELETE /integrations/:name/mark': on('settings:manage'),
+  'GET /integrations/:name/mark/light.svg': on('workflows:read'),
+  'GET /integrations/:name/mark/dark.svg': on('workflows:read'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),

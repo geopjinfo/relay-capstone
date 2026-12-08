@@ -2,15 +2,16 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { IntegrationList } from '@relay/contract';
 import { StepPalette } from '../../src/builder/step-palette.js';
 import { IntegrationMark } from '../../src/components/integration-mark.js';
 import { axeViolations } from '../support/axe.js';
-import { json } from '../support/fake-api.js';
+import { apiError, json, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
-import { renderSignedIn } from '../support/render.js';
+import { renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const WF = 'wf_support_triage';
 
@@ -188,5 +189,149 @@ describe('integration marks (REQ-511)', () => {
     expect(mark).toHaveTextContent('SA');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  const SHA = 'd'.repeat(64);
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><g/></svg>';
+  const shopApi = (mark?: { sha256: string; has_dark: boolean }) => ({
+    name: 'shopApi',
+    current_version: 1,
+    title: 'Shop API',
+    api_version: '1',
+    operation_count: 2,
+    updated_at: '2026-12-08T00:00:00.000Z',
+    ...(mark === undefined ? {} : { mark }),
+  });
+  const IMPORT_ON = () =>
+    json(200, {
+      profile: 'production',
+      flags: [
+        {
+          name: 'RELAY_OPENAPI_IMPORT',
+          value: true,
+          source: 'env',
+          graded: 'forced_off',
+          description: 'import',
+        },
+      ],
+    });
+  function renderImported(opts: {
+    lists: IntegrationList[];
+    role?: 'admin' | 'viewer';
+    routes?: Record<string, Responder>;
+  }) {
+    let reads = 0;
+    return renderSignedIn({
+      hash: '#/integrations',
+      routes: {
+        'GET /auth/session': () =>
+          json(200, { ...TEST_SESSION, workspace_role: opts.role ?? 'admin' }),
+        'GET /ops/flags': IMPORT_ON,
+        'GET /integrations': () => {
+          const list = opts.lists[Math.min(reads, opts.lists.length - 1)];
+          reads += 1;
+          return json(200, list);
+        },
+        ...opts.routes,
+      },
+    });
+  }
+  const svgFile = (text: string, name = 'mark.svg', type = 'image/svg+xml') =>
+    new File([text], name, { type });
+
+  it('REQ-511: an uploaded mark shows its files by a hashed URL, and the monogram when a file fails to load', async () => {
+    renderImported({ lists: [{ integrations: [shopApi({ sha256: SHA, has_dark: true })] }] });
+    const section = within(await screen.findByRole('region', { name: 'Imported APIs' }));
+    const name = await section.findByText('shopApi');
+    const badge = name.parentElement?.querySelector('[data-mark="file"]');
+    const images = Array.from(badge?.querySelectorAll('img') ?? []);
+    expect(images.map((i) => i.getAttribute('src'))).toEqual([
+      `/integrations/shopApi/mark/light.svg?v=${SHA}`,
+      `/integrations/shopApi/mark/dark.svg?v=${SHA}`,
+    ]);
+    const [first] = images;
+    if (first === undefined) throw new Error('no image');
+    fireEvent.error(first);
+    expect(name.parentElement?.querySelector('[data-mark="monogram"]')).toHaveTextContent('SA');
+  });
+
+  it('REQ-511: an admin uploads a light and a dark SVG; the list is read again with the new mark', async () => {
+    const user = userEvent.setup();
+    const view = renderImported({
+      lists: [
+        { integrations: [shopApi()] },
+        { integrations: [shopApi({ sha256: SHA, has_dark: true })] },
+      ],
+      routes: {
+        'PUT /integrations/shopApi/mark': () => json(200, { sha256: SHA, has_dark: true }),
+      },
+    });
+    await user.click(await screen.findByText('Change mark'));
+    await user.upload(screen.getByLabelText('Light themes'), svgFile(SVG));
+    await user.upload(
+      screen.getByLabelText(/^Dark themes/),
+      svgFile(SVG.replace('<g/>', '<g id="d"/>')),
+    );
+    await user.click(screen.getByRole('button', { name: 'Upload mark' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Mark saved.');
+    const put = view.calls.find((c) => c.method === 'PUT');
+    expect(JSON.parse(put?.body ?? 'null')).toEqual({
+      light: SVG,
+      dark: SVG.replace('<g/>', '<g id="d"/>'),
+    });
+    const section = within(screen.getByRole('region', { name: 'Imported APIs' }));
+    await section.findByRole('button', { name: 'Remove mark' });
+    expect(document.querySelector('[data-mark="file"]')).not.toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-511: a refusal from the api shows its message; a non-SVG or oversized file is stopped before any call', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const view = renderImported({
+      lists: [{ integrations: [shopApi()] }],
+      routes: {
+        'PUT /integrations/shopApi/mark': () =>
+          apiError(422, 'invalid_mark', 'light: a <script> element is not allowed'),
+      },
+    });
+    await user.click(await screen.findByText('Change mark'));
+    const light = screen.getByLabelText('Light themes');
+    const upload = screen.getByRole('button', { name: 'Upload mark' });
+    await user.upload(light, svgFile('png', 'mark.png', 'image/png'));
+    await user.click(upload);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Light: choose an SVG file');
+    await user.upload(light, svgFile(`<svg>${'x'.repeat(32 * 1024)}</svg>`));
+    await user.click(upload);
+    expect(await screen.findByText('Light: the file is over 32 KiB')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(view.calls.filter((c) => c.method === 'PUT')).toEqual([]);
+    await user.upload(light, svgFile(SVG));
+    await user.click(upload);
+    expect(await screen.findByText('light: a <script> element is not allowed')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+  });
+
+  it('REQ-511: an admin removes a mark; a viewer gets no mark controls', async () => {
+    const user = userEvent.setup();
+    const view = renderImported({
+      lists: [
+        { integrations: [shopApi({ sha256: SHA, has_dark: false })] },
+        { integrations: [shopApi()] },
+      ],
+      routes: { 'DELETE /integrations/shopApi/mark': () => new Response(null, { status: 204 }) },
+    });
+    await user.click(await screen.findByText('Change mark'));
+    await user.click(screen.getByRole('button', { name: 'Remove mark' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Mark removed.');
+    expect(view.calls.some((c) => c.method === 'DELETE')).toBe(true);
+    view.unmount();
+
+    renderImported({ lists: [{ integrations: [shopApi()] }], role: 'viewer' });
+    await screen.findByText('shopApi');
+    expect(screen.queryByText('Change mark')).toBeNull();
   });
 });
