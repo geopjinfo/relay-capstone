@@ -393,6 +393,19 @@ export {
   type NewEvalSuite,
 } from './repositories/eval-suite-repository.js';
 export {
+  createSpendAnomalyRepository,
+  type AcknowledgeOutcome,
+  type AnomalyDayMetrics,
+  type AnomalyFactors,
+  type AnomalyMetric,
+  type AnomalyMetricsQuery,
+  type AnomalySubjectDays,
+  type AnomalySubjectKind,
+  type NewSpendAnomaly,
+  type SpendAnomaly,
+  type SpendAnomalyRepository,
+} from './repositories/spend-anomaly-repository.js';
+export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
   type RunKeyRecord,

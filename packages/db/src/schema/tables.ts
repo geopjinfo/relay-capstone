@@ -524,6 +524,50 @@ export interface EvalResultsTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
 }
 
+/** The UTC days rolled up for spend anomaly sweeps, and whether one judged them (REQ-598). */
+export interface AiSpendAnomalyDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  rolled_at: Generated<Date>;
+  judged_at: Date | null;
+  flags: number | null;
+}
+
+/** A workspace's AI spend per UTC day and workflow or model (REQ-598). */
+export interface AiSpendDailyTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  subject_kind: 'workflow' | 'model';
+  subject: string;
+  cost_micros: ColumnType<string, string, never>;
+  runs: number;
+  calls: number;
+  tokens: ColumnType<string, string, never>;
+  later_calls: number;
+  fallback_calls: number;
+  newest_price_id: ColumnType<string | null, string | null, never>;
+  top_model: string;
+}
+
+/** A day's AI spend that sat far above its trailing median (REQ-598). */
+export interface AiSpendAnomaliesTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  subject_kind: 'workflow' | 'model';
+  subject: string;
+  day: ColumnType<string, string, never>;
+  metric: 'daily_spend' | 'cost_per_run';
+  value_micros: ColumnType<string, string | bigint, never>;
+  median_micros: ColumnType<string, string | bigint, never>;
+  score: ColumnType<string, string | number, never>;
+  driver: string;
+  factors: ColumnType<Partial<Record<string, number>>, string, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  acknowledged_at: ColumnType<Date | null, never, Date | string | null>;
+  acknowledged_by: ColumnType<string | null, never, string | null>;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -1126,6 +1170,9 @@ export interface Database {
   ai_prices: AiPricesTable;
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
+  ai_spend_anomalies: AiSpendAnomaliesTable;
+  ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
+  ai_spend_daily: AiSpendDailyTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
   eval_runs: EvalRunsTable;

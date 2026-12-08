@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import {
   isMailtoUrl,
   parseTeamsBotUrl,
+  SPEND_ANOMALY_EVENT_TYPE,
   TEST_EVENT_TYPE,
   WebhookEventType,
   type WebhookTestPayload,
@@ -108,6 +109,8 @@ export function createWebhookService(deps: {
   readonly workspaceId: string;
   /** RELAY_TEAMS_APPROVALS: `teams_bot` endpoints may be made (REQ-462). */
   readonly teamsBot?: boolean;
+  /** RELAY_SPEND_ANOMALIES: endpoints may subscribe to `ai.spend_anomaly` (REQ-598). */
+  readonly spendAnomalies?: boolean;
   readonly now?: () => number;
 }): WebhookService {
   const { cipher, workspaceId: ws } = deps;
@@ -160,6 +163,12 @@ export function createWebhookService(deps: {
     return null;
   }
 
+  /** Without the anomaly sweep nothing would ever send the event, so subscribing is refused. */
+  const anomalyRefusal = (types: readonly string[] | undefined): Result<never> | null =>
+    deps.spendAnomalies !== true && types?.includes(SPEND_ANOMALY_EVENT_TYPE) === true
+      ? fail('invalid_request', `${SPEND_ANOMALY_EVENT_TYPE} needs RELAY_SPEND_ANOMALIES`)
+      : null;
+
   async function guarded<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
     try {
       return await fn();
@@ -174,6 +183,8 @@ export function createWebhookService(deps: {
       guarded(() =>
         deps.uow.transaction(async (repos) => {
           if (isMaskedUrl(input.url)) return maskedUrl();
+          const anomalies = anomalyRefusal(input.eventTypes);
+          if (anomalies !== null) return anomalies;
           if (input.kind === 'teams_bot') {
             const refused = await teamsBotRefusal(repos, input.url);
             if (refused !== null) return refused;
@@ -226,6 +237,8 @@ export function createWebhookService(deps: {
     },
     async update(id, changes, source) {
       return deps.uow.transaction(async (repos) => {
+        const anomalies = anomalyRefusal(changes.eventTypes);
+        if (anomalies !== null) return anomalies;
         if (changes.url !== undefined && isMaskedUrl(changes.url))
           return (await repos.webhooks.get(id)) === null ? notFound(id) : maskedUrl();
         if (

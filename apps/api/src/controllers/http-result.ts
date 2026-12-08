@@ -92,6 +92,8 @@ export const SUCCESS_STATUS = {
   updateEvalSchedule: 200,
   createEvalSchedule: 201,
   deleteEvalSchedule: 204,
+  listAiSpendAnomalies: 200,
+  acknowledgeAiSpendAnomaly: 200,
   getStep: 200,
   cancelEnded: 200,
   cancelRequested: 202,

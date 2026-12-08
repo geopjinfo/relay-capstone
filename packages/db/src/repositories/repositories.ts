@@ -13,6 +13,10 @@ import { createEvalSuiteRepository, type EvalSuiteRepository } from './eval-suit
 import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
 import {
+  createSpendAnomalyRepository,
+  type SpendAnomalyRepository,
+} from './spend-anomaly-repository.js';
+import {
   createAiBudgetHoldRepository,
   type AiBudgetHoldRepository,
 } from './ai-budget-hold-repository.js';
@@ -66,6 +70,7 @@ export interface Repositories {
   readonly evalSuites: EvalSuiteRepository;
   readonly evalRuns: EvalRunRepository;
   readonly evalSchedules: EvalScheduleRepository;
+  readonly spendAnomalies: SpendAnomalyRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
@@ -121,6 +126,7 @@ export function createRepositories(
     evalSuites: createEvalSuiteRepository(executor, scope),
     evalRuns: createEvalRunRepository(executor, scope),
     evalSchedules: createEvalScheduleRepository(executor, scope),
+    spendAnomalies: createSpendAnomalyRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),

@@ -66,6 +66,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_prices: ['SELECT'],
     // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
+    // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
+    ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // Rollups are written once and deleted past the window; marking a day judged is a column
+    // grant (checked below; REQ-598).
+    ai_spend_anomaly_days: ['INSERT', 'SELECT'],
+    ai_spend_daily: ['DELETE', 'INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
@@ -314,7 +320,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -327,6 +333,18 @@ describe('database roles', () => {
       { table_name: 'ai_run_keys', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'minted_at', privilege_type: 'UPDATE' },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_at',
+        privilege_type: 'UPDATE',
+      },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_by',
+        privilege_type: 'UPDATE',
+      },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },

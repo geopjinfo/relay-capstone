@@ -416,6 +416,16 @@ export {
   RouteChangeOverride,
 } from './ai-route-gates.js';
 export {
+  AiSpendAnomalies,
+  AiSpendAnomaliesQuery,
+  AiSpendAnomaly,
+  AiSpendAnomalyAcknowledged,
+  AiSpendAnomalyParams,
+  SPEND_ANOMALY_ID_PATTERN,
+  SpendAnomalyDriver,
+  SpendAnomalyWebhookPayload,
+} from './ai-spend-anomalies.js';
+export {
   AiSpend,
   AiSpendBreakdown,
   AiSpendForecast,
@@ -484,6 +494,9 @@ export {
   WEBHOOK_DELIVERY_ID_PATTERN,
   WEBHOOK_DELIVERY_STATES,
   WEBHOOK_EVENT_TYPES,
+  RUN_EVENT_TYPES,
+  RunEventType,
+  SPEND_ANOMALY_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,

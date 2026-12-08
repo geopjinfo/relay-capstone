@@ -1197,6 +1197,17 @@ describe('REQ-433: what System health says about the instance', () => {
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
   });
+  it('REQ-598: spend anomaly flags need the cost ledger and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_SPEND_ANOMALIES: 'true' }).variables).toEqual([
+      'RELAY_SPEND_ANOMALIES',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_SPEND_ANOMALIES: 'true' }).variables,
+    ).toContain('RELAY_SPEND_ANOMALIES');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_SPEND_ANOMALIES: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_SPEND_ANOMALIES')).toMatchObject({ value: true });
+  });
   it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_MCP_CLIENT: 'true' }).variables).toEqual(['RELAY_MCP_CLIENT']);

@@ -543,6 +543,16 @@ With `RELAY_EVAL_SUITES=true` on the api and the workers (production profile onl
 - **Every case is `error` with `template_unresolved`.** The prompt reads a field the cases' inputs don't have, often `{{input.x}}` where `{{trigger.body.x}}` is meant. Save a fixed version and run it.
 - **Turning it off.** Set `RELAY_EVAL_SUITES=false` on the api and the workers and restart them. A run in flight stops where it is and stays `running` until the flag is back. The rows stay in `eval_suites`, `eval_runs` and `eval_results`, and come back when it's on again.
 
+## AI spend anomalies
+
+With `RELAY_SPEND_ANOMALIES=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), each api sweeps hourly, starting a minute after boot, and flags a workflow or model whose last whole UTC day of spend, or cost per run, sits far above its own 28-day median (REQ-598, D-1611). Flags live in `ai_spend_anomalies`. Each day is rolled up once into `ai_spend_daily` (kept 35 days) and marked in `ai_spend_anomaly_days`; once a day's row has `judged_at` set, later passes skip it.
+
+- **See them.** `GET /ai/spend-anomalies` lists open flags first, each with its subject, day, metric, value, median, score and driver. The api logs `spend anomaly flagged` with the id, subject, day and metric of each new one.
+- **Acknowledge one.** Signed in as an owner or admin: `POST /ai/spend-anomalies/{id}/acknowledge`. It writes an `ai_spend_anomaly_acknowledged` audit row once; a repeat answers `already: true`.
+- **Nothing flags.** A subject needs 7 days of ledger history in the 28 before the judged day (4 active days for one that runs on some days only), at least $1 spent on it, and a rise of at least a quarter and $1 over its median; yesterday's spike shows up after midnight UTC. Ledger rows booked after their day was rolled up aren't counted.
+- **Judge a day again.** `DELETE FROM ai_spend_anomaly_days WHERE workspace_id = $1 AND day = $2; DELETE FROM ai_spend_daily WHERE workspace_id = $1 AND day = $2;` as the owner role; the next pass rolls it up and judges it again. A flag already recorded isn't sent twice. Check `RELAY_COST_LEDGER=true` on the workers and that `ai_prices` prices the model.
+- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.spend_anomaly`; one scoped to a workflow gets only that workflow's flags. A flag recorded while webhooks were off is not sent later.
+- **Turning it off.** Set `RELAY_SPEND_ANOMALIES=false` on the api and restart it; the sweep stops, the routes go 404, and the rows stay.
 ## Per-node models
 
 With `RELAY_AI_NODE_MODELS=true` on the workers (production profile only), `AI_NODE_MODELS` maps `workflow_id/node_id` to a model on `AI_MODEL_ALLOWLIST` (`AI_MODEL` is always allowed) (REQ-289, D-1505). Each run pins its workflow's choices in `runs.ai_node_models` at its first claim and keeps them (D-1506).

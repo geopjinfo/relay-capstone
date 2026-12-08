@@ -39,6 +39,7 @@ import {
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
+  createSpendAnomalyRepository,
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
   createPostgresEventBus,
@@ -121,6 +122,13 @@ import { createEvalSuiteController } from './controllers/eval-suite-controller.j
 import { evalSuiteRoutes } from './routes/eval-suite-routes.js';
 import { createEvalRunService } from './services/eval-run-service.js';
 import { createEvalSuiteService } from './services/eval-suite-service.js';
+import { spendAnomalyRoutes } from './routes/spend-anomaly-routes.js';
+import { createSpendAnomalyController } from './controllers/spend-anomaly-controller.js';
+import {
+  createSpendAnomalySweeper,
+  createSpendAnomalyService,
+  type SpendAnomalySweeper,
+} from './services/spend-anomaly-service.js';
 import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -380,6 +388,8 @@ const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
 const CHILD_RUN_POLL_MS = 1000;
 /** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
 const APPROVAL_REMINDER_SWEEP_MS = 30_000;
+// The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
+const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -730,6 +740,7 @@ export type WiredApi = ApiDeps & {
   readonly approvalReminders?: ApprovalReminderSweeper;
   /** RELAY_SUBWORKFLOWS (REQ-285 part two): starts, delivers and cancels child runs. */
   readonly childRuns?: ChildRunRouter;
+  readonly spendAnomalies?: SpendAnomalySweeper;
 };
 
 /**
@@ -1678,6 +1689,24 @@ export function wireApi(w: Wiring): WiredApi {
     w.compile === undefined
       ? undefined
       : createDescribeDraftService({ compile: w.compile, builder: builderService });
+  // Flags are recorded either way; they go out as deliveries only with RELAY_WEBHOOKS (REQ-598).
+  const spendAnomalies: SpendAnomalySweeper | undefined =
+    production && flagOn(flags.flags, 'RELAY_SPEND_ANOMALIES')
+      ? createSpendAnomalySweeper({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              spendAnomalies: createSpendAnomalyRepository(ex, DEFAULT_SCOPE),
+              webhookDerive: createWebhookDeriveRepository(ex),
+            }),
+            hooks,
+          ),
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          everyMs: SPEND_ANOMALY_SWEEP_MS,
+          notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+          log: w.logger,
+        })
+      : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1760,6 +1789,13 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          ...(spendAnomalies === undefined
+            ? []
+            : [
+                spendAnomalyRoutes(
+                  createSpendAnomalyController(createSpendAnomalyService({ uow })),
+                ),
+              ]),
           rerunRoutes(
             createRerunController(
               triggerService,
@@ -1976,6 +2012,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
     ...(approvalReminders === undefined ? {} : { approvalReminders }),
     ...(childRuns === undefined ? {} : { childRuns }),
+    ...(spendAnomalies === undefined ? {} : { spendAnomalies }),
     apiKeys,
     sessions,
     access,
@@ -2175,7 +2212,12 @@ export function wireApi(w: Wiring): WiredApi {
       ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
-      ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
+      ...webhookEndpointRoutesFor(
+        w,
+        hooks,
+        flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+        spendAnomalies !== undefined,
+      ),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
@@ -2458,6 +2500,7 @@ function webhookEndpointRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
   on: boolean,
+  spendAnomalies: boolean,
 ): RouteRegistrar[] {
   if (!on) return [];
   if (w.secretCipher === undefined) {
@@ -2477,6 +2520,7 @@ function webhookEndpointRoutesFor(
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     teamsBot: w.teams !== undefined,
+    spendAnomalies,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }
