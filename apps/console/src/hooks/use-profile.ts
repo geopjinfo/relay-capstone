@@ -71,6 +71,14 @@ export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves capture addresses only in production with `RELAY_SAMPLE_CAPTURE` on (REQ-336). */
+export function sampleCaptureEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SAMPLE_CAPTURE' && value)
+  );
+}
+
 /** Whether the shell links the template gallery (REQ-342), read from the cache like the others. */
 export function useTemplatesNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();

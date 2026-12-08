@@ -2624,6 +2624,13 @@ Depends on REQ-334, REQ-260 and REQ-269. Decision D-1620.
 - The token never reaches a log: the request line shows `/capture/[Redacted]`, and the body is never logged. Both answers carrying or taking the token are `Cache-Control: no-store`, and the production OpenAPI document lists no credential for `/capture/{token}`.
 - Sessions are deleted a day after they expire, when the workflow's next session opens; the workflow's deletion removes them.
 
+### REQ-336 Sample capture sessions, console part (v2 Should, G7c)
+Decision D-1621.
+- With the production profile and `RELAY_SAMPLE_CAPTURE` on, the builder's Simulation panel has "Capture from a real request". It opens a session named by the panel's sample name, or "Captured request" when that is empty. Nothing is called until it is pressed.
+- While the session waits, the panel shows the full address (the api's origin and `path`) and a curl command that posts a small JSON body to it, each with Copy, the time it expires, and "Stop waiting". The address is shown only in that group, which goes when the session ends.
+- It asks for the session's status every two seconds while it waits. Once captured, the saved samples list refreshes, the captured body becomes the trigger body, and a polite live region says so; "Capture another request" opens a new session. An address that expires unused says so.
+- With the flag off or under graded the button isn't there and no capture route is called.
+
 ### REQ-339 Simulator parity and isolation suite (v2 Must, G7)
 - A parity matrix in `test/e2e/simulator-parity.e2e.test.ts` names one cell per seed path: triage with the schema-synthesised answer, a complaint, a refund approved and a refund rejected; expense large approved, large rejected and small; slow fulfillment; and the runaway loop. Seeds hold only pack nodes, so each cell compares against a real graded-profile run. Templates with extension nodes join the matrix, against a production-profile run, when they exist (REQ-340).
 - For each cell, `POST /sandbox/simulate` and a real run (product api and worker in process, Postgres, the pack's mock world, scripted approval decisions) agree on node path, terminal status and `steps_executed`. A rejected gate counts as visited on both sides (D-780).

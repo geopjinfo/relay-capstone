@@ -21,6 +21,9 @@ import type {
   ProjectUpdate,
   PutSecretRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
   Schedule,
@@ -571,6 +574,35 @@ export async function createSample(
       method: 'POST',
       body,
     })
+  ).body;
+}
+
+/** Opens a single-use, ten-minute capture address (REQ-336); its token is in this answer only. */
+export async function openSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  body: SampleCaptureCreateRequest,
+): Promise<SampleCaptureOpened> {
+  return (
+    await client.request<SampleCaptureOpened>(`/workflows/${seg(workflowId)}/sample-captures`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** A capture session's status: waiting, captured (with its sample) or expired. */
+export async function getSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  captureId: string,
+  signal?: AbortSignal,
+): Promise<SampleCapture> {
+  return (
+    await client.request<SampleCapture>(
+      `/workflows/${seg(workflowId)}/sample-captures/${seg(captureId)}`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 
