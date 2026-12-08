@@ -202,6 +202,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_examples: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
+    workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

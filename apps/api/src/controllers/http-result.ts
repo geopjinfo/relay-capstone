@@ -233,6 +233,8 @@ export const SUCCESS_STATUS = {
   listExamples: 200,
   loadExamples: 200,
   removeExamples: 200,
+  listSecretBindings: 200,
+  putSecretBindings: 200,
   putRetryPolicy: 200,
   listPrompts: 200,
   getPromptHistory: 200,

@@ -115,6 +115,11 @@ export {
   type ExampleWorkflow,
 } from './repositories/example-repository.js';
 export {
+  createWorkflowSecretBindingRepository,
+  type TenantBindings,
+  type WorkflowSecretBindingRepository,
+} from './repositories/workflow-secret-binding-repository.js';
+export {
   createWorkflowReviewRepository,
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,
@@ -321,6 +326,7 @@ export {
   type RunPageQuery,
   type RunRepository,
   type RunState,
+  type SecretBinding,
   type RunStatus,
   type RunSummary,
   type OpenRetry,

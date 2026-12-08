@@ -236,6 +236,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /workflows/:workflowId/git-source': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
   'DELETE /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
+  // A binding picks which credential a tenant's runs spend, so it is secrets management (REQ-384).
+  'GET /workflows/:workflowId/secret-bindings': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/secret-bindings/:tenant': on('secrets:manage', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),

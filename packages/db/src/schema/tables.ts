@@ -88,6 +88,8 @@ export interface RunsTable {
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
   /** Node id to model, pinned at the run's first claim with RELAY_AI_NODE_MODELS on (REQ-289). */
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
+  /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
+  secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;
   parent_step_seq: Defaulted<number | null>;
@@ -244,6 +246,8 @@ export interface ApiKeysTable {
   expires_at: Timestamp | null;
   revoked_at: Timestamp | null;
   last_used_at: Timestamp | null;
+  /** The tenant whose runs the key starts (REQ-384); null for an untenanted key. */
+  tenant: Generated<string | null>;
 }
 
 export interface UserCredentialsTable {
@@ -1110,6 +1114,17 @@ export interface WorkflowExamplesTable {
   loaded_at: Generated<Date>;
 }
 
+/** One name a tenant's runs send another secret for, on one workflow (REQ-384). */
+export interface WorkflowSecretBindingsTable {
+  workspace_id: string;
+  workflow_id: string;
+  tenant: string;
+  name: string;
+  bound_to: string;
+  updated_by: string;
+  updated_at: Generated<Date>;
+}
+
 /** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
 export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
 export interface WorkflowReviewsTable {
@@ -1295,6 +1310,7 @@ export interface Database {
   retry_policies: RetryPoliciesTable;
   prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
+  workflow_secret_bindings: WorkflowSecretBindingsTable;
   workflow_reviews: WorkflowReviewsTable;
   workflow_examples: WorkflowExamplesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;

@@ -41,6 +41,7 @@ import {
   createHierarchyRepository,
   createRepositories,
   createWorkflowGitSourceRepository,
+  createWorkflowSecretBindingRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
@@ -285,6 +286,9 @@ import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createExampleService } from './services/example-service.js';
 import { createExampleController } from './controllers/example-controller.js';
 import { exampleRoutes } from './routes/example-routes.js';
+import { createSecretBindingService } from './services/secret-binding-service.js';
+import { createSecretBindingController } from './controllers/secret-binding-controller.js';
+import { secretBindingRoutes } from './routes/secret-binding-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -809,9 +813,26 @@ export function wireDemoSweep(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
+/**
+ * Per-tenant secret bindings (REQ-384): production only, on top of the secrets store. One test
+ * for the api and main.ts's change feed, so a failure handler's repositories can't drift from it.
+ */
+export function secretBindingsEnabled(
+  profile: string,
+  flags: Parameters<typeof flagOn>[0],
+): boolean {
+  return (
+    profile === 'production' &&
+    flagOn(flags, 'RELAY_SECRETS') &&
+    flagOn(flags, 'RELAY_SECRET_BINDINGS')
+  );
+}
+
 export function changeFeedRepositories(opts: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** RELAY_SECRET_BINDINGS (REQ-384): a handler run keeps its failed run's tenant. */
+  readonly secretBindings?: boolean;
 }) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
@@ -825,6 +846,12 @@ export function changeFeedRepositories(opts: {
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
         ...(opts.connections === true
           ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
+        ...(opts.secretBindings === true
+          ? {
+              apiKeys: createApiKeyRepository(ex, scope),
+              secretBindings: createWorkflowSecretBindingRepository(ex, scope),
+            }
           : {}),
       };
     },
@@ -1104,6 +1131,7 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
+  const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
@@ -1290,6 +1318,12 @@ export function wireApi(w: Wiring): WiredApi {
             ...(connectionsOn
               ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
               : {}),
+            ...(secretBindingsOn
+              ? {
+                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                  secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                }
+              : {}),
           }),
           hooks,
         )
@@ -1300,6 +1334,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: triggerUow,
     secrets: secretsOn,
     connections: connectionsOn,
+    ...(secretBindingsOn ? { secretBindings: true } : {}),
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
@@ -1384,6 +1419,7 @@ export function wireApi(w: Wiring): WiredApi {
                 hooks,
               ),
               env: apiKeyEnv,
+              ...(secretBindingsOn ? { secretBindings: true } : {}),
             }),
           ),
         ),
@@ -2313,6 +2349,24 @@ export function wireApi(w: Wiring): WiredApi {
           extension: w.extension ?? null,
           stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
           ...(declarations === undefined ? {} : { declarations }),
+          ...(secretBindingsOn
+            ? {
+                // Its own short transaction, so the workspace RLS setting applies to the read.
+                callerTenant: async (actor) => {
+                  const keyId = actor.actorType === 'api_key' ? actor.actorId : null;
+                  if (keyId === null) return null;
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                    hooks,
+                  ).transaction(async ({ apiKeys }) => ({
+                    ok: true,
+                    tenant: await apiKeys.tenantOf(keyId),
+                  }));
+                  return read.tenant;
+                },
+              }
+            : {}),
           ...(priorityOn
             ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
             : {}),
@@ -2506,6 +2560,26 @@ export function wireApi(w: Wiring): WiredApi {
       ...(promptsOn ? [promptRoutes(createPromptController(createPromptService({ uow })))] : []),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
+      ...(secretBindingsOn
+        ? [
+            secretBindingRoutes(
+              createSecretBindingController(
+                createSecretBindingService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                }),
+              ),
+            ),
+          ]
         : []),
       ...(draftReview
         ? [

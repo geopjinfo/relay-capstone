@@ -79,29 +79,36 @@ export function createSecretResolver(deps: {
         };
       }
       const names = [...new Set(sites.map((s) => s.name))];
-      const pinned: [string, number][] = [];
+      // A tenant's run (REQ-384) sends its bound secret for a name; the pin is that secret's.
+      const aliases = run.secretBinding?.aliases ?? {};
+      const pinned: { name: string; stored: string; version: number }[] = [];
       for (const name of names) {
         const version = run.secretPins[name];
         if (version === undefined)
           return revoked(`secret ${name} has no version pinned on this run; re-run it to pin one`);
-        pinned.push([name, version]);
+        pinned.push({
+          name,
+          stored: Object.hasOwn(aliases, name) ? (aliases[name] ?? name) : name,
+          version,
+        });
       }
       const read = await deps.uow.transaction(async ({ secretReads }) => ({
         ok: true,
         key: await secretReads.key(run.workspaceId),
         rows: await Promise.all(
-          pinned.map(async ([name, version]) => ({
+          pinned.map(async ({ name, stored, version }) => ({
             name,
+            stored,
             version,
-            row: await secretReads.version(run.workspaceId, name, version),
+            row: await secretReads.version(run.workspaceId, stored, version),
           })),
         ),
       }));
-      for (const { name, version, row } of read.rows) {
+      for (const { stored, version, row } of read.rows) {
         if (row === null || read.key === null)
-          return revoked(`secret ${name} version ${String(version)} is no longer stored`);
+          return revoked(`secret ${stored} version ${String(version)} is no longer stored`);
         if (row.status === 'revoked')
-          return revoked(`secret ${name} version ${String(version)} was revoked`);
+          return revoked(`secret ${stored} version ${String(version)} was revoked`);
       }
       if (read.key === null) return revoked('the workspace has no secrets key');
       let dataKey: Buffer;
@@ -112,13 +119,13 @@ export function createSecretResolver(deps: {
       }
       try {
         const values = new Map<string, string>();
-        for (const { name, version, row } of read.rows) {
+        for (const { name, stored, version, row } of read.rows) {
           if (row === null) continue;
           values.set(
             name,
             deps.cipher.open(
               dataKey,
-              { workspaceId: run.workspaceId, name, version },
+              { workspaceId: run.workspaceId, name: stored, version },
               row.ciphertext,
             ),
           );

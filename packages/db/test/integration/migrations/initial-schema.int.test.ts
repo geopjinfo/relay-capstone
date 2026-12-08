@@ -154,6 +154,7 @@ describe('initial migration', () => {
       '0113_integration_marks',
       '0114_workflow_examples',
       '0115_ai_insight_digests',
+      '0116_secret_bindings',
     ]);
   });
 

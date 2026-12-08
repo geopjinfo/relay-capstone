@@ -27,6 +27,7 @@ function fakeRepo(): ApiKeyRepository & { created: NewApiKey[] } {
         expiresAt: k.expiresAt,
         revokedAt: null,
         lastUsedAt: null,
+        ...(k.tenant === undefined ? {} : { tenant: k.tenant }),
       };
       rows.set(k.id, r);
       return Promise.resolve(r);
@@ -42,16 +43,26 @@ function fakeRepo(): ApiKeyRepository & { created: NewApiKey[] } {
       return Promise.resolve('revoked');
     },
     touch: () => Promise.resolve(false),
+    tenantOf: (id) => Promise.resolve(rows.get(id)?.tenant ?? null),
   };
 }
 
-function setup() {
+function setup(opts: { secretBindings?: boolean } = {}) {
   const repo = fakeRepo();
   const audit = fakeAudit();
   const uow: UnitOfWork<ApiKeyRepositories> = {
     transaction: (fn) => fn({ apiKeys: repo, audit }),
   };
-  return { repo, audit, service: createApiKeyService({ uow, env: 'live', now: () => NOW }) };
+  return {
+    repo,
+    audit,
+    service: createApiKeyService({
+      uow,
+      env: 'live',
+      now: () => NOW,
+      ...(opts.secretBindings === true ? { secretBindings: true } : {}),
+    }),
+  };
 }
 
 describe('api key service', () => {
@@ -164,5 +175,35 @@ describe('api key service', () => {
       ok: false,
       error: { code: 'not_found' },
     });
+  });
+  it('REQ-384: a key carries a tenant only with RELAY_SECRET_BINDINGS on, and the audit names it', async () => {
+    const off = setup();
+    const refused = await off.service.create(
+      { name: 'acme', scopes: ['runs:write'], expiresAt: null, tenant: 'acme' },
+      TEST_SOURCE,
+    );
+    expect(refused).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    expect(off.repo.created).toHaveLength(0);
+
+    const on = setup({ secretBindings: true });
+    const res = await on.service.create(
+      { name: 'acme', scopes: ['runs:write'], expiresAt: null, tenant: 'acme' },
+      TEST_SOURCE,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(on.repo.created[0]?.tenant).toBe('acme');
+    expect(res.value.record.tenant).toBe('acme');
+    expect(on.audit.events[0]?.summary).toMatchObject({ after: { tenant: 'acme' } });
+  });
+
+  it('REQ-384: a key without a tenant stores and shows none', async () => {
+    const { repo, service } = setup({ secretBindings: true });
+    const res = await service.create(
+      { name: 'ci', scopes: ['runs:write'], expiresAt: null },
+      TEST_SOURCE,
+    );
+    expect(res.ok && res.value.record).not.toHaveProperty('tenant');
+    expect(repo.created[0]).not.toHaveProperty('tenant');
   });
 });
