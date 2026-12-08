@@ -614,30 +614,35 @@ export function createIntegrationRepository(
       }>`
         SELECT workflow_id, workflow_name, workflow_version, workflow_breaking, node_id, operation
           FROM (
-            SELECT w.id AS workflow_id,
-                   ${clipped(sql`w.name`)} AS workflow_name,
-                   w.published_version AS workflow_version,
-                   bool_or(n.node #>> '{params,operation}' = ANY(${[...breakingIds]}::text[]))
-                     OVER (PARTITION BY w.id) AS workflow_breaking,
-                   ${clipped(sql`n.node ->> 'id'`)} AS node_id,
-                   n.node #>> '{params,operation}' AS operation,
-                   n.ord
-              FROM workflows w
-              JOIN workflow_versions v
-                ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
-               AND v.version = w.published_version
-             CROSS JOIN LATERAL jsonb_array_elements(
-                     CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
-                          THEN v.definition -> 'nodes' ELSE '[]'::jsonb END)
-                   WITH ORDINALITY AS n(node, ord)
-             WHERE w.workspace_id = ${ws}
-               AND w.status = 'published'
-               AND jsonb_typeof(n.node) = 'object'
-               AND n.node ->> 'type' = 'call_operation'
-               AND jsonb_typeof(n.node -> 'id') = 'string'
-               AND n.node #>> '{params,integration}' = ${name}
-               AND n.node #> '{params,version}' = to_jsonb(${version}::int)
-               AND n.node #>> '{params,operation}' = ANY(${[...operationIds]}::text[])
+            SELECT workflow_id, workflow_name, workflow_version, node_id, operation, ord,
+                   bool_or(operation = ANY(${[...breakingIds]}::text[]))
+                     OVER (PARTITION BY workflow_id) AS workflow_breaking
+              FROM (
+                -- Narrow rows first (OFFSET 0 keeps them apart), so the window sorts no jsonb.
+                SELECT w.id AS workflow_id,
+                       ${clipped(sql`w.name`)} AS workflow_name,
+                       w.published_version AS workflow_version,
+                       ${clipped(sql`n.node ->> 'id'`)} AS node_id,
+                       n.node #>> '{params,operation}' AS operation,
+                       n.ord
+                  FROM workflows w
+                  JOIN workflow_versions v
+                    ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+                   AND v.version = w.published_version
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                         CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
+                              THEN v.definition -> 'nodes' ELSE '[]'::jsonb END)
+                       WITH ORDINALITY AS n(node, ord)
+                 WHERE w.workspace_id = ${ws}
+                   AND w.status = 'published'
+                   AND jsonb_typeof(n.node) = 'object'
+                   AND n.node ->> 'type' = 'call_operation'
+                   AND jsonb_typeof(n.node -> 'id') = 'string'
+                   AND n.node #>> '{params,integration}' = ${name}
+                   AND n.node #> '{params,version}' = to_jsonb(${version}::int)
+                   AND n.node #>> '{params,operation}' = ANY(${[...operationIds]}::text[])
+                OFFSET 0
+              ) AS pinned
           ) AS steps
          ORDER BY workflow_id, ord
          LIMIT ${limit}`.execute(db);
