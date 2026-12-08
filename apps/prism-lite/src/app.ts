@@ -12,6 +12,7 @@ import { runKeyRoutes } from './routes/run-key-routes.js';
 import type { RunKeys } from './services/run-keys.js';
 import type { ExternalKeyController } from './controllers/external-key-controller.js';
 import type { ConnectionHealth } from './domain/connection-health.js';
+import type { GatewayTracer } from './domain/tracing.js';
 import type { ProviderConnections } from './services/provider-connections.js';
 import type { WorkspaceRoutes } from './services/workspace-routes.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
@@ -23,6 +24,8 @@ export const BODY_LIMIT_BYTES = 1_048_576;
 export interface AppDeps {
   readonly logger: Logger;
   readonly chat: ChatController;
+  /** The request span around each chat call (REQ-425); absent, nothing is traced. */
+  readonly tracer?: GatewayTracer;
   /** Absent without PRISM_ADMIN_TOKEN, so no admin route exists (REQ-419). */
   readonly admin?: AdminController;
   readonly connections?: {
@@ -60,7 +63,7 @@ export function buildApp(deps: AppDeps): PrismFastify {
     return reply.code(status).send(fail(code, status === 500 ? 'internal error' : err.message));
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
-  chatRoutes(app, deps.chat);
+  chatRoutes(app, deps.chat, deps.tracer);
   if (deps.admin !== undefined) {
     adminRoutes(app, deps.admin);
     if (deps.console !== undefined) consoleRoutes(app, deps.console);

@@ -3,6 +3,7 @@ import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { composeGateway } from './compose.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
+import { startTracing } from './observability/tracing.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 
 // Composition root: config -> data sources -> services -> routes.
@@ -49,9 +50,11 @@ if (config.profile === 'production' && (await keys.hasShowcaseKeys())) {
   await pool.end();
   process.exit(1);
 }
+const tracing = startTracing({ ...config.tracing, serviceName: 'prism-lite' });
 const gateway = await composeGateway(config, {
   pool,
   logger,
+  tracer: tracing.tracer,
   ...(embedder === undefined ? {} : { embedder }),
 });
 
@@ -63,9 +66,17 @@ async function shutdown(signal: string): Promise<void> {
   }
   draining = true;
   logger.info({ signal, drain_ms: config.http.drainMs }, 'draining');
+  // The trace flush is bounded at 2 s on top of the drain; with the default 5 s drain both fit
+  // compose's 10 s stop grace.
+  const flushThenExit = (code: number) => {
+    void tracing.shutdown().then((flush) => {
+      if (flush !== 'flushed') logger.warn({ flush }, 'trace flush incomplete');
+      process.exit(code);
+    });
+  };
   const deadline = setTimeout(() => {
     logger.error('drain deadline passed, exiting');
-    process.exit(1);
+    flushThenExit(1);
   }, config.http.drainMs);
   deadline.unref();
   try {
@@ -75,11 +86,14 @@ async function shutdown(signal: string): Promise<void> {
     await embedder?.close();
     await pool.end();
   } catch (err) {
+    clearTimeout(deadline);
     logger.error({ err }, 'shutdown failed');
-    process.exit(1);
+    flushThenExit(1);
+    return;
   }
+  clearTimeout(deadline);
   logger.info('stopped');
-  process.exit(0);
+  flushThenExit(0);
 }
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, (s) => void shutdown(s));

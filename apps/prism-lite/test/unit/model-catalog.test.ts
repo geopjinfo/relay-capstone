@@ -130,6 +130,8 @@ describe('model catalog (REQ-414)', () => {
     const id = await registered(service);
     await service.setEnabled(workspace, id, true);
     const resolved = await service.resolve(workspace, `${id}/vendor/plain`);
+    // REQ-425: spans name the provider, not only the connection id.
+    expect(resolved?.target).toMatchObject({ provider: id, vendor: 'router' });
     await resolved?.call({
       target: { provider: id, model: 'vendor/plain' },
       body: { messages: [], provider: { allow_fallbacks: true, data_collection: 'allow' } },
