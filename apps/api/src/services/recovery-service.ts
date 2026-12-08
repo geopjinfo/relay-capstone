@@ -15,7 +15,7 @@ import { deriveRecoveryImpact } from './recovery-impact.js';
 import { planRecovery, recoveryRefusal } from './recovery-plan.js';
 type RecoveryRepositories = Pick<
   Repositories,
-  'runs' | 'steps' | 'jobs' | 'approvals' | 'audit'
+  'runs' | 'steps' | 'jobs' | 'approvals' | 'audit' | 'intakeHolds'
 > & {
   readonly recovery: RecoveryRepository;
 };
@@ -33,6 +33,11 @@ interface RecoveryDeps {
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
+  /**
+   * RELAY_INTAKE_HOLD (REQ-385): a held workflow's recovery waits parked, and is refused as
+   * queue_full once `maxHeldRuns` of its runs wait.
+   */
+  readonly intakeHold?: { readonly maxHeldRuns: number };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
 }
@@ -136,6 +141,18 @@ export function createRecoveryService(deps: RecoveryDeps) {
       ) {
         return ok({ plan: recoveryRefusal('queue_full') });
       }
+      // The intake gate (D-1760 C1): KEY SHARE on the workflow row before the child's insert.
+      const intake =
+        deps.intakeHold === undefined
+          ? { found: true, held: false, heldRuns: 0 }
+          : await repos.intakeHolds.admission(run.workflowId, deps.intakeHold.maxHeldRuns);
+      if (
+        deps.intakeHold !== undefined &&
+        intake.held &&
+        intake.heldRuns >= deps.intakeHold.maxHeldRuns
+      ) {
+        return ok({ plan: recoveryRefusal('queue_full') });
+      }
 
       const { continuation, ...plan } = planned;
       if (operation.kind === 'preview') return ok({ plan });
@@ -156,7 +173,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
         if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
         await repos.recovery.link(run.id, childId, plan.restart.step_seq);
         await repos.recovery.copyPrefix(run.id, childId);
-        await repos.jobs.enqueue(childId, priorityMs);
+        if (deps.intakeHold === undefined) await repos.jobs.enqueue(childId, priorityMs);
+        else await repos.jobs.enqueueAtIntake(childId, priorityMs, intake.held);
         await recordAudit(repos.audit, operation.actor, {
           area: 'runs',
           action: 'recovered',

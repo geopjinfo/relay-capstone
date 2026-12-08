@@ -256,6 +256,9 @@ export const API_ENV_SCHEMA = z
     // Queue admission (REQ-261, D-400); read only with RELAY_QUEUE_ADMISSION on. A trigger is
     // refused with 503 queue_full while this many due jobs already wait for a worker.
     RELAY_MAX_READY_JOBS: int(1, 1_000_000).default(10_000),
+    // Intake hold (REQ-385, D-1699); read only with RELAY_INTAKE_HOLD on. A held workflow refuses
+    // a manual trigger, hook, re-run or recovery with 503 queue_full once this many runs wait.
+    RELAY_MAX_HELD_RUNS: int(1, 1_000_000).default(10_000),
     // Priority (REQ-265, D-404); read only with RELAY_PRIORITY on. A `priority: "high"` run's job
     // sorts as if it had been due this much longer, so it goes ahead of up to this much backlog.
     RELAY_PRIORITY_OFFSET_SECONDS: int(1, 86_400).default(60),
@@ -429,6 +432,8 @@ export interface ApiConfig {
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
   readonly maxReadyJobs: number | null;
+  /** The intake hold's cap on a held workflow's waiting runs (REQ-385); null unless RELAY_INTAKE_HOLD is on. */
+  readonly maxHeldRuns: number | null;
   /** Priority credit for a high-priority run, in ms (REQ-265); null unless RELAY_PRIORITY is on. */
   readonly priorityOffsetMs: number | null;
   /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
@@ -895,6 +900,7 @@ export function loadApiConfig(
         }
       : null,
     maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
+    maxHeldRuns: flagOn(profile.flags, 'RELAY_INTAKE_HOLD') ? e.RELAY_MAX_HELD_RUNS : null,
     priorityOffsetMs: flagOn(profile.flags, 'RELAY_PRIORITY')
       ? e.RELAY_PRIORITY_OFFSET_SECONDS * 1_000
       : null,

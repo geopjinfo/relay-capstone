@@ -248,6 +248,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased';
 ```
 - Migration 0074 (REQ-371) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approvals_decided_idx ON approvals (workspace_id, decided_at, id) WHERE status IN ('approved', 'rejected');`. Without the prebuild, new gates and decisions wait for the build.
+- Migration 0106 (REQ-385) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_intake_held_idx ON jobs (workspace_id, run_id) WHERE intake_held_at IS NOT NULL AND state = 'parked';`. It is empty until a hold is placed, but the build still scans `jobs`, and without the prebuild claims and checkpoints wait for it. The migration refuses to finish if the index exists but is invalid or a different shape.
 - Migration 0104 (REQ-591) indexes the partitioned `audit_events`, where `CONCURRENTLY` only works per partition. Create the parent index empty, build each partition's index concurrently, then attach each one:
   ```sql
   CREATE INDEX IF NOT EXISTS audit_events_workflow_edits ON ONLY audit_events (workspace_id, target_id, id)
@@ -1305,6 +1306,22 @@ docker compose exec -T postgres psql -U relay -c \
 ```
 
 This counts every workspace; admission counts the caller's own workspace (one today).
+
+## Intake hold
+
+Off by default (REQ-385, D-1699). Use it when a workflow's downstream is broken (a vendor outage, a bad deploy) and dropping or failing its new work is worse than letting it wait. Set `RELAY_INTAKE_HOLD=true` on every api replica first: a replica without it still inserts runs as ready, so a hold placed while one runs leaks runs past it. Workers need nothing.
+
+**Hold.** `PUT /workflows/{id}/intake-hold` with `{"reason": "vendor outage"}` (scope workflows:write). Triggers keep answering 202; every run that never started, and every run triggered from now on, waits with its job `parked` and unclaimed. Runs already started go on. `GET /workflows/{id}/intake-hold` shows the hold and how many runs wait. Held jobs show as `parked` in `relay_queue_depth`, beside approval pauses. Past `RELAY_MAX_HELD_RUNS` (10,000) waiting runs, manual triggers, hooks, re-runs and recoveries get 503 `queue_full` with `Retry-After: 300`; schedules, failure handlers and sub-workflow children keep queueing held. A sub-workflow child held here keeps its parent waiting until the parent's timeout cancels it.
+
+**Release.** `DELETE /workflows/{id}/intake-hold`. Held runs go back to the queue oldest first, ahead of newer work, in transactions of 1,000, and each gets a full queue TTL from the release. A big release fills the workspace's ready queue, so queue admission may refuse other workflows' triggers while it drains: release when the downstream is healthy, and add workers first if the backlog is large. If a release fails part way, call DELETE again; it releases what is left even though the hold row is gone.
+
+Placing or releasing briefly blocks that workflow's triggers and publishes (the workflow row is locked while the held jobs are updated). To see what waits across workflows:
+```sql
+SELECT r.workflow_id, count(*) FROM jobs j JOIN runs r ON r.id = j.run_id
+ WHERE j.intake_held_at IS NOT NULL AND j.state = 'parked' GROUP BY 1;
+```
+
+**Turning it off.** Release every hold first. With the flag off, a production api refuses to start while any hold or held run exists, because nothing could release them and the queue TTL would cancel them.
 
 ## SLOs and alerts
 
