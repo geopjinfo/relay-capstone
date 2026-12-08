@@ -73,4 +73,27 @@ describe('re-run preview badges (REQ-482)', () => {
     expect(result.effects).toEqual([]);
     expect(result.acknowledgement_required).toBe(false);
   });
+
+  it('REQ-494: a call_operation write could happen again and a read could not', () => {
+    const preview = deriveRerunPreview(
+      [
+        {
+          id: 'pay',
+          type: 'call_operation',
+          params: { integration: 'Pay', version: 1, operation: 'create', method: 'POST' },
+        },
+        {
+          id: 'look',
+          type: 'call_operation',
+          params: { integration: 'Pay', version: 1, operation: 'get', method: 'GET' },
+        },
+      ],
+      [],
+      catalog,
+    );
+    expect(preview.could_happen).toEqual([{ node_id: 'pay' }]);
+    expect(preview.effects).toEqual([
+      { node_id: 'pay', support: 'unknown', source: 'default', by: null },
+    ]);
+  });
 });

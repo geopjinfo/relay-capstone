@@ -2801,7 +2801,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1517. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1519. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2842,6 +2842,12 @@ Part three C, publish check (api, D-1517):
 - Publish reads the operations that `call_operation` nodes pin, at most 30 distinct, before its own transaction, and compiles their checks there. It refuses with `invalid_operation` (422, production only) when a pinned operation isn't in the workspace or the node's `method` isn't the operation's.
 - When `path`, `query`, `header` and `body` hold no template, they must pass the operation's params check, and must not name a header twice, or publish refuses with `invalid_operation`. A stored params or output check that won't compile is refused too. Templated values are checked when the step runs.
 - A failed read, pins past the cap, or a draft that changes between the read and publish leave the node unchecked: publish goes on and the run-time checks still apply.
+
+Part three D, idempotency badge (REQ-480 arm, D-1519):
+
+- A `call_operation` with GET, HEAD or OPTIONS gets no badge, since it sends no step key.
+- A write uses the vendor preset of its pinned operation's server, when the caller knows it. Otherwise the weakest declaration among its `auth` connections decides, else the badge is unknown. A `url` param, a `$connection` in `header` and the spec's own Idempotency-Key parameter never count.
+- The re-run preview lists a `call_operation` write as could-happen and a read as not. The previews don't read the pinned server, so they never show a vendor preset for it.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
