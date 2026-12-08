@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { refusedAddress } from '../../../../../test/harness/refused-port.js';
 import {
   startLoopbackForwarder,
   type ForwarderOptions,
@@ -54,13 +55,10 @@ describe('loopback forwarder', () => {
   });
 
   it('D-016: a refused target closes the client socket instead of crashing the worker', async () => {
-    const closed = createServer();
-    await new Promise<void>((r) => closed.listen(0, '127.0.0.1', r));
-    const deadPort = portOf(closed);
-    closed.close();
+    const dead = await refusedAddress();
     const forwarder = await startLoopbackForwarder(
       0,
-      { host: '127.0.0.1', port: deadPort },
+      { host: dead.host, port: dead.port },
       OPTIONS,
     );
     servers.push(forwarder);

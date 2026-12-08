@@ -654,6 +654,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The REQ-585 recovery test and the loopback forwarder test no longer free a port and hope it stays closed (D-1901): under load another test's server could take the port and answer, so the worker correctly saw an HTTP reply instead of a refusal. They now connect to `127.0.0.1:1`, which no `listen(0)` can take, after checking it refuses.
 - The site analytics test that checks Caddy's log holds no host, userinfo or port from an absolute-form target now reads each line's keys, strings and whole numbers, so a timing such as 0.000049999 no longer fails it; the raw lines are still checked for the host and userinfo words (REQ-403).
 - Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
 - Field names in the console's diff tables (the AI decision card's repair diff and choices, the attempt comparison, the publish dialog's changes, the audit before-and-after) no longer break mid-word, as "Fiel d" or "cat ego ry", when a value is long (D-1870).

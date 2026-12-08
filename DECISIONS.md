@@ -5734,3 +5734,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
 - **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
 
+
+## D-1901 Tests that need a refused connection use port 1, not a freed ephemeral port
+- **Date:** 2026-12-08
+- **Decision:** `test/harness/refused-port.ts` gives a test a loopback address that refuses connections: `127.0.0.1:1`, below the ephemeral range (32768 to 60999 here), probed for `ECONNREFUSED` before use so a host that does serve it fails loudly. The REQ-585 recovery test and the D-016 loopback forwarder test use it instead of listening on port 0 and closing. The REQ-585 "dropped" host now keeps its port and cuts each later connection before a request is read, instead of closing.
+- **Why:** the REQ-585 "(reclaimed)" flake wasn't a stall or an engine fault. In the failing ci:local run the worker reclaimed at lease version 2 and the email step ended `upstream_http` within 140 ms: something answered over HTTP on the port the test had freed, because under load another test's `listen(0)` was handed the same port. The engine was right to call that an attempt that may have reached a host. No port-0 listener can be handed port 1, so the race is gone rather than made rarer.
+- **Trade-off:** the tests assume nothing serves port 1 on loopback, which holds in the CI and dev containers. The probe makes a broken assumption a clear setup error, not a wrong result.
