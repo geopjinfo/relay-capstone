@@ -1361,5 +1361,9 @@ function sameHeaders(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
 ): boolean {
-  return JSON.stringify(before['headers']) === JSON.stringify(after['headers']);
+  // call_operation's credentials sit in auth (D-1516).
+  return (
+    JSON.stringify(before['headers']) === JSON.stringify(after['headers']) &&
+    JSON.stringify(before['auth']) === JSON.stringify(after['auth'])
+  );
 }

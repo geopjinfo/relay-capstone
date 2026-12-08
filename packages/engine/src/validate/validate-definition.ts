@@ -632,10 +632,16 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
 }
 
 // With connections on (REQ-460, D-1272), `{"$connection": "NAME"}` is a reference: only an
-// http_request header value, and only on a node whose URL keeps a literal origin, so the worker's
-// check against the connection's allowed origins sees the host the author wrote.
+// http_request header value on a node whose URL keeps a literal origin, so the worker's check
+// against the connection's allowed origins sees the host the author wrote, or a call_operation
+// auth value, whose origin is the pinned operation's server (D-1516).
 function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): void {
-  if (nodeConnectionRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+  // call_operation's origin is the pinned operation's server, which no template can reach.
+  if (
+    node.type === 'http_request' &&
+    nodeConnectionRefs(node).length > 0 &&
+    literalOrigin(node.params?.['url']) === null
+  ) {
     issues.error(
       'invalid_connection_ref',
       `${base}.params.url`,
@@ -645,7 +651,9 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
   // The client sends header names lower-cased, last one winning, so a second spelling of a
   // connection's header could replace the credential with a value the author chose (REQ-465).
   const sites = nodeConnectionRefs(node);
-  const headers = node.params?.['headers'];
+  // One group per node type (connectionRefGroup), so the first site names it.
+  const group = sites[0]?.group ?? 'headers';
+  const headers = node.params?.[group];
   if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
     const owned = new Set(sites.map((s) => s.header.toLowerCase()));
     const names = Object.keys(headers);
@@ -663,7 +671,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
         continue;
       issues.error(
         'invalid_connection_ref',
-        `${base}.params.headers.${name}`,
+        `${base}.params.${group}.${name}`,
         `${name} repeats a header a connection fills, in another case; keep only the reference`,
       );
     }
@@ -680,10 +688,50 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation auth value; it would be sent as written here',
       );
     }
   }
+}
+
+// call_operation's `auth` holds credentials, so only connection references belong there: a
+// literal or templated value would put a credential in the definition or the run's data (D-1516).
+// A `header` that names an auth header in another case would be replaced by it, so it's refused.
+function checkOperationAuth(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const auth = node.params?.['auth'];
+  if (auth === undefined) return;
+  if (options.connections !== true) {
+    issues.error(
+      'invalid_connection_ref',
+      `${base}.params.auth`,
+      'auth fills headers from connections, which needs RELAY_CONNECTIONS',
+    );
+    return;
+  }
+  if (typeof auth !== 'object' || auth === null || Array.isArray(auth)) return;
+  for (const [name, value] of Object.entries(auth)) {
+    if (!isConnectionRef(value))
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.auth.${name}`,
+        `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
+      );
+  }
+  const header = node.params?.['header'];
+  if (typeof header !== 'object' || header === null || Array.isArray(header)) return;
+  const owned = new Set(Object.keys(auth).map((k) => k.toLowerCase()));
+  for (const name of Object.keys(header))
+    if (owned.has(name.toLowerCase()))
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.header.${name}`,
+        `${name} is a header auth fills from a connection; keep it in auth only`,
+      );
 }
 
 function checkEdgeShape(
@@ -1011,6 +1059,7 @@ export function validateDefinition(
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);
       if (options.connections === true) checkConnectionRefs(node, base, issues);
+      if (spec.type === 'call_operation') checkOperationAuth(node, base, options, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

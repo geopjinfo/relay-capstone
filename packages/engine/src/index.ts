@@ -99,11 +99,13 @@ export {
   connectionGrantRef,
   connectionKeySites,
   connectionRefAllowedAt,
+  connectionRefGroup,
   definitionConnectionNames,
   hasConnectionKey,
   isConnectionRef,
   materializeConnections,
   nodeConnectionRefs,
+  type ConnectionRefGroup,
   type ConnectionRefSite,
   type ConnectionRefValue,
 } from './secrets/connection-ref.js';
@@ -229,6 +231,7 @@ export {
   CALL_OPERATION_METHODS,
   callOperationExecutor,
   CheckCache,
+  operationOrigin,
   READ_METHODS,
 } from './executors/call-operation.js';
 export type {
