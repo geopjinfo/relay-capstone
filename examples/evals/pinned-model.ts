@@ -1,7 +1,6 @@
-// The real model every published eval runs on (D-590, D-1780, D-1778). The documented model stays
-// gpt-4.1-mini-2025-04-14 until E-010 and E-011 have run on gpt-6-luna; `--candidate` runs that
-// model, with reasoning off, so the switch can be made on recorded numbers. Each model is reached
-// through OpenRouter when OPENROUTER_API_KEY is set, else straight at OpenAI.
+// The real model every published eval runs on (D-590, D-1780, D-1778): gpt-6-luna with reasoning
+// off since E-010b and E-011b passed on it (D-1910). It is reached through OpenRouter when
+// OPENROUTER_API_KEY is set, else straight at OpenAI.
 
 /** OpenRouter's provider routing object, the D9 pin (REQ-288, REQ-550). */
 export interface ProviderPin {
@@ -11,7 +10,7 @@ export interface ProviderPin {
 }
 
 export interface ModelPin {
-  readonly name: 'pinned' | 'candidate' | 'mock';
+  readonly name: 'pinned' | 'mock';
   /** Who serves the call: OpenRouter, OpenAI directly, or the pack's mock. */
   readonly provider: 'openrouter' | 'openai' | 'mock';
   readonly baseUrl: string;
@@ -32,15 +31,9 @@ export const D9_PIN: ProviderPin = {
   data_collection: 'deny',
 };
 
+// Reasoning stays off: E-010b and E-011b measured luna that way, and it keeps answers fast and cheap.
 export const PINNED_MODEL: ModelPin = {
   name: 'pinned',
-  provider: 'openai',
-  baseUrl: OPENAI_BASE_URL,
-  model: 'gpt-4.1-mini-2025-04-14',
-};
-
-export const CANDIDATE_MODEL: ModelPin = {
-  name: 'candidate',
   provider: 'openai',
   baseUrl: OPENAI_BASE_URL,
   model: 'gpt-6-luna',
@@ -48,18 +41,10 @@ export const CANDIDATE_MODEL: ModelPin = {
 };
 
 // OpenRouter names a model by its canonical slug, which stands for one snapshot
-// (openai/gpt-4.1-mini is gpt-4.1-mini-2025-04-14, openai/gpt-6-luna is gpt-6-luna-20260922),
-// and its answers may carry the dated name, which eval:publish accepts as the same model.
+// (openai/gpt-6-luna is gpt-6-luna-20260922), and its answers may carry the dated name, which
+// eval:publish accepts as the same model.
 export const OPENROUTER_PINNED_MODEL: ModelPin = {
   name: 'pinned',
-  provider: 'openrouter',
-  baseUrl: OPENROUTER_BASE_URL,
-  model: 'openai/gpt-4.1-mini',
-  routing: D9_PIN,
-};
-
-export const OPENROUTER_CANDIDATE_MODEL: ModelPin = {
-  name: 'candidate',
   provider: 'openrouter',
   baseUrl: OPENROUTER_BASE_URL,
   model: 'openai/gpt-6-luna',
@@ -79,10 +64,8 @@ export const MOCK_MODEL: ModelPin = {
 };
 
 /** The pin for a run: OpenRouter when its key is there, else OpenAI directly. */
-export function pinFor(name: 'pinned' | 'candidate', viaOpenRouter: boolean): ModelPin {
-  if (viaOpenRouter)
-    return name === 'pinned' ? OPENROUTER_PINNED_MODEL : OPENROUTER_CANDIDATE_MODEL;
-  return name === 'pinned' ? PINNED_MODEL : CANDIDATE_MODEL;
+export function pinFor(viaOpenRouter: boolean): ModelPin {
+  return viaOpenRouter ? OPENROUTER_PINNED_MODEL : PINNED_MODEL;
 }
 
 /** AI_PROVIDER_ROUTING as the worker and eval:publish read it: blank is no pin. */

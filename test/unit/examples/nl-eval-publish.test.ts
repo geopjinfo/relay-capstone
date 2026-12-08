@@ -268,6 +268,23 @@ describe('pnpm eval:publish --suite nl (REQ-563)', () => {
     expect(existsSync(join(root, 'docs/evals/runs/nl-2026-12-08.json'))).toBe(false);
   });
 
+  it('REQ-563: the reasoning effort the reports ran with must be the one the shell exports, and is recorded', () => {
+    const luna = { reasoning_effort: 'none' };
+    const { input } = setup([report(luna), report(luna), report(luna)]);
+    const refused = publishRun(input());
+    expect(refused.code === 2 ? refused.reason : 'written').toContain(
+      'ran on a different AI_MODEL',
+    );
+    const ok = setup([report(luna), report(luna), report(luna)]);
+    expect(publishRun(ok.input({ env: { ...ENV, AI_REASONING_EFFORT: 'none' } }))).toMatchObject({
+      code: 0,
+    });
+    const run = parseRun(
+      JSON.parse(readFileSync(join(ok.root, 'docs/evals/runs/nl-2026-12-08.json'), 'utf8')),
+    );
+    expect(run.model.reasoning_effort).toBe('none');
+  });
+
   it('REQ-563: a report the fold refuses is exit 2 with nothing written', () => {
     const { root, input } = setup([
       report(),

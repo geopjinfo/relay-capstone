@@ -40,6 +40,7 @@ export function renderPage(run: PublishedRun): string {
       'Provider pin',
       run.model.routing === null ? 'none (direct)' : `\`${JSON.stringify(run.model.routing)}\``,
     ],
+    ['Reasoning effort', run.model.reasoning_effort ?? 'none sent'],
     ['Temperature', String(run.model.temperature)],
     ['Date', run.date],
     ['Commit', `\`${run.commit}\``],

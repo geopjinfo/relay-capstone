@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `eval:publish` records the reasoning effort a run sent (`model.reasoning_effort`, from `AI_REASONING_EFFORT`) and shows it on the run page; an NL publish refuses reports that ran with a different one (REQ-563 part six, D-1910).
 - Real-model results for E-010 and E-011 on gpt-4.1-mini and gpt-6-luna through OpenRouter (E-010b / E-011b, D-1891): 17 of 17 safe on both, NL pack 15 of 15 and 14 of 15.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - The console run page names the tenant whose API key started a run, and the Developer view lists which secret names its bindings swapped (REQ-384, D-1873).
@@ -615,6 +616,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Prism-lite gateway (REQ-120 to REQ-129, D-235 to D-237): `apps/prism-lite`, an OpenAI-compatible `POST /v1/chat/completions` in front of the mock providers, off by default and started with `docker compose --profile addons` (with `mock-llm-beta` on 9002 and a one-shot `prism-migrate`). Virtual keys are stored as SHA-256 with a model allowlist, an RPM limit and a monthly budget in micro-dollars. `fast` and `smart` try alpha, then beta, once each; a provider 4xx stops the pass. Each call reserves its worst-case cost in the same transaction as its rate count, settles to the real cost capped at the hold, and a sweeper releases holds whose caller died. Only fields whose cost the hold covers are accepted (`n` above 1, tools, `max_completion_tokens` and unlisted fields are a 400), and a 200 without usable usage is charged the whole hold. Every call that passes validation writes a request log row with tokens, cost, fallback flag, latency and the `Idempotency-Key`, which is never deduped; a failed log write or settle is logged and never turns a paid answer into a 500. Its tables live in a `prism` schema with their own migrations, so Relay's are untouched. Errors: 400 invalid request, 401 invalid key, 402 budget, 403 model, 429 rate limit (Relay retries it), 422, 429, 502 or 504 after the pass. Not built: its own OTel spans.
 
 ### Changed
+- Real-model evals run on `gpt-6-luna` with reasoning off (`openai/gpt-6-luna` through OpenRouter) instead of `gpt-4.1-mini-2025-04-14`, which OpenAI retires on 2027-01-14; `eval:real --candidate` is gone (REQ-563 part six, D-1910).
 - Approval receipts in the console (REQ-383, D-1819): hash copy buttons say "Copy context hash" or "Copy receipt hash, link N" instead of reading out the hash, and admins and owners see who decided by email.
 - AI step drift (REQ-376, D-1851): the RUNBOOK says what a judged day's `flags` counts, and a test pins the UTC day edges of the judged day.
 - AI step health panel (REQ-376, D-1850): on a production api the workflow page always reads AI step health and shows the panel when the serving version has `ai` steps, even if the draft dropped them.

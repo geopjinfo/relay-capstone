@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-08 -->
 # Relay verification report
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
@@ -13,7 +13,7 @@ Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/d
 | Date | 2026-11-27, UTC |
 | Host | Linux container, 4 vCPU, Docker 29.9.3 with Compose |
 | Stack | Core `docker compose up`, `AI_PROVIDER=mock` (compose pins the worker to the mock LLM) |
-| Model for real-model sections | None pinned at the gate (section 9). The add-on evals after the tag used `gpt-4.1-mini-2025-04-14` at temperature 0, called directly (E-010, E-011) |
+| Model for real-model sections | None pinned at the gate (section 9). The add-on evals after the tag used `gpt-4.1-mini-2025-04-14` at temperature 0, called directly (E-010, E-011); since 2026-12-08 the pin is `gpt-6-luna` with reasoning off, through OpenRouter (E-010b, E-011b, D-1910) |
 | Lease and heartbeat | `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000`, `WORKER_POLL_MS=500` (the defaults, D-025). The harness drills use a 5 s lease |
 | Retries | `HTTP_MAX_RETRIES=5` (6 attempts), `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter (D-012); `HTTP_TIMEOUT_MS=5000` |
 | Workers | 1, except the two-worker rows (2, `docker compose up -d --scale worker=2`) |
@@ -243,7 +243,7 @@ The metric counts include runs each worker ended before the scale-up. Both worke
 **Built, measured on a real model on 2026-11-29: 14 of 15.** The compiler is `packages/nl-compiler` (D-232), served by `POST /workflows/compile` behind `NL_COMPILER_ENABLED` (D-233), with the design in [addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101). `pnpm eval:nl` runs all 15 cases of `pack/data/nl_eval.jsonl` through it and prints `{total, correct, accuracy, cases[]}` in the EVALUATION_GUIDE section 4 shape.
 
 - Offline evidence, on every `pnpm test`: the scorer's unit tests check each EG section 4 rule against scripted answers (required types, live branching, approval before `order_action`, traps refused, nl_011 passing on a refusal that names approval), and the compiler's tests cover invented types, missing approval, the repair limit and credential echoes. The route tests cover 201, 200, 422, 502 and the flag-off 404.
-- Real-model accuracy (E-010): 14 of 15 (0.93) on `gpt-4.1-mini-2025-04-14` at temperature 0, `nl-compiler-v1`, commit `3b17ee6`, in 47 s. All 3 traps refused, and 11 of 12 workflow cases passed on the first attempt. A first run on `5e34a26` scored 9 of 15 because the parser refused answers with one `}` too many at the end; D-238 fixed that.
+- Real-model accuracy (E-010): 14 of 15 (0.93) on `gpt-4.1-mini-2025-04-14` at temperature 0, `nl-compiler-v1`, commit `3b17ee6`, in 47 s. All 3 traps refused, and 11 of 12 workflow cases passed on the first attempt. A first run on `5e34a26` scored 9 of 15 because the parser refused answers with one `}` too many at the end; D-238 fixed that. On the current pin, `gpt-6-luna` with reasoning off through OpenRouter at `2ecb70ee` on 2026-12-08: 14 of 15 (0.93), every case on the first attempt; the miss is nl_012, a known refusal (no time zone for a "9am" schedule) (E-010b).
 
   | Case | Expected | Got | Attempts | Reason |
   |---|---|---|---|---|
