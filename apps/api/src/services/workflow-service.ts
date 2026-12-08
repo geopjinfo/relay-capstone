@@ -172,9 +172,9 @@ export const MAX_CODE_CHECKS = 25;
 // Publish's pre-read of the stored definition failed, as distinct from finding none.
 const UNREAD = Symbol('unread');
 /** Pinned operations one publish reads before its transaction (REQ-494, D-1517). */
-const MAX_OPERATION_READS = 50;
-// Compiled params checks shared by every publish; a large one compiles once (issue #466).
-const operationChecks = new CheckCache();
+const MAX_OPERATION_READS = 30;
+// Compiled checks shared by every publish; two per pin, so one publish's all fit (issue #466).
+const operationChecks = new CheckCache(2 * MAX_OPERATION_READS + 4);
 type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
 
 // The audit summary names the workflow and its status, never the definition (REQ-215).
@@ -362,7 +362,15 @@ export function createWorkflowService(deps: {
       pins.set(operationKey(pin.integration, pin.version, pin.operation), pin);
     }
     if (pins.size === 0) return withCode;
-    return { ...withCode, operations: await reads([...pins.values()]), operationChecks };
+    const operations = await reads([...pins.values()]);
+    // Compile here, outside publish's transaction: a large check takes most of a second (#466),
+    // and the cache holds every one this publish read, so validation then only looks them up.
+    for (const op of operations.values()) {
+      if (op === null) continue;
+      operationChecks.get(op.paramsCheck);
+      operationChecks.get(op.outputCheck);
+    }
+    return { ...withCode, operations, operationChecks };
   };
 
   const codeOptionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
@@ -416,7 +424,7 @@ export function createWorkflowService(deps: {
     };
   };
 
-  /** A stored definition for `optionsFor`; skipped when there is no code check to run. */
+  /** A stored definition for `optionsFor`; skipped when there are no code checks or operation reads. */
   const definitionFor = async (
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,

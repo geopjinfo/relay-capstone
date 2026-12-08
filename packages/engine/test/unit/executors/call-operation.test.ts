@@ -644,7 +644,11 @@ describe('call_operation publish check (REQ-494 part three C)', () => {
     return parsed.definition;
   };
   const key = operationKey('payments', 2, 'create_charge');
-  const stored: PublishOperation = { method: 'post', paramsCheck: charge.paramsCheck };
+  const stored: PublishOperation = {
+    method: 'post',
+    paramsCheck: charge.paramsCheck,
+    outputCheck: charge.outputCheck,
+  };
   const errors = (
     params: Record<string, unknown>,
     operations?: ReadonlyMap<string, PublishOperation | null>,
@@ -694,10 +698,14 @@ describe('call_operation publish check (REQ-494 part three C)', () => {
   });
 
   it("REQ-494: a stored check that won't compile is refused at publish", () => {
-    const broken: PublishOperation = { method: 'POST', paramsCheck: 'not a schema' };
-    expect(errors(literal, new Map([[key, broken]])).map((e) => e[1])).toEqual([
-      'nodes.0.params.operation',
-    ]);
+    for (const broken of [
+      { ...stored, paramsCheck: 'not a schema' },
+      { ...stored, outputCheck: 'not a schema' },
+    ]) {
+      expect(errors(chargeParams, new Map([[key, broken]])).map((e) => e[1])).toEqual([
+        'nodes.0.params.operation',
+      ]);
+    }
   });
 
   it('REQ-494: with no operations read, or none for this pin, publish checks nothing more', () => {

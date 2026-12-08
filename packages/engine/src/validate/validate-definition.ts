@@ -705,20 +705,19 @@ function checkPinnedOperation(
     );
     return;
   }
-  const params = node.params ?? {};
-  if (['path', 'query', 'header', 'body'].some((g) => hasTemplate(params[g]))) return;
-  const verdict = paramsProblem(
-    options.operationChecks ?? new CheckCache(1),
-    op.paramsCheck,
-    params,
-  );
-  if (verdict.kind === 'uncompilable')
+  const checks = options.operationChecks ?? new CheckCache(2);
+  if (!checks.get(op.paramsCheck).ok || !checks.get(op.outputCheck).ok) {
     issues.error(
       'invalid_operation',
       `${base}.params.operation`,
       `${label} has a stored check that can't be compiled; import the spec again`,
     );
-  else if (verdict.kind === 'fails')
+    return;
+  }
+  const params = node.params ?? {};
+  if (['path', 'query', 'header', 'body'].some((g) => hasTemplate(params[g]))) return;
+  const verdict = paramsProblem(checks, op.paramsCheck, params);
+  if (verdict.kind === 'fails')
     issues.error(
       'invalid_operation',
       `${base}.params`,
@@ -941,14 +940,11 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
   });
 }
 
-/**
- * Structural publish validation (D-005): every problem with its own code, in definition order.
- * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
- */
 /** What publish needs of a pinned operation (REQ-494, D-1517). */
 export interface PublishOperation {
   readonly method: string;
   readonly paramsCheck: unknown;
+  readonly outputCheck: unknown;
 }
 
 /** The key `ValidateOptions.operations` is read by. */
@@ -978,6 +974,10 @@ export function pinnedOperationOf(node: NodeDef): PinnedOperationRef | null {
   return { integration, version, operation };
 }
 
+/**
+ * Structural publish validation (D-005): every problem with its own code, in definition order.
+ * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
+ */
 export interface ValidateOptions {
   /**
    * REQ-494 (D-1517): the operations call_operation nodes pin, read before validation, by

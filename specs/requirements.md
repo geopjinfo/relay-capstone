@@ -2839,8 +2839,8 @@ Part three B, connections (with `RELAY_CONNECTIONS`, D-1516):
 
 Part three C, publish check (api, D-1517):
 
-- Publish reads the operations that `call_operation` nodes pin, at most 50 distinct, before its own transaction. It refuses with `invalid_operation` (422, production only) when a pinned operation isn't in the workspace or the node's `method` isn't the operation's.
-- When `path`, `query`, `header` and `body` hold no template, they must pass the operation's params check, and must not name a header twice, or publish refuses with `invalid_operation`. A stored check that won't compile is refused too. Templated values are checked when the step runs.
+- Publish reads the operations that `call_operation` nodes pin, at most 30 distinct, before its own transaction, and compiles their checks there. It refuses with `invalid_operation` (422, production only) when a pinned operation isn't in the workspace or the node's `method` isn't the operation's.
+- When `path`, `query`, `header` and `body` hold no template, they must pass the operation's params check, and must not name a header twice, or publish refuses with `invalid_operation`. A stored params or output check that won't compile is refused too. Templated values are checked when the step runs.
 - A failed read, pins past the cap, or a draft that changes between the read and publish leave the node unchecked: publish goes on and the run-time checks still apply.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
