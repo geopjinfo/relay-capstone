@@ -37,6 +37,9 @@
       "path": "./apps/trustdesk"
     },
     {
+      "path": "./apps/chaos"
+    },
+    {
       "path": "./apps/cli"
     },
     {
@@ -75,6 +78,9 @@
     },
     {
       "path": "./apps/trustdesk/test"
+    },
+    {
+      "path": "./apps/chaos/test"
     },
     {
       "path": "./apps/cli/test"

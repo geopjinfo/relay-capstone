@@ -343,6 +343,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_EMAIL_APPROVALS',
+    description:
+      'Email approvals: approval emails carry signed Approve and Reject links that open a confirm step for the signed-in person they were sent to; needs RELAY_APPROVAL_LINK_SECRET on api and workers, sign-in, and RELAY_PUBLIC_URL on workers (REQ-464)',
+    graded: 'forced_off',
+    // Off by default: it needs a link secret shared by the api and workers.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_TEAMS_APPROVALS',
     description:
       'Teams approvals: a registered Teams bot posts pending approvals and takes Approve and Reject from linked people; needs sign-in and RELAY_WEBHOOKS (REQ-462)',
@@ -381,7 +391,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_TEMPLATES',
-    description: 'Workflow templates (REQ-340)',
+    description: 'Workflow templates and the /templates routes (REQ-340, REQ-341)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -403,6 +413,33 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_MCP_CLIENT',
+    description:
+      "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_INBOUND_EMAIL',
+    description:
+      "Inbound email trigger: a workflow's webhook takes Postmark's inbound posts at /hooks/{id}/email/postmark, parsed to trigger.body (REQ-468)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_GIT_WORKFLOWS',
+    description:
+      "Workflows kept in Git: /workflows/{id}/git-source links a workflow to a file in a repository, and a linked workflow refuses definition edits that don't send the Relay-Git-Commit header (REQ-504)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
     reportInGraded: false,
   },
 ];
@@ -446,6 +483,7 @@ export const FLAG_NAMES = [
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
+  'RELAY_EMAIL_APPROVALS',
   'RELAY_TEAMS_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
@@ -453,6 +491,9 @@ export const FLAG_NAMES = [
   'RELAY_TEMPLATES',
   'RELAY_AGENT_NODE',
   'RELAY_RETRY_POLICIES',
+  'RELAY_MCP_CLIENT',
+  'RELAY_INBOUND_EMAIL',
+  'RELAY_GIT_WORKFLOWS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

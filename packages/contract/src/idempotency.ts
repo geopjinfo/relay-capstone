@@ -83,7 +83,7 @@ function presetFor(url: unknown): VendorPreset | undefined {
 }
 
 /** The connections a step's headers name, in header order. */
-function connectionsIn(headers: unknown): string[] {
+export function connectionsIn(headers: unknown): string[] {
   if (!isRecord(headers)) return [];
   const names: string[] = [];
   for (const value of Object.values(headers)) {

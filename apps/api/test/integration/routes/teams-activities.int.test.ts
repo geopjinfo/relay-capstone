@@ -1,6 +1,6 @@
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ErrorBody, teamsBotUrl, WebhookWithSecret } from '@relay/contract';
+import { ErrorBody, TeamsConversationList, teamsBotUrl, WebhookWithSecret } from '@relay/contract';
 import { BOT_FRAMEWORK_METADATA_URL } from '../../../src/lib/bot-framework-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -254,5 +254,49 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
     );
     expect((await create(teamsBotUrl(SERVICE, CHANNEL))).statusCode).toBe(400);
     await h.app.inject({ method: 'DELETE', url: `/webhooks/${made.id}`, headers: AUTH });
+  });
+
+  it('REQ-462: an admin lists where the bot is installed, each with its teams_bot URL; removed ones are left out', async () => {
+    const auth = `Bearer ${await token()}`;
+    expect((await post(install(), auth)).statusCode).toBe(200);
+    const chat = install({
+      conversation: {
+        id: '19:chat@thread.v2',
+        conversationType: 'groupChat',
+        name: 'Payroll',
+        tenantId: TENANT,
+      },
+    });
+    expect((await post(chat, auth)).statusCode).toBe(200);
+    expect(
+      (await post({ ...chat, membersAdded: undefined, membersRemoved: [{ id: BOT }] }, auth))
+        .statusCode,
+    ).toBe(200);
+    const res = await h.app.inject({ method: 'GET', url: '/teams/conversations', headers: AUTH });
+    expect(res.statusCode, res.body).toBe(200);
+    const listed = TeamsConversationList.parse(JSON.parse(res.body)).conversations;
+    expect(listed.map((c) => ({ ...c, installed_at: typeof c.installed_at }))).toEqual([
+      {
+        conversation_id: '19:general@thread.tacv2',
+        conversation_type: 'channel',
+        name: 'Finance / General',
+        bot_url: teamsBotUrl(SERVICE, '19:general@thread.tacv2'),
+        installed_at: 'string',
+      },
+    ]);
+    // The URL listed is one the api takes for a teams_bot endpoint.
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/webhooks',
+      headers: { ...AUTH, 'content-type': 'application/json' },
+      payload: JSON.stringify({
+        url: listed[0]?.bot_url,
+        kind: 'teams_bot',
+        event_types: ['run.waiting_approval'],
+      }),
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const { id } = WebhookWithSecret.parse(JSON.parse(made.body));
+    await h.app.inject({ method: 'DELETE', url: `/webhooks/${id}`, headers: AUTH });
   });
 });

@@ -28,14 +28,22 @@ export function Narration(props: {
   definition: WorkflowDefinition;
   names?: StepNames;
   heading?: string;
+  /** 3 inside a dialog whose title is already the h2. */
+  level?: 2 | 3;
 }): JSX.Element {
   const id = useId();
   const n = useMemo(() => narrate(props.definition, props.names), [props.definition, props.names]);
   return (
     <section aria-labelledby={id} className="grid gap-2 rounded-control border p-3 text-sm">
-      <h2 id={id} className="m-0 text-base">
-        {props.heading ?? 'What this workflow does'}
-      </h2>
+      {props.level === 3 ? (
+        <h3 id={id} className="m-0 text-base">
+          {props.heading ?? 'What this workflow does'}
+        </h3>
+      ) : (
+        <h2 id={id} className="m-0 text-base">
+          {props.heading ?? 'What this workflow does'}
+        </h2>
+      )}
       <p className="m-0">{n.start}</p>
       <Steps steps={n.steps} />
       {n.notes.map((note) => (

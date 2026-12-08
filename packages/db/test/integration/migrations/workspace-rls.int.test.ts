@@ -86,6 +86,8 @@ const TENANT_TABLES = [
   'retry_policies',
   'teams_user_links',
   'teams_link_codes',
+  // Which workflows a Git repository manages (REQ-504).
+  'workflow_git_sources',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -423,6 +425,13 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
             ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
     [homeWf, otherWf],
+  );
+  // A Git link in each workspace (REQ-504).
+  await db.pool.query(
+    `INSERT INTO workflow_git_sources (workspace_id, workflow_id, repository, path, ref, commit_sha, updated_by)
+     VALUES ('ws_default', $1, 'https://example.com/r', 'relay/workflows/a.json', 'main', $3, 'usr_x'),
+            ('ws_other', $2, 'https://example.com/r', 'relay/workflows/b.json', 'main', $3, 'usr_x')`,
+    [homeWf, otherWf, 'a'.repeat(40)],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(

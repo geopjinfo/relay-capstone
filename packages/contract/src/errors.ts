@@ -41,6 +41,7 @@ export const API_ERROR_CODES = [
   'workflow_already_exists',
   'workflow_changed',
   'workflow_not_published',
+  'workflow_managed_in_git',
   'idempotency_key_reused',
   'approval_already_decided',
   'waitpoint_not_pending',
@@ -71,6 +72,7 @@ export const API_ERROR_CODES = [
   'connection_consent_refused',
   'consent_unavailable',
   'slack_link_invalid',
+  'approval_link_invalid',
   'teams_link_invalid',
   'teams_unavailable',
   'spec_refused',
@@ -107,12 +109,15 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'connection_consent_refused',
   'consent_unavailable',
   'slack_link_invalid',
+  'approval_link_invalid',
   'teams_link_invalid',
   'teams_unavailable',
   'spec_refused',
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
+  // Only a production route sets a Git link (REQ-504), so graded edits never meet one.
+  'workflow_managed_in_git',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

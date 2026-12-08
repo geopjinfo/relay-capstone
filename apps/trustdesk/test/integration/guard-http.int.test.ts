@@ -1,4 +1,3 @@
-import pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
@@ -11,13 +10,14 @@ import { createAuthService } from '../../src/services/auth-service.js';
 import { createGuardService } from '../../src/services/guard-service.js';
 
 let db: TestDatabase;
-let pool: pg.Pool;
+let pool: TestDatabase['pool'];
 let app: ReturnType<typeof buildApp>;
 
 beforeAll(async () => {
   db = await createTestDatabase();
   await migrateTrustdesk({ databaseUrl: db.url });
-  pool = new pg.Pool({ connectionString: db.url, max: 4 });
+  // The harness pool, so a socket its DROP ... WITH (FORCE) kills mid-close can't go uncaught (D-1551).
+  pool = db.pool;
   const auth = createAuthService(
     { check: (token) => Promise.resolve(token === 'tok' ? 'allowed' : 'denied') },
     { cacheMs: 0, maxEntries: 10, now: () => 0 },
@@ -33,7 +33,6 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   await app.close();
-  await pool.end();
   await db.drop();
 });
 
