@@ -393,7 +393,14 @@ export type ConnectionUsage = z.infer<typeof ConnectionUsage>;
  * and nothing else, so the builder can badge steps for anyone who can read workflows.
  */
 export const CatalogConnections = z.strictObject({
-  connections: z.array(z.strictObject({ name: z.string(), idempotency: ConnectionIdempotency })),
+  connections: z.array(
+    z.strictObject({
+      name: z.string(),
+      idempotency: ConnectionIdempotency,
+      /** So the builder offers only connections that can carry an imported operation's scheme (REQ-494). */
+      type: ConnectionType,
+    }),
+  ),
 });
 export type CatalogConnections = z.infer<typeof CatalogConnections>;
 

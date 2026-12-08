@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder form for imported operations (REQ-494 part four, D-1631): once the pinned operation loads, a `call_operation` step shows one field per path, query and header parameter, each stored as the type its check expects. A credentials chooser offers only connections whose type carries the operation's scheme. `GET /catalog/connections` now sends each connection's `type`.
 - Builder operation picker (REQ-494 part four, D-1630): a `call_operation` step picks its integration and operation from a search over the imported operations. The picker pins the current version in one edit and keeps the values the new operation still takes. The badge uses the pinned operation's server for vendor presets, and the narrator reads the call in plain words.
 - `call_operation` idempotency badge (REQ-494 part three D, D-1519): a write gets the vendor preset of its pinned server, or its `auth` connections' declaration. A read gets no badge. The re-run preview now lists `call_operation` writes.
 - `call_operation` publish check (REQ-494 part three C, D-1517): publish refuses with `invalid_operation` (422) a pinned operation the workspace hasn't imported, a method other than the operation's, and literal values that fail the operation's params check. Templated values are still checked when the step runs.

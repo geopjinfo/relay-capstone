@@ -1,4 +1,4 @@
-import type { Integration } from '@relay/contract';
+import type { Integration, IntegrationAuthScheme, IntegrationOperation } from '@relay/contract';
 
 /** One operation as an integration's detail lists it. */
 export type OperationSummary = Integration['operations'][number];
@@ -161,4 +161,146 @@ export function operationForm(paramsSchema: unknown): OperationForm {
   }
   const body = Object.hasOwn(props, 'body') ? { required: top.has('body') } : null;
   return { fields, body };
+}
+
+/** One credential the step needs: the header it fills and the connection types that carry it. */
+export interface AuthNeed {
+  readonly scheme: string;
+  readonly header: string;
+  readonly connectionTypes: readonly string[];
+}
+
+/**
+ * How an operation can be signed: `none` needs no auth, `choices` lists each alternative the spec
+ * allows (all needs in one alternative go together, and `optional` when it may go unsigned), `unsupported` means no connection can carry
+ * it, and `unknown` is a version imported before auth was kept (D-1512).
+ */
+export type AuthOptions =
+  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'choices';
+      readonly alternatives: readonly (readonly AuthNeed[])[];
+      /** The spec also lets the call go unsigned. */
+      readonly optional: boolean;
+    }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'unknown' };
+
+function headerOf(scheme: IntegrationAuthScheme): string | null {
+  switch (scheme.kind) {
+    case 'bearer':
+    case 'basic':
+    case 'oauth2':
+      return 'Authorization';
+    case 'api_key':
+      return scheme.header;
+    case 'unsupported':
+      return null;
+  }
+}
+
+/** How an operation can be signed, from its `security` alternatives and `auth_schemes`. */
+export function authOptions(
+  op: Pick<IntegrationOperation, 'security' | 'auth_schemes'>,
+): AuthOptions {
+  if (op.security === undefined || op.auth_schemes === null) return { kind: 'unknown' };
+  if (op.security === null) return { kind: 'unsupported' };
+  if (op.security.length === 0) return { kind: 'none' };
+  const byName = new Map(op.auth_schemes.map((s) => [s.name, s.scheme]));
+  const alternatives: AuthNeed[][] = [];
+  let optional = false;
+  for (const alt of op.security) {
+    // An empty alternative means the call may go unsigned.
+    if (alt.length === 0) {
+      optional = true;
+      continue;
+    }
+    const needs: AuthNeed[] = [];
+    for (const name of alt) {
+      const scheme = byName.get(name);
+      const header = scheme === undefined ? null : headerOf(scheme);
+      if (scheme === undefined || header === null) break;
+      needs.push({ scheme: name, header, connectionTypes: scheme.connection_types });
+    }
+    if (needs.length === alt.length) alternatives.push(needs);
+  }
+  if (alternatives.length === 0) return optional ? { kind: 'none' } : { kind: 'unsupported' };
+  return { kind: 'choices', alternatives, optional };
+}
+
+/** The connection named in a step's `auth` for a header, matched the way HTTP matches names. */
+export function connectionFor(auth: unknown, header: string): string | null {
+  if (!isObject(auth)) return null;
+  const lower = header.toLowerCase();
+  for (const [k, v] of Object.entries(auth)) {
+    if (k.toLowerCase() !== lower || !isObject(v)) continue;
+    const name = v['$connection'];
+    return typeof name === 'string' ? name : null;
+  }
+  return null;
+}
+
+/**
+ * `auth` with one header set to a connection ref, or cleared with null. Another spelling of the
+ * same header is dropped, since publish refuses two spellings of one credential header.
+ */
+export function withConnection(
+  auth: unknown,
+  header: string,
+  connection: string | null,
+): Record<string, unknown> | undefined {
+  const lower = header.toLowerCase();
+  const rest = Object.entries(isObject(auth) ? auth : {}).filter(
+    ([k]) => k.toLowerCase() !== lower,
+  );
+  const next = Object.fromEntries(
+    connection === null ? rest : [...rest, [header, { $connection: connection }]],
+  );
+  return Object.keys(next).length === 0 ? undefined : next;
+}
+
+/** One value of a params group, such as `path.customer`. */
+export function groupValue(params: unknown, group: ParamGroup, name: string): unknown {
+  const g = isObject(params) ? params[group] : undefined;
+  return isObject(g) && Object.hasOwn(g, name) ? g[name] : undefined;
+}
+
+/** The group with one value set, or removed when undefined; undefined once the group is empty. */
+export function withGroupValue(
+  group: unknown,
+  name: string,
+  value: unknown,
+): Record<string, unknown> | undefined {
+  const rest = Object.entries(isObject(group) ? group : {}).filter(([k]) => k !== name);
+  const next = Object.fromEntries(value === undefined ? rest : [...rest, [name, value]]);
+  return Object.keys(next).length === 0 ? undefined : next;
+}
+
+const NUMBER = /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/;
+
+/**
+ * Text typed into a parameter, stored as the type its check expects: the check is typed, so "5"
+ * would fail an integer. Anything that doesn't read as that type, a template included, stays text.
+ */
+export function scalarFrom(field: Pick<OperationField, 'type'>, text: unknown): unknown {
+  if (typeof text !== 'string') return text;
+  const t = text.trim();
+  if ((field.type === 'number' || field.type === 'integer') && NUMBER.test(t)) {
+    const n = Number(t);
+    if (Number.isFinite(n) && (field.type === 'number' || Number.isInteger(n))) return n;
+  }
+  if (field.type === 'boolean' && (t === 'true' || t === 'false')) return t === 'true';
+  return text;
+}
+
+/** `auth` without the given headers, whatever their spelling. */
+export function withoutHeaders(
+  auth: unknown,
+  headers: readonly string[],
+): Record<string, unknown> | undefined {
+  const drop = new Set(headers.map((h) => h.toLowerCase()));
+  const rest = Object.entries(isObject(auth) ? auth : {}).filter(
+    ([k]) => !drop.has(k.toLowerCase()),
+  );
+  return rest.length === 0 ? undefined : Object.fromEntries(rest);
 }

@@ -39,6 +39,7 @@ export interface ConnectionRepositories {
 export interface ConnectionDeclarationView {
   readonly name: string;
   readonly idempotency: ConnectionSummary['idempotency'];
+  readonly type: ConnectionSummary['type'];
 }
 
 export interface ConnectionDetail {
@@ -270,7 +271,13 @@ export function createConnectionService(deps: {
 
     declarations: () =>
       deps.uow.transaction(async ({ connections }) =>
-        ok((await connections.list()).map((c) => ({ name: c.name, idempotency: c.idempotency }))),
+        ok(
+          (await connections.list()).map((c) => ({
+            name: c.name,
+            idempotency: c.idempotency,
+            type: c.type,
+          })),
+        ),
       ),
 
     get: (name) =>
