@@ -27,6 +27,7 @@
     "eval:openapi": "node --conditions=@relay/source --import tsx examples/openapi-corpus/run.ts",
     "prism:eval:cache": "node --import tsx apps/prism-lite/src/eval-cache-main.ts",
     "prism:eval:routing": "node --import tsx apps/prism-lite/src/eval-routing-main.ts",
+    "prism:verify": "node --import tsx apps/prism-lite/src/verify-main.ts",
     "prism:fit:routing": "node --import tsx apps/prism-lite/src/fit-routing-main.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",

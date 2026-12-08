@@ -410,6 +410,16 @@ If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ le
 
 The pack's `showcase` keys have `stream` on, so they can send `stream: true` (REQ-523): `curl -N` shows the events as they arrive. A stream's `x-prism-cost-usd` header is the hold, and the charge is the `prism.usage` event at the end. A stream that ends early is logged with `error_code` `client_closed` or the upstream code, and it is still charged for what streamed. A gateway stopped mid-stream leaves that hold to the sweeper.
 
+### Prism verification
+
+`pnpm prism:verify` checks the showcase stack end to end and rewrites `docs/showcases/prism-verification.md` (REQ-532).
+
+1. Start the stack as above with two more variables: `PRISM_ADMIN_TOKEN` (32+ characters), and `PRISM_DEMO_RPM=1000` so the demo key can take the load. On a volume made before, run `docker compose -f compose.prism.yaml up -d --force-recreate prism-migrate prism-lite` so the demo key picks up the new limit.
+2. From the repo root, with the same `PRISM_DEMO_KEY` and `PRISM_ADMIN_TOKEN` exported, run `pnpm prism:verify`. If your shell has an HTTP proxy set, add `NO_PROXY=127.0.0.1`. Add the cache eval's model flags (`--vocab-sha256 <hex>`, and `--model`/`--vocab` for local files) once the MiniLM model is present.
+3. Read the printed checks. Commit the page if the verdict is `passed` (or `incomplete` only because of the cache eval).
+
+The rate-limit check counts calls admitted past the limit, so a second run within a minute still passes with none admitted. The accounting window is the run's span plus 30 seconds each side, for clock skew between your machine and the database: another caller using the demo key or a pack key in that window makes the totals disagree, so run it on a quiet stack. A mismatch that persists on a quiet stack is a real accounting bug: compare `GET /admin/requests` for the run's window with the printed charges.
+
 ### Prism embedding model
 
 The semantic cache (REQ-524) compares prompts by vectors from a local model (REQ-525). It is off unless `PRISM_EMBEDDER=onnx`.
