@@ -1026,7 +1026,32 @@ The trial resets per visitor rather than at a fixed hour. Every `RELAY_DEMO_SWEE
 docker compose exec -T postgres psql -U relay -c "UPDATE demo_visitors SET expires_at = now()"
 ```
 
-The seeded workflows aren't reset: visitors can't change them. The Render and Railway templates come with part four.
+The seeded workflows aren't reset: visitors can't change them.
+
+### Deploy a trial on Render or Railway
+
+`deploy/hosted-trial/` holds a Render Blueprint and Railway service configs for the layout above (D-1459): the api (with the console), one worker that migrates and seeds before it starts, a private service running the pack's mock world and mock model (`deploy/hosted-trial/mocks.Dockerfile`), and Postgres 16. Everything runs as the database's own login, so the api, the worker and the sweep share one connection string; give the trial its own database and nothing else.
+
+Support triage is left out of `RELAY_DEMO_WORKFLOWS`: the mock model answers in prose, so its `classify` step fails `ai_output_invalid`. Expense approval and slow fulfillment run end to end. Add `wf_support_triage` back once the worker replays recorded answers (`AI_PROVIDER=recorded`, REQ-551).
+
+**Render.**
+1. New > Blueprint, pick the repository, and set the Blueprint path to `deploy/hosted-trial/render.yaml`. The worker's pre-deploy migration needs a paid instance type, as does the private service.
+2. Render asks for `RELAY_TRUSTED_PROXIES`: the address range its proxy reaches the api from. Without the right range every visitor counts against one address and the trial closes after ten visitors an hour. Deploy once, start the trial from two networks, and read the `remote_address` of `POST /demo/visitors` in the api log: if both show the same private address, set that range (for example `10.0.0.0/8`) and redeploy.
+3. Read the generated `RELAY_DEMO_TOKEN` in the api's environment: it is the operator's credential for the platform routes. Visitors never need it.
+4. Check it as in step 5 above, against the api's `onrender.com` address, and open `/console/#/try`.
+
+**Railway.**
+1. Create a project with a Postgres database and three services from this repository, named `api`, `worker` and `mocks`. In each service's settings set the config file to `/deploy/hosted-trial/railway/<name>.json`.
+2. Set the variables, using Railway's references for the addresses:
+
+| Service | Variables |
+|---|---|
+| api | `RELAY_PROFILE=production`, `RELAY_HOSTED_DEMO=true`, `RELAY_DEMO_WORKFLOWS=wf_expense_approval,wf_slow_fulfillment`, `RELAY_API_PORT=8080`, `PORT=8080`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `DATABASE_PURGE_URL=${{Postgres.DATABASE_URL}}`, `RELAY_DEMO_TOKEN` (32 random bytes, base64), `RELAY_TRUSTED_PROXIES` (as on Render, step 2) |
+| worker | `RELAY_PROFILE=production`, `RELAY_SEED_DEMO=true`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `AI_PROVIDER=mock`, `AI_MODEL=alpha-small`, `AI_API_KEY=mock-key`, `AI_BASE_URL=http://${{mocks.RAILWAY_PRIVATE_DOMAIN}}:9001/v1`, `MOCK_WORLD_URL=http://${{mocks.RAILWAY_PRIVATE_DOMAIN}}:9210`, `WORKER_LOOPBACK_TARGET=${{mocks.RAILWAY_PRIVATE_DOMAIN}}:9210` |
+| mocks | none |
+
+3. Generate a public domain for `api` only. If the worker logs connection errors to `mocks`, the project's private network is IPv6-only and the pack's servers listen on IPv4: use an environment with IPv4 private networking.
+
 
 ## Limits
 
