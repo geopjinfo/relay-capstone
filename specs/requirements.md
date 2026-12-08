@@ -2026,7 +2026,6 @@ Depends on REQ-392 and REQ-507. Decision D-1580.
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
 - The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
 - Nothing plays sound, and the page names its language. When the demo arrives (REQ-392) it is operable by keyboard with a text transcript of each step.
-- With JavaScript off, with motion on or reduced, every heading, paragraph, list item and caption on the page is shown in full once it is scrolled into view, every template card shows, and the demo says how to see it without a script; with JavaScript on, the page has the same sections (G7h exit, D-1832).
 
 ### REQ-402 FAQ and footer (v2 Should, G7h)
 - The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
@@ -2071,7 +2070,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
 - The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
 - On Lighthouse's default mobile profile, served with the console's strict CSP, the page scores at least 95 in performance, accessibility, best practices and SEO. A browser test runs `@lhci/cli` against the built page (G7h exit, D-1833).
-- Loading, scrolling and playing the demo under that CSP raises no `securitypolicyviolation`, and every sentence a visitor reads on the built landing and proof pages, title and meta tags included, passes the REQ-307 claims check (G7h exit, D-1832).
+- Loading, scrolling and playing the demo under that CSP raises no `securitypolicyviolation`, and every sentence a visitor reads on the built landing and proof pages, including the head tags the build writes, passes the REQ-307 claims check (G7h exit, D-1832).
 
 ## v2 G9 runtime settings
 

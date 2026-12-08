@@ -5606,12 +5606,11 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
 
-## D-1832 The landing page's G7h exit checks run on the built page in the browser suite
+## D-1832 CSP and claims checks on the built landing page
 
 - **Date:** 2026-12-08
-- **Decision:** `test/browser/site-exit.browser.test.ts` checks the G7h exit list on the page the build makes, served with the console's strict CSP like Caddy serves it. It counts `securitypolicyviolation` events (from a listener added before any page script) while the page loads, scrolls and plays the demo. It reads the page with JavaScript off, with motion on and reduced: scrolling top to bottom from the test, every heading, paragraph, list item, term and caption in `main` must be fully shown (no hidden ancestor, full opacity) at some stop in the middle of the viewport; closed `<details>` bodies and the demo's live regions are left out. It runs the REQ-307 claims check over every sentence of the built landing and proof pages' text, title, meta tags and labels.
-- **Why:** the source tests read `index.html`, but the build adds the head tags and the proof page, and only a browser shows what CSS, CSP and a missing script do to what a visitor can read.
-- **Trade-off:** "fully shown" is opacity and visibility, not contrast or clipping; axe (REQ-401) covers contrast.
+- **Decision:** `test/browser/site-built.browser.test.ts` checks the page the build makes, served with the console's strict CSP like Caddy serves it. It counts `securitypolicyviolation` events (from a listener added through CDP before any page script) while the page loads, scrolls top to bottom and plays the demo. It runs the REQ-307 claims check over every sentence of the built landing and proof pages, with the title, description, Open Graph and Twitter tags and every alt, aria-label and title. The JS-off reading test and the claims check on the source page are the G7h checks in `site-no-js.browser.test.ts` and `apps/site/test/unit/claims.test.ts`; this file covers only what the build adds.
+- **Why:** the proof page and the Twitter card tags exist only after the build, and only a browser reports what the CSP blocks.
 
 ## D-1833 Lighthouse through @lhci/cli, pinned, in the browser suite
 
