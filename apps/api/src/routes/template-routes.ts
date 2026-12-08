@@ -36,12 +36,12 @@ export function templateRoutes(controller: TemplateController): RouteRegistrar {
         schema: {
           tags: ['templates'],
           description:
-            'The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples. `q`, `trigger` and `uses` narrow the list.',
+            "The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples; then, with RELAY_WORKSPACE_TEMPLATES, the templates saved in the caller's workspace (`source: workspace`, REQ-345). `q`, `trigger` and `uses` narrow the list.",
           querystring: TemplateListQuery,
           response: { 200: TemplateList, ...reads },
         },
       },
-      async (req, reply) => sendResult(reply, controller.list(req.query)),
+      async (req, reply) => sendResult(reply, await controller.list(req.query)),
     );
     app.get(
       '/templates/:templateId',
@@ -54,20 +54,21 @@ export function templateRoutes(controller: TemplateController): RouteRegistrar {
           response: { 200: TemplateDetail, ...reads },
         },
       },
-      async (req, reply) => sendResult(reply, controller.get(req.params.templateId)),
+      async (req, reply) => sendResult(reply, await controller.get(req.params.templateId)),
     );
     app.get(
       '/templates/:templateId/thumbnail',
       {
         schema: {
           tags: ['templates'],
-          description: "The template's thumbnail, an SVG drawn from its definition at build time.",
+          description:
+            "The template's thumbnail, an SVG drawn from its definition: at build time for a checked-in template, on request for a workspace one.",
           params: TemplateParams,
           response: { 200: z.string().describe('image/svg+xml'), ...reads },
         },
       },
       async (req, reply) => {
-        const res = controller.thumbnail(req.params.templateId);
+        const res = await controller.thumbnail(req.params.templateId);
         if (typeof res.body === 'string')
           void reply.serializer((payload: unknown) => String(payload));
         return sendResult(reply, res);

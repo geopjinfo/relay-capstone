@@ -180729,7 +180729,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples. `q`, `trigger` and `uses` narrow the list. */
+    /** @description The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples; then, with RELAY_WORKSPACE_TEMPLATES, the templates saved in the caller's workspace (`source: workspace`, REQ-345). `q`, `trigger` and `uses` narrow the list. */
     get: {
       parameters: {
         query?: {
@@ -180775,6 +180775,11 @@ export interface paths {
                   /** @description One paragraph on what the template shows */
                   story: string;
                 } | null;
+                /**
+                 * @description Set on a template a member saved in this workspace (REQ-345); absent on the ones the deployment ships
+                 * @enum {string}
+                 */
+                source?: 'workspace';
                 step_count: number;
                 /** @description Each node type the template uses, once, sorted */
                 step_types: string[];
@@ -181744,6 +181749,11 @@ export interface paths {
                 /** @description One paragraph on what the template shows */
                 story: string;
               } | null;
+              /**
+               * @description Set on a template a member saved in this workspace (REQ-345); absent on the ones the deployment ships
+               * @enum {string}
+               */
+              source?: 'workspace';
               step_count: number;
               /** @description Each node type the template uses, once, sorted */
               step_types: string[];
@@ -185667,7 +185677,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The template's thumbnail, an SVG drawn from its definition at build time. */
+    /** @description The template's thumbnail, an SVG drawn from its definition: at build time for a checked-in template, on request for a workspace one. */
     get: {
       parameters: {
         query?: never;
