@@ -185,10 +185,16 @@ export const EXTENSION_CATALOG_FILE: {
         query: Object.freeze({ type: 'object', required: false, templatable: true }),
         header: Object.freeze({ type: 'object', required: false, templatable: true }),
         body: Object.freeze({ type: 'object', required: false, templatable: true }),
+        auth: Object.freeze({
+          type: 'object',
+          required: false,
+          description:
+            'credential headers, each a connection reference {"$connection": "NAME"}; needs RELAY_CONNECTIONS',
+        }),
       }),
       output: Object.freeze({ status: 'number', body: 'object|array|string|number|boolean|null' }),
       notes:
-        "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable.",
+        "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable. auth headers are filled from connections just before the call, only when the connection allows the operation server's origin, and are not part of the params check.",
     }),
   ]),
 });

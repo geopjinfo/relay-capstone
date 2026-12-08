@@ -7,6 +7,7 @@ import {
   ProviderConnectionParams,
   ProviderKeyInput,
   type ProviderKeyList,
+  type ProviderModelList,
   ProviderKeyParams,
 } from '../provider-connection-dependencies.js';
 import type { PrismFastify } from './chat-routes.js';
@@ -24,6 +25,7 @@ interface ConnectionAdmin {
   ): Promise<ProviderConnection | undefined>;
   test(workspaceId: string, id: string): Promise<{ readonly ok: boolean } | undefined>;
   keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined>;
+  models(workspaceId: string, id: string): Promise<ProviderModelList | undefined>;
   rotate(
     workspaceId: string,
     id: string,
@@ -126,6 +128,21 @@ export function providerConnectionRoutes(
           params.data.connectionId,
           body.data.enabled,
         );
+        if (out === undefined)
+          return reply.code(404).send(error('not_found', 'connection not found'));
+        return reply.send(out);
+      },
+    );
+    routes.get<{ Params: { workspaceId: string; connectionId: string } }>(
+      `${record}/models`,
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderConnectionParams.safeParse({
+          connectionId: req.params.connectionId,
+        });
+        if (!scope.success || !params.success)
+          return reply.code(400).send(error('invalid_request', 'invalid connection'));
+        const out = await service.models(scope.data, params.data.connectionId);
         if (out === undefined)
           return reply.code(404).send(error('not_found', 'connection not found'));
         return reply.send(out);

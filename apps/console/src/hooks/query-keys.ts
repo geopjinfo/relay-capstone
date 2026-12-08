@@ -70,6 +70,7 @@ export const queryKeys = {
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,
   webhooks: () => ['webhooks'] as const,
+  teamsConversations: () => ['teams', 'conversations'] as const,
   webhookDeliveries: (id: string, state: string) => ['webhooks', id, 'deliveries', state] as const,
   publishedTriggers: () => ['workflow-pages', 'published-triggers'] as const,
   schedule: (id: string) => ['workflows', id, 'schedule'] as const,
@@ -79,4 +80,8 @@ export const queryKeys = {
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
   organization: () => ['organization'] as const,
+  templates: () => ['templates'] as const,
+  template: (id: string) => ['templates', id] as const,
+  aiConnections: () => ['ai', 'connections'] as const,
+  aiBudgets: () => ['ai', 'budgets'] as const,
 };

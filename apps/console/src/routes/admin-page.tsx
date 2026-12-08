@@ -7,6 +7,8 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
+import { aiGatewayEnabled } from '../hooks/use-profile.js';
+import { AiSettingsPage } from './ai-settings-page.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
 import { FeaturesPage } from './features-page.js';
@@ -31,6 +33,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
   { label: 'System', pages: ['system', 'features'] },
+  { label: 'AI', pages: ['ai'] },
 ];
 
 const MANAGEMENT_PAGES = {
@@ -70,17 +73,19 @@ function AdminNav({
   writable,
   production,
   projects,
+  ai,
 }: {
   writable: boolean;
   production: boolean;
   projects: boolean;
+  ai: boolean;
 }): JSX.Element {
   return (
     <nav
       aria-label="Admin"
       className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
     >
-      {GROUPS.map(({ label, pages }) => (
+      {GROUPS.filter(({ pages }) => ai || !pages.includes('ai')).map(({ label, pages }) => (
         <div key={label} className="min-w-0">
           <h2 className="m-0 px-2 label-caps">{label}</h2>
           <ul className="m-0 list-none p-0" role="list">
@@ -195,6 +200,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'limits' ||
       page === 'security' ||
       page === 'members' ||
+      page === 'ai' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -309,6 +315,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             <SystemSettings boot={verified.boot} />
           </>
         );
+      case 'ai':
+        // The gateway's screens only where it runs (REQ-438): nothing under /ai/ is called here.
+        if (verified === undefined || !aiGatewayEnabled(verified.boot))
+          return (
+            <p>
+              AI providers and budgets are off for this deployment. They need the production profile
+              with <code>RELAY_AI_GATEWAY</code> on.
+            </p>
+          );
+        return <AiSettingsPage boot={verified.boot} writable={writable} />;
       case 'features':
         if (graded) return <p>Features are available in production.</p>;
         return verified?.registry === undefined ? null : (
@@ -325,6 +341,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         projects={
           verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
         }
+        ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">

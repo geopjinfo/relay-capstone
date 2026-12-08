@@ -1,5 +1,8 @@
 import type { Target } from './aliases.js';
 
+/** The wire format a connection's provider speaks, from the operator's allowlist (REQ-413). */
+export type ProviderApi = 'openai' | 'anthropic';
+
 /** The request body as validated, minus `model`, which each target sets for itself. */
 export type ChatBody = Readonly<Record<string, unknown>>;
 

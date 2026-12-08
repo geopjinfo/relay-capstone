@@ -197,6 +197,7 @@ export async function startApi(
       ? {}
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
+    demo: config.demo,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
@@ -218,6 +219,7 @@ export async function startApi(
             respond: opts.slackRespond ?? (() => Promise.resolve()),
           },
         }),
+    ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
       : {

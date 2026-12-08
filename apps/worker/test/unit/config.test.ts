@@ -608,6 +608,27 @@ describe('worker connections config (REQ-460)', () => {
   });
 });
 
+describe('worker MCP config (REQ-470)', () => {
+  it('REQ-470: the worker refuses RELAY_MCP_CLIENT without connections, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    const KEYS = {
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    };
+    expect(errorFor({ ...PROD, ...KEYS, RELAY_MCP_CLIENT: 'true' }).message).toContain(
+      'needs RELAY_CONNECTIONS=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_MCP_CLIENT: 'true' }).variables).toContain('RELAY_MCP_CLIENT');
+    const c = loadWorkerConfig({
+      ...PROD,
+      ...KEYS,
+      RELAY_CONNECTIONS: 'true',
+      RELAY_MCP_CLIENT: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
+  });
+});
+
 describe('worker AI budgets config (REQ-417)', () => {
   it('REQ-584: the worker reads retry policies only with the flag on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
@@ -759,5 +780,33 @@ describe('worker OTLP export config (REQ-274)', () => {
       loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN_FILE: '/run/secrets/order-action' }, read)
         .mockWorld.orderActionToken,
     ).toBe(token);
+  });
+});
+
+describe('email approval links (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'k'.repeat(32),
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-464: workers sign links with the shared secret and need the public https URL', () => {
+    expect(loadWorkerConfig(READY).approvalLinks).toEqual({
+      secret: 'k'.repeat(32),
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadWorkerConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).approvalLinks).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    for (const url of [
+      'http://relay.example.com',
+      'https://relay.example.com/#x',
+      'https://relay.example.com/?a=1',
+    ])
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: url }).variables).toEqual(['RELAY_PUBLIC_URL']);
   });
 });

@@ -7,7 +7,7 @@ const read = (path: string): string => readFileSync(`${repo}/${path}`, 'utf8');
 
 const model = read('docs/architecture/threat-model.md');
 
-const V2_BOUNDARIES = ['B8', 'B9', 'B10', 'B11', 'B12', 'B13', 'B14', 'B15'] as const;
+const V2_BOUNDARIES = ['B8', 'B9', 'B10', 'B11', 'B12', 'B13', 'B14', 'B15', 'B16'] as const;
 const STRIDE = ['S', 'T', 'R', 'I', 'D', 'E'] as const;
 const STATUS = /^(Built|Planned|Accepted|Partial)\b/;
 const REQ = /REQ-\d{3}/;

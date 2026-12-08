@@ -6,6 +6,7 @@ import { stringifySearch } from '../app/search.js';
 import { formatRate, runsHref } from '../app/workflow-stats.js';
 import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
+import { ConceptHelp } from '../components/concept-help.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
 import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -162,7 +163,10 @@ export function WorkflowsExplorer(props: {
   const known = stats.data !== undefined && !stats.isError;
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
-      <h1 id="workflows-title">Workflows</h1>
+      <div className="flex items-center gap-2">
+        <h1 id="workflows-title">Workflows</h1>
+        <ConceptHelp term="Workflow" />
+      </div>
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />
       )}
