@@ -112,6 +112,8 @@ export const SUCCESS_STATUS = {
   retireAiRoute: 200,
   getAiRunKey: 200,
   mintAiRunKey: 200,
+  getAiDefaultRoute: 200,
+  putAiDefaultRoute: 200,
   verifyAudit: 200,
   exportAudit: 200,
   listDecisions: 200,
