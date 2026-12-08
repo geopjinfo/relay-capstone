@@ -48,7 +48,17 @@ export function printOf(stepJson: string): string {
   return h.toString(16).padStart(16, '0');
 }
 
-export const stepPrint = (step: unknown): string => printOf(stableJson(step));
+// Steps are immutable and an edit replaces only the edited node, so each object is hashed once.
+const printed = new WeakMap<object, string>();
+
+export function stepPrint(step: unknown): string {
+  if (typeof step !== 'object' || step === null) return printOf(stableJson(step));
+  const known = printed.get(step);
+  if (known !== undefined) return known;
+  const print = printOf(stableJson(step));
+  printed.set(step, print);
+  return print;
+}
 
 /** The shown steps whose fingerprint is still the one stored for them. */
 export function markedSteps(

@@ -869,7 +869,8 @@ export function BuilderEditor(props: {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
               // The kept review's marks are stored like a handoff's (REQ-328 part three).
-              const keptMarks = definition.nodes.filter((n) => drafted.has(n.id));
+              // From the committed definition, so a step the server normalised isn't left unmarked.
+              const keptMarks = kept.definition.nodes.filter((n) => drafted.has(n.id));
               setPrints((p) => ({
                 ...p,
                 ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),

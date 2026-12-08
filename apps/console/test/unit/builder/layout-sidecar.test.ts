@@ -194,4 +194,11 @@ describe('"AI drafted" marks in the layout sidecar (REQ-328 part three)', () => 
     const ui = uiFor(base, definition, seedWith({}), laid);
     expect(ui.nodes['route']?.drafted).toBe(print);
   });
+
+  it("REQ-328: after a conflict, the stored mark that matches the step wins over this tab's older one", () => {
+    const fresh = stepPrint(step('route'));
+    const base: WorkflowUi = { ...EMPTY_UI, nodes: { route: { x: 0, y: 0, drafted: fresh } } };
+    const ui = uiFor(base, definition, seedWith({ route: '0123456789abcdef' }), laid);
+    expect(ui.nodes['route']?.drafted).toBe(fresh);
+  });
 });

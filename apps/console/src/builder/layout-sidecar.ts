@@ -111,9 +111,11 @@ export function uiFor(
     const { x, y } = placeOf(id);
     const name = Object.hasOwn(seed.names, id) ? seed.names[id]?.trim() : undefined;
     const branches = Object.hasOwn(seed.branchNames, id) ? seed.branchNames[id] : undefined;
-    // A mark another tab stored is kept too; either way only while the step is unchanged.
-    const print =
-      (Object.hasOwn(seed.drafted, id) ? seed.drafted[id] : undefined) ?? stored?.drafted;
+    // A mark another tab stored is kept too; either way only while the step is unchanged, so
+    // whichever of the two still matches wins (this tab's can be older than the store's).
+    const now = stepPrint(step);
+    const mine = Object.hasOwn(seed.drafted, id) ? seed.drafted[id] : undefined;
+    const print = [mine, stored?.drafted].find((p) => p === now);
     nodes[id] = {
       ...kept,
       x,
@@ -121,7 +123,7 @@ export function uiFor(
       ...(name === undefined || name === '' ? {} : { label: name.slice(0, LABEL_MAX) }),
       ...(branches === undefined ? {} : { branch_labels: { ...branches } }),
       ...(group === undefined || !groupIds.has(group) ? {} : { group_id: group }),
-      ...(print !== undefined && print === stepPrint(step) ? { drafted: print } : {}),
+      ...(print === undefined ? {} : { drafted: print }),
     };
   }
   const trigger = placeOf(TRIGGER_ID);

@@ -196,7 +196,8 @@ describe('start from plain English', () => {
     expect(canvas.querySelector('[data-id="refund_gate"]')?.getAttribute('aria-label')).toMatch(
       /, AI drafted/,
     );
-    // The only write is the compile: nothing published, saved or committed.
+    // The only write is the compile: nothing published, saved or committed. This fixture has no
+    // stored layout, so no layout save either; part three's test below covers that path.
     expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual(['POST /workflows/compile']);
     expect(await axeViolations(note)).toEqual([]);
   });
