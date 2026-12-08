@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadControllerConfig } from '../../src/config.js';
+import { loadControllerConfig, loadGateConfig } from '../../src/config.js';
 import {
   createController,
   gateOverHttp,
@@ -123,5 +123,25 @@ describe('REQ-491: chaos controller wiring', () => {
       loadControllerConfig({ ...env, RELAY_CHAOS_TOKEN: TOKEN, CHAOS_GATE_TOKEN: 'g'.repeat(40) })
         .CHAOS_PORT,
     ).toBe(8096);
+  });
+
+  it('REQ-490: restarts a killed worker inside the kill gap, and keeps mock latency under the step timeout', () => {
+    const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40) };
+    expect(loadGateConfig(gateEnv).CHAOS_RESTART_AFTER_MS).toBe(10_000);
+    expect(() => loadGateConfig({ ...gateEnv, CHAOS_RESTART_AFTER_MS: '30000' })).toThrow(
+      'CHAOS_RESTART_AFTER_MS',
+    );
+    expect(loadGateConfig({ ...gateEnv, CHAOS_RESTART_AFTER_MS: '0' }).CHAOS_RESTART_AFTER_MS).toBe(
+      0,
+    );
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env).RELAY_DEMO_MOCK_LATENCY_MS).toBe(0);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_MOCK_LATENCY_MS: '5000' })).toThrow(
+      'RELAY_DEMO_MOCK_LATENCY_MS',
+    );
   });
 });
