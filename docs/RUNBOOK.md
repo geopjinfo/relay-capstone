@@ -685,6 +685,8 @@ its claim requirements. Before changing the ceiling or rolling back admission, t
    the original input, version and secret pins. A fresh approval belongs to the child, so the
    configured self-approval policy applies to the operator who recovered it.
 
+A send that never connected (the port refused it, or the name didn't resolve) counts as proof
+that nothing landed, so a run that failed only on a provider outage can be recovered (D-1604).
 A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove that no
 upstream effect landed. The preview lists that step under `blocked`, and the console keeps
 Recover disabled: the child's keys are new, so even a target that dedupes would act again

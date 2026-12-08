@@ -249,10 +249,11 @@ async function refusedPort(): Promise<string> {
 }
 
 describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () => {
-  it.each([false, true])(
-    'REQ-585: proves no effect only when no attempt reached the host (first attempt dropped %s)',
-    async (dropped) => {
+  it.each(['fresh', 'dropped', 'reclaimed'] as const)(
+    'REQ-585: proves no effect only when no attempt could have reached the host (%s)',
+    async (mode) => {
       const { source } = await failedRecoverySource(api.tdb.pool);
+      const dropped = mode === 'dropped';
       const host = dropped ? await dropsOnceThenRefuses() : { url: await refusedPort() };
       const node = {
         id: 'retry',
@@ -261,16 +262,30 @@ describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () =>
         next: null,
       };
       await api.tdb.pool.query(
-        `UPDATE runs SET status = 'running', finished_at = NULL, steps_executed = 1,
-           definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1}', $2)
+        `UPDATE runs SET status = 'running', finished_at = NULL, steps_executed = $2,
+           definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1}', $3)
          WHERE id = $1`,
-        [source, node],
+        [source, mode === 'reclaimed' ? 2 : 1, node],
       );
       await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 2', [source]);
-      await api.tdb.pool.query(
-        `UPDATE jobs SET state = 'ready', run_at = now() WHERE run_id = $1`,
-        [source],
-      );
+      if (mode === 'reclaimed') {
+        // A lost lease holder may have sent before dying: a refusal now can't prove its send.
+        await api.tdb.pool.query(
+          `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+           VALUES ($1, 2, 'retry', 'notify', 'dispatching', $1 || ':2')`,
+          [source],
+        );
+        await api.tdb.pool.query(
+          `UPDATE jobs SET state = 'leased', lease_owner = 'lost-worker', lease_version = 1,
+             lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+          [source],
+        );
+      } else {
+        await api.tdb.pool.query(
+          `UPDATE jobs SET state = 'ready', run_at = now() WHERE run_id = $1`,
+          [source],
+        );
+      }
       // Two attempts: a retry after a refusal must keep the proof, and must not make it.
       const worker = runWorker({
         NOTIFY_EMAIL_URL: host.url,
@@ -288,7 +303,7 @@ describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () =>
           [source],
         );
         expect(step.rows).toEqual([
-          { attempt: 2, dispatch_state: dropped ? 'unknown' : 'no_effect' },
+          { attempt: 2, dispatch_state: mode === 'fresh' ? 'no_effect' : 'unknown' },
         ]);
         const preview = await api.app.inject({
           method: 'GET',
@@ -297,9 +312,9 @@ describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () =>
         });
         expect(preview.statusCode, preview.body).toBe(200);
         expect(preview.json()).toMatchObject(
-          dropped
-            ? { outcome: 'ineligible', reason: 'unknown_dispatch_outcome' }
-            : { outcome: 'eligible' },
+          mode === 'fresh'
+            ? { outcome: 'eligible' }
+            : { outcome: 'ineligible', reason: 'unknown_dispatch_outcome' },
         );
       } finally {
         await worker.kill();
