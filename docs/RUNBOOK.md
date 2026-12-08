@@ -696,7 +696,7 @@ With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be link
 - **See the link.** `GET /workflows/{id}/git-source` answers `{"git": null}` or the repository, path, branch, commit and a `file_url` for GitHub and GitLab.
 - **409 `workflow_managed_in_git`.** Someone edited, published, rolled back or committed a builder draft of a linked workflow without `Relay-Git-Commit`. Change the file in the repository and deploy it from a checkout of that commit. To edit it in the console after all, detach it first.
 - **Detach.** `DELETE /workflows/{id}/git-source` (needs `workflows:publish`). The next deploy that sets the link again takes it back; the console's edits in between are overwritten by that deploy.
-- **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`; `git_linked` and `git_unlinked` rows show when the link moved.
+- **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`, and `git_pull_request` when the deploy named one (`relay deploy --pull-request <url>`, REQ-506); `git_linked` and `git_unlinked` rows show when the link moved. `GET /workflows/{id}/versions` shows each version's `git` block: the commit and pull request that published it, or null.
 - The header is a drift guard, not a secret: any caller with `workflows:publish` can send it. Use scoped keys (REQ-446) to keep the console's users from publishing if that matters.
 
 ### Pull request previews

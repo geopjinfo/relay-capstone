@@ -222158,6 +222158,13 @@ export interface paths {
               versions: {
                 /** Format: date-time */
                 created_at: string;
+                /** @description The Git deploy that published this version; null for a version published any other way */
+                git: {
+                  /** @description The commit the deployed file came from */
+                  commit: string;
+                  /** @description The pull request that merged that commit; null when the deploy named none */
+                  pull_request: string | null;
+                } | null;
                 serving: boolean;
                 version: number;
               }[];
@@ -223047,6 +223054,13 @@ export interface paths {
                   when_to_use: string;
                 };
               };
+              /** @description The Git deploy that published this version; null for a version published any other way */
+              git: {
+                /** @description The commit the deployed file came from */
+                commit: string;
+                /** @description The pull request that merged that commit; null when the deploy named none */
+                pull_request: string | null;
+              } | null;
               serving: boolean;
               version: number;
               workflow_id: string;

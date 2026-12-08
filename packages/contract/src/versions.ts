@@ -20,11 +20,23 @@ export const VersionListQuery = z.strictObject({
     .describe("Versions below this number; the previous page's next_before"),
 });
 
+/** The Git deploy that published a version (REQ-506). */
+export const VersionGit = z.strictObject({
+  commit: z.string().describe('The commit the deployed file came from'),
+  pull_request: z
+    .string()
+    .nullable()
+    .describe('The pull request that merged that commit; null when the deploy named none'),
+});
+
 export const VersionSummary = z.strictObject({
   version: z.int().min(1),
   created_at: Timestamp,
   /** True for the version triggers and hooks run now. */
   serving: z.boolean(),
+  git: VersionGit.nullable().describe(
+    'The Git deploy that published this version; null for a version published any other way',
+  ),
 });
 
 export const VersionList = z.strictObject({
@@ -78,6 +90,7 @@ export const WorkflowDiff = z.strictObject({
 
 export type VersionParams = z.infer<typeof VersionParams>;
 export type VersionListQuery = z.infer<typeof VersionListQuery>;
+export type VersionGit = z.infer<typeof VersionGit>;
 export type VersionSummary = z.infer<typeof VersionSummary>;
 export type VersionList = z.infer<typeof VersionList>;
 export type VersionDetail = z.infer<typeof VersionDetail>;

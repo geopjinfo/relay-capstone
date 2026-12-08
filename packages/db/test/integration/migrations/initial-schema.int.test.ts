@@ -145,6 +145,7 @@ describe('initial migration', () => {
       '0104_audit_workflow_edits',
       '0105_knowledge_bases',
       '0106_run_acknowledgements',
+      '0107_version_git',
     ]);
   });
 
