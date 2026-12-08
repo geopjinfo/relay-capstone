@@ -92,19 +92,21 @@ const connections =
         }),
       };
 // Workspace routes ride on the connections they name (REQ-415).
+const routeRepo = connections === undefined ? undefined : createRouteRepository(pool);
 const routes =
-  connections === undefined
+  connections === undefined || routeRepo === undefined
     ? undefined
     : {
         adminToken: connections.adminToken,
         service: createWorkspaceRoutes({
-          repo: createRouteRepository(pool),
+          repo: routeRepo,
           models: (workspaceId, id) => connections.service.models(workspaceId, id),
         }),
       };
 const gateway = createGatewayService(config.gateway, {
   keys,
   ...(connections === undefined ? {} : { connections: connections.service }),
+  ...(routeRepo === undefined ? {} : { routes: routeRepo }),
   meter,
   upstream,
   streamer: upstream,
