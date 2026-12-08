@@ -781,6 +781,17 @@ The same Action in `mode: deploy` (REQ-506, D-1598, D-1599) deploys the workflow
 - **A failed deploy.** Every file is still tried; the job fails at the end and names each file that failed.
 - **See it.** `GET /workflows/{id}/versions` shows `git: {commit, pull_request}` on each version a deploy published, and the `published` audit row carries both.
 
+### Demo repository
+
+`scripts/demo-repo.mjs` builds a small repository that shows both halves above on one real pull request (G12, D-1844). Its contents are in [examples/demo-repo](../examples/demo-repo): one workflow, `wf_demo_expense` (manual trigger, finance approval above $100), with two test cases.
+
+1. **Build it.** `node scripts/demo-repo.mjs init --out ../relay-demo-flows --sha <full commit on main> --repository https://github.com/<owner>/<name>` writes `relay/`, the README and the three example workflows with `<sha>` pinned, as one commit on `main`. Git commits as the configured user.
+2. **Point it at Relay.** Create the GitHub repository, set `RELAY_API_URL` and `RELAY_API_KEY` as in Deploy on merge, and push `main`. The deploy job creates `wf_demo_expense` on that Relay and links it to the file.
+3. **The pull request.** `node scripts/demo-repo.mjs change --dir ../relay-demo-flows` adds branch `raise-expense-limit`: the limit moves to $250 and a $200 test case is added. Push it and open a pull request. The preview comment should show `"100" -> "250"`, the narration diff, and `large`, `medium` and `small` passing.
+4. **Merge it.** The deploy job publishes a new version; `GET /workflows/wf_demo_expense/versions` shows its `git` block with the merge commit and the pull request.
+
+The preview half needs no Relay at all, so steps 1 and 3 can run before any instance is reachable; the deploy job then fails on the missing variable until step 2 is done. Use a key from a workspace kept for the demo, not a real one.
+
 ## Draft review before publish
 
 With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a review of a workflow's stored draft (REQ-591, D-1703). Run migration 0099 first.
