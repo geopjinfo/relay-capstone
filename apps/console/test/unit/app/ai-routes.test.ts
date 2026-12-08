@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { EvalRun } from '@relay/contract';
 import type { RouteChange, RouteStep, RouteVersion } from '../../../src/api/ai-settings.js';
 import {
   checkDraft,
   describeChanges,
   draftOf,
   emptyStep,
+  gateProof,
+  gateRuns,
   moveStep,
   refusedStep,
   sortRoutes,
@@ -215,5 +218,65 @@ describe('REQ-415: route editor helpers', () => {
       version({ alias: 'beta' }),
     ]);
     expect(sorted.map((r) => r.alias)).toEqual(['beta', 'zeta', 'alpha']);
+  });
+});
+
+describe('REQ-501: route gate helpers', () => {
+  const run = (id: string, over: Partial<EvalRun>): EvalRun => ({
+    id,
+    suite: 'triage',
+    suite_version: 1,
+    model: null,
+    state: 'succeeded',
+    cases_total: 1,
+    error: null,
+    created_by: null,
+    created_at: at,
+    started_at: at,
+    finished_at: at,
+    scheduled_for: null,
+    route: 'fast',
+    route_version: 2,
+    ...over,
+  });
+
+  it('REQ-501: splits finished pinned runs into the replaced version and the rest', () => {
+    const runs = [
+      run('a', {}),
+      run('b', { route: 'fast-next', route_version: 1 }),
+      run('c', { route_version: 1 }),
+      run('d', { state: 'failed' }),
+      run('e', { route: null, route_version: null }),
+    ];
+    const { base, head } = gateRuns(runs, 'fast', 2);
+    expect(base.map((r) => r.id)).toEqual(['a']);
+    expect(head.map((r) => r.id)).toEqual(['b', 'c']);
+  });
+
+  it('REQ-501: a reason is trimmed and held to 1 to 500 characters', () => {
+    expect(gateProof({ mode: 'override', reason: ' \n ' })).toEqual({
+      ok: false,
+      message: 'Say why this change skips its eval gate.',
+    });
+    expect(gateProof({ mode: 'override', reason: 'x'.repeat(501) })).toEqual({
+      ok: false,
+      message: 'Keep the reason to 500 characters.',
+    });
+    expect(gateProof({ mode: 'override', reason: ` ${'x'.repeat(500)} ` })).toEqual({
+      ok: true,
+      proof: { override: { reason: 'x'.repeat(500) } },
+    });
+  });
+
+  it('REQ-501: evidence needs both runs, the replaced version first', () => {
+    expect(gateProof({ mode: 'evidence', base: '', head: 'h' })).toMatchObject({ ok: false });
+    expect(gateProof({ mode: 'evidence', base: 'b', head: '' })).toEqual({
+      ok: false,
+      message: 'Choose a run on the new steps.',
+    });
+    expect(gateProof({ mode: 'evidence', base: 'b', head: 'h' })).toEqual({
+      ok: true,
+      proof: { evidence: { base_run: 'b', head_run: 'h' } },
+    });
   });
 });

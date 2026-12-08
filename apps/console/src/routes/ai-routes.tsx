@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
+import type { AiRouteGate } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import type { RouteVersion } from '../api/ai-settings.js';
 import {
@@ -6,6 +7,10 @@ import {
   describeChanges,
   draftOf,
   emptyStep,
+  GATE_CODES,
+  gateProof,
+  gateRunLabel,
+  gateRuns,
   MAX_TIMEOUT_S,
   MIN_TIMEOUT_S,
   moveStep,
@@ -16,6 +21,7 @@ import {
   stepLabel,
   type ConnectionName,
   type DraftProblem,
+  type GateChoice,
   type RouteDraft,
   type StepDraft,
   type StepPart,
@@ -26,10 +32,13 @@ import { Time } from '../components/time.js';
 import {
   useAiRoutes,
   useProviderConnections,
+  useRouteGates,
   useRouteHistory,
   useStructuredModels,
   type ProviderConnection,
 } from '../hooks/use-ai-settings.js';
+import { useEvalRuns } from '../hooks/use-evals.js';
+import { evalSuitesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 import {
   isForbidden,
   refusal,
@@ -214,7 +223,7 @@ function StepRow(props: {
           <Button
             variant="secondary"
             disabled={props.locked || index === 0}
-            aria-label={`Move step ${n} up`}
+            aria-label={`Move up step ${n}`}
             onClick={() => {
               props.onMove(-1);
             }}
@@ -224,7 +233,7 @@ function StepRow(props: {
           <Button
             variant="secondary"
             disabled={props.locked || index === props.count - 1}
-            aria-label={`Move step ${n} down`}
+            aria-label={`Move down step ${n}`}
             onClick={() => {
               props.onMove(1);
             }}
@@ -257,34 +266,222 @@ function useFocusAfterCommit(target: { id: string } | null): void {
 /** Where a refusal from the api shows: on its step when it names one, else above Save. */
 function problemFromError(error: unknown): DraftProblem {
   const message = refusal(error, 'Could not save the route. Try again.');
+  if (error instanceof ApiError && error.code !== null && GATE_CODES.has(error.code)) {
+    return { field: 'gate', message };
+  }
   const at =
     error instanceof ApiError && error.code === 'invalid_route_step' ? refusedStep(message) : null;
   return at === null ? { field: 'steps', message } : { field: 'step', ...at, message };
 }
 
+/**
+ * A gated route's change (REQ-501): the two eval runs it is scored on, or a reason to save it
+ * without them. The new steps are scored on another route first, since a version saved here is
+ * live at once.
+ */
+function GateFields(props: {
+  id: string;
+  alias: string;
+  version: number;
+  gate: AiRouteGate;
+  choice: GateChoice;
+  onChange: (next: GateChoice) => void;
+  problem: string | null;
+  locked: boolean;
+  /** Bringing back a retired route: no run can be pinned to a retirement version. */
+  retired: boolean;
+}): JSX.Element {
+  const runs = useEvalRuns(props.gate.suite);
+  const { base, head } = gateRuns(runs.data?.runs ?? [], props.alias, props.version);
+  const { choice, onChange } = props;
+  // The list polls and keeps only the newest runs, so a pick can drop out of it; it is cleared
+  // rather than sent unseen.
+  const dropped =
+    runs.data !== undefined &&
+    choice.mode === 'evidence' &&
+    ((choice.base !== '' && !base.some((r) => r.id === choice.base)) ||
+      (choice.head !== '' && !head.some((r) => r.id === choice.head)));
+  useEffect(() => {
+    if (!dropped) return;
+    onChange({
+      mode: 'evidence',
+      base: base.some((r) => r.id === choice.base) ? choice.base : '',
+      head: head.some((r) => r.id === choice.head) ? choice.head : '',
+    });
+  }, [dropped, choice, base, head, onChange]);
+  const empty = runs.isPending ? 'Loading runs…' : 'No finished run yet';
+  const ids = {
+    legend: `${props.id}-gate`,
+    base: `${props.id}-gate-base`,
+    head: `${props.id}-gate-head`,
+    reason: `${props.id}-gate-reason`,
+    problem: `${props.id}-gate-problem`,
+  };
+  const invalid =
+    props.problem === null ? {} : { 'aria-invalid': true, 'aria-describedby': ids.problem };
+  return (
+    <fieldset aria-labelledby={ids.legend} className="m-0 grid gap-2 border-0 p-0">
+      <legend id={ids.legend} className="p-0 text-sm font-semibold">
+        Eval gate
+      </legend>
+      <p className={HINT}>
+        Changes to {props.alias} are scored on the <code>{props.gate.suite}</code> eval suite, and a
+        pass-rate drop of more than {props.gate.max_drop_points} points is refused.{' '}
+        {props.retired
+          ? 'A retired version has no eval runs, so bringing it back needs a reason.'
+          : 'Run the suite on a route with the new steps first, such as a copy of this one.'}
+      </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name={ids.legend}
+          checked={choice.mode === 'evidence'}
+          disabled={props.locked || props.retired}
+          onChange={() => {
+            props.onChange({ mode: 'evidence', base: '', head: '' });
+          }}
+        />
+        Score this change on two eval runs
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name={ids.legend}
+          checked={choice.mode === 'override'}
+          disabled={props.locked}
+          onChange={() => {
+            props.onChange({ mode: 'override', reason: '' });
+          }}
+        />
+        Save without the gate, giving a reason
+      </label>
+      {runs.isError && (
+        <p role="alert" className={PROBLEM}>
+          Could not load the suite&apos;s runs. {refusal(runs.error, 'Try again.')}
+        </p>
+      )}
+      {choice.mode === 'evidence' ? (
+        <>
+          <label className={SETTINGS_LABEL}>
+            Run on version {props.version}
+            <select
+              id={ids.base}
+              className={SETTINGS_INPUT}
+              value={choice.base}
+              disabled={props.locked}
+              {...invalid}
+              onChange={(e) => {
+                props.onChange({ ...choice, base: e.target.value });
+              }}
+            >
+              <option value="">{base.length === 0 ? empty : 'Choose a run'}</option>
+              {base.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {gateRunLabel(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={SETTINGS_LABEL}>
+            Run on the new steps
+            <select
+              id={ids.head}
+              className={SETTINGS_INPUT}
+              value={choice.head}
+              disabled={props.locked}
+              {...invalid}
+              onChange={(e) => {
+                props.onChange({ ...choice, head: e.target.value });
+              }}
+            >
+              <option value="">{head.length === 0 ? empty : 'Choose a run'}</option>
+              {head.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {gateRunLabel(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : (
+        <label className={SETTINGS_LABEL}>
+          Why save without the gate
+          <textarea
+            id={ids.reason}
+            className={SETTINGS_INPUT}
+            value={choice.reason}
+            maxLength={500}
+            rows={2}
+            disabled={props.locked}
+            {...invalid}
+            onChange={(e) => {
+              props.onChange({ mode: 'override', reason: e.target.value });
+            }}
+          />
+        </label>
+      )}
+      {props.problem !== null && (
+        <p id={ids.problem} role="alert" tabIndex={-1} className={PROBLEM}>
+          {props.problem}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 function RouteEditor(props: {
   route: RouteVersion | null;
+  /** The route's eval gate, when it has one and this change replaces a version. */
+  gate: AiRouteGate | null;
   taken: ReadonlySet<string>;
   connections: readonly ProviderConnection[];
   save: ReturnType<typeof useAiRoutes>['save'];
   onSaved: (summary: string[]) => void;
   onCancel: () => void;
+  /** A gate refusal means the console's copy of the gates is behind, so it reads them again. */
+  onGateRefusal: () => void;
   name: ConnectionName;
 }): JSX.Element {
   const id = useId();
   const [draft, setDraft] = useState<RouteDraft>(() => draftOf(props.route));
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [choice, setChoice] = useState<GateChoice>(() =>
+    props.route?.retired === true
+      ? { mode: 'override', reason: '' }
+      : { mode: 'evidence', base: '', head: '' },
+  );
   const editing = props.route !== null;
+  const gated = props.gate !== null && props.route !== null;
+  // A gate refusal for a route the console thought ungated shows above Save, not in a missing group.
+  const generalProblem =
+    problem !== null &&
+    (problem.field === 'steps' || problem.field === 'step' || (problem.field === 'gate' && !gated))
+      ? problem.message
+      : null;
+  const onGateChange = useCallback((next: GateChoice) => {
+    setChoice(next);
+    setProblem((p) => (p?.field === 'gate' ? null : p));
+  }, []);
   const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
   useFocusAfterCommit(focusOn);
+  // The refusal moves into the gate group once a re-read shows the gate, and focus follows it.
+  const gateProblemShown = gated && problem?.field === 'gate';
+  useEffect(() => {
+    if (gateProblemShown) document.getElementById(`${id}-gate-problem`)?.focus();
+  }, [gateProblemShown, id]);
   const setSteps = (steps: StepDraft[]) => {
     setDraft((d) => ({ ...d, steps }));
   };
   // Moves focus to the control a problem is about, so a keyboard user lands on what to fix.
   const show = (next: DraftProblem) => {
     setProblem(next);
-    let target = next.field === 'name' ? `${id}-name` : `${id}-problem`;
+    let target =
+      next.field === 'name'
+        ? `${id}-name`
+        : next.field === 'gate' && gated
+          ? `${id}-gate-problem`
+          : `${id}-problem`;
     if (next.field === 'step') {
       const step = draft.steps[next.index];
       if (step !== undefined) target = fieldId(stepBase(id, step.key), next.part ?? 'connection');
@@ -300,9 +497,18 @@ function RouteEditor(props: {
       show(checked.problem);
       return;
     }
+    let input = checked.input;
+    if (gated) {
+      const proof = gateProof(choice);
+      if (!proof.ok) {
+        show({ field: 'gate', message: proof.message });
+        return;
+      }
+      input = { ...input, ...proof.proof };
+    }
     setProblem(null);
     props.save.mutate(
-      { alias: checked.alias, input: checked.input },
+      { alias: checked.alias, input },
       {
         onSuccess: (change) => {
           props.onSaved([
@@ -320,7 +526,9 @@ function RouteEditor(props: {
             );
             return;
           }
-          show(problemFromError(error));
+          const next = problemFromError(error);
+          if (next.field === 'gate') props.onGateRefusal();
+          show(next);
         },
       },
     );
@@ -410,9 +618,22 @@ function RouteEditor(props: {
           Add a step
         </Button>
       </div>
-      {(problem?.field === 'steps' || problem?.field === 'step') && (
+      {props.gate !== null && props.route !== null && (
+        <GateFields
+          id={id}
+          alias={props.route.alias}
+          version={props.route.version}
+          gate={props.gate}
+          choice={choice}
+          onChange={onGateChange}
+          problem={problem?.field === 'gate' ? problem.message : null}
+          locked={props.save.isPending}
+          retired={props.route.retired}
+        />
+      )}
+      {generalProblem !== null && (
         <p id={`${id}-problem`} role="alert" tabIndex={-1} className={PROBLEM}>
-          {problem.message}
+          {generalProblem}
         </p>
       )}
       {conflict !== null && (
@@ -434,6 +655,7 @@ function RouteEditor(props: {
 
 function RouteCard(props: {
   route: RouteVersion;
+  gate: AiRouteGate | null;
   name: ConnectionName;
   writable: boolean;
   onEdit: () => void;
@@ -452,6 +674,12 @@ function RouteCard(props: {
           Version {route.version}
           {route.retired ? ', retired: calls naming it are refused' : ''}
         </p>
+        {props.gate !== null && (
+          <p className="m-0 text-sm text-fg-muted">
+            Changes are scored on the <code>{props.gate.suite}</code> eval suite and may lose at
+            most {props.gate.max_drop_points} points.
+          </p>
+        )}
         <Steps route={route} name={props.name} />
         <div className="flex flex-wrap gap-2">
           <Button
@@ -489,6 +717,13 @@ function RouteList(props: {
   connections: readonly ProviderConnection[] | undefined;
 }): JSX.Element {
   const { routes, save, retire } = useAiRoutes();
+  const boot = useBootFlagsQuery();
+  // Gates exist only where eval suites do (REQ-501); elsewhere every change saves ungated.
+  const gates = useRouteGates(evalSuitesEnabled(boot.data));
+  const gateOf = (alias: string): AiRouteGate | null => {
+    const all = gates.data?.gates;
+    return all !== undefined && Object.hasOwn(all, alias) ? (all[alias] ?? null) : null;
+  };
   const [editing, setEditing] = useState<RouteVersion | 'new' | null>(null);
   const [retiring, setRetiring] = useState<RouteVersion | null>(null);
   const [said, setSaid] = useState<string[]>([]);
@@ -528,6 +763,12 @@ function RouteList(props: {
           </span>
         ))}
       </p>
+      {gates.isError && (
+        <p role="alert" className={PROBLEM}>
+          Could not load the routes&apos; eval gates, so a gated change is refused until they load.{' '}
+          {refusal(gates.error, 'Try again.')}
+        </p>
+      )}
       {retire.isError && (
         <p role="alert" className={PROBLEM}>
           Could not retire the route. {refusal(retire.error, 'Try again.')}
@@ -537,6 +778,7 @@ function RouteList(props: {
         <RouteEditor
           key={editing === 'new' ? 'new' : `${editing.alias}@${String(editing.version)}`}
           route={editing === 'new' ? null : editing}
+          gate={editing === 'new' ? null : gateOf(editing.alias)}
           taken={taken}
           connections={props.connections}
           save={save}
@@ -545,6 +787,9 @@ function RouteList(props: {
             setSaid(summary);
             setEditing(null);
             focusStatus();
+          }}
+          onGateRefusal={() => {
+            void gates.refetch();
           }}
           onCancel={() => {
             setEditing(null);
@@ -578,6 +823,7 @@ function RouteList(props: {
             <RouteCard
               key={route.alias}
               route={route}
+              gate={gateOf(route.alias)}
               name={name}
               writable={props.writable}
               onEdit={() => {

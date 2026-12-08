@@ -4169,7 +4169,13 @@ Part two, the route-change gate (D-1679):
   - `override: {reason}`: 1 to 500 characters, saves without evidence and writes an `ai_route_gate_overridden` audit row with the route, the new version, the suite, the gate and the reason.
   - Neither is 409 `route_eval_required`. Every refusal is decided before the gateway is called, so no version is stored. `evidence` and `override` are never sent to the gateway.
 - A passed or overridden save's `ai_route_changed` row carries `gate` with the outcome (and, when passed, both runs and the delta). A route with no gate, a new route (`expectedVersion` 0) and retiring a route are never gated. With `RELAY_EVAL_SUITES` off, saves are never gated and the gate routes don't exist. Under graded nothing changes and the graded `apps/api/openapi.json` is unchanged.
-- Part three: the console's route editor shows a route's gate and sends evidence or an override.
+
+Part three, the gate in the console (D-1721):
+
+- With `RELAY_EVAL_SUITES` on, Admin > AI > Routes reads `GET /ai/route-gates`. A gated route's card says which suite scores its changes and the most points a change may lose.
+- Editing a gated route adds an "Eval gate" group. "Score this change on two eval runs" offers two lists of the suite's `succeeded` runs that ran on a route: "Run on version {n}" holds the runs on this route at the version being replaced, and "Run on the new steps" holds every other one. "Save without the gate, giving a reason" takes a reason of 1 to 500 characters. The choice is sent as `evidence` or `override`. A missing pick or reason is shown in the group, focused, and nothing is sent. The api's `route_eval_required`, `invalid_route_evidence` and `route_eval_below_threshold` answers show in the same place. A pick that drops out of the suite's run list is cleared rather than sent. Bringing back a retired gated route needs the reason, since no run can be pinned to a retired version.
+- A gate refusal for a route the console didn't know was gated (its copy of the gates is stale or failed to load) shows above Save, and the console reads the gates again so the group appears. A failed read of the gates says so on the page.
+- A new route, a route with no gate, and every route while `RELAY_EVAL_SUITES` is off save as before, with no gate group. Gates are set through the api; the console only shows them.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

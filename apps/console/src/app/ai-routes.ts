@@ -1,3 +1,4 @@
+import type { EvalRun } from '@relay/contract';
 import type { RouteChange, RouteInput, RouteStep, RouteVersion } from '../api/ai-settings.js';
 
 /** The gateway's rules for a route (REQ-415), checked here so a bad draft never leaves the page. */
@@ -27,6 +28,7 @@ export type StepPart = 'connection' | 'model' | 'timeout';
 /** A problem with the draft: the name, or a step by its index (0-based). */
 export type DraftProblem =
   | { readonly field: 'name'; readonly message: string }
+  | { readonly field: 'gate'; readonly message: string }
   | { readonly field: 'steps'; readonly message: string }
   | {
       readonly field: 'step';
@@ -200,3 +202,58 @@ export function sortRoutes(routes: readonly RouteVersion[]): RouteVersion[] {
     (a, b) => Number(a.retired) - Number(b.retired) || a.alias.localeCompare(b.alias),
   );
 }
+
+/**
+ * A gated change's eval runs (REQ-501): finished runs pinned to a route version. `base` ran on
+ * the version being replaced; `head` is every other one, since the new steps are scored on a
+ * candidate route the editor can't know.
+ */
+export function gateRuns(
+  runs: readonly EvalRun[],
+  alias: string,
+  version: number,
+): { readonly base: EvalRun[]; readonly head: EvalRun[] } {
+  const done = runs.filter(
+    (r) => r.state === 'succeeded' && r.route !== null && r.route_version !== null,
+  );
+  const onBase = (r: EvalRun) => r.route === alias && r.route_version === version;
+  return { base: done.filter(onBase), head: done.filter((r) => !onBase(r)) };
+}
+
+/** How a gated change goes ahead: scored on two runs, or past the gate with a reason. */
+export type GateChoice =
+  | { readonly mode: 'evidence'; readonly base: string; readonly head: string }
+  | { readonly mode: 'override'; readonly reason: string };
+
+/** What a gated save adds to its body, or the first thing the form still needs. */
+export function gateProof(
+  choice: GateChoice,
+): { ok: true; proof: Pick<RouteInput, 'evidence' | 'override'> } | { ok: false; message: string } {
+  if (choice.mode === 'override') {
+    const reason = choice.reason.trim();
+    if (reason === '') return { ok: false, message: 'Say why this change skips its eval gate.' };
+    if (reason.length > 500) return { ok: false, message: 'Keep the reason to 500 characters.' };
+    return { ok: true, proof: { override: { reason } } };
+  }
+  if (choice.base === '') {
+    return { ok: false, message: 'Choose a run on the version this change replaces.' };
+  }
+  if (choice.head === '') return { ok: false, message: 'Choose a run on the new steps.' };
+  return { ok: true, proof: { evidence: { base_run: choice.base, head_run: choice.head } } };
+}
+
+/** A run as a choice reads: where it ran, which suite version, when, and its id. */
+export function gateRunLabel(r: EvalRun): string {
+  const where =
+    r.route === null || r.route_version === null
+      ? 'no route'
+      : `${r.route} v${String(r.route_version)}`;
+  return `${where}, suite version ${String(r.suite_version)}, ${new Date(r.created_at).toLocaleString()} (${r.id})`;
+}
+
+/** Refusals about a gated change, shown by its gate rather than on a step. */
+export const GATE_CODES: ReadonlySet<string> = new Set([
+  'route_eval_required',
+  'invalid_route_evidence',
+  'route_eval_below_threshold',
+]);

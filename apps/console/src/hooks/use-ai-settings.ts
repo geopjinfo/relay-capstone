@@ -6,6 +6,7 @@ import {
   deleteAiBudget,
   getAiBudgets,
   getDefaultRoute,
+  getRouteGates,
   getRouteHistory,
   getRunKey,
   listConnectionModels,
@@ -220,4 +221,14 @@ export function useRouteChoices(enabled: boolean) {
     enabled,
   });
   return { routes, fallback };
+}
+
+/** The route gates (REQ-501), read only where eval suites are on: elsewhere the route is 404. */
+export function useRouteGates(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiRouteGates(),
+    queryFn: ({ signal }) => getRouteGates(client, signal),
+    enabled,
+  });
 }
