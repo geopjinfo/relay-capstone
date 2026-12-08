@@ -81,6 +81,8 @@ export interface SpendTotals {
   /** Micro-dollars as digits: a month of spend can pass 2^53. Unpriced calls add nothing. */
   readonly costMicros: string;
   readonly unpricedCalls: number;
+  /** Calls the gateway answered from its exact-match cache (REQ-422). */
+  readonly cacheHits: number;
 }
 
 /** Spend over the window at three levels, from one snapshot so each level sums to the one above. */
@@ -144,6 +146,7 @@ interface SpendSums {
   readonly completion: string | null;
   readonly cost: string | null;
   readonly unpriced: string | null;
+  readonly hits: string | null;
 }
 
 const NO_SPEND: SpendTotals = {
@@ -152,6 +155,7 @@ const NO_SPEND: SpendTotals = {
   completionTokens: 0,
   costMicros: '0',
   unpricedCalls: 0,
+  cacheHits: 0,
 };
 
 // The empty grouping set still answers one row; its sums are null when no call matched.
@@ -163,6 +167,7 @@ function spendTotals(r: SpendSums): SpendTotals {
     completionTokens: toSafeInt(r.completion ?? '0', 'completion_tokens'),
     costMicros: r.cost ?? '0',
     unpricedCalls: toSafeInt(r.unpriced ?? '0', 'unpriced_calls'),
+    cacheHits: toSafeInt(r.hits ?? '0', 'cache_hits'),
   };
 }
 
@@ -422,19 +427,21 @@ export function createStatsRepository(
         completion: string;
         cost: string;
         unpriced: string;
+        hits: string;
       }>`
         WITH g AS (
           SELECT 2 - GROUPING(workflow_id) - GROUPING(run_id) AS level, workflow_id, run_id,
                  count(*) AS calls, sum(prompt_tokens) AS prompt,
                  sum(completion_tokens) AS completion, coalesce(sum(cost_micros), 0) AS cost,
-                 count(*) FILTER (WHERE cost_source = 'unpriced') AS unpriced
+                 count(*) FILTER (WHERE cost_source = 'unpriced') AS unpriced,
+                 count(*) FILTER (WHERE cache_hit) AS hits
           FROM ai_cost_ledger
           WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz
             AND ${inWs} AND ${inWf} AND ${inRun}
           GROUP BY GROUPING SETS ((), (workflow_id), (workflow_id, run_id))
         )
         SELECT level, workflow_id, run_id, calls::text, prompt::text, completion::text,
-               cost::text, unpriced::text
+               cost::text, unpriced::text, hits::text
         FROM (
           SELECT g.*, row_number() OVER (
             PARTITION BY level ORDER BY cost DESC, workflow_id COLLATE "C", run_id COLLATE "C"
@@ -449,6 +456,7 @@ export function createStatsRepository(
         completionTokens: toSafeInt(r.completion, 'completion_tokens'),
         costMicros: r.cost,
         unpricedCalls: toSafeInt(r.unpriced, 'unpriced_calls'),
+        cacheHits: toSafeInt(r.hits, 'cache_hits'),
       });
       const empty: SpendTotals = {
         calls: 0,
@@ -456,6 +464,7 @@ export function createStatsRepository(
         completionTokens: 0,
         costMicros: '0',
         unpricedCalls: 0,
+        cacheHits: 0,
       };
       const total = rows.rows.find((r) => r.level === 0);
       return {
@@ -498,7 +507,7 @@ export function createStatsRepository(
         WITH l AS (
           SELECT model_returned, workflow_id, node_id,
                  (created_at AT TIME ZONE 'UTC')::date AS day,
-                 prompt_tokens, completion_tokens, cost_micros, cost_source
+                 prompt_tokens, completion_tokens, cost_micros, cost_source, cache_hit
           FROM ai_cost_ledger
           WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz
             AND ${inWs} AND ${inWf} AND ${inRun}
@@ -507,12 +516,14 @@ export function createStatsRepository(
                  model_returned AS model, workflow_id, node_id, day,
                  count(*) AS calls, sum(prompt_tokens) AS prompt,
                  sum(completion_tokens) AS completion, coalesce(sum(cost_micros), 0) AS cost,
-                 count(*) FILTER (WHERE cost_source = 'unpriced') AS unpriced
+                 count(*) FILTER (WHERE cost_source = 'unpriced') AS unpriced,
+                 count(*) FILTER (WHERE cache_hit) AS hits
           FROM l
           GROUP BY GROUPING SETS ((), (model_returned), (workflow_id, node_id), (day))
         )
         SELECT split, model, workflow_id, node_id, to_char(day::timestamp, 'YYYY-MM-DD') AS day,
-               calls::text, prompt::text, completion::text, cost::text, unpriced::text
+               calls::text, prompt::text, completion::text, cost::text, unpriced::text,
+               hits::text
         FROM (
           SELECT g.*, row_number() OVER (
             PARTITION BY split

@@ -142,7 +142,17 @@ export function humaniseKey(key: string): string {
   if (key === '') return 'Unnamed field';
   const parts = words(key);
   if (parts.length === 0) return key;
-  const label = parts.map((w) => (ACRONYMS.has(w) ? w.toUpperCase() : w)).join(' ');
+  // A currency suffix after a money word is a code ("Amount USD"), as currencyOf reads it.
+  const head = parts.at(-2);
+  const code = parts.length - 1;
+  const label = parts
+    .map((w, i) =>
+      ACRONYMS.has(w) ||
+      (i === code && SUFFIX_CURRENCIES.has(w) && head !== undefined && MONEY_WORDS.has(head))
+        ? w.toUpperCase()
+        : w,
+    )
+    .join(' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 

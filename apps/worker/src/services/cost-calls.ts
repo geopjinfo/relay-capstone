@@ -63,6 +63,7 @@ export function ledgerCalls(
       promptTokens: a.tokens.prompt,
       completionTokens: a.tokens.completion,
       providerCostMicros: providerCostMicros(a.meta),
+      ...(a.meta?.['x-prism-cache'] === 'hit' ? { cacheHit: true } : {}),
     });
   }
   return calls;

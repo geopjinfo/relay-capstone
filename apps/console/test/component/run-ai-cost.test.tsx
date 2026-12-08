@@ -29,6 +29,7 @@ const zero = {
   completion_tokens: 0,
   cost_micros: '0',
   unpriced_calls: 0,
+  cache_hits: 0,
 };
 const spendOf = (total: AiSpend['total']): AiSpend => ({
   from: CREATED,

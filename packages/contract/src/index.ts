@@ -616,7 +616,20 @@ export {
   ExampleRemoveResponse,
   ExampleWorkflow,
 } from './examples.js';
-export { TemplateManifest } from './template-manifest.js';
+export { TemplateManifest, flagsNeeded } from './template-manifest.js';
+export {
+  SaveWorkspaceTemplateRequest,
+  TemplateChange,
+  TemplatePreview,
+  TemplatePreviewRequest,
+  WORKSPACE_TEMPLATE_BYTES,
+  WORKSPACE_TEMPLATE_SAMPLES_MAX,
+  WORKSPACE_TEMPLATES_MAX,
+  WorkspaceTemplate,
+  WorkspaceTemplateList,
+  WorkspaceTemplateParams,
+  WorkspaceTemplateSummary,
+} from './workspace-templates.js';
 export {
   TemplateDetail,
   TemplateInstantiateRequest,

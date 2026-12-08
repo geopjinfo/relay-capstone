@@ -155,6 +155,8 @@ describe('initial migration', () => {
       '0114_workflow_examples',
       '0115_ai_insight_digests',
       '0116_secret_bindings',
+      '0117_workspace_templates',
+      '0118_ai_ledger_cache_hits',
       '0119_concurrency_keys',
       '0120_concurrency_keys_index',
     ]);

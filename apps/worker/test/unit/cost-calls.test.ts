@@ -93,6 +93,22 @@ describe('cost calls', () => {
     ]);
   });
 
+  it('REQ-422: a call the gateway answered from its exact-match cache is booked as a cache hit', () => {
+    const result: StepResult = {
+      kind: 'succeeded',
+      output: {},
+      next: null,
+      attempts: [
+        aiCall({ call: 1, meta: { 'x-prism-cache': 'hit', 'x-prism-cost-usd': '0.000000' } }),
+        aiCall({ call: 2, meta: { 'x-prism-cache': 'miss' } }),
+      ],
+    };
+    expect(ledgerCalls(step, 1, result).map((c) => [c.callNo, c.cacheHit])).toEqual([
+      [1, true],
+      [2, undefined],
+    ]);
+  });
+
   it('REQ-281: a failed step still books its calls, and a step with none books nothing', () => {
     const failed: StepResult = {
       kind: 'failed',

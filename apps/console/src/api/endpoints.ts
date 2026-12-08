@@ -1,10 +1,17 @@
 import type {
+  SaveWorkspaceTemplateRequest,
+  TemplatePreview,
+  TemplatePreviewRequest,
+  WorkspaceTemplate,
   AiHealth,
   StepRetries,
   ApprovalReceiptChain,
   ExampleList,
   ExampleLoadResponse,
   ExampleRemoveResponse,
+  PutSecretBindingsRequest,
+  SecretBindingList,
+  TenantSecretBindings,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -246,6 +253,29 @@ export async function createWorkflow(
   definition: WorkflowDefinition,
 ): Promise<Workflow> {
   return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
+/** What the workflow would be saved as a template as, with what was stripped (REQ-345). */
+export async function previewWorkspaceTemplate(
+  client: ApiClient,
+  workflowId: string,
+  body: TemplatePreviewRequest,
+): Promise<TemplatePreview> {
+  return (
+    await client.request<TemplatePreview>(`/workflows/${seg(workflowId)}/template-preview`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Saves the previewed template; a stale `preview_sha256` is a 409 (REQ-345). */
+export async function saveWorkspaceTemplate(
+  client: ApiClient,
+  body: SaveWorkspaceTemplateRequest,
+): Promise<WorkspaceTemplate> {
+  return (await client.request<WorkspaceTemplate>('/workspace-templates', { method: 'POST', body }))
+    .body;
 }
 
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
@@ -1025,6 +1055,32 @@ export async function putSecret(
   body: PutSecretRequest,
 ): Promise<void> {
   await client.request<SecretVersion>(`/secrets/${seg(name)}`, { method: 'PUT', body });
+}
+
+/** Each tenant's bindings on a workflow (REQ-384); names only. */
+export async function listSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  signal: AbortSignal,
+): Promise<TenantSecretBindings[]> {
+  return (
+    await client.request<SecretBindingList>(`/workflows/${seg(workflowId)}/secret-bindings`, {
+      signal,
+    })
+  ).body.tenants;
+}
+
+/** Replaces one tenant's whole map; an empty map removes it (REQ-384). */
+export async function putSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  tenant: string,
+  body: PutSecretBindingsRequest,
+): Promise<void> {
+  await client.request<SecretBindingList>(
+    `/workflows/${seg(workflowId)}/secret-bindings/${seg(tenant)}`,
+    { method: 'PUT', body },
+  );
 }
 
 export async function revokeSecretVersion(

@@ -99,15 +99,18 @@ const LiveReply = z.object({ id: z.int(), answer: LiveAnswer });
 /** Sends each ai call to the api over the job's port and waits for its answer (REQ-338). */
 function liveModel(port: MessagePort, maxCalls: number): LiveModel {
   let next = 0;
+  let unsent = 0;
   const waiting = new Map<number, (answer: LiveAnswer) => void>();
   port.on('message', (raw: unknown) => {
     const reply = LiveReply.parse(raw);
     const settle = waiting.get(reply.id);
     waiting.delete(reply.id);
+    if (reply.answer.kind !== 'answer' && reply.answer.unsent === true) unsent += 1;
     settle?.(reply.answer);
   });
   return {
     maxCalls,
+    unsentCalls: () => unsent,
     async complete(nodeId, request, signal) {
       next += 1;
       const call: LiveCall = {

@@ -132,6 +132,17 @@ interface Stream {
 export function createEventStreams(opts: EventStreamOptions): EventStreams {
   const streams = new Set<Stream>();
   let stopped = false;
+  // Every stream of a workspace gets the same tail object, so its frame is built once: 5,000
+  // streams paying a stringify each halved worker throughput in the scale benchmark (E-024).
+  const frames = new WeakMap<RunEvent, string>();
+  const runFrame = (e: RunEvent): string => {
+    let text = frames.get(e);
+    if (text === undefined) {
+      text = frame('run', toMessage(e), eventIdOf(e.position));
+      frames.set(e, text);
+    }
+    return text;
+  };
 
   // The tail. `generation` changes whenever it stops, so a poll from an older run neither
   // moves the position nor schedules itself again.
@@ -189,12 +200,17 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
       if (gen !== generation || position === null) return;
       const batch = await opts.after(position, PAGE);
       if (gen !== generation) return;
+      const byWorkspace = new Map<string, RunEvent[]>();
       for (const e of batch) {
-        for (const s of streams) {
-          if (s.req.workspaceId !== e.workspaceId) continue;
-          if (s.buffer !== null) s.buffer.push(e);
-          else deliver(s, e, true);
-        }
+        const list = byWorkspace.get(e.workspaceId);
+        if (list === undefined) byWorkspace.set(e.workspaceId, [e]);
+        else list.push(e);
+      }
+      for (const s of streams) {
+        const mine = byWorkspace.get(s.req.workspaceId);
+        if (mine === undefined) continue;
+        if (s.buffer !== null) s.buffer.push(...mine);
+        else deliver(s, mine, true);
       }
       const last = batch.at(-1);
       if (last !== undefined) position = last.position;
@@ -216,15 +232,23 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
     if (streams.size === 0) stopTail();
   }
 
-  /** Writes one event if it is new to this stream and passes its filters. */
-  function deliver(s: Stream, e: RunEvent, live: boolean): void {
+  /**
+   * Writes the events that are new to this stream and pass its filters, in one write: a poll's
+   * whole batch costs each stream one socket write rather than one per event.
+   */
+  function deliver(s: Stream, events: readonly RunEvent[], live: boolean): void {
     const sink = s.sink;
     if (s.closed || sink === null) return;
-    if (s.last !== null && comparePositions(e.position, s.last) <= 0) return;
-    s.last = e.position;
-    if (s.req.runId !== undefined && e.runId !== s.req.runId) return;
-    if (s.req.workflowId !== undefined && e.workflowId !== s.req.workflowId) return;
-    if (!sink.write(frame('run', toMessage(e), eventIdOf(e.position)))) {
+    let chunk = '';
+    for (const e of events) {
+      if (s.last !== null && comparePositions(e.position, s.last) <= 0) continue;
+      s.last = e.position;
+      if (s.req.runId !== undefined && e.runId !== s.req.runId) continue;
+      if (s.req.workflowId !== undefined && e.workflowId !== s.req.workflowId) continue;
+      chunk += runFrame(e);
+    }
+    if (chunk === '') return;
+    if (!sink.write(chunk)) {
       close(s);
       return;
     }
@@ -237,7 +261,7 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
     let sent = 0;
     for (;;) {
       const page = await opts.replay(at, PAGE);
-      for (const e of page) deliver(s, e, false);
+      deliver(s, page, false);
       if (isClosed(s)) return;
       await sink.drained();
       if (isClosed(s)) return;
@@ -337,7 +361,7 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
             if (isClosed(s)) return;
             const pending = s.buffer ?? [];
             s.buffer = null;
-            for (const e of pending) deliver(s, e, true);
+            deliver(s, pending, true);
             if (isClosed(s)) return;
             startTimers(s, sink);
           },

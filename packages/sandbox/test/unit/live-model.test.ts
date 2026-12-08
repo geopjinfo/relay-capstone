@@ -134,4 +134,21 @@ describe('simulate with the real model (REQ-338)', () => {
     ]);
     expect(complete).toHaveBeenCalledTimes(1);
   });
+
+  it('REQ-338: a call answered without reaching the model leaves the cap alone', async () => {
+    const complete = vi.fn<(nodeId: string, request: AiRequest) => Promise<AiResponse>>(() =>
+      Promise.reject(
+        new UpstreamError('upstream_network', 'transient', 'the default route could not be read'),
+      ),
+    );
+    // Every call so far was answered before it went out, as the api reports it.
+    const live: LiveModel = {
+      maxCalls: 3,
+      complete,
+      unsentCalls: () => complete.mock.calls.length,
+    };
+    const tried = steps(await run(live)).filter((s) => s.node_id === 'classify');
+    expect(complete.mock.calls.length).toBeGreaterThan(2);
+    expect(tried.at(-1)).toMatchObject({ status: 'failed', error: { code: 'upstream_network' } });
+  });
 });

@@ -9,6 +9,7 @@ import { Loading } from '../components/loading.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
 import { TechnicalDetails } from '../components/technical-details.js';
+import { secretBindingsEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
 // v2 only, so a lazy chunk: token tabs never load the audit table (REQ-244 budget).
@@ -21,6 +22,12 @@ const AuditHistory = lazy(async () => {
 const WorkflowOperations = lazy(async () => {
   const m = await import('../components/workflow-operations.js');
   return { default: m.WorkflowOperations };
+});
+
+// Production only behind RELAY_SECRET_BINDINGS (REQ-384), so its own chunk.
+const TenantSecrets = lazy(async () => {
+  const m = await import('./tenant-secrets.js');
+  return { default: m.TenantSecrets };
 });
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
@@ -133,6 +140,18 @@ function masked(workflow: Workflow): Workflow {
   };
 }
 
+/** Reads the boot flags only here, inside the signed-in part, so a token tab makes v1's calls. */
+function TenantSecretsSection(props: { workflow: Workflow }): JSX.Element | null {
+  if (!secretBindingsEnabled(useBootFlags())) return null;
+  return (
+    <SectionBoundary fallback="Tenant secrets couldn't be shown. Reload the page to try again.">
+      <Suspense fallback={<Loading />}>
+        <TenantSecrets workflow={props.workflow} />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
+
 /**
  * A token tab gets v1's read-only page (REQ-029): workflows are created and published through the
  * API. A signed-in session adds the last 24 hours, versions with publish and rollback, the diff
@@ -178,6 +197,7 @@ export function WorkflowDetailPage(props: {
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
             <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
+          <TenantSecretsSection workflow={workflow.data} />
         </>
       )}
     </section>
