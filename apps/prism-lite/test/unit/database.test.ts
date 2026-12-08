@@ -52,7 +52,9 @@ it('REQ-411, REQ-570: fails startup before serving against a database missing th
   query.mockResolvedValueOnce({
     rows: [{ ready: true, migrations_ready: false, provider_grants_ready: true }],
   });
-  await expect(createPrismPool(url)).rejects.toThrow(/0013.*0014.*0017.*0020_answer_replay_log/);
+  await expect(createPrismPool(url)).rejects.toThrow(
+    /0013.*0014.*0017.*0020_request_replayed.*0021_replay_route_version/,
+  );
   expect(end).toHaveBeenCalledOnce();
 });
 

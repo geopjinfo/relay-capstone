@@ -35,7 +35,8 @@ const MIGRATIONS = [
   '0017_provider_keys',
   '0018_workspace_routes',
   '0019_run_keys',
-  '0020_answer_replay_log',
+  '0020_request_replayed',
+  '0021_replay_route_version',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 

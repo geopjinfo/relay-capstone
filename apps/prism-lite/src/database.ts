@@ -82,7 +82,7 @@ export async function createPrismPool(
             AND attname = 'workspace_id' AND atttypid = 'text'::pg_catalog.regtype
             AND attnum > 0 AND NOT attisdropped
         )
-        -- 0020: without these every log write and replay read would fail, quietly, per call.
+        -- 0020 and 0021: without these every log write and replay read would fail, quietly, per call.
         AND (
           SELECT count(*) = 2 FROM pg_catalog.pg_attribute
           WHERE ((attrelid = pg_catalog.to_regclass('prism.requests') AND attname = 'replayed')
@@ -130,7 +130,7 @@ export async function createPrismPool(
     }
     if (!check.migrations_ready) {
       throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys and 0020_answer_replay_log (RUNBOOK)',
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed and 0021_replay_route_version (RUNBOOK)',
       );
     }
     if (!check.provider_grants_ready) {
