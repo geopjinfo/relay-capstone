@@ -101,4 +101,30 @@ describe('template showcase (REQ-395)', () => {
       shownTemplateIds(fileURLToPath(new URL('./fixtures/templates', import.meta.url))),
     ).toThrow(/no team in the site's showcase: brand_new_flow/);
   });
+
+  it('REQ-395: a team entry for a demo flow that is never shown stops the build', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    try {
+      for (const id of [...Object.keys(TEAM_OF), ...NOT_SHOWN]) mkdirSync(join(dir, id));
+      const [demo] = [...NOT_SHOWN];
+      if (demo === undefined) throw new Error('no demo flow');
+      const teams = { ...TEAM_OF, [demo]: 'ops' as const };
+      expect(() => shownTemplateIds(dir, teams)).toThrow(
+        new RegExp(`demo flows that are never shown: ${demo}`),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-395: a template id outside the thumbnail address alphabet stops the build', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    try {
+      for (const id of [...Object.keys(TEAM_OF), ...NOT_SHOWN]) mkdirSync(join(dir, id));
+      mkdirSync(join(dir, 'Bad Id'));
+      expect(() => shownTemplateIds(dir)).toThrow(/outside \[a-z0-9_-\]: Bad Id/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

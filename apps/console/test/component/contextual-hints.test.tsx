@@ -8,7 +8,7 @@ import { HINT_SCREENS, showHintsAgain } from '../../src/help/hints.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
-import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
+import { pageHeading, renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const ROUTES = {
   'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
@@ -96,6 +96,39 @@ describe('contextual hints (REQ-367)', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'relay.hints.runs' }));
     });
     expect(tip()).toBeNull();
+  });
+
+  it('REQ-367: when another tab dismisses the tip while Got it has focus, focus goes to the heading', async () => {
+    renderSignedIn({ hash: '#/runs', routes: ROUTES });
+    await pageHeading('Runs');
+    const note = tip();
+    if (note === null) throw new Error('no tip');
+    act(() => {
+      within(note).getByRole('button', { name: 'Got it' }).focus();
+    });
+    act(() => {
+      window.localStorage.setItem('relay.hints.runs', 'dismissed');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'relay.hints.runs' }));
+    });
+    expect(tip()).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Runs' })).toHaveFocus();
+  });
+
+  it('REQ-367: a viewer gets no builder tip about moving steps; other screens keep theirs', async () => {
+    const wf = workflowFor('wf_support_triage');
+    renderSignedIn({
+      hash: `#/workflows/${wf.id}/builder`,
+      routes: {
+        ...ROUTES,
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'viewer' }),
+        [`GET /workflows/${wf.id}`]: () => json(200, wf),
+      },
+    });
+    await screen.findByRole('group', { name: 'Builder canvas' });
+    expect(tip()).toBeNull();
+    window.location.hash = '#/runs';
+    await pageHeading('Runs');
+    expect(tip()).toHaveTextContent(HINTS.runs);
   });
 
   it('REQ-367: with storage full, Got it still hides the tip for this page', async () => {
