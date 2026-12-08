@@ -324,7 +324,7 @@ const ROWS = {
         'The MCP server only talks to the public api (addons.md §4).',
       ),
     ],
-    layered: false,
+    layered: true,
   },
   'apps/prism-lite': {
     bans: [

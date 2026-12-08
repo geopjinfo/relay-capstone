@@ -3,7 +3,7 @@ import {
   allowedUrl,
   createRelayApi,
   RouteNotAllowedError,
-} from '../../src/api-client/relay-api.js';
+} from '../../src/clients/relay-api.js';
 
 const BASE = 'http://relay.test:8080';
 const KEY = `rly_test_${'a'.repeat(36)}`;

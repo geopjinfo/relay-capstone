@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- MCP server checks (D-1736): `apps/mcp-server` follows the api's layer rows (`controllers/`, `services/`, `clients/`), and a process test proves its stdout carries only protocol frames while logs go to stderr.
 - Undoable moves in the builder (REQ-518 part one, D-1759): moving cards and notes, Tidy, and adding, deleting or writing notes are undo steps alongside step edits; a drag of several selected cards is one step, and arrow keys move the selected cards and notes 16 px a press (Shift 64 px), a run of presses being one step.
 - Kill drills on the BYOK path (REQ-427 part four, D-1649): with a run key calling a two-step route through provider connections, a gateway killed mid-call is retried by Relay and the step runs once with the provider's two paid calls counted, and a provider killed mid-call fails over to the route's second step.
 - Workspace-key races (REQ-427 part three, D-1648): 50 routed calls at once with a run key, through the gateway process and a provider connection, never pass the run key's budget or RPM and refused calls reach no provider; 50 AI budget holds at once never pass a workspace budget.
