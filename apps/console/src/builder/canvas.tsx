@@ -385,8 +385,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
         const group = groupOfFoldKey(key);
         if (group !== null) {
           pendingFocus.current = null;
-          // The Fold button is in the Groups list, so focus goes to the group's first step;
-          // going there unfolds the group.
+          // The chip's Expand: the Fold button is out in the Groups list, so keyboard focus goes
+          // to the group's first step instead, and going there unfolds the group.
           if (!keyboard || !groupFold.current.toFirstOf(group)) {
             groupFold.current.fold?.(group, false);
           }
@@ -423,7 +423,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
           .map((g) => ({
             id: g.id,
             name: groupName(g),
-            steps: Object.keys(groupOf).filter((step) => groupOf[step] === g.id),
+            steps: Object.keys(groupOf)
+              .filter((step) => groupOf[step] === g.id)
+              .sort(),
           }))
       : [];
   const foldText = JSON.stringify(foldedNow);
@@ -688,8 +690,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
       fold: onGroupFold,
       toFirstOf: (group) => {
         // Top to bottom, then left to right, as the arrows go, on the unfolded layout.
-        const first = layoutGraph(graph)
-          .nodes.filter((n) => n.data.kind === 'step' && groupOf?.[n.id] === group)
+        const first = pinnedOver(layoutGraph(graph).nodes, pinned)
+          .filter((n) => n.data.kind === 'step' && groupOf?.[n.id] === group)
           .toSorted((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)[0];
         if (first === undefined) return false;
         goTo(first.id);
