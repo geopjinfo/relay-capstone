@@ -84,7 +84,13 @@ export {
   type LintFinding,
   type LintOptions,
 } from './validate/lint-definition.js';
-export { approvalWitness, type ApprovalWarningCode } from './validate/graph.js';
+export {
+  approvalWitness,
+  buildGraph,
+  dominators,
+  type ApprovalWarningCode,
+  type DefinitionGraph,
+} from './validate/graph.js';
 export {
   definitionSecretNames,
   FIXED_DESTINATION_TYPES,

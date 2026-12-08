@@ -16,6 +16,7 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createAiBudgetRepository,
   createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
@@ -305,6 +306,9 @@ import { createDecisionLogService } from './services/decision-log-service.js';
 import { securityPostureRoutes } from './routes/security-posture-routes.js';
 import { createSecurityPostureController } from './controllers/security-posture-controller.js';
 import { createSecurityPostureService } from './services/security-posture-service.js';
+import { workflowRiskRoutes } from './routes/workflow-risk-routes.js';
+import { createWorkflowRiskController } from './controllers/workflow-risk-controller.js';
+import { createWorkflowRiskService } from './services/workflow-risk-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1479,6 +1483,24 @@ export function wireApi(w: Wiring): WiredApi {
               }),
             ),
           ),
+          // Risk per workflow version (REQ-601, D-1576): read-only.
+          workflowRiskRoutes(
+            createWorkflowRiskController(
+              createWorkflowRiskService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
+                  }),
+                  hooks,
+                ),
+                ...(declarations === undefined ? {} : { declarations }),
+              }),
+            ),
+          ),
           // The security page (REQ-600, D-1575): read-only, its own transaction per call.
           securityPostureRoutes(
             createSecurityPostureController(
@@ -1491,10 +1513,14 @@ export function wireApi(w: Wiring): WiredApi {
                     secrets: createSecretRepository(ex, DEFAULT_SCOPE),
                     members: createMembersRepository(ex, DEFAULT_SCOPE),
                     auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
                   }),
                   hooks,
                 ),
                 catalog: w.catalog,
+                ...(declarations === undefined ? {} : { declarations }),
                 // With the off switch off, config refuses to start without the token.
                 demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
                 apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),

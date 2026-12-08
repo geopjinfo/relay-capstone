@@ -616,3 +616,17 @@ export {
   type PostureSeverity,
   type PostureWarningCode,
 } from './security-posture.js';
+export {
+  RISK_BOUNDS,
+  RISK_GUARD_CODES,
+  RISK_GUARDS,
+  RISK_LEVELS,
+  RISK_TOUCH_CODES,
+  RISK_TOUCHES,
+  RiskReason,
+  WorkflowRisk,
+  WorkflowRiskQuery,
+  type RiskGuard,
+  type RiskLevel,
+  type RiskTouch,
+} from './workflow-risk.js';

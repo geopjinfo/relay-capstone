@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
 import { AuditEvent } from './audit.js';
+import { RISK_LEVELS } from './workflow-risk.js';
 
 /** Every warning the security page can raise (REQ-600), in the order the page lists kinds. */
 export const POSTURE_WARNING_CODES = [
@@ -54,6 +55,16 @@ export type PostureWarning = z.infer<typeof PostureWarning>;
 export const SecurityPostureResponse = z.object({
   at: Timestamp.describe('When the warnings were read'),
   warnings: z.array(PostureWarning).describe('Most severe first'),
+  workflow_risks: z
+    .array(
+      z.object({
+        workflow_id: z.string(),
+        version: z.int().min(1),
+        level: z.enum(RISK_LEVELS),
+        score: z.int().min(0),
+      }),
+    )
+    .describe('Each published workflow checked, highest score first (REQ-601)'),
   truncated: z
     .boolean()
     .describe(
