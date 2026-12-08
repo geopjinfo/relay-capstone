@@ -1249,7 +1249,7 @@ export function wireApi(w: Wiring): WiredApi {
                       ),
                   });
                   return [
-                    aiRouteRoutes(createAiRouteController(routes, gates)),
+                    aiRouteRoutes(createAiRouteController(routes, gates), { gated: true }),
                     aiRouteGateRoutes(createAiRouteGateController(gates)),
                   ];
                 })(),

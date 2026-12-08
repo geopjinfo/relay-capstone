@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AiRouteGates, ErrorBody, type WorkspaceRole } from '@relay/contract';
+import { AiRouteGates, API_KEY_SCOPES, ErrorBody, type WorkspaceRole } from '@relay/contract';
 import {
   createAccessRepository,
+  createApiKeyRepository,
   createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
@@ -12,6 +13,7 @@ import {
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -59,10 +61,16 @@ async function fakeGateway(): Promise<FakeGateway> {
   const saves: FakeGateway['saves'] = [];
   const base = `/admin/workspaces/${DEFAULT_WORKSPACE_ID}/routes/`;
   const reply = (req: IncomingMessage, body: string, res: ServerResponse): void => {
-    const alias = (req.url ?? '').slice(base.length);
+    const path = (req.url ?? '').slice(base.length);
+    const alias = path.replace(/\/retire$/, '');
     if (req.method === 'POST') {
       saves.push({ url: req.url ?? '', body: JSON.parse(body) });
-      json(res, 200, { route: v(alias, 4, [NEW]), previousVersion: 3, changes: [] });
+      const retired = path.endsWith('/retire');
+      json(res, 200, {
+        route: v(alias, 4, retired ? [] : [NEW], retired),
+        previousVersion: 3,
+        changes: [],
+      });
       return;
     }
     const history = HISTORY[alias];
@@ -143,6 +151,7 @@ const SUITE = {
 
 describe('route gates (REQ-501 part two)', () => {
   let h: ApiHarness;
+  let off: ApiHarness;
   let gw: FakeGateway;
   let admin: Record<string, string>;
   let viewer: Record<string, string>;
@@ -153,15 +162,23 @@ describe('route gates (REQ-501 part two)', () => {
     route: string | null,
     version: number | null,
     passed: number,
-    opts: { suite?: string; state?: string } = {},
+    opts: { suite?: string; state?: string; suiteVersion?: number } = {},
   ): Promise<string> {
     const id = `evr_${randomUUID()}`;
     const state = opts.state ?? 'succeeded';
     await h.tdb.pool.query(
       `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, model, cases_total,
                               route, route_version, state, finished_at)
-       VALUES ($1, $2, $3, 1, NULL, 5, $4, $5, $6, CASE WHEN $6 = 'queued' THEN NULL ELSE now() END)`,
-      [id, DEFAULT_WORKSPACE_ID, opts.suite ?? 'triage-suite', route, version, state],
+       VALUES ($1, $2, $3, $7, NULL, 5, $4, $5, $6, CASE WHEN $6 = 'queued' THEN NULL ELSE now() END)`,
+      [
+        id,
+        DEFAULT_WORKSPACE_ID,
+        opts.suite ?? 'triage-suite',
+        route,
+        version,
+        state,
+        opts.suiteVersion ?? 1,
+      ],
     );
     for (const [i, c] of CASES.entries()) {
       const pass = i < passed;
@@ -204,32 +221,40 @@ describe('route gates (REQ-501 part two)', () => {
 
   beforeAll(async () => {
     gw = await fakeGateway();
-    h = await startApi({
-      env: {
-        RELAY_PROFILE: 'production',
-        RELAY_LOCAL_LOGIN: 'true',
-        RELAY_EVAL_SUITES: 'true',
-        RELAY_AI_GATEWAY: 'true',
-        RELAY_PROVIDER_CONNECTIONS: 'true',
-        AI_GATEWAY_ADMIN_URL: gw.url,
-        AI_GATEWAY_ADMIN_TOKEN: ADMIN_TOKEN,
-        AI_GATEWAY_TIMEOUT_MS: '500',
-      },
-    });
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: gw.url,
+      AI_GATEWAY_ADMIN_TOKEN: ADMIN_TOKEN,
+      AI_GATEWAY_TIMEOUT_MS: '500',
+    };
+    [h, off] = await Promise.all([
+      startApi({ env: { ...env, RELAY_EVAL_SUITES: 'true' } }),
+      startApi({ env }),
+    ]);
     admin = await member(h, 'admin');
     viewer = await member(h, 'viewer');
-    for (const name of ['triage-suite', 'other-suite']) {
+    const seen = new Set<string>();
+    for (const name of ['triage-suite', 'other-suite', 'triage-suite']) {
       const saved = await h.app.inject({
         method: 'POST',
         url: `/ai/eval-suites/${name}`,
         headers: { ...admin, ...JSON_TYPE },
-        payload: JSON.stringify(SUITE),
+        // The second save of triage-suite is its version 2.
+        payload: JSON.stringify(
+          name === 'triage-suite' && seen.has(name)
+            ? { ...SUITE, expectedVersion: 1, prompt: 'Label {{trigger.body.s}}' }
+            : SUITE,
+        ),
       });
       expect(saved.statusCode, saved.body).toBe(201);
+      seen.add(name);
     }
   });
   afterAll(async () => {
-    await h.close();
+    await Promise.all([h.close(), off.close()]);
     await gw.close();
   });
 
@@ -346,6 +371,18 @@ describe('route gates (REQ-501 part two)', () => {
         },
       },
     ]);
+    const changed = await h.tdb.pool.query<{ summary: { gate?: unknown } }>(
+      `SELECT summary FROM audit_events
+        WHERE action = 'ai_route_changed' AND summary #>> '{gate,outcome}' = 'overridden'`,
+    );
+    expect(changed.rows.map((r) => r.summary.gate)).toEqual([
+      {
+        outcome: 'overridden',
+        suite: 'triage-suite',
+        max_drop_points: 10,
+        reason: 'vendor deprecates gpt-6-luna on Friday',
+      },
+    ]);
     // A blank reason is no reason.
     expect(
       (await save({ steps: [NEW], expectedVersion: 3, override: { reason: '  ' } })).statusCode,
@@ -386,6 +423,14 @@ describe('route gates (REQ-501 part two)', () => {
       [{ base_run: await finishedRun('triage', 2, 4), head_run: head }, 'evidence.base_run'],
       // A head whose route version has other steps than the change.
       [{ base_run: good, head_run: await finishedRun('triage', 3, 4) }, 'evidence.head_run'],
+      // A head of another suite version: its cases could be easier.
+      [
+        {
+          base_run: good,
+          head_run: await finishedRun('triage-next', 1, 4, { suiteVersion: 2 }),
+        },
+        'evidence.head_run',
+      ],
       // A head that never pinned a route.
       [{ base_run: good, head_run: await finishedRun(null, null, 4) }, 'evidence.head_run'],
     ];
@@ -400,6 +445,77 @@ describe('route gates (REQ-501 part two)', () => {
     const noVersion = await save({ steps: [NEW], evidence: { base_run: good, head_run: head } });
     expect(noVersion.statusCode).toBe(422);
     expect(errorOf(noVersion.body)).toMatchObject({ details: [{ path: 'expectedVersion' }] });
+  });
+
+  it('REQ-501: a revert scored on an earlier version of the same route passes', async () => {
+    // Version 2 has the old steps; going back to them is scored on a run of version 2.
+    const base = await finishedRun('triage', 3, 4);
+    const head = await finishedRun('triage', 2, 4);
+    const res = await save({
+      steps: [OLD],
+      expectedVersion: 3,
+      evidence: { base_run: base, head_run: head },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('REQ-501: a gate row this version cannot read refuses gated saves instead of letting them through', async () => {
+    await h.tdb.pool.query(
+      `UPDATE workspace_settings SET value = '{"gates": 5}' WHERE key = 'ai_route_gates'`,
+    );
+    const before = gw.saves.length;
+    const res = await save({ steps: [NEW], expectedVersion: 3 });
+    expect(res.statusCode).toBe(500);
+    expect(gw.saves.length).toBe(before);
+    // Saving the gates again repairs it.
+    expect(
+      (await putGates({ triage: { suite: 'triage-suite', max_drop_points: 10 } })).statusCode,
+    ).toBe(200);
+    expect((await save({ steps: [NEW], expectedVersion: 3 })).statusCode).toBe(409);
+  });
+
+  it('REQ-501: at most 100 gates, API keys may not touch them, and retiring a gated route is never gated', async () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 101 }, (_, i) => [
+        `r${String(i)}`,
+        { suite: 'triage-suite', max_drop_points: 1 },
+      ]),
+    );
+    expect((await putGates(many)).statusCode).toBe(400);
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_routegate01',
+      name: 'all',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: [...API_KEY_SCOPES],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const key = { authorization: `Bearer ${minted.key}` };
+    expect((await h.app.inject({ url: '/ai/route-gates', headers: key })).statusCode).toBe(403);
+    expect((await putGates({}, key)).statusCode).toBe(403);
+    const retire = await h.app.inject({
+      method: 'POST',
+      url: '/ai/routes/triage/retire',
+      headers: { ...admin, ...JSON_TYPE },
+      payload: JSON.stringify({ expectedVersion: 3 }),
+    });
+    expect(retire.statusCode, retire.body).toBe(200);
+  });
+
+  it('REQ-501: with eval suites off there are no gates: the routes are 404 and a save takes no evidence', async () => {
+    const offAdmin = await member(off, 'admin');
+    expect((await off.app.inject({ url: '/ai/route-gates', headers: offAdmin })).statusCode).toBe(
+      404,
+    );
+    const res = await off.app.inject({
+      method: 'POST',
+      url: '/ai/routes/triage',
+      headers: { ...offAdmin, ...JSON_TYPE },
+      payload: JSON.stringify({ steps: [NEW], expectedVersion: 3, override: { reason: 'x' } }),
+    });
+    expect(res.statusCode).toBe(400);
   });
 
   it('REQ-501: an ungated route and a brand-new gated route save as before', async () => {

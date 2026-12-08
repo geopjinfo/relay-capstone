@@ -141,6 +141,13 @@ export function createAiRouteGateService(deps: {
         return badEvidence(path, `eval run ${id} did not run on a pinned route version`);
       }
     }
+    // The same suite version, so both runs scored the same cases and one can't drop the hard ones.
+    if (base !== null && head !== null && head.suiteVersion !== base.suiteVersion) {
+      return badEvidence(
+        'evidence.head_run',
+        `the head run is of suite version ${String(head.suiteVersion)} and the base run of ${String(base.suiteVersion)}; both must run the same version`,
+      );
+    }
     if (base?.route !== alias || base.routeVersion !== expectedVersion) {
       return badEvidence(
         'evidence.base_run',
@@ -203,9 +210,16 @@ export function createAiRouteGateService(deps: {
 
     async check(workspaceId, alias, change, proof) {
       const uow = deps.uow(workspaceId);
-      const gates = await uow.transaction(async ({ settings }) =>
-        ok((await stored(settings)).value.gates),
-      );
+      const gates = await uow.transaction(async ({ settings }) => {
+        const { value, readable } = await stored(settings);
+        // Fails closed: a gate row this version can't read must not let every change through.
+        return readable
+          ? ok(value.gates)
+          : fail<AiRouteGates['gates']>(
+              'internal_error',
+              'The route gates could not be read; an admin saves them again',
+            );
+      });
       if (!gates.ok) return gates;
       const gate = Object.hasOwn(gates.value, alias) ? gates.value[alias] : undefined;
       // A new route replaces nothing, so there is no earlier version to score it against.

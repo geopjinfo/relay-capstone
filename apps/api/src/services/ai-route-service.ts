@@ -212,6 +212,8 @@ export function createAiRouteService(deps: {
           workspace_id: workspaceId,
           route: change.route.alias,
           version: change.route.version,
+          // The gate and an override's reason would otherwise be lost with the row.
+          gate: gateSummary(verdict),
         },
         'ai route change unaudited',
       );
