@@ -937,7 +937,12 @@ export const SHOWCASE_ENV_SCHEMA = z.object({
       .refine((v) => {
         const u = URL.parse(v);
         return (
-          u !== null && u.pathname === '/' && u.search === '' && u.hash === '' && u.username === ''
+          u !== null &&
+          u.pathname === '/' &&
+          u.search === '' &&
+          u.hash === '' &&
+          u.username === '' &&
+          u.password === ''
         );
       }, 'scheme, host and port only')
       .default('http://mock-github:9213'),

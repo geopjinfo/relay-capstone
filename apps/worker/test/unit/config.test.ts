@@ -319,6 +319,7 @@ describe('worker config', () => {
       'http://h:9213/repos',
       'http://h:9213?x=1',
       'http://u:p@h:9213',
+      'http://:p@h:9213',
     ])
       expect(() => loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: bad }), bad).toThrow(
         /RELAY_DEMO_GITHUB_URL/,

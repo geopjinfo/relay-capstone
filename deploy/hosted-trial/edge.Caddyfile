@@ -6,24 +6,31 @@
 	auto_https off
 	admin off
 	persist_config off
-	# Render's proxy reaches this service from a private address; its X-Forwarded-For carries the
-	# visitor, so the api and the controller count each visitor on its own address. If the edge
-	# logs show one address for everyone, set RELAY_EDGE_TRUSTED_PROXIES to the proxy's ranges.
+	# Render's proxy reaches this service from a private address and appends the visitor to
+	# X-Forwarded-For. Strict mode reads that header right to left past trusted hops, so a visitor
+	# can't pick its own address by sending one. If the api logs show one remote_address for
+	# everyone, set RELAY_EDGE_TRUSTED_PROXIES to the proxy's ranges, separated by spaces.
 	servers {
 		trusted_proxies static {$RELAY_EDGE_TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
 	}
 }
 
 :{$PORT:10000} {
 	handle_path /chaos/* {
 		handle /demo/* {
-			reverse_proxy {$RELAY_CHAOS_HOST}:8096
+			reverse_proxy {$RELAY_CHAOS_HOST}:8096 {
+				header_up X-Forwarded-For {client_ip}
+			}
 		}
 		handle {
 			respond 404
 		}
 	}
+	# Upstreams get only the visitor's address: the controller counts the last hop as the visitor.
 	handle {
-		reverse_proxy {$RELAY_API_HOST}:8080
+		reverse_proxy {$RELAY_API_HOST}:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 }

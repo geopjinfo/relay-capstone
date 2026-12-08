@@ -34,9 +34,11 @@ services:
     dockerContext: .
     # Stores the incident showcase's GITHUB_TOKEN once, as the mock GitHub expects it; later
     # deploys keep it. Retries while the worker's migrate step is still making the tables.
+    # Exit code 2 is a bad setting, which no retry fixes.
     preDeployCommand: >-
       sh -c 'export RELAY_SECRET_VALUE="Bearer $RELAY_DEMO_GITHUB_TOKEN"; for i in $(seq 1 30); do
-      node dist/secret-put.js --name GITHUB_TOKEN --if-absent && exit 0; sleep 10; done; exit 1'
+      node dist/secret-put.js --name GITHUB_TOKEN --if-absent; rc=$?; [ $rc -ne 1 ] && exit $rc;
+      sleep 10; done; exit 1'
     envVars:
       - key: RELAY_PROFILE
         value: production
@@ -77,9 +79,10 @@ services:
       # The operator's own credential for the platform routes; read it from the dashboard.
       - key: RELAY_DEMO_TOKEN
         generateValue: true
-      # Only the edge reaches this service, from Render's private network.
+      # Only the edge reaches this service, from Render's private network; it sends the visitor's
+      # address alone in X-Forwarded-For.
       - key: RELAY_TRUSTED_PROXIES
-        value: 10.0.0.0/8
+        value: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 
   # Runs the steps. Migrates and seeds the pack's workflows and the showcases before each deploy.
   - type: worker

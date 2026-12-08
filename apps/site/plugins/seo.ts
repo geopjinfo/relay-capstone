@@ -11,7 +11,9 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 
 /** The public origin the build bakes into absolute URLs; compose serves it on 8085. */
 export function siteUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const value = env.RELAY_SITE_URL ?? 'http://127.0.0.1:8085';
+  // Empty counts as unset: a host that passes every variable as a build argument sends "".
+  const raw = env.RELAY_SITE_URL?.trim() ?? '';
+  const value = raw === '' ? 'http://127.0.0.1:8085' : raw;
   const url = URL.canParse(value) ? new URL(value) : undefined;
   const bare =
     url !== undefined &&

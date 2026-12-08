@@ -84,10 +84,10 @@ describe('hosted showcase trial Render Blueprint (REQ-486 part five)', () => {
     expect(caddy).toMatch(/^:\{\$PORT:10000\} \{$/m);
     const chaosBlock = /handle_path \/chaos\/\* \{([\s\S]*?)\n\t\}/.exec(caddy)?.[1] ?? '';
     expect(chaosBlock).toMatch(
-      /handle \/demo\/\* \{\s*reverse_proxy \{\$RELAY_CHAOS_HOST\}:8096\s*\}/,
+      /handle \/demo\/\* \{\s*reverse_proxy \{\$RELAY_CHAOS_HOST\}:8096 \{/,
     );
     expect(chaosBlock).toMatch(/handle \{\s*respond 404\s*\}/);
-    expect(caddy).toMatch(/handle \{\s*reverse_proxy \{\$RELAY_API_HOST\}:8080\s*\}/);
+    expect(caddy).toMatch(/handle \{\s*reverse_proxy \{\$RELAY_API_HOST\}:8080 \{/);
     const docker = read('deploy/hosted-trial/edge.Dockerfile');
     // The demo overlay's edge base, by version and digest.
     const base = /^FROM (caddy:\S+)$/m.exec(docker)?.[1] ?? '';
@@ -148,6 +148,22 @@ describe('hosted showcase trial Render Blueprint (REQ-486 part five)', () => {
     );
   });
 
+  it('REQ-486: the edge hands each upstream only the visitor address, read past trusted hops', () => {
+    const caddy = read('deploy/hosted-trial/edge.Caddyfile').replace(/^\s*#.*$/gm, '');
+    // The controller counts the last X-Forwarded-For hop as the visitor; Render's proxy would be
+    // that hop if the edge appended to the header.
+    expect(
+      caddy.match(/reverse_proxy [^\n]+ \{\s*header_up X-Forwarded-For \{client_ip\}\s*\}/g),
+    ).toHaveLength(2);
+    expect(caddy.match(/reverse_proxy /g)).toHaveLength(2);
+    // Strict reads the header right to left, so a visitor's own X-Forwarded-For can't name it.
+    expect(caddy).toMatch(
+      /^\t\ttrusted_proxies static \{\$RELAY_EDGE_TRUSTED_PROXIES:private_ranges\}$/m,
+    );
+    expect(caddy).toMatch(/^\t\ttrusted_proxies_strict$/m);
+    expect(valueOf(api, 'RELAY_TRUSTED_PROXIES')).toBe('10.0.0.0/8,172.16.0.0/12,192.168.0.0/16');
+  });
+
   it('REQ-486: stores the GitHub token the mock checks, with one KEK for the api and the workers', () => {
     expect(envOf(chaos).get('RELAY_DEMO_GITHUB_TOKEN')).toMatchObject({ generateValue: true });
     expect(from(api, 'RELAY_DEMO_GITHUB_TOKEN')).toEqual({
@@ -163,41 +179,57 @@ describe('hosted showcase trial Render Blueprint (REQ-486 part five)', () => {
     });
     const pre = String(api['preDeployCommand']);
     expect(pre).toContain('export RELAY_SECRET_VALUE="Bearer $RELAY_DEMO_GITHUB_TOKEN"');
-    expect(pre).toContain('node dist/secret-put.js --name GITHUB_TOKEN --if-absent && exit 0');
-    // Retries while the worker's migrate step makes the tables, then fails the deploy.
+    expect(pre).toContain('node dist/secret-put.js --name GITHUB_TOKEN --if-absent; rc=$?');
+    // Retries only exit 1 (no tables yet) while the worker's migrate step runs; 0 and 2 end it.
+    expect(pre).toContain('[ $rc -ne 1 ] && exit $rc;');
     expect(pre).toMatch(/seq 1 30\).*sleep 10; done; exit 1'$/s);
   });
 
-  it('REQ-486: names only variables the services read, and puts no secret in the file', () => {
-    const known = new Set<string>([
-      ...Object.keys(API_ENV_SCHEMA.shape),
-      ...Object.keys(WORKER_ENV_SCHEMA.shape),
-      ...Object.keys(MIGRATE_ENV_SCHEMA.shape),
-      ...Object.keys(SHOWCASE_ENV_SCHEMA.shape),
-      ...Object.keys(CONTROLLER_ENV_SCHEMA.shape),
-      ...FLAG_NAMES,
-      // Render's port, the hosts the commands build URLs from, the edge's upstreams, the
-      // token secret-put stores, and the site's two build arguments.
-      'PORT',
-      'RELAY_PROFILE',
-      'MOCKS_HOST',
-      'CHAOS_HOST',
-      'RELAY_API_HOST',
-      'RELAY_CHAOS_HOST',
-      'RELAY_DEMO_GITHUB_TOKEN',
-      'RELAY_SITE_URL',
-      'RELAY_SITE_TRY_URL',
-    ]);
+  it('REQ-486: names only variables each service reads, and puts no secret in the file', () => {
+    const keys = (schema: { shape: object }): string[] => Object.keys(schema.shape);
+    // What each service reads: its config, the flags, and the names its commands, its Caddyfile
+    // or its build use.
+    const reads: Record<string, ReadonlySet<string>> = {
+      'relay-trial-edge': new Set([
+        'PORT',
+        'RELAY_API_HOST',
+        'RELAY_CHAOS_HOST',
+        'RELAY_EDGE_TRUSTED_PROXIES',
+      ]),
+      'relay-trial-api': new Set([
+        ...keys(API_ENV_SCHEMA),
+        ...FLAG_NAMES,
+        'RELAY_PROFILE',
+        'RELAY_DEMO_GITHUB_TOKEN',
+      ]),
+      'relay-trial-worker': new Set([
+        ...keys(WORKER_ENV_SCHEMA),
+        ...keys(MIGRATE_ENV_SCHEMA),
+        ...keys(SHOWCASE_ENV_SCHEMA),
+        ...FLAG_NAMES,
+        'RELAY_PROFILE',
+        'MOCKS_HOST',
+        'CHAOS_HOST',
+      ]),
+      'relay-trial-chaos': new Set([...keys(CONTROLLER_ENV_SCHEMA), 'MOCKS_HOST']),
+      'relay-trial-mocks': new Set(),
+      'relay-trial-site': new Set(['PORT', 'RELAY_SITE_URL', 'RELAY_SITE_TRY_URL']),
+    };
     const flags = new Set<string>(FLAG_NAMES);
     for (const s of services) {
+      const name = String(s['name']);
+      const known = reads[name];
+      expect(known, name).toBeDefined();
       for (const [key, e] of envOf(s)) {
-        expect(known.has(key), `${String(s['name'])}: ${key}`).toBe(true);
+        expect(known?.has(key), `${name}: ${key}`).toBe(true);
         // A flag like RELAY_SECRETS is a switch, not a secret.
         if (!flags.has(key) && /TOKEN|SECRET|PASSWORD|KEK|_URL$/.test(key))
-          expect(e['value'], `${String(s['name'])}: ${key}`).toBeUndefined();
+          expect(e['value'], `${name}: ${key}`).toBeUndefined();
       }
     }
-    expect(valueOf(api, 'RELAY_TRUSTED_PROXIES')).toBe('10.0.0.0/8');
+    // Worker-only and api-only names stay where they are read.
+    expect(reads['relay-trial-api']?.has('RELAY_SSRF_ALLOWLIST')).toBe(false);
+    expect(reads['relay-trial-worker']?.has('RELAY_TRUSTED_PROXIES')).toBe(false);
     expect(envOf(api).get('RELAY_DEMO_TOKEN')).toMatchObject({ generateValue: true });
   });
 

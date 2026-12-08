@@ -1995,10 +1995,10 @@ Part four, the deploy templates:
 Part five, the hosted showcase trial (D-1714, D-1715, D-1716):
 - The chaos controller starts without `CHAOS_GATE_TOKEN`. Then both kill routes answer 404 `kill_unavailable`, `GET /demo/stats` adds `kill_available: false`, and the Try page shows no Kill worker and no kills counter. With a gate nothing changes.
 - With `RELAY_SEED_DEMO=showcase`, `migrate` seeds the incident showcase against `RELAY_DEMO_GITHUB_URL` (default `http://mock-github:9213`); anything but an http(s) origin stops it at start. Other seed modes don't read it.
-- `deploy/hosted-trial/render-showcase.yaml` is a Render Blueprint for the showcases: a public Caddy edge (`/chaos/demo/*` to the controller's visitor routes, any other `/chaos` path 404, the rest to the api), the api and controller private, the worker migrating with `RELAY_SEED_DEMO=showcase` before each deploy, the api storing `GITHUB_TOKEN` with `--if-absent` before each deploy, the pack's mocks, the landing site and Postgres 16 on the private network only.
+- `deploy/hosted-trial/render-showcase.yaml` is a Render Blueprint for the showcases: a public Caddy edge (`/chaos/demo/*` to the controller's visitor routes, any other `/chaos` path 404, the rest to the api; each upstream gets only the visitor's address, read right to left past trusted hops), the api and controller private, the worker migrating with `RELAY_SEED_DEMO=showcase` before each deploy, the api storing `GITHUB_TOKEN` with `--if-absent` before each deploy, the pack's mocks, the landing site and Postgres 16 on the private network only.
 - The worker uses the scripted demo model, the controller's email relay and the mock GitHub (the only host past its SSRF guard); the api lists the three showcases first, with the input guard, recovery and the secrets store on.
 - The file holds no secret: the KEK, the chaos token, the GitHub token and `RELAY_DEMO_TOKEN` are generated, and shared values come from the service that owns them. Every variable it sets is one its service reads.
-- The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL. `render.yaml` is unchanged.
+- The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL; an empty `RELAY_SITE_URL` builds as unset. `render.yaml` is unchanged.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.

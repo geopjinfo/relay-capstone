@@ -102,4 +102,9 @@ describe('performance and SEO (REQ-400)', () => {
       expect(() => siteUrl({ RELAY_SITE_URL: bad }), bad).toThrow(/RELAY_SITE_URL/);
     }
   });
+
+  it('REQ-486: an empty RELAY_SITE_URL builds with the local origin, as a host sends unset build arguments', () => {
+    expect(siteUrl({ RELAY_SITE_URL: '' })).toBe('http://127.0.0.1:8085');
+    expect(siteUrl({ RELAY_SITE_URL: '  ' })).toBe('http://127.0.0.1:8085');
+  });
 });
