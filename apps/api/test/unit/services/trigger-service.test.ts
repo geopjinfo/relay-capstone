@@ -852,7 +852,12 @@ describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
   const cipher = createLocalSecretCipher(Buffer.alloc(32, 3));
   async function signedUow(scheme: 'github' | 'stripe') {
     const { dataKey, wrapped } = await cipher.newKey(WS);
-    const sealed = cipher.seal(dataKey, { workspaceId: WS, name: 'GH', version: 1 }, 'gh-secret');
+    const sealed = new Map(
+      ['GH', 'GH_NEXT'].map((name) => [
+        name,
+        cipher.seal(dataKey, { workspaceId: WS, name, version: 1 }, 'gh-secret'),
+      ]),
+    );
     let target: TriggerTarget = {
       ...workflow,
       definition: {
@@ -879,9 +884,10 @@ describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
       secrets: {
         currentVersions: () => Promise.resolve(new Map()),
         readKey: () => Promise.resolve(wrapped),
-        activeVersions: () => {
+        activeVersions: (name) => {
           opened += 1;
-          return Promise.resolve([{ version: 1, ciphertext: sealed }]);
+          const ciphertext = sealed.get(name);
+          return Promise.resolve(ciphertext === undefined ? [] : [{ version: 1, ciphertext }]);
         },
       },
       audit: fakeAudit(),
@@ -950,5 +956,34 @@ describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
     const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
     expect(res.ok ? null : res.error.code).toBe('webhook_signature_missing');
     expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-469: a trigger that moved to another signing secret in between is verified again with it', async () => {
+    const f = await signedUow('github');
+    const t = f.target();
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      admitWebhook: () => {
+        f.setTarget({
+          ...t,
+          definition: {
+            ...t.definition,
+            trigger: {
+              type: 'webhook',
+              secret: 'whsec_unused',
+              signing_secret: 'GH_NEXT',
+              signature_scheme: 'github',
+            },
+          },
+        });
+        return Promise.resolve({ allowed: true });
+      },
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok).toBe(true);
+    expect(f.opened()).toBe(2);
   });
 });
