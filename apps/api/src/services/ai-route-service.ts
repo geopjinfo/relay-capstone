@@ -42,6 +42,7 @@ const STEP_MESSAGES = {
   unknown_connection: 'names a connection this workspace does not have',
   unknown_model: "names a model outside the connection's catalog",
   no_structured_output: 'names a model without structured output',
+  data_controls: "names a connection that doesn't meet the route's data requirements",
 } as const;
 
 export function createAiRouteService(deps: {

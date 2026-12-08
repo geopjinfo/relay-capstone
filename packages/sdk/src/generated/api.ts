@@ -4852,6 +4852,11 @@ export interface paths {
             'application/json': {
               /** Format: uri */
               baseUrl: string;
+              dataControls?: {
+                dataCollection: 'deny' | null;
+                region: ('eu' | 'us' | 'global') | null;
+                zeroRetention: boolean;
+              };
               enabled: boolean;
               /** Format: uuid */
               id: string;
@@ -5465,6 +5470,11 @@ export interface paths {
             'application/json': {
               /** Format: uri */
               baseUrl: string;
+              dataControls?: {
+                dataCollection: 'deny' | null;
+                region: ('eu' | 'us' | 'global') | null;
+                zeroRetention: boolean;
+              };
               enabled: boolean;
               /** Format: uuid */
               id: string;
@@ -6202,6 +6212,11 @@ export interface paths {
             'application/json': {
               /** Format: uri */
               baseUrl: string;
+              dataControls?: {
+                dataCollection: 'deny' | null;
+                region: ('eu' | 'us' | 'global') | null;
+                zeroRetention: boolean;
+              };
               enabled: boolean;
               /** Format: uuid */
               id: string;
@@ -9367,6 +9382,11 @@ export interface paths {
             'application/json': {
               /** Format: uuid */
               connectionId: string;
+              dataControls?: {
+                dataCollection: 'deny' | null;
+                region: ('eu' | 'us' | 'global') | null;
+                zeroRetention: boolean;
+              };
               models: {
                 contextTokens: number | null;
                 inputPerMillion: number;
@@ -25736,6 +25756,12 @@ export interface paths {
               alias: string;
               /** Format: date-time */
               createdAt: string;
+              requires?: {
+                /** @enum {string} */
+                region?: 'eu' | 'us';
+                /** @enum {boolean} */
+                zeroRetention?: true;
+              };
               retired: boolean;
               steps: {
                 connectionId: string & (unknown & unknown);
@@ -26358,6 +26384,12 @@ export interface paths {
                 alias: string;
                 /** Format: date-time */
                 createdAt: string;
+                requires?: {
+                  /** @enum {string} */
+                  region?: 'eu' | 'us';
+                  /** @enum {boolean} */
+                  zeroRetention?: true;
+                };
                 retired: boolean;
                 steps: {
                   connectionId: string & (unknown & unknown);
@@ -27071,6 +27103,12 @@ export interface paths {
         content: {
           'application/json': {
             expectedVersion?: number;
+            requires?: {
+              /** @enum {string} */
+              region?: 'eu' | 'us';
+              /** @enum {boolean} */
+              zeroRetention?: true;
+            };
             steps: {
               connectionId: string & (unknown & unknown);
               fallback: boolean;
@@ -27146,6 +27184,12 @@ export interface paths {
                 alias: string;
                 /** Format: date-time */
                 createdAt: string;
+                requires?: {
+                  /** @enum {string} */
+                  region?: 'eu' | 'us';
+                  /** @enum {boolean} */
+                  zeroRetention?: true;
+                };
                 retired: boolean;
                 steps: {
                   connectionId: string & (unknown & unknown);
@@ -28170,6 +28214,12 @@ export interface paths {
                 alias: string;
                 /** Format: date-time */
                 createdAt: string;
+                requires?: {
+                  /** @enum {string} */
+                  region?: 'eu' | 'us';
+                  /** @enum {boolean} */
+                  zeroRetention?: true;
+                };
                 retired: boolean;
                 steps: {
                   connectionId: string & (unknown & unknown);

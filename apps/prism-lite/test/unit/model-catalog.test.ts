@@ -85,6 +85,7 @@ describe('model catalog (REQ-414)', () => {
     const id = await registered(service);
     expect(await service.models(workspace, id)).toEqual({
       connectionId: id,
+      dataControls: { region: null, zeroRetention: false, dataCollection: 'deny' },
       models: [
         {
           model: 'vendor/smart',

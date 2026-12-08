@@ -140,6 +140,22 @@ describe('ai route service (REQ-415 part three)', () => {
     ]);
   });
 
+  it("REQ-420: a step refused for the route's data requirements is an invalid_route_step that says so", async () => {
+    const res = await harness({
+      kind: 'invalid_step',
+      index: 0,
+      reason: 'data_controls',
+    }).service.save(WS, 'smart', { steps: [step], requires: { region: 'eu' } }, SOURCE);
+    expect(res.ok ? undefined : res.error.code).toBe('invalid_route_step');
+    expect(res.ok ? undefined : res.error.details).toEqual([
+      {
+        code: 'data_controls',
+        path: 'steps.0',
+        message: "Step 1 names a connection that doesn't meet the route's data requirements",
+      },
+    ]);
+  });
+
   it('REQ-415: an answer of the wrong shape is never passed on, and a lost change answer or audit row is logged', async () => {
     const odd = harness({ kind: 'ok', body: [{ alias: 'smart' }] });
     const listed = await odd.service.list(WS);

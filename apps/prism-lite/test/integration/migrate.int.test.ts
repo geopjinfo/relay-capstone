@@ -37,6 +37,7 @@ const MIGRATIONS = [
   '0019_run_keys',
   '0020_request_replayed',
   '0021_replay_route_version',
+  '0099_route_requirements',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 

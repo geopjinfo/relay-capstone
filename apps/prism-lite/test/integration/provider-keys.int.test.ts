@@ -203,6 +203,7 @@ describe('provider keys in Postgres (REQ-412)', () => {
         '0019_run_keys',
         '0020_request_replayed',
         '0021_replay_route_version',
+        '0099_route_requirements',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([

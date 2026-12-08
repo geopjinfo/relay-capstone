@@ -208787,7 +208787,24 @@
                       },
                       "enabled": { "type": "boolean" },
                       "keyLastFour": { "type": "string", "minLength": 4, "maxLength": 4 },
-                      "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                      "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                      "dataControls": {
+                        "type": "object",
+                        "properties": {
+                          "region": {
+                            "anyOf": [
+                              { "type": "string", "enum": ["eu", "us", "global"] },
+                              { "type": "null" }
+                            ]
+                          },
+                          "zeroRetention": { "type": "boolean" },
+                          "dataCollection": {
+                            "anyOf": [{ "type": "string", "enum": ["deny"] }, { "type": "null" }]
+                          }
+                        },
+                        "required": ["region", "zeroRetention", "dataCollection"],
+                        "additionalProperties": false
+                      }
                     },
                     "required": [
                       "provider",
@@ -209534,7 +209551,24 @@
                     },
                     "enabled": { "type": "boolean" },
                     "keyLastFour": { "type": "string", "minLength": 4, "maxLength": 4 },
-                    "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                    "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                    "dataControls": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "anyOf": [
+                            { "type": "string", "enum": ["eu", "us", "global"] },
+                            { "type": "null" }
+                          ]
+                        },
+                        "zeroRetention": { "type": "boolean" },
+                        "dataCollection": {
+                          "anyOf": [{ "type": "string", "enum": ["deny"] }, { "type": "null" }]
+                        }
+                      },
+                      "required": ["region", "zeroRetention", "dataCollection"],
+                      "additionalProperties": false
+                    }
                   },
                   "required": [
                     "provider",
@@ -210424,6 +210458,23 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "dataControls": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "anyOf": [
+                            { "type": "string", "enum": ["eu", "us", "global"] },
+                            { "type": "null" }
+                          ]
+                        },
+                        "zeroRetention": { "type": "boolean" },
+                        "dataCollection": {
+                          "anyOf": [{ "type": "string", "enum": ["deny"] }, { "type": "null" }]
+                        }
+                      },
+                      "required": ["region", "zeroRetention", "dataCollection"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["connectionId", "models"],
@@ -212133,7 +212184,24 @@
                     },
                     "enabled": { "type": "boolean" },
                     "keyLastFour": { "type": "string", "minLength": 4, "maxLength": 4 },
-                    "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                    "keyFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                    "dataControls": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "anyOf": [
+                            { "type": "string", "enum": ["eu", "us", "global"] },
+                            { "type": "null" }
+                          ]
+                        },
+                        "zeroRetention": { "type": "boolean" },
+                        "dataCollection": {
+                          "anyOf": [{ "type": "string", "enum": ["deny"] }, { "type": "null" }]
+                        }
+                      },
+                      "required": ["region", "zeroRetention", "dataCollection"],
+                      "additionalProperties": false
+                    }
                   },
                   "required": [
                     "provider",
@@ -217419,6 +217487,14 @@
                           "additionalProperties": false
                         }
                       },
+                      "requires": {
+                        "type": "object",
+                        "properties": {
+                          "region": { "type": "string", "enum": ["eu", "us"] },
+                          "zeroRetention": { "type": "boolean", "enum": [true] }
+                        },
+                        "additionalProperties": false
+                      },
                       "retired": { "type": "boolean" },
                       "createdAt": {
                         "type": "string",
@@ -218169,6 +218245,14 @@
                               "required": ["connectionId", "model", "timeoutMs", "fallback"],
                               "additionalProperties": false
                             }
+                          },
+                          "requires": {
+                            "type": "object",
+                            "properties": {
+                              "region": { "type": "string", "enum": ["eu", "us"] },
+                              "zeroRetention": { "type": "boolean", "enum": [true] }
+                            },
+                            "additionalProperties": false
                           },
                           "retired": { "type": "boolean" },
                           "createdAt": {
@@ -219031,6 +219115,14 @@
                       "additionalProperties": false
                     }
                   },
+                  "requires": {
+                    "type": "object",
+                    "properties": {
+                      "region": { "type": "string", "enum": ["eu", "us"] },
+                      "zeroRetention": { "type": "boolean", "enum": [true] }
+                    },
+                    "additionalProperties": false
+                  },
                   "expectedVersion": {
                     "type": "integer",
                     "minimum": 0,
@@ -219094,6 +219186,14 @@
                             "required": ["connectionId", "model", "timeoutMs", "fallback"],
                             "additionalProperties": false
                           }
+                        },
+                        "requires": {
+                          "type": "object",
+                          "properties": {
+                            "region": { "type": "string", "enum": ["eu", "us"] },
+                            "zeroRetention": { "type": "boolean", "enum": [true] }
+                          },
+                          "additionalProperties": false
                         },
                         "retired": { "type": "boolean" },
                         "createdAt": {
@@ -220461,6 +220561,14 @@
                             "required": ["connectionId", "model", "timeoutMs", "fallback"],
                             "additionalProperties": false
                           }
+                        },
+                        "requires": {
+                          "type": "object",
+                          "properties": {
+                            "region": { "type": "string", "enum": ["eu", "us"] },
+                            "zeroRetention": { "type": "boolean", "enum": [true] }
+                          },
+                          "additionalProperties": false
                         },
                         "retired": { "type": "boolean" },
                         "createdAt": {

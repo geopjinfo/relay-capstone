@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DataRegion } from './provider-connections.js';
 
 // No slash, so a route name can never be read as a `connectionId/model` selector.
 export const RouteAlias = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
@@ -28,8 +29,20 @@ const Steps = z
     { error: 'each connection and model may appear once' },
   );
 
+/**
+ * What every connection in the route must offer (REQ-420): data kept in one region, and no
+ * retention. A step whose connection doesn't qualify is refused on save and skipped on a call.
+ */
+export const RouteRequires = z.strictObject({
+  region: DataRegion.exclude(['global']).optional(),
+  zeroRetention: z.literal(true).optional(),
+});
+export type RouteRequires = z.infer<typeof RouteRequires>;
+
 export const RouteInput = z.strictObject({
   steps: Steps,
+  /** Absent or empty: any connection of the workspace may serve the route. */
+  requires: RouteRequires.optional(),
   /** The version this edit was made from; a newer one answers 409 instead of being overwritten. */
   expectedVersion: z.int().min(0).optional(),
 });
@@ -46,6 +59,8 @@ export const RouteVersion = z.strictObject({
   alias: RouteAlias,
   version: z.int().min(1),
   steps: z.array(RouteStep).max(ROUTE_MAX_STEPS),
+  /** Set only on a version saved with requirements (REQ-420). */
+  requires: RouteRequires.optional(),
   retired: z.boolean(),
   createdAt: Timestamp,
 });
