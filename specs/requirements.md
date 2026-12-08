@@ -2964,6 +2964,13 @@ Part two (D-1712), the showcases as their templates define them:
 - The demo api turns on `RELAY_AI_INPUT_GUARD` and lists the two showcases first; the pack's `wf_support_triage` is no longer offered, since the scripted model has no answers for it.
 - On `#/try` a showcase says its AI steps run on a scripted demo model that only answers the sample inputs, and offers one named sample per distinct input in its template (including "Try an injection") to fill the input; an edited input shows as the visitor's own.
 
+Part three (D-1713), the incident showcase on a mock GitHub:
+- The chaos controller serves a mock GitHub on `RELAY_DEMO_GITHUB_PORT` (9213 in the demo, 0 by default), reached as `mock-github`. It answers a showcase's `api.github.com` call with that template's own sample status and body, only for a request whose trigger-decided body fields equal a sample's, and only with `Authorization: Bearer <RELAY_DEMO_GITHUB_TOKEN>` (401 otherwise). Any other request gets a 422 (404 for a call no showcase makes), which fails the step.
+- `migrate` also seeds `wf_incident_rollback`, with every `https://api.github.com` URL moved to `http://mock-github:9213` and nothing else changed; its `GITHUB_TOKEN` reference stays a secrets-store reference.
+- A new operator tool, `secret-put --name NAME [--if-absent]`, stores a secret from `RELAY_SECRET_VALUE[_FILE]` with the api's KEK, audited as the system on the cli channel, printing no value. The demo runs it once before the api starts to store `GITHUB_TOKEN`.
+- The demo api and workers turn on `RELAY_SECRETS` with one KEK, the workers' SSRF allowlist names only `mock-github:9213`, and the api lists the incident showcase third. Core compose and the hosted deploy templates never name the mock.
+- The "GitHub refuses the revert" sample gets its own input (`last_pr` 790), since a request can't tell it from "Rollback approved" otherwise.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.

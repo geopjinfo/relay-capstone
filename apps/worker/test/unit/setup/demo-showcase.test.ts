@@ -4,11 +4,18 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog, loadSeedWorkflows, validateDefinition } from '@relay/engine';
-import { SHOWCASE_SEED_IDS, showcaseSeeds } from '../../../src/setup/demo-showcase.js';
+import {
+  DEMO_GITHUB_URL,
+  SHOWCASE_SEED_IDS,
+  showcaseSeeds,
+} from '../../../src/setup/demo-showcase.js';
 
 const TEMPLATES = new URL('../../../../../templates/', import.meta.url);
 const readJson = (url: URL): unknown => JSON.parse(readFileSync(url, 'utf8'));
 const catalog = loadCatalog(readJson(new URL('../pack/data/node_catalog.json', TEMPLATES)));
+
+const githubToDemo = (text: string): string =>
+  text.replaceAll('https://api.github.com/', `${DEMO_GITHUB_URL}/`);
 
 function at(v: unknown, ...path: string[]): unknown {
   let cur = v;
@@ -27,9 +34,9 @@ describe('trial showcase seeds (REQ-509, D-1712)', () => {
     for (const [i, id] of SHOWCASE_SEED_IDS.entries()) {
       const template = at(readJson(new URL(`${id}/manifest.json`, TEMPLATES)), 'definition');
       const seed = seeds.workflows[i];
-      // Everything but the redacted secret is the template's, word for word.
+      // Everything but the redacted secret and the GitHub host is the template's, word for word.
       expect({ ...Object(seed), trigger: undefined }).toEqual({
-        ...Object(template),
+        ...Object(JSON.parse(githubToDemo(JSON.stringify(template)))),
         trigger: undefined,
       });
       expect(at(seed, 'trigger', 'type')).toBe(at(template, 'trigger', 'type'));
@@ -38,14 +45,35 @@ describe('trial showcase seeds (REQ-509, D-1712)', () => {
     }
   });
 
-  it('REQ-509: each seed passes publish validation with the input guard on, and the triage one needs it', () => {
+  it('REQ-509: each seed passes publish validation with the guard and secrets on, and the triage one needs the guard', () => {
     const seeds = loadSeedWorkflows(showcaseSeeds(TEMPLATES));
     for (const seed of seeds) {
-      expect(validateDefinition(seed, catalog, { aiInputGuard: true }).ok).toBe(true);
+      expect(validateDefinition(seed, catalog, { aiInputGuard: true, secrets: true }).ok).toBe(
+        true,
+      );
     }
-    const triage = seeds.find((s) => s.id === 'wf_triage_guarded');
-    if (triage === undefined) throw new Error('no triage seed');
-    expect(validateDefinition(triage, catalog).ok).toBe(false);
+    const byId = (id: string) => {
+      const seed = seeds.find((s) => s.id === id);
+      if (seed === undefined) throw new Error(`no ${id} seed`);
+      return seed;
+    };
+    expect(validateDefinition(byId('wf_triage_guarded'), catalog, { secrets: true }).ok).toBe(
+      false,
+    );
+  });
+
+  it('REQ-509: the incident showcase calls the demo GitHub, with its token still from the secrets store', () => {
+    const incident = showcaseSeeds(TEMPLATES).workflows.find(
+      (w) => at(w, 'id') === 'wf_incident_rollback',
+    );
+    const nodes = at(incident, 'nodes');
+    const open = Array.isArray(nodes)
+      ? Array.from<unknown>(nodes).find((n) => at(n, 'id') === 'open_revert')
+      : undefined;
+    expect(DEMO_GITHUB_URL).toBe('http://mock-github:9213');
+    expect(at(open, 'params', 'url')).toBe(`${DEMO_GITHUB_URL}/repos/example-org/shop/pulls`);
+    expect(at(open, 'params', 'headers', 'Authorization')).toEqual({ $secret: 'GITHUB_TOKEN' });
+    expect(JSON.stringify(incident)).not.toContain('api.github.com');
   });
 
   it('REQ-509: the default secret is random and never the redacted placeholder', () => {

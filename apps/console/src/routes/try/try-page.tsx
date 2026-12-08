@@ -102,6 +102,33 @@ export const SHOWCASE_SAMPLES: Readonly<
       },
     },
   ],
+  wf_incident_rollback: [
+    {
+      name: 'Rollback approved',
+      input: {
+        alert: 'Checkout error rate 14% (threshold 2%) since 10:42 UTC.',
+        last_pr: '812',
+        deployed_at: '10:40 UTC',
+      },
+    },
+    {
+      name: 'No rollback needed',
+      input: {
+        alert:
+          'Checkout error rate 3% (threshold 2%) for one minute at 09:15 UTC, back to 0.4% since.',
+        last_pr: '812',
+        deployed_at: '08:00 UTC',
+      },
+    },
+    {
+      name: 'GitHub refuses the revert',
+      input: {
+        alert: 'Search latency p99 4.2 s (threshold 1 s) since 14:05 UTC.',
+        last_pr: '790',
+        deployed_at: '14:03 UTC',
+      },
+    },
+  ],
 };
 
 /** What each seeded workflow starts with: a showcase's first sample, else the pack's sample payload; editable before a start. */

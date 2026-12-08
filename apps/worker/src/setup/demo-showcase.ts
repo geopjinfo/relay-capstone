@@ -4,12 +4,42 @@ import { readFileSync } from 'node:fs';
 /**
  * The showcases the demo overlay seeds with RELAY_SEED_DEMO=showcase (REQ-509 part two, D-1712), as
  * their templates define them. The demo's scripted model answers their ai steps from the same
- * templates' samples (D-1711). The incident showcase joins once the demo has a mock GitHub.
+ * templates' samples (D-1711), and the incident showcase's GitHub calls go to its mock (D-1713).
  */
-export const SHOWCASE_SEED_IDS = ['wf_refund_once', 'wf_triage_guarded'] as const;
-
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export const SHOWCASE_SEED_IDS = [
+  'wf_refund_once',
+  'wf_triage_guarded',
+  'wf_incident_rollback',
+] as const;
+
+/**
+ * Where the demo's mock GitHub answers (REQ-509 part three, D-1713): a network alias the demo
+ * overlay gives the service that serves it, on the port it names. The incident showcase's
+ * GitHub calls go there instead of api.github.com; nothing else in a definition changes.
+ */
+export const DEMO_GITHUB_URL = 'http://mock-github:9213';
+const GITHUB_API = 'https://api.github.com';
+
+/** Every `url` param of an http_request node moved from api.github.com to the demo's mock. */
+function toDemoGithub(definition: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const nodes = Array.isArray(definition['nodes']) ? definition['nodes'] : [];
+  return {
+    ...definition,
+    nodes: nodes.map((node: unknown) => {
+      if (!isRecord(node) || node['type'] !== 'http_request' || !isRecord(node['params']))
+        return node;
+      const url = node['params']['url'];
+      if (typeof url !== 'string' || !url.startsWith(`${GITHUB_API}/`)) return node;
+      return {
+        ...node,
+        params: { ...node['params'], url: DEMO_GITHUB_URL + url.slice(GITHUB_API.length) },
+      };
+    }),
+  };
+}
 
 /**
  * Each showcase template's definition, in the pack's seed-file shape. A template keeps its
@@ -30,7 +60,7 @@ export function showcaseSeeds(
     }
     if (!isRecord(manifest) || !isRecord(manifest['definition']))
       throw new Error(`template ${id} has no definition`);
-    const definition = manifest['definition'];
+    const definition = toDemoGithub(manifest['definition']);
     const trigger = definition['trigger'];
     return isRecord(trigger) && trigger['type'] === 'webhook'
       ? { ...definition, trigger: { ...trigger, secret: secret() } }

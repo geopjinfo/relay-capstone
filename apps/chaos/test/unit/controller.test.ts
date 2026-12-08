@@ -183,4 +183,30 @@ describe('REQ-491: chaos controller wiring', () => {
       'RELAY_DEMO_MODEL_PORT',
     );
   });
+
+  it('REQ-509: runs no mock GitHub by default, and needs a real token to run one', () => {
+    const env = {
+      DATABASE_URL: 'postgres://u:p@db:5432/relay',
+      RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env).RELAY_DEMO_GITHUB_PORT).toBe(0);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_GITHUB_PORT: '9213' })).toThrow(
+      'RELAY_DEMO_GITHUB_TOKEN',
+    );
+    expect(() =>
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 'short',
+      }),
+    ).toThrow('RELAY_DEMO_GITHUB_TOKEN');
+    expect(
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40),
+      }),
+    ).toMatchObject({ RELAY_DEMO_GITHUB_PORT: 9213, RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40) });
+  });
 });

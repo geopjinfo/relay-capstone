@@ -36,6 +36,11 @@ services:
       # sample answer, and any other prompt fails the step. Named so a run's record says so.
       AI_BASE_URL: http://chaos:9212/v1
       AI_MODEL: relay-demo-scripted
+      # The incident showcase's revert goes to the mock GitHub, with the GITHUB_TOKEN the
+      # demo-secrets step below stored (REQ-509 part three). Nothing else is let past the guard.
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SSRF_ALLOWLIST: mock-github:9213
     deploy:
       replicas: 2
 
@@ -56,12 +61,34 @@ services:
       RELAY_RECOVERY: "true"
       # The showcases first (REQ-509): migrate seeds them here because RELAY_SEED_DEMO is showcase. The
       # pack's support triage is left out: the scripted model has no answers for its prompt.
-      RELAY_DEMO_WORKFLOWS: wf_refund_once,wf_triage_guarded,wf_expense_approval,wf_slow_fulfillment
+      RELAY_DEMO_WORKFLOWS: wf_refund_once,wf_triage_guarded,wf_incident_rollback,wf_expense_approval,wf_slow_fulfillment
       # The triage showcase's input guard (REQ-499) holds an injection for a person.
       RELAY_AI_INPUT_GUARD: "true"
+      # The incident showcase reads GITHUB_TOKEN from the secrets store (REQ-509 part three).
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
       DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
       # The edge is the only proxy, on a compose network; the api's own port stays on loopback.
       RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    depends_on:
+      demo-secrets: { condition: service_completed_successfully }
+
+  # Stores the incident showcase's GITHUB_TOKEN once, as the mock GitHub expects it (REQ-509
+  # part three). --if-absent keeps it on every later start; the value never reaches a log.
+  demo-secrets:
+    image: relay-api:local
+    profiles: ["demo"]
+    command: ["node", "dist/secret-put.js", "--name", "GITHUB_TOKEN", "--if-absent"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      NODE_ENV: production
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SECRET_VALUE: Bearer ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   # One origin for the console, the trial api and the chaos visitor routes (REQ-490).
   demo-edge:
@@ -113,11 +140,17 @@ services:
       RELAY_DEMO_ORDER_RESET: "true"
       # The scripted model the workers' AI_BASE_URL names (REQ-509).
       RELAY_DEMO_MODEL_PORT: "9212"
+      # The incident showcase's GitHub (REQ-509 part three), reached as mock-github:9213.
+      RELAY_DEMO_GITHUB_PORT: "9213"
+      RELAY_DEMO_GITHUB_TOKEN: ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
     depends_on:
       postgres: { condition: service_healthy }
       mock-world: { condition: service_started }
       chaos-gate: { condition: service_healthy }
-    networks: [default, chaos]
+    networks:
+      default:
+        aliases: [mock-github]
+      chaos: {}
 
 networks:
   chaos:

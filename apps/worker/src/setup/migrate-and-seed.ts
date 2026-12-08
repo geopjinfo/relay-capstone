@@ -71,7 +71,8 @@ export async function migrateAndSeed(
     const demo = await loadSeeds(uow, {
       catalog,
       seeds: showcaseSeeds(options.templatesDir),
-      validate: { aiInputGuard: true },
+      // The triage showcase's guard block and the incident showcase's GITHUB_TOKEN reference.
+      validate: { aiInputGuard: true, secrets: true },
     });
     return {
       applied,

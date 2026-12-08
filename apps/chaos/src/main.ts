@@ -11,7 +11,8 @@ import {
   setMockLatency,
   visitorQueries,
 } from './visitor.js';
-import { loadShowcaseScript, scriptedModel } from './scripted-model.js';
+import { loadShowcaseManifests, scriptFromManifests, scriptedModel } from './scripted-model.js';
+import { githubCallsFromManifests, mockGithub } from './mock-github.js';
 import { emailRelay } from './email-outage.js';
 import { createLogger } from './logger.js';
 
@@ -44,8 +45,11 @@ await email?.start();
 
 // The demo workers' model (REQ-509): the showcase templates' sample answers, nothing else. A
 // template folder with no showcase step stops the controller rather than serve an empty script.
-const script =
-  config.RELAY_DEMO_MODEL_PORT > 0 ? loadShowcaseScript(config.RELAY_DEMO_TEMPLATES_DIR) : [];
+const showcases =
+  config.RELAY_DEMO_MODEL_PORT > 0 || config.RELAY_DEMO_GITHUB_PORT > 0
+    ? loadShowcaseManifests(config.RELAY_DEMO_TEMPLATES_DIR)
+    : [];
+const script = config.RELAY_DEMO_MODEL_PORT > 0 ? scriptFromManifests(showcases) : [];
 if (config.RELAY_DEMO_MODEL_PORT > 0 && script.length === 0)
   throw new Error(`no showcase ai steps under ${config.RELAY_DEMO_TEMPLATES_DIR}`);
 const model =
@@ -53,6 +57,23 @@ const model =
     ? scriptedModel({ script, host: config.CHAOS_HOST, port: config.RELAY_DEMO_MODEL_PORT, log })
     : undefined;
 await model?.start();
+
+// The incident showcase's GitHub (REQ-509 part three): its samples' answers, for the token the
+// demo stored as GITHUB_TOKEN. Like the model, an empty script stops the controller.
+const githubCalls = config.RELAY_DEMO_GITHUB_PORT > 0 ? githubCallsFromManifests(showcases) : [];
+if (config.RELAY_DEMO_GITHUB_PORT > 0 && githubCalls.length === 0)
+  throw new Error(`no showcase GitHub calls under ${config.RELAY_DEMO_TEMPLATES_DIR}`);
+const github =
+  config.RELAY_DEMO_GITHUB_PORT > 0 && config.RELAY_DEMO_GITHUB_TOKEN !== undefined
+    ? mockGithub({
+        calls: githubCalls,
+        authorization: `Bearer ${config.RELAY_DEMO_GITHUB_TOKEN}`,
+        host: config.CHAOS_HOST,
+        port: config.RELAY_DEMO_GITHUB_PORT,
+        log,
+      })
+    : undefined;
+await github?.start();
 
 const ledger = ledgerOverHttp(config.MOCK_WORLD_URL);
 // The pack's seeded orders refund once each; the demo resets them at a quiet moment (REQ-585).
@@ -106,5 +127,6 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
     stopReset();
     email?.stop();
     void model?.stop();
+    void github?.stop();
     server.close(() => void pool.end().then(() => process.exit(0)));
   });
