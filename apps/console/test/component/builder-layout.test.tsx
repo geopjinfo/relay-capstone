@@ -46,7 +46,11 @@ const NOTIFY: CatalogNode = {
   branches: [],
   params_schema: {
     type: 'object',
-    properties: { channel: { type: 'string' }, to: { type: 'string' }, message: { type: 'string' } },
+    properties: {
+      channel: { type: 'string' },
+      to: { type: 'string' },
+      message: { type: 'string' },
+    },
     required: ['channel', 'to', 'message'],
     additionalProperties: false,
   },
@@ -61,8 +65,13 @@ const NOTIFY: CatalogNode = {
     fields: { to: { label: 'To' } },
   },
 };
+const THEIRS: WorkflowUi = {
+  ...STORED,
+  notes: [...STORED.notes, { id: 'n2', x: 10, y: 10, w: 100, h: 40, text: 'Check with finance' }],
+};
 const flags = (profile: string) => json(200, { profile, flags: [] });
-const view = (revision: number) => json(200, { workflow, ui: STORED, revision, updated_at: null });
+const view = (revision: number, ui: WorkflowUi = STORED) =>
+  json(200, { workflow, ui, revision, updated_at: null });
 const SAVE = `PUT /workflows/${WF}/builder/ui`;
 const saves = (calls: readonly Recorded[]) => calls.filter((c) => `${c.method} ${c.path}` === SAVE);
 const savedUi = (call: Recorded | undefined): WorkflowUi =>
@@ -169,8 +178,8 @@ describe('the builder keeps its layout (REQ-326 part three)', () => {
         }
         return json(200, { ui: STORED, revision: 9, updated_at: '2026-12-08T10:00:00Z' });
       },
-      // After the refused save, another tab's revision 8 is current.
-      [`GET /workflows/${WF}/builder`]: () => (first ? view(4) : view(8)),
+      // After the refused save, another tab's revision 8 is current, with a note it added.
+      [`GET /workflows/${WF}/builder`]: () => (first ? view(4) : view(8, THEIRS)),
     });
     nudge(canvas, 'route');
     await waitFor(
@@ -180,6 +189,9 @@ describe('the builder keeps its layout (REQ-326 part three)', () => {
       { timeout: 3_000 },
     );
     expect(saves(calls).map((c) => c.headers.get('if-match'))).toEqual(['"4"', '"8"']);
+    // Saved over what the other tab wrote, keeping its note.
+    expect(savedUi(saves(calls)[1]).notes).toEqual(THEIRS.notes);
+    expect(savedUi(saves(calls)[1]).nodes['route']?.y).toBeGreaterThan(at('route').y);
   });
 
   it('REQ-326: a failed save says so, and the builder keeps working', async () => {

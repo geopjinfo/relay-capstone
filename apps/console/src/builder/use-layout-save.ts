@@ -13,6 +13,15 @@ const MAX_UI_NODES = 1_000;
 const MAX_UI_BYTES = 448 * 1_024;
 const utf8 = new TextEncoder();
 
+class LayoutTooLarge extends Error {}
+
+/** The layout as built, or LayoutTooLarge when the api would refuse it. */
+function fits(ui: WorkflowUi): WorkflowUi {
+  const tooLarge = layoutTooLarge(ui);
+  if (tooLarge !== null) throw new LayoutTooLarge(tooLarge);
+  return ui;
+}
+
 /** Why the api would refuse this layout, before sending it; null when it fits. */
 export function layoutTooLarge(ui: WorkflowUi): string | null {
   if (Object.keys(ui.nodes).length > MAX_UI_NODES) {
@@ -58,22 +67,30 @@ export function useLayoutSave(
         const base = stored.current;
         if (rev === null || base === null) return;
         try {
-          const ui = build(base);
-          const tooLarge = layoutTooLarge(ui);
-          if (tooLarge !== null) throw new Error(`${tooLarge}, so it isn't kept`);
           try {
-            const saved = await saveBuilderUi(client, workflowId, ui, rev);
+            const saved = await saveBuilderUi(client, workflowId, fits(build(base)), rev);
             revision.current = saved.revision;
             stored.current = saved.ui;
           } catch (e) {
             if (!(e instanceof ApiError) || e.code !== 'revision_conflict') throw e;
             const now = await getBuilderView(client, workflowId);
-            const again = await saveBuilderUi(client, workflowId, build(now.ui), now.revision);
+            const again = await saveBuilderUi(
+              client,
+              workflowId,
+              fits(build(now.ui)),
+              now.revision,
+            );
             revision.current = again.revision;
             stored.current = again.ui;
           }
         } catch (e) {
-          if (alive.current) failed.current(e instanceof Error ? e.message : String(e));
+          if (!alive.current) continue;
+          // A layout over the caps fails the same way next time, so only other failures promise a retry.
+          if (e instanceof LayoutTooLarge) failed.current(`${e.message}, so it isn't kept`);
+          else
+            failed.current(
+              `${e instanceof Error ? e.message : String(e)}. It saves again on the next change`,
+            );
         }
       }
     } finally {

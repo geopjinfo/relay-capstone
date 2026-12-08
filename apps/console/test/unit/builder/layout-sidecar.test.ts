@@ -4,6 +4,7 @@ import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
 import { layoutGraph } from '../../../src/builder/layout.js';
 import { EMPTY_UI, seedFromUi, uiFor } from '../../../src/builder/layout-sidecar.js';
 import { workflowFor } from '../../support/fixtures.js';
+import { layoutTooLarge } from '../../../src/builder/use-layout-save.js';
 
 const definition = workflowFor('wf_support_triage').definition;
 const laid = layoutGraph(buildGraph(definition));
@@ -83,5 +84,22 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
       laid,
     );
     expect(ui.nodes['route']?.label).toHaveLength(120);
+  });
+});
+
+describe('layoutTooLarge (REQ-326 part three)', () => {
+  const ui = (nodes: number, text = ''): WorkflowUi => ({
+    schema: 1,
+    nodes: Object.fromEntries(
+      Array.from({ length: nodes }, (_, i) => [`s${String(i)}`, { x: 0, y: 0 }]),
+    ),
+    notes: text === '' ? [] : [{ id: 'n1', x: 0, y: 0, w: 10, h: 10, text }],
+    groups: [],
+  });
+
+  it('REQ-326: refuses what the sidecar caps refuse, before sending it', () => {
+    expect(layoutTooLarge(ui(1_000))).toBeNull();
+    expect(layoutTooLarge(ui(1_001))).toBe('it has more than 1000 steps');
+    expect(layoutTooLarge(ui(1, 'x'.repeat(448 * 1_024)))).toBe('it is over 448 KiB');
   });
 });

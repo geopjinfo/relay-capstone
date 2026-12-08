@@ -194,7 +194,7 @@ export function BuilderEditor(props: {
     setSaid((prev) => ({ text, n: prev.n + 1 }));
   }, []);
   const saveLayout = useLayoutSave(props.workflowId, props.layout ?? null, (message) => {
-    setStatus(`The layout didn't save: ${message}. It saves again on the next change.`);
+    setStatus(`The layout didn't save: ${message}.`);
   });
   // After a panel action the button pressed may be gone; focus goes to the panel's heading.
   const heading = useRef<HTMLHeadingElement>(null);
