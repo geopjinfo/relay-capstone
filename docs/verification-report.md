@@ -435,7 +435,7 @@ No README known limitation closes at G0. The `limits` bullet names REQ-202 and R
 
 ## 11. Published proof gate run (REQ-484)
 
-The duplicate count the landing page and the README publish. Main at `bac8fe3b`, clean worktree, 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world.
+The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.
 
 ```text
 Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
@@ -449,4 +449,3 @@ gate:graded passed
 ```
 
 32 sends across the smoke test, the kill drill and the two-worker run, 0 duplicates. The smoke test passed 28 of 28. The schedule drill is skipped under graded by design, and this gate has no kill with a call in flight; section 2 and E-025 cover that window.
-

@@ -196,27 +196,33 @@
             <h3>Runs finished a second when every run makes one 200 ms outside call</h3>
             <p class="measured-figure">50 runs/s sustained, 53.1 runs/s peak</p>
             <p>
-              2 apis, 3 workers with 4 slots each, Postgres and the mock world on one shared 4 vCPU
-              host; the commit plus the scenario 5 script, which merged after it
+              2 apis started with RELAY_DEMO_TOKEN_DISABLED=false and RELAY_ENFORCE_LIMITS=false, 3
+              workers with 4 slots each, Postgres and the mock world on one shared 4 vCPU host; the
+              commit plus the scenario 5 script, which merged after it
             </p>
             <p class="note-muted">
-              One shared 4 vCPU host that also ran the load generator, one outside call per run. A
-              floor for that shape of work, not a figure for yours.
+              One shared 4 vCPU host that also ran the load generator, one outside call per run, and
+              "sustained" judged by hand from an early cut of the script. A later run of the same
+              shape under a stricter rule (E-024) gave 45 runs/s sustained and 47.1 peak. A floor
+              for that shape of work, not a figure for yours.
             </p>
             <dl class="measured-meta">
               <dt>Date</dt>
               <dd>2026-12-01</dd>
               <dt>Commit</dt>
               <dd>
-                <a href="https://github.com/geopjinfo/relay-capstone/commit/3d0098ef"
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/3d0098ef"
+                  aria-label="Commit 3d0098ef on GitHub"
                   ><code>3d0098ef</code></a
                 >
               </dd>
               <dt>Command</dt>
               <dd>
                 <code
-                  >pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages
-                  20,35,50,65 --stage-seconds 30 --latency-ms 200</code
+                  >RELAY_DEMO_TOKEN=... pnpm load --scenario 5 --url
+                  http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds
+                  30 --latency-ms 200</code
                 >
               </dd>
               <dt>Record</dt>
@@ -230,18 +236,25 @@
           </li>
           <li class="measured-item" id="measured-throughput-ten-workers">
             <h3>Runs finished a second at 10 workers, same 200 ms outside call</h3>
-            <p class="measured-figure">81 to 85 runs/s peak, 0 duplicates in 31,726 runs</p>
-            <p>2 apis, 10 workers with 4 slots each, production profile, one 4 vCPU host</p>
+            <p class="measured-figure">81 to 85 runs/s peak, 0 duplicates in 19,726 runs</p>
+            <p>
+              2 apis, 10 workers with 4 slots each, production profile, one 4 vCPU host; one arm on
+              Postgres alone (81) and one with the Redis adapters (85)
+            </p>
             <p class="note-muted">
-              The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open, peak
-              throughput at 3 workers fell from 47 to 23 runs/s.
+              Sustained was 50 runs/s: from 100 runs/s offered, part of every stage was refused with
+              503. The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open,
+              peak at 3 workers fell from 47 to 23 runs/s, and at 10 workers the apis stopped
+              answering.
             </p>
             <dl class="measured-meta">
               <dt>Date</dt>
               <dd>2026-12-07</dd>
               <dt>Commit</dt>
               <dd>
-                <a href="https://github.com/geopjinfo/relay-capstone/commit/77d63678"
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/77d63678"
+                  aria-label="Commit 77d63678 on GitHub"
                   ><code>77d63678</code></a
                 >
               </dd>
@@ -258,8 +271,7 @@
           </li>
           <li class="measured-item" id="measured-gate-duplicates">
             <h3>
-              Duplicate side effects in the graded gate: smoke test, live kill -9 drills and two
-              workers
+              Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers
             </h3>
             <p class="measured-figure">0 duplicates in 32 sends</p>
             <p>
@@ -267,15 +279,18 @@
               smoke test, a kill -9 while a run waits on a delay, and 20 runs across two workers
             </p>
             <p class="note-muted">
-              The mock world honours the step key, so this shows what Relay sends, not what a
-              service that ignores the key does with it.
+              The kill comes while a run waits on a delay, with no call in flight; the drill below
+              and the verification report cover that window. The mock world honours the step key, so
+              this shows what Relay sends, not what a service that ignores the key does with it.
             </p>
             <dl class="measured-meta">
               <dt>Date</dt>
               <dd>2026-12-08</dd>
               <dt>Commit</dt>
               <dd>
-                <a href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                  aria-label="Commit bac8fe3b on GitHub"
                   ><code>bac8fe3b</code></a
                 >
               </dd>
@@ -306,7 +321,9 @@
               <dd>2026-12-08</dd>
               <dt>Commit</dt>
               <dd>
-                <a href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                  aria-label="Commit bac8fe3b on GitHub"
                   ><code>bac8fe3b</code></a
                 >
               </dd>
@@ -333,7 +350,7 @@
             </p>
             <dl class="measured-meta">
               <dt>Date</dt>
-              <dd>Not run yet</dd>
+              <dd><span class="chip wait">Not run yet</span></dd>
               <dt>Command</dt>
               <dd>
                 <code
@@ -362,25 +379,31 @@
           </thead>
           <tbody>
             <tr id="limit-step-cap">
-              <td>Steps a run may take</td>
+              <th scope="row">Steps a run may take</th>
               <td>limits.max_steps, at most 1,000</td>
               <td><code>ENGINE_MAX_STEPS_CEILING</code></td>
             </tr>
             <tr id="limit-request-body">
-              <td>Request body for webhooks, triggers and most api routes</td>
-              <td>1 MiB; Postmark inbound email takes up to 10 MiB</td>
-              <td>fixed in the api</td>
+              <th scope="row">Request body for webhooks and triggers</th>
+              <td>1 MiB</td>
+              <td>
+                fixed in the api; other routes set their own, from 1 KiB to 32 MiB for OpenAPI
+                imports
+              </td>
             </tr>
             <tr id="limit-rate-limits">
-              <td>Requests per 60 s window under the production profile</td>
+              <th scope="row">Requests per 60 s window under the production profile</th>
               <td>300 per address on /hooks, 600 per workflow, 600 per API key</td>
               <td>
                 <code>RELAY_RATE_HOOK_IP</code>, <code>RELAY_RATE_HOOK_WORKFLOW</code>,
-                <code>RELAY_RATE_API_KEY</code>, <code>RELAY_RATE_WINDOW_SECONDS</code>
+                <code>RELAY_RATE_API_KEY</code> and <code>RELAY_RATE_WINDOW_SECONDS</code>, or the
+                runtime settings an admin changes
               </td>
             </tr>
             <tr id="limit-queue-admission">
-              <td>Ready jobs before triggers get 503 with Retry-After, production profile</td>
+              <th scope="row">
+                Ready jobs before triggers get 503 with Retry-After, production profile
+              </th>
               <td>10,000</td>
               <td><code>RELAY_MAX_READY_JOBS</code></td>
             </tr>

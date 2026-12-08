@@ -243,10 +243,13 @@ describe('published proof (REQ-484)', () => {
       expect(joined, r.id).toContain(r.figure);
       expect(joined, r.id).toContain(`\`${r.command}\``);
       if (r.commit !== null && r.date !== null) {
-        expect(joined, r.id).toContain(r.date);
-        expect(joined, r.id).toContain(`[\`${r.commit}\`](${REPO}/commit/${r.commit})`);
+        expect(row?.[2], r.id).toBe(r.date);
+        expect(row?.[3], r.id).toBe(`[\`${r.commit}\`](${REPO}/commit/${r.commit})`);
+      } else {
+        expect([row?.[2], row?.[3]], r.id).toEqual(['Not run yet', 'none']);
       }
-      expect(readmeSection, r.id).toContain(r.caveat);
+      expect(row?.[5], r.id).toBe(`[${r.source}](${r.source_path})`);
+      expect(readmeSection.split('\n'), r.id).toContain(`- **${r.figure}.** ${r.caveat}`);
     }
     for (const l of proof.limits) {
       expect(rows, l.id).toContainEqual([
@@ -273,11 +276,21 @@ describe('published proof (REQ-484)', () => {
     expect(value('step-cap')).toBe(`limits.max_steps, at most ${shown(ceiling)}`);
 
     expect(num('apps/api/src/app.ts', /BODY_LIMIT_BYTES = ([\d_]+);/)).toBe(1_048_576);
-    const inbound = /INBOUND_EMAIL_BODY_BYTES = (\d+) \* 1_048_576;/.exec(
-      read('packages/contract/src/inbound-email.ts'),
-    )?.[1];
-    expect(value('request-body')).toBe(
-      `1 MiB; Postmark inbound email takes up to ${String(inbound)} MiB`,
+    expect(value('request-body')).toBe('1 MiB');
+    // Webhooks and manual triggers take the api default; a route-level cap would make "1 MiB" wrong.
+    const triggers = read('apps/api/src/routes/trigger-routes.ts');
+    for (const route of ["'/workflows/:workflowId/trigger'", "'/hooks/:workflowId'"]) {
+      const options = new RegExp(`app\\.post\\(\\s*${route},\\s*(\\{[^}]*\\})`).exec(triggers)?.[1];
+      expect(options, route).toBeDefined();
+      expect(options, route).not.toMatch(/bodyLimit/);
+    }
+    // The largest route-level cap is the one the "set by" note names.
+    const caps = [...read('apps/api/src/routes/body-limits.ts').matchAll(/= ([\d_ *]+);/g)].map(
+      (m) => (m[1] ?? '').split('*').reduce((a, b) => a * Number(b.trim().replace(/_/g, '')), 1),
+    );
+    const largest = Math.max(...caps) / 1_048_576;
+    expect(proof.limits.find((l) => l.id === 'request-body')?.set_by).toContain(
+      `to ${String(largest)} MiB`,
     );
 
     const setting = (key: string): number =>
