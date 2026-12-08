@@ -203786,6 +203786,13 @@
             "name": "unacknowledged",
             "required": false,
             "description": "Only runs nobody has acknowledged with POST /runs/{runId}/acknowledge (REQ-372)"
+          },
+          {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "retrying",
+            "required": false,
+            "description": "Only running runs with a step waiting to retry after a failed attempt (REQ-369)"
           }
         ],
         "security": [{ "bearer": [] }],
@@ -203865,6 +203872,42 @@
                               { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
                               { "type": "null" }
                             ]
+                          },
+                          "retry": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "failed_attempts": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991,
+                                    "description": "Attempts of this step that have failed so far"
+                                  },
+                                  "next_attempt_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                    "description": "When the next attempt may start"
+                                  }
+                                },
+                                "required": [
+                                  "node_id",
+                                  "step_seq",
+                                  "failed_attempts",
+                                  "next_attempt_at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The step waiting to retry, while the run is running and one is; else null (REQ-369)"
                           }
                         },
                         "required": [
@@ -203877,7 +203920,8 @@
                           "created_at",
                           "started_at",
                           "finished_at",
-                          "duration_ms"
+                          "duration_ms",
+                          "retry"
                         ],
                         "additionalProperties": false
                       },
