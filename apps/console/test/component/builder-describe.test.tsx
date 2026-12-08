@@ -135,6 +135,21 @@ describe('describe into a builder draft', () => {
     expect(await axeViolations(review)).toEqual([]);
   });
 
+  it('REQ-328: a describe review marks the steps the description wrote AI drafted', async () => {
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+    });
+    expect(within(canvas).queryByText('AI drafted')).toBeNull();
+    await draftIt(user);
+    const card = await waitFor(() => {
+      const found = canvas.querySelector('[data-id="tell_team"]');
+      if (!(found instanceof HTMLElement)) throw new Error('no drafted card yet');
+      return found;
+    });
+    expect(within(card).getByText('AI drafted')).toBeTruthy();
+    expect(card.getAttribute('aria-label')).toMatch(/, AI drafted/);
+  });
+
   it('REQ-562: Keep commits the draft at its revision and leaves the drafted steps in place', async () => {
     const committed = { ...workflow, status: 'draft', definition: DRAFTED };
     const { calls, canvas, user } = await openBuilder({

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Start from plain English, part one (REQ-328, D-1448): with the production profile and `NL_COMPILER_ENABLED` on, `#/describe` drafts a new, unpublished workflow from a description and opens it in the builder with the compiler's explanation, what it assumed and "AI drafted" marks on the steps it wrote until they are edited; a refusal shows the reason, what is missing and up to three templates that come close. Steps a "Describe it" review wrote carry the same mark.
 - Describe it in the builder, part two (REQ-562, D-1447): with the NL compiler on, the builder drafts a description into the builder draft, fades the new cards in, shows the explanation, warnings and check summary, and offers Keep (commit the draft) or Discard (delete it and restore the editor). Publish waits until one is chosen.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 - Workflows affected by a re-import (REQ-495 part two, D-1532): `GET /integrations/{name}/diff` now lists `workflows`, the published workflows whose `call_operation` steps pin the older version on an operation the newer one removes or changes, with each step's node id and whether its change breaks it (at most 1,000 steps, `workflows_truncated` beyond).

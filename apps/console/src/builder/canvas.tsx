@@ -36,6 +36,7 @@ import {
   type StepNode,
 } from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
+import { DraftedContext } from './drafted-steps.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
@@ -300,6 +301,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
   const testRun = useContext(TestRunContext);
+  const drafted = useContext(DraftedContext);
   const initial = useMemo(
     () => placed(laid.nodes, stepHref, editing, categoryOf, badges, testRun),
     [laid, stepHref, editing, categoryOf, badges, testRun],
@@ -334,7 +336,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const untabbed = useMemo(() => (editing ? offTabOrder(nodes) : nodes), [nodes, editing]);
   const { arriving } = props;
   const shownNodes = useMemo(() => {
-    const shown = editing ? withTabStop(untabbed, stop) : untabbed;
+    const tabbed = editing ? withTabStop(untabbed, stop) : untabbed;
+    // Marked after the layout, so a step losing its mark doesn't move cards placed by hand.
+    const shown =
+      drafted.size === 0
+        ? tabbed
+        : tabbed.map((node) =>
+            node.data.kind === 'step' && drafted.has(node.id)
+              ? { ...node, ariaLabel: `${node.ariaLabel ?? ''}, AI drafted` }
+              : node,
+          );
     if (arriving === undefined || arriving.size === 0) return shown;
     // Order of arrival is the drawn order, so the fade reads top to bottom.
     let n = 0;
@@ -346,7 +357,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         : node,
     );
-  }, [untabbed, stop, editing, arriving]);
+  }, [untabbed, stop, editing, arriving, drafted]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
