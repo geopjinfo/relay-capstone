@@ -11,6 +11,7 @@ import type {
   JobRepository,
   RunRepository,
   ConnectionRepository,
+  FailureStep,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
@@ -33,6 +34,7 @@ import {
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
+import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
@@ -50,6 +52,9 @@ export interface FailedRun {
   readonly errorCode: string | null;
   readonly nodeId: string | null;
   readonly failedAt: Date;
+  /** The failed run's trigger input and the nodes that succeeded, for undo steps (REQ-583). */
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly succeeded: readonly FailureStep[];
 }
 
 /** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
@@ -805,6 +810,7 @@ export function createTriggerService(deps: {
             error_code: failed.errorCode,
             node_id: failed.nodeId,
             failed_at: failed.failedAt.toISOString(),
+            ...undoContext(failed.input, failed.succeeded),
           },
         };
         return queueIn(repos, wf, runId(), FAILURE_TRIGGER, input, trace, log, {

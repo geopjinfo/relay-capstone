@@ -249,6 +249,7 @@ export {
   type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
+  type FailureStep,
   type NewRun,
   type RunChange,
   type RunError,

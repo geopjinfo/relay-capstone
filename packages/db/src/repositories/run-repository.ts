@@ -56,7 +56,18 @@ type FailureSource =
       readonly errorCode: string | undefined;
       readonly nodeId: string | undefined;
       readonly finishedAt: Date | null;
+      /** The failed run's trigger input, for its handler's undo steps (REQ-583). */
+      readonly input: Readonly<Record<string, unknown>>;
+      /** Each node's latest succeeded step, carried ones included, in node id order. */
+      readonly succeeded: readonly FailureStep[];
     };
+
+/** A node of a failed run that succeeded, as its handler sees it (REQ-583). */
+export interface FailureStep {
+  readonly nodeId: string;
+  readonly stepSeq: number;
+  readonly output: unknown;
+}
 
 /** Everything the worker reloads after a claim (crash-only design, SAD 13.1.1). */
 export interface RunState {
@@ -463,6 +474,8 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   const jobInWorkspace = (eb: ExpressionBuilder<Database, 'jobs'>) =>
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+  const stepInWorkspace = (eb: ExpressionBuilder<Database, 'steps'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
 
   async function findFailureHandlerRunId(failureOf: string): Promise<string | null> {
     const row = await db
@@ -603,7 +616,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     async loadFailureSource(runId) {
       const row = await db
         .selectFrom('runs')
-        .select(['trigger_type', 'definition_snapshot', 'error', 'finished_at'])
+        .select(['trigger_type', 'definition_snapshot', 'error', 'finished_at', 'input'])
         .where('id', '=', runId)
         .where(runInWorkspace)
         .forKeyShare()
@@ -617,12 +630,26 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       if (!error.success) return { kind: 'malformed', column: 'error' };
       const finishedAt = failureFinishedAt.safeParse(row.finished_at);
       if (!finishedAt.success) return { kind: 'malformed', column: 'finished_at' };
+      const input = jsonObject.safeParse(row.input);
+      // The run row is held by the key share above, so its steps can't be purged under this read.
+      const steps = await db
+        .selectFrom('steps')
+        .select(['node_id', 'step_seq', 'output'])
+        .distinctOn('node_id')
+        .where('run_id', '=', runId)
+        .where('status', '=', 'succeeded')
+        .where(stepInWorkspace)
+        .orderBy('node_id')
+        .orderBy('step_seq', 'desc')
+        .execute();
       return {
         kind: 'routable',
         handlerId: handler.workflow_id,
         errorCode: error.data?.code,
         nodeId: error.data?.node_id,
         finishedAt: finishedAt.data,
+        input: input.success ? input.data : {},
+        succeeded: steps.map((r) => ({ nodeId: r.node_id, stepSeq: r.step_seq, output: r.output })),
       };
     },
 

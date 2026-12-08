@@ -938,6 +938,20 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The dead-letter view groups failed runs by `error_code` in a bounded time window, optionally for one workflow. Each group has `runs`, `last_failed_at`, `workflow_ids`, `recent_run_ids` ordered newest first, and `routed`, the number with a handler run.
 - `relay_failure_routes_total{outcome}` counts `routed`, `duplicate`, and `refused` after their batches commit.
 
+### REQ-583 Undo actions compiled into the failure handler (v2 Should, G14, size M)
+
+An outbound node can name an undo, such as a refund for a charge or a correction email for an email. When the run fails, the undos of the nodes that succeeded run, newest first, as ordinary steps of the workflow's `on_failure` handler (REQ-238). There is no engine change, no error edge and no saga runner. Dependencies REQ-238 and REQ-480. Decisions D-1546 onward.
+
+Part one, the handler input and the compiler (D-1546, D-1547):
+
+- The handler's `failed_run` also carries `input` (the failed run's trigger input), `succeeded_nodes` (every node with a succeeded step, carried steps included, in node id order) and `steps` (per such node, its latest succeeded `step_seq` and `output`). A loop's node counts once, at its latest success; a failed or unfinished step doesn't count.
+- An output over 32 KiB of JSON, or past 256 KiB for all outputs together, goes as `output_omitted: true` with its `step_seq`; its node stays in `succeeded_nodes`. An input over 64 KiB goes as `{}` with `input_omitted: true`.
+- `compileUndoHandler(source, undos, options)` in `@relay/contract` turns undo actions, written as if they sat in the source (`{{nodes.X.output...}}`, `{{trigger.body...}}`), into one `on_failure` definition. For each undoable node, in the reverse of the order a run can reach them from the entry, it adds a condition `undo_check_<id>` (`succeeded_nodes` contains the quoted id), then the undo `undo_<id>`, with an approval `undo_approve_<id>` first when the author asks for one or the undo's type needs approval. A node that never succeeded is skipped. Templates are rewritten to `trigger.body.failed_run.steps.X.output...` and `trigger.body.failed_run.input...`; secret references are kept as written.
+- Each undo is an ordinary step of the handler run, so it gets its own `{run_id}:{step_seq}` key, and the engine's approval rule guards a sensitive one. The compiled handler passes publish as an `on_failure` workflow, with `max_steps` equal to its node count.
+- The compiler refuses an empty set, an unknown node, a node the entry can't reach, and an id a template can't name.
+- An undo that fails ends the handler run `failed`, which the dead-letter view (`GET /stats/failures`) lists and which is never routed again.
+- Part two: "Undo with" on outbound nodes in the builder, which saves the compiled handler and the source's `on_failure` together.
+
 ## v2 G2 lifecycle and security baseline
 
 ### REQ-223 Secrets store (v2 Must, G2, GR)

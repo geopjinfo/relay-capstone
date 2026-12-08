@@ -1,0 +1,325 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  loadCatalog,
+  parseDefinition,
+  planNextStep,
+  runCondition,
+  validateDefinition,
+  type GateRow,
+  type TemplateScope,
+} from '@relay/engine';
+import {
+  compileUndoHandler,
+  toHandlerTemplate,
+  type UndoAction,
+  type UndoSource,
+} from '../../src/undo-handler.js';
+
+const catalog = loadCatalog(
+  JSON.parse(
+    readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+  ),
+);
+const requiresApproval = (type: string): boolean => {
+  const known = catalog.nodeTypes.find((t) => t === type);
+  return known !== undefined && catalog.node(known).requiresApproval;
+};
+
+// charge, then a branch: a big order books a shipment, a small one emails; both then confirm.
+const SOURCE: UndoSource = {
+  id: 'wf_order',
+  name: 'Order',
+  entry: 'charge',
+  nodes: [
+    {
+      id: 'charge',
+      type: 'http_request',
+      params: { method: 'POST', url: 'https://pay.example.test/charges' },
+      next: 'is_big',
+    },
+    {
+      id: 'is_big',
+      type: 'condition',
+      params: { left: '{{trigger.body.amount}}', op: 'greater_than', right: '100' },
+      on_true: 'ship',
+      on_false: 'mail',
+    },
+    {
+      id: 'ship',
+      type: 'http_request',
+      params: { method: 'POST', url: 'https://ship.example.test/shipments' },
+      next: 'confirm',
+    },
+    {
+      id: 'mail',
+      type: 'notify',
+      params: { channel: 'email', to: '{{trigger.body.email}}', message: 'ok' },
+      next: 'confirm',
+    },
+    {
+      id: 'confirm',
+      type: 'notify',
+      params: { channel: 'chat', to: '#orders', message: 'done' },
+      next: null,
+    },
+  ],
+};
+
+const SHIP_UNDO: UndoAction = {
+  type: 'http_request',
+  params: {
+    method: 'DELETE',
+    url: 'https://ship.example.test/shipments/{{nodes.ship.output.body.id}}',
+    headers: { Authorization: { $secret: 'SHIP_TOKEN' } },
+  },
+};
+const MAIL_UNDO: UndoAction = {
+  type: 'notify',
+  params: {
+    channel: 'email',
+    to: '{{trigger.body.email}}',
+    message: 'Sorry, your order {{nodes.charge.output.body.id}} was cancelled',
+  },
+};
+
+const UNDOS: Record<string, UndoAction> = {
+  charge: {
+    type: 'order_action',
+    params: {
+      action: 'refund',
+      order_id: '{{ nodes.charge.output.body.id }}',
+      amount_usd: 250,
+    },
+  },
+  ship: SHIP_UNDO,
+  mail: MAIL_UNDO,
+};
+
+function compile(undos = UNDOS) {
+  const res = compileUndoHandler(SOURCE, undos, { id: 'wf_order_undo', requiresApproval });
+  if (!res.ok) throw new Error(`refused: ${res.reason}`);
+  return res;
+}
+
+/** The handler's input as the failure router builds it, for a run where `nodes` succeeded. */
+function failedRun(outputs: Readonly<Record<string, unknown>>) {
+  return {
+    failed_run: {
+      id: 'run_src',
+      workflow_id: 'wf_order',
+      error_code: 'http_error',
+      node_id: 'confirm',
+      failed_at: '2026-12-08T00:00:00.000Z',
+      input: { amount: 250, email: 'a@example.test' },
+      succeeded_nodes: Object.keys(outputs),
+      steps: Object.fromEntries(
+        Object.entries(outputs).map(([id, output], i) => [id, { step_seq: i + 1, output }]),
+      ),
+    },
+  };
+}
+
+/** Runs the handler with the engine's own planner and condition, approving every gate. */
+function walk(definition: unknown, body: unknown) {
+  const parsed = parseDefinition(definition);
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+  const nodes: Record<string, { output: unknown }> = {};
+  const scope: TemplateScope = { trigger: { body }, nodes };
+  const sent: { node: string; input: Readonly<Record<string, unknown>>; key: string | null }[] = [];
+  const asked: string[] = [];
+  let gate: GateRow | null = null;
+  let current: string | null = parsed.definition.entry;
+  let executed = 0;
+  for (;;) {
+    const out = planNextStep({
+      runId: 'run_handler',
+      definition: parsed.definition,
+      catalog,
+      stepsExecuted: executed,
+      currentNodeId: current,
+      openStep: null,
+      scope,
+      stepCeiling: 1000,
+      latestGate: gate,
+      lastSensitiveStepSeq: null,
+    });
+    if (out.kind === 'finished') return { sent, asked, failed: null };
+    if (out.kind !== 'step') throw new Error(`unexpected ${out.kind}`);
+    const p = out.planned;
+    executed += 1;
+    if (p.result !== undefined && p.result.kind === 'failed') {
+      return { sent, asked, failed: { node: p.node.id, code: p.result.error.code } };
+    }
+    let next: string | null;
+    if (p.nodeType === 'condition') {
+      const r = runCondition(p);
+      if (r.kind !== 'succeeded') throw new Error(`condition ${p.node.id} failed`);
+      next = r.next ?? null;
+    } else if (p.nodeType === 'approval') {
+      asked.push(p.node.id);
+      gate = {
+        approvalId: `apr_${p.node.id}`,
+        runId: 'run_handler',
+        nodeId: p.node.id,
+        stepSeq: p.stepSeq,
+        status: 'approved',
+      };
+      next = p.node.next ?? null;
+    } else {
+      sent.push({ node: p.node.id, input: p.input, key: p.idempotencyKey });
+      next = p.node.next ?? null;
+    }
+    nodes[p.node.id] = { output: {} };
+    current = next;
+  }
+}
+
+describe('undo handler (REQ-583)', () => {
+  it('REQ-583: undoes what succeeded, newest first, each as its own keyed step', () => {
+    const { definition, order } = compile();
+    // Reach order is charge, is_big, ship, confirm, mail; the undos run in its reverse.
+    expect(order).toEqual(['mail', 'ship', 'charge']);
+    const big = walk(
+      definition,
+      failedRun({
+        charge: { body: { id: 'ch_1' } },
+        is_big: { result: true },
+        ship: { body: { id: 'sh_9' } },
+      }),
+    );
+    expect(big.failed).toBeNull();
+    expect(big.sent.map((s) => s.node)).toEqual(['undo_ship', 'undo_charge']);
+    expect(big.sent[0]?.input).toMatchObject({
+      method: 'DELETE',
+      url: 'https://ship.example.test/shipments/sh_9',
+      headers: { Authorization: { $secret: 'SHIP_TOKEN' } },
+    });
+    expect(big.sent[1]?.input).toEqual({ action: 'refund', order_id: 'ch_1', amount_usd: 250 });
+    // Each undo is an ordinary side effect with its own {run_id}:{step_seq} key.
+    const keys = big.sent.map((s) => s.key);
+    expect(new Set(keys).size).toBe(2);
+    for (const key of keys) expect(key).toMatch(/^run_handler:\d+$/);
+
+    const small = walk(definition, failedRun({ charge: { body: { id: 'ch_2' } }, mail: {} }));
+    expect(small.sent.map((s) => s.node)).toEqual(['undo_mail', 'undo_charge']);
+    expect(small.sent[0]?.input['message']).toBe('Sorry, your order ch_2 was cancelled');
+
+    const nothing = walk(definition, failedRun({}));
+    expect(nothing.sent).toEqual([]);
+  });
+
+  it('REQ-583: a sensitive undo waits for its own approval, and one can be asked for', () => {
+    const { definition } = compile({
+      ...UNDOS,
+      ship: {
+        ...SHIP_UNDO,
+        approval: { message: 'Cancel shipment {{nodes.ship.output.body.id}}?' },
+      },
+    });
+    const run = walk(
+      definition,
+      failedRun({ charge: { body: { id: 'ch_1' } }, ship: { body: { id: 'sh_9' } } }),
+    );
+    expect(run.asked).toEqual(['undo_approve_ship', 'undo_approve_charge']);
+    expect(run.sent.map((s) => s.node)).toEqual(['undo_ship', 'undo_charge']);
+    const gate = definition.nodes.find((n) => n.id === 'undo_approve_ship');
+    expect(gate?.params?.['message']).toBe(
+      'Cancel shipment {{trigger.body.failed_run.steps.ship.output.body.id}}?',
+    );
+    // Without its approval the refund would be refused by the engine's own gate check.
+    const noGate = compileUndoHandler(SOURCE, UNDOS, {
+      id: 'wf_x',
+      requiresApproval: () => false,
+    });
+    if (!noGate.ok) throw new Error('refused');
+    const blocked = walk(noGate.definition, failedRun({ charge: { body: { id: 'ch_1' } } }));
+    expect(blocked.sent).toEqual([]);
+    expect(blocked.failed?.node).toBe('undo_charge');
+  });
+
+  it('REQ-583: the handler passes publish validation as an on_failure workflow', () => {
+    const { definition } = compile();
+    const parsed = parseDefinition(definition);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const res = validateDefinition(parsed.definition, catalog, { failureRouting: true });
+    expect(res.ok ? [] : res.errors).toEqual([]);
+    expect(definition.trigger).toEqual({ type: 'on_failure' });
+    expect(definition.limits.max_steps).toBe(definition.nodes.length);
+  });
+
+  it('REQ-583: an id that merely contains another never passes its check', () => {
+    const src: UndoSource = {
+      id: 'wf_ids',
+      entry: 'a',
+      nodes: [
+        {
+          id: 'a',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'a' },
+          next: 'aa',
+        },
+        {
+          id: 'aa',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'b' },
+          next: null,
+        },
+      ],
+    };
+    const undo: UndoAction = {
+      type: 'notify',
+      params: { channel: 'chat', to: '#x', message: 'undo' },
+    };
+    const res = compileUndoHandler(
+      src,
+      { a: undo, aa: undo },
+      { id: 'wf_ids_undo', requiresApproval },
+    );
+    if (!res.ok) throw new Error('refused');
+    expect(walk(res.definition, failedRun({ aa: {} })).sent.map((s) => s.node)).toEqual([
+      'undo_aa',
+    ]);
+    expect(walk(res.definition, failedRun({ a: {} })).sent.map((s) => s.node)).toEqual(['undo_a']);
+  });
+
+  it('REQ-583: templates are rewritten to the failed run, everything else kept', () => {
+    expect(toHandlerTemplate('{{ trigger.body.x.y }} and {{nodes.n1.output}}')).toBe(
+      '{{trigger.body.failed_run.input.x.y}} and {{trigger.body.failed_run.steps.n1.output}}',
+    );
+    // Not a data path, or not one of the two roots: left for publish to judge.
+    expect(toHandlerTemplate('{{a + b}} {{nodes.n1.input}} plain')).toBe(
+      '{{a + b}} {{nodes.n1.input}} plain',
+    );
+  });
+
+  it('REQ-583: refuses no undos, an unknown node, an unreachable node and an id a template cannot name', () => {
+    const undo = MAIL_UNDO;
+    const opts = { id: 'wf_r', requiresApproval };
+    expect(compileUndoHandler(SOURCE, {}, opts)).toEqual({ ok: false, reason: 'no_undos' });
+    expect(compileUndoHandler(SOURCE, { nope: undo }, opts)).toEqual({
+      ok: false,
+      reason: 'unknown_node',
+      nodeId: 'nope',
+    });
+    const island: UndoSource = {
+      ...SOURCE,
+      nodes: [...SOURCE.nodes, { id: 'island', type: 'notify', params: {}, next: null }],
+    };
+    expect(compileUndoHandler(island, { island: undo }, opts)).toEqual({
+      ok: false,
+      reason: 'unreachable_node',
+      nodeId: 'island',
+    });
+    const dotted: UndoSource = {
+      ...SOURCE,
+      entry: 'a.b',
+      nodes: [{ id: 'a.b', type: 'notify', params: {}, next: null }],
+    };
+    expect(compileUndoHandler(dotted, { 'a.b': undo }, opts)).toEqual({
+      ok: false,
+      reason: 'bad_id',
+      nodeId: 'a.b',
+    });
+  });
+});

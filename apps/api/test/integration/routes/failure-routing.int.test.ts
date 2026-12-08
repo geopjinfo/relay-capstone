@@ -11,6 +11,7 @@ import {
   TriggerResponse,
 } from '@relay/contract';
 import { createDb, createPool, createRunEventRepository, createUnitOfWork } from '@relay/db';
+import { compileUndoHandler } from '@relay/contract';
 import type pg from 'pg';
 import { z } from 'zod';
 import { createLogger } from '../../../src/observability/logger.js';
@@ -239,6 +240,10 @@ describe('failure routing (REQ-238)', () => {
         error_code: 'http_error',
         node_id: 'say',
         failed_at: main.finished_at,
+        // REQ-583: nothing in this run succeeded, so the undo context is empty.
+        input: {},
+        succeeded_nodes: [],
+        steps: {},
       },
     });
     // The run response names the failed run and the source snapshot retains its handler.
@@ -672,5 +677,84 @@ describe('failure routing (REQ-238)', () => {
     } finally {
       await capped.close();
     }
+  });
+});
+
+describe('undo actions (REQ-583)', () => {
+  /** Writes a step row as the worker would have. */
+  async function step(
+    runId: string,
+    stepSeq: number,
+    nodeId: string,
+    status: string,
+    output: unknown,
+  ): Promise<void> {
+    await sql`INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, finished_at)
+      VALUES (${runId}, ${stepSeq}, ${nodeId}, 'notify', ${status}, ${JSON.stringify(output)}::jsonb, now())`.execute(
+      prod.db,
+    );
+  }
+
+  it('REQ-583: the handler gets the failed run input, the nodes that succeeded and their latest outputs', async () => {
+    await publish(def('wf_undo_handler', { trigger: { type: 'on_failure' } }));
+    await publish(def('wf_undo_main', { on_failure: { workflow_id: 'wf_undo_handler' } }));
+    const res = await post(prod, '/workflows/wf_undo_main/trigger', { input: { amount: 250 } });
+    expect(res.statusCode, res.body).toBe(202);
+    const failed = TriggerResponse.parse(JSON.parse(res.body)).run_id;
+    // A loop sent twice, then a send failed; only the latest success of each node counts.
+    await step(failed, 1, 'charge', 'succeeded', { body: { id: 'ch_old' } });
+    await step(failed, 2, 'charge', 'succeeded', { body: { id: 'ch_new' } });
+    await step(failed, 3, 'ship', 'failed', null);
+    await fail(failed, 'undo_source');
+    await untilRouted(failed);
+    const handler = (await handlerRuns('wf_undo_handler')).find((r) => r.failure_of === failed);
+    expect(handler?.input['failed_run']).toMatchObject({
+      id: failed,
+      input: { amount: 250 },
+      succeeded_nodes: ['charge'],
+      steps: { charge: { step_seq: 2, output: { body: { id: 'ch_new' } } } },
+    });
+  });
+
+  it('REQ-583: a compiled undo handler publishes, and an undo that fails lands in the dead-letter view', async () => {
+    const source = def('wf_undo_src2');
+    const compiled = compileUndoHandler(
+      {
+        id: 'wf_undo_src2',
+        entry: 'say',
+        nodes: [
+          {
+            id: 'say',
+            type: 'notify',
+            params: { channel: 'chat', to: '#x', message: 'hi' },
+            next: null,
+          },
+        ],
+      },
+      {
+        say: {
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'take back {{nodes.say.output.id}}' },
+        },
+      },
+      { id: 'wf_undo_src2_undo', requiresApproval: (t) => t === 'order_action' },
+    );
+    if (!compiled.ok) throw new Error(compiled.reason);
+    await publish({ ...compiled.definition });
+    await publish({ ...source, on_failure: { workflow_id: 'wf_undo_src2_undo' } });
+    const failed = await trigger('wf_undo_src2');
+    await fail(failed, 'undo_source');
+    await untilRouted(failed);
+    const handler = (await handlerRuns('wf_undo_src2_undo')).find((r) => r.failure_of === failed);
+    if (handler === undefined) throw new Error('no handler run');
+    // The undo's own failure, as the worker would end it.
+    await fail(handler.id, 'undo_failed');
+    await untilRouted(handler.id);
+    const stats = FailureStats.parse(
+      JSON.parse((await get(prod, '/stats/failures?workflowId=wf_undo_src2_undo')).body),
+    );
+    expect(stats.groups.map((g) => [g.error_code, g.runs, g.routed, g.recent_run_ids])).toEqual([
+      ['undo_failed', 1, 0, [handler.id]],
+    ]);
   });
 });
