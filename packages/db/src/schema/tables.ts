@@ -613,6 +613,29 @@ export interface AiSpendAnomaliesTable {
   acknowledged_by: ColumnType<string | null, never, string | null>;
 }
 
+/** An ai node whose repaired and schema-failed share rose on one UTC day (REQ-376 part two). */
+export interface AiHealthDriftsTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  day: ColumnType<string, string, never>;
+  steps: number;
+  troubled: number;
+  baseline_steps: number;
+  baseline_troubled: number;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A UTC day the drift sweep has judged, per workspace (REQ-376 part two). */
+export interface AiHealthDriftDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  judged_at: ColumnType<Date, Date | string | undefined, never>;
+  flags: number;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -1258,6 +1281,8 @@ export interface Database {
   ai_spend_anomalies: AiSpendAnomaliesTable;
   ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
   ai_spend_daily: AiSpendDailyTable;
+  ai_health_drifts: AiHealthDriftsTable;
+  ai_health_drift_days: AiHealthDriftDaysTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
   knowledge_bases: KnowledgeBasesTable;

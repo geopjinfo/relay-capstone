@@ -1,5 +1,5 @@
 import type { AiHealthEnum, AiHealthNode } from '@relay/contract';
-import type { AiHealthStep } from '@relay/db';
+import type { AiDrift, AiHealthStep } from '@relay/db';
 import type { WorkflowDefinition } from '@relay/engine';
 
 /** An `ai` node of the definition read and the enum fields its output_schema declares. */
@@ -46,6 +46,7 @@ function nodeOf(
   inDefinition: boolean,
   steps: readonly AiHealthStep[],
   shape: AiNodeShape | undefined,
+  drift: AiDrift | undefined,
 ): AiHealthNode {
   let passed = 0;
   let repaired = 0;
@@ -87,6 +88,16 @@ function nodeOf(
       tokens.length === 0
         ? null
         : { p50: nearestRank(tokens, 0.5), p95: nearestRank(tokens, 0.95) },
+    drift:
+      drift === undefined
+        ? null
+        : {
+            day: drift.day,
+            rate: drift.troubled / drift.steps,
+            baseline_rate: drift.baselineTroubled / drift.baselineSteps,
+            steps: drift.steps,
+            baseline_steps: drift.baselineSteps,
+          },
     enums: enums.map((e): AiHealthEnum => ({
       field: e.field,
       values: [...e.counts].map(([value, count]) => ({ value, count })),
@@ -103,7 +114,9 @@ function nodeOf(
 export function aiHealthNodes(
   shapes: readonly AiNodeShape[],
   steps: readonly AiHealthStep[],
+  drifts: readonly AiDrift[] = [],
 ): AiHealthNode[] {
+  const driftOf = new Map(drifts.map((d) => [d.nodeId, d]));
   const byNode = new Map<string, AiHealthStep[]>();
   for (const s of steps) {
     const list = byNode.get(s.nodeId);
@@ -111,9 +124,14 @@ export function aiHealthNodes(
     else list.push(s);
   }
   const known = new Set(shapes.map((s) => s.nodeId));
-  const extra = [...byNode.keys()].filter((id) => !known.has(id)).sort();
+  // A flagged node with no step left in the window still gets its row.
+  const extra = [...new Set([...byNode.keys(), ...driftOf.keys()])]
+    .filter((id) => !known.has(id))
+    .sort();
   return [
-    ...shapes.map((shape) => nodeOf(shape.nodeId, true, byNode.get(shape.nodeId) ?? [], shape)),
-    ...extra.map((id) => nodeOf(id, false, byNode.get(id) ?? [], undefined)),
+    ...shapes.map((shape) =>
+      nodeOf(shape.nodeId, true, byNode.get(shape.nodeId) ?? [], shape, driftOf.get(shape.nodeId)),
+    ),
+    ...extra.map((id) => nodeOf(id, false, byNode.get(id) ?? [], undefined, driftOf.get(id))),
   ];
 }

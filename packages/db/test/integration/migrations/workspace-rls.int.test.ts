@@ -87,6 +87,9 @@ const TENANT_TABLES = [
   // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
   'ai_spend_daily',
   'ai_spend_anomaly_days',
+  // AI step drift flags and judged days (REQ-376): the api's sweep writes both.
+  'ai_health_drifts',
+  'ai_health_drift_days',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -574,6 +577,18 @@ beforeAll(async () => {
        tokens, later_calls, fallback_calls, top_model)
      VALUES ('ws_default', '2026-12-01', 'workflow', 'wf_home', 9, 1, 1, 1, 0, 0, 'm'),
             ('ws_other', '2026-12-01', 'workflow', 'wf_other', 9, 1, 1, 1, 0, 0, 'm')`,
+  );
+  // An ai step drift flag and a judged day in each workspace (REQ-376).
+  await db.pool.query(
+    `INSERT INTO ai_health_drifts (id, workspace_id, workflow_id, node_id, day, steps, troubled,
+       baseline_steps, baseline_troubled)
+     VALUES ($1, 'ws_default', 'wf_home', 'pick', '2026-12-01', 20, 6, 50, 5),
+            ($2, 'ws_other', 'wf_other', 'pick', '2026-12-01', 20, 6, 50, 5)`,
+    [`adr_${'a'.repeat(32)}`, `adr_${'b'.repeat(32)}`],
+  );
+  await db.pool.query(
+    `INSERT INTO ai_health_drift_days (workspace_id, day, flags)
+     VALUES ('ws_default', '2026-12-01', 1), ('ws_other', '2026-12-01', 1)`,
   );
   // A knowledge base with one document and chunk in each workspace (REQ-475).
   await db.pool.query(

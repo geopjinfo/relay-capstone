@@ -42,6 +42,7 @@ const node = (over: Partial<AiHealthNode> = {}): AiHealthNode => ({
       other: 1,
     },
   ],
+  drift: null,
   ...over,
 });
 
@@ -119,6 +120,33 @@ describe('AI step health panel', () => {
     );
     expect(p.getByText('48 runs in the last 7 days.')).toBeVisible();
     expect(await axeViolations(table)).toEqual([]);
+  });
+
+  it('REQ-376: marks a drifting step with its day and both rates', async () => {
+    open(WF, {
+      [HEALTH]: () =>
+        json(
+          200,
+          health({
+            nodes: [
+              node({
+                drift: {
+                  day: '2026-12-07',
+                  rate: 0.3,
+                  baseline_rate: 0.1,
+                  steps: 20,
+                  baseline_steps: 50,
+                },
+              }),
+            ],
+          }),
+        ),
+    });
+    const p = await panel();
+    const row = await p.findByRole('rowheader');
+    expect(row).toHaveTextContent(
+      'Drifted on 2026-12-07: 30% repaired or off-schema, against 10% the week before',
+    );
   });
 
   it('REQ-376: says when older runs were left out, and when no ai step ended', async () => {

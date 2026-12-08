@@ -137,6 +137,7 @@ describe('ai step health (production)', () => {
       schema_failed: 1,
       other_failed: 1,
       tokens: { p50: 240, p95: 360 },
+      drift: null,
       enums: [
         {
           field: 'category',
@@ -168,6 +169,7 @@ describe('ai step health (production)', () => {
       other_failed: 0,
       tokens: null,
       enums: [],
+      drift: null,
     });
   });
 

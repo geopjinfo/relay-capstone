@@ -20,6 +20,7 @@ import {
   createAccessRepository,
   createSecurityAcceptanceRepository,
   createAiBudgetRepository,
+  createAiDriftRepository,
   createAiHealthRepository,
   createMembersRepository,
   createApiKeyRepository,
@@ -420,6 +421,7 @@ import { createWorkflowRiskService } from './services/workflow-risk-service.js';
 import { aiHealthRoutes } from './routes/ai-health-routes.js';
 import { createAiHealthController } from './controllers/ai-health-controller.js';
 import { createAiHealthService } from './services/ai-health-service.js';
+import { createAiDriftSweeper, type AiDriftSweeper } from './services/ai-drift-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -441,6 +443,7 @@ const CHILD_RUN_POLL_MS = 1000;
 const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
+const AI_DRIFT_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -828,6 +831,8 @@ export type WiredApi = ApiDeps & {
   /** RELAY_SUBWORKFLOWS (REQ-285 part two): starts, delivers and cancels child runs. */
   readonly childRuns?: ChildRunRouter;
   readonly spendAnomalies?: SpendAnomalySweeper;
+  /** RELAY_AI_DRIFT (REQ-376 part two): the daily ai step drift sweep. */
+  readonly aiDrift?: AiDriftSweeper;
 };
 
 /**
@@ -1878,6 +1883,24 @@ export function wireApi(w: Wiring): WiredApi {
           log: w.logger,
         })
       : undefined;
+  const aiDriftOn = production && flagOn(flags.flags, 'RELAY_AI_DRIFT');
+  // Flags are recorded either way; they go out as deliveries only with RELAY_WEBHOOKS (D-1812).
+  const aiDrift: AiDriftSweeper | undefined = aiDriftOn
+    ? createAiDriftSweeper({
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({
+            aiDrift: createAiDriftRepository(ex, DEFAULT_SCOPE),
+            webhookDerive: createWebhookDeriveRepository(ex),
+          }),
+          hooks,
+        ),
+        workspaceId: DEFAULT_SCOPE.workspaceId,
+        everyMs: AI_DRIFT_SWEEP_MS,
+        notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+        log: w.logger,
+      })
+    : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -2078,6 +2101,7 @@ export function wireApi(w: Wiring): WiredApi {
                   (ex) => ({
                     workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
                     aiHealth: createAiHealthRepository(ex, DEFAULT_SCOPE),
+                    ...(aiDriftOn ? { aiDrift: createAiDriftRepository(ex, DEFAULT_SCOPE) } : {}),
                   }),
                   hooks,
                 ),
@@ -2239,6 +2263,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(approvalReminders === undefined ? {} : { approvalReminders }),
     ...(childRuns === undefined ? {} : { childRuns }),
     ...(spendAnomalies === undefined ? {} : { spendAnomalies }),
+    ...(aiDrift === undefined ? {} : { aiDrift }),
     apiKeys,
     sessions,
     access,
@@ -2499,6 +2524,7 @@ export function wireApi(w: Wiring): WiredApi {
         hooks,
         flagOn(flags.flags, 'RELAY_WEBHOOKS'),
         spendAnomalies !== undefined,
+        aiDrift !== undefined,
       ),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
@@ -2783,6 +2809,7 @@ function webhookEndpointRoutesFor(
   hooks: UnitOfWorkHooks,
   on: boolean,
   spendAnomalies: boolean,
+  aiDrift: boolean,
 ): RouteRegistrar[] {
   if (!on) return [];
   if (w.secretCipher === undefined) {
@@ -2803,6 +2830,7 @@ function webhookEndpointRoutesFor(
     workspaceId: DEFAULT_SCOPE.workspaceId,
     teamsBot: w.teams !== undefined,
     spendAnomalies,
+    aiDrift,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }

@@ -13,8 +13,15 @@ export const RUN_EVENT_TYPES = [
 /** A day's AI spend flagged as far above its usual (REQ-598). */
 export const SPEND_ANOMALY_EVENT_TYPE = 'ai.spend_anomaly';
 
+/** An ai step's repaired and schema-failed share rose on one day (REQ-376). */
+export const AI_DRIFT_EVENT_TYPE = 'ai.health_drift';
+
 /** Everything an outbound endpoint can subscribe to. */
-export const WEBHOOK_EVENT_TYPES = [...RUN_EVENT_TYPES, SPEND_ANOMALY_EVENT_TYPE] as const;
+export const WEBHOOK_EVENT_TYPES = [
+  ...RUN_EVENT_TYPES,
+  SPEND_ANOMALY_EVENT_TYPE,
+  AI_DRIFT_EVENT_TYPE,
+] as const;
 
 export const WebhookEventType = z.enum(WEBHOOK_EVENT_TYPES);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;

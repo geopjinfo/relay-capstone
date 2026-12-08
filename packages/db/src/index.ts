@@ -609,6 +609,13 @@ export {
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export {
+  createAiDriftRepository,
+  type AiDrift,
+  type AiDriftRepository,
+  type AiNodeDays,
+  type NewAiDrift,
+} from './repositories/ai-drift-repository.js';
+export {
   createAiHealthRepository,
   type AiHealthRead,
   type AiHealthRepository,

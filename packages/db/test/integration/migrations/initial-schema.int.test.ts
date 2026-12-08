@@ -149,6 +149,7 @@ describe('initial migration', () => {
       '0108_workflow_test_cases',
       '0109_intake_hold',
       '0110_intake_hold_index',
+      '0111_ai_health_drift',
     ]);
   });
 

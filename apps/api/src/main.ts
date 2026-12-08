@@ -435,6 +435,7 @@ const shutdown = createShutdown({
       await wired.approvalReminders?.stop();
       await wired.childRuns?.stop();
       await wired.spendAnomalies?.stop();
+      await wired.aiDrift?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -488,6 +489,7 @@ wired.approvalReminders?.start();
 // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
 wired.childRuns?.start();
 wired.spendAnomalies?.start();
+wired.aiDrift?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
 // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

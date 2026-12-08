@@ -139836,6 +139836,52 @@
                               "required": ["field", "values", "other"],
                               "additionalProperties": false
                             }
+                          },
+                          "drift": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "day": {
+                                    "type": "string",
+                                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                    "description": "The UTC day judged"
+                                  },
+                                  "rate": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1,
+                                    "description": "Repaired plus schema-failed steps over ended steps that day"
+                                  },
+                                  "baseline_rate": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1,
+                                    "description": "The same share over the 7 days before"
+                                  },
+                                  "steps": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "baseline_steps": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "day",
+                                  "rate",
+                                  "baseline_rate",
+                                  "steps",
+                                  "baseline_steps"
+                                ],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The newest drift flag whose day falls in the window; null when none, or RELAY_AI_DRIFT is off"
                           }
                         },
                         "required": [
@@ -139847,7 +139893,8 @@
                           "schema_failed",
                           "other_failed",
                           "tokens",
-                          "enums"
+                          "enums",
+                          "drift"
                         ],
                         "additionalProperties": false
                       }
@@ -139929,6 +139976,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -140077,6 +140125,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -140225,6 +140274,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -140373,6 +140423,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -140521,6 +140572,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -140669,6 +140721,7 @@
                             "revision_conflict",
                             "sample_limit_reached",
                             "comment_limit_reached",
+                            "test_case_limit_reached",
                             "bulk_action_active",
                             "bulk_count_changed",
                             "retention_unavailable",
@@ -298415,7 +298468,7 @@
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -298426,7 +298479,8 @@
                         "run.succeeded",
                         "run.failed",
                         "run.cancelled",
-                        "ai.spend_anomaly"
+                        "ai.spend_anomaly",
+                        "ai.health_drift"
                       ]
                     }
                   },
@@ -298474,7 +298528,8 @@
                           "run.succeeded",
                           "run.failed",
                           "run.cancelled",
-                          "ai.spend_anomaly"
+                          "ai.spend_anomaly",
+                          "ai.health_drift"
                         ]
                       }
                     },
@@ -299773,7 +299828,8 @@
                                 "run.succeeded",
                                 "run.failed",
                                 "run.cancelled",
-                                "ai.spend_anomaly"
+                                "ai.spend_anomaly",
+                                "ai.health_drift"
                               ]
                             }
                           },
@@ -300480,7 +300536,8 @@
                           "run.succeeded",
                           "run.failed",
                           "run.cancelled",
-                          "ai.spend_anomaly"
+                          "ai.spend_anomaly",
+                          "ai.health_drift"
                         ]
                       }
                     },
@@ -301458,7 +301515,7 @@
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -301469,7 +301526,8 @@
                         "run.succeeded",
                         "run.failed",
                         "run.cancelled",
-                        "ai.spend_anomaly"
+                        "ai.spend_anomaly",
+                        "ai.health_drift"
                       ]
                     }
                   },
@@ -301524,7 +301582,8 @@
                           "run.succeeded",
                           "run.failed",
                           "run.cancelled",
-                          "ai.spend_anomaly"
+                          "ai.spend_anomaly",
+                          "ai.health_drift"
                         ]
                       }
                     },
@@ -303766,7 +303825,8 @@
                           "run.succeeded",
                           "run.failed",
                           "run.cancelled",
-                          "ai.spend_anomaly"
+                          "ai.spend_anomaly",
+                          "ai.health_drift"
                         ]
                       }
                     },

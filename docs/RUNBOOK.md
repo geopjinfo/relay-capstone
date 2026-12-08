@@ -622,6 +622,17 @@ With `RELAY_AI_INSIGHTS=true` on the api (production profile only, and only with
 - **No cheaper-model suggestion.** It needs another model the workspace ran that week with an `ai_prices` row that isn't free, and a saving of at least $1: what the workflow's top-model calls were paid minus their tokens at that price. Unpriced calls were paid nothing, so they save nothing.
 - **No budget suggestion.** Budgets come from the spend forecast, which needs 7 days of ledger history before it says a budget will be reached.
 - **Turning it off.** Set `RELAY_AI_INSIGHTS=false` on the api and restart it; the route goes 404.
+
+## AI step drift
+
+With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it.
+
+- **See them.** The workflow page's AI step health panel marks a drifting step with the day and both rates, and `GET /workflows/{id}/ai-health` carries it as `drift`. The api logs `ai step drift flagged` with the workflow, node and day of each new one.
+- **Nothing flags.** The day needs at least 20 ended steps of the node and the 7 days before at least 50, and the day's rate must be at least 0.10 above the week's and twice it. Timeouts and provider errors don't count as drift.
+- **Judge yesterday again.** The sweep only ever judges the last whole UTC day. Before midnight UTC, `DELETE FROM ai_health_drift_days WHERE workspace_id = $1 AND day = $2;` as the owner role and the next pass judges it again; a flag already recorded isn't recorded or sent twice. An older day can't be judged again.
+- **Sweep fails.** It logs `ai drift sweep failed` and tries again next hour. The read joins 8 days of runs to their steps under the api's usual query timeouts (`DATABASE_STATEMENT_TIMEOUT_MS`, and about 6 s on the client); on a very large `steps` table it can time out every pass, and the day goes unjudged. The fix is a daily rollup (D-1812).
+- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.health_drift`; one scoped to a workflow gets only that workflow's flags.
+- **Turning it off.** Set `RELAY_AI_DRIFT=false` on the api and restart it; the sweep stops, `drift` reads null, and the rows stay.
 ## Per-node models
 
 With `RELAY_AI_NODE_MODELS=true` on the workers (production profile only), `AI_NODE_MODELS` maps `workflow_id/node_id` to a model on `AI_MODEL_ALLOWLIST` (`AI_MODEL` is always allowed) (REQ-289, D-1505). Each run pins its workflow's choices in `runs.ai_node_models` at its first claim and keeps them (D-1506).
