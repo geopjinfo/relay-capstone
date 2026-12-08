@@ -1,43 +1,26 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import openapiTS, { astToString } from 'openapi-typescript';
-import { format, resolveConfig } from 'prettier';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { DOC, HEADER, OUT, STAMP, sha256, sourceStamp } from '../../scripts/generate-api.js';
 import type { paths } from '../../src/generated/api.js';
 
-const DOC = new URL('../../../../apps/api/openapi.production.json', import.meta.url);
-const OUT = new URL('../../src/generated/api.ts', import.meta.url);
-const HEADER =
-  '// Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:\n' +
-  '// run `pnpm openapi:update` after a route change (REQ-228).\n\n';
-
-async function generated(): Promise<string> {
-  const ast = await openapiTS(DOC, { alphabetize: true });
-  const options = await resolveConfig(fileURLToPath(OUT), { editorconfig: true });
-  if (options === null) throw new Error('no Prettier config found for the generated client');
-  return format(HEADER + astToString(ast), { ...options, parser: 'typescript' });
-}
-
-// Generating and formatting the whole production document takes about a second alone, but over
-// the default 5 s on a CI runner busy with the rest of the suite, and it grows with every route.
-const slow = { timeout: 30_000 };
-
+// Regenerating the 16 MB production document takes 7 to 12 s alone and passed 30 s under a busy
+// CI runner, so `pnpm openapi:update` (scripts/generate-api.ts) regenerates and stamps the file
+// and this check reads the stamp, which names the exact inputs (D-1900).
 describe('generated client types', () => {
-  it(
-    'REQ-228: src/generated/api.ts matches the committed production OpenAPI document',
-    slow,
-    async () => {
-      const text = await generated();
-      if (process.env['UPDATE_OPENAPI'] === '1') {
-        expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
-        writeFileSync(OUT, text);
-      }
-      expect(existsSync(OUT), 'run pnpm openapi:update').toBe(true);
-      expect(text, 'the document changed: run pnpm openapi:update and commit it').toBe(
-        readFileSync(OUT, 'utf8'),
-      );
-    },
-  );
+  it('REQ-228: src/generated/api.ts matches the committed production OpenAPI document', async () => {
+    expect(existsSync(OUT), 'run pnpm openapi:update').toBe(true);
+    const text = readFileSync(OUT, 'utf8');
+    expect(text.startsWith(HEADER), 'the header changed: run pnpm openapi:update').toBe(true);
+    const stamp = STAMP.exec(text.slice(HEADER.length));
+    expect(stamp, 'no stamp: run pnpm openapi:update').not.toBeNull();
+    const body = text.slice(HEADER.length + (stamp?.[0].length ?? 0));
+    expect(stamp?.[1], 'the document changed: run pnpm openapi:update and commit it').toBe(
+      await sourceStamp(),
+    );
+    expect(stamp?.[2], 'the generated file was edited by hand: run pnpm openapi:update').toBe(
+      sha256(body),
+    );
+  });
 
   it('REQ-436: the production OpenAPI document and SDK expose the sign-in settings keys', () => {
     const keys = [
