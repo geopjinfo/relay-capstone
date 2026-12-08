@@ -92,6 +92,47 @@ describe('shared playback bar (REQ-354 part three)', () => {
     expect(button('Play')).toBeInTheDocument();
   });
 
+  it('REQ-354: a parent re-render mid-wait does not restart the play interval', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<Player total={4} />);
+    act(() => {
+      button('Play').click();
+    });
+    act(() => {
+      vi.advanceTimersByTime(PLAY_INTERVAL_MS - 200);
+    });
+    // A poll re-renders the parent with new props; the wait already under way keeps going.
+    rerender(<Player total={4} noun="event" />);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(field()).toHaveValue(2);
+  });
+
+  it("REQ-354: the field rules are the bar's own, and typing out of range stops play", async () => {
+    const user = userEvent.setup();
+    render(<Player total={5} />);
+    await user.clear(field());
+    expect(field()).toHaveValue(null);
+    await user.keyboard('3');
+    expect(field()).toHaveValue(3);
+    await user.click(button('Play'));
+    expect(button('Pause')).toBeInTheDocument();
+    await user.clear(field());
+    await user.keyboard('9');
+    // Out of range: play stops and the draft waits.
+    expect(button('Play')).toBeInTheDocument();
+    expect(field()).toHaveValue(9);
+    await user.keyboard('{Enter}');
+    expect(field()).toHaveValue(5);
+  });
+
+  it('REQ-354: with nothing to play the bar is unavailable and the field stays in range', () => {
+    render(<Player total={0} unavailable />);
+    expect(field()).toHaveAttribute('max', '1');
+    expect(button('Play')).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('REQ-354: unavailable leaves every control focusable but inert', async () => {
     const user = userEvent.setup();
     render(<Player total={4} unavailable />);

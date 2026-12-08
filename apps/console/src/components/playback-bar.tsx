@@ -39,8 +39,8 @@ export interface PlaybackBarProps {
 }
 
 /**
- * The one playback toolbar (REQ-354 part three): the run page and the builder's simulator both
- * use it, so the two move, pause and read the same way. The caller owns the position and the
+ * The one playback toolbar (REQ-354 part three): the run page, the builder's simulator and the
+ * template Try it all use it, so they move, pause and read the same way. The caller owns the position and the
  * play state; the bar owns only the step field's half-typed text.
  */
 export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
@@ -51,7 +51,8 @@ export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
   // field doesn't snap back mid-edit.
   const [draft, setDraft] = useState<{ readonly text: string; readonly at: number } | null>(null);
   const commitDraft = (): void => {
-    if (draft?.at === at && draft.text !== '') props.onGo(clampStep(Number(draft.text), total, at));
+    if (!off && draft?.at === at && draft.text !== '')
+      props.onGo(clampStep(Number(draft.text), total, at));
     setDraft(null);
   };
   const atFirst = off || at <= 1;
@@ -63,7 +64,10 @@ export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
           variant="secondary"
           className={CONTROL}
           aria-pressed={props.live.on}
-          onClick={props.live.onLive}
+          aria-disabled={off || undefined}
+          onClick={() => {
+            if (!off) props.live?.onLive();
+          }}
         >
           Live
         </Button>
@@ -126,7 +130,7 @@ export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
         <input
           type="number"
           min={1}
-          max={total}
+          max={Math.max(total, 1)}
           readOnly={off}
           aria-disabled={off || undefined}
           value={draft?.at === at ? draft.text : String(at)}

@@ -131,6 +131,28 @@ describe('builder test playback, pins and samples', () => {
     expect(within(playback).getByText(/^Showing \d of 4$/).textContent).toBe(held);
   });
 
+  it('REQ-354: the simulator uses the shared bar: its Event field moves, and a stale result makes it inert', async () => {
+    const { panel, canvas, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const field = within(playback).getByRole('spinbutton', { name: /Event/ });
+    await user.clear(field);
+    await user.keyboard('2');
+    expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
+    canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await within(panel).findByText(/Your draft changed after this simulation/);
+    for (const name of ['First event', 'Previous event', 'Play', 'Next event', 'Last event'])
+      expect(within(playback).getByRole('button', { name })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    expect(within(playback).getByRole('spinbutton', { name: /Event/ })).toHaveAttribute('readonly');
+    await user.click(within(playback).getByRole('button', { name: 'First event' }));
+    expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
+  });
+
   it('REQ-335: when saved pins do not load, pins stay on the page and the panel says so', async () => {
     const { panel, sent, user } = await openBuilder({
       routes: { [`GET /workflows/${WF}/samples`]: () => json(500, {}) },
