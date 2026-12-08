@@ -33,7 +33,7 @@ import {
   type DurationUnit,
   type FormField,
 } from './param-form.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import { TemplateChips } from './template-chips.js';
 import { insertRef, removeRef, type TemplatePart } from './template-parts.js';
 

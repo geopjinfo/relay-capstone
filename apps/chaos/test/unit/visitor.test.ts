@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createController, type GateClient } from '../../src/controller.js';
+import type { EmailRelay, OutageStart } from '../../src/email-outage.js';
 import {
   clientOf,
   countLedger,
@@ -46,13 +47,17 @@ async function demo(opts: {
   ledgerFails?: boolean;
   dbFails?: boolean;
   allow?: (client: string) => boolean;
+  email?: EmailRelay;
+  noGate?: boolean;
 }) {
   const killed: string[] = [];
   const owns = new Map([[hashOf(VISITOR).toString('hex'), RUN]]);
   const handle = createController({
     token: OPERATOR,
     leaseOwnerOf: () => Promise.reject(new Error('operator path not used')),
-    gate: { kill: () => Promise.reject(new Error('operator path not used')) },
+    ...(opts.noGate === true
+      ? {}
+      : { gate: { kill: () => Promise.reject(new Error('operator path not used')) } }),
     log: pino({ level: 'silent' }),
     visitor: createVisitorRoutes({
       isVisitor: (hash) =>
@@ -62,14 +67,19 @@ async function demo(opts: {
           ? Promise.reject(new Error('pool exhausted'))
           : Promise.resolve(owns.get(hash.toString('hex')) === runId),
       ...(opts.allow === undefined ? {} : { allow: opts.allow }),
+      ...(opts.email === undefined ? {} : { email: opts.email }),
       leaseOwnerOf: () =>
         Promise.resolve(opts.owner === undefined ? 'abc123def456:7:9f3a' : opts.owner),
-      gate: {
-        kill: (target) => {
-          killed.push(target);
-          return Promise.resolve(opts.answer ?? { status: 200, retryAfter: null });
-        },
-      },
+      ...(opts.noGate === true
+        ? {}
+        : {
+            gate: {
+              kill: (target: string) => {
+                killed.push(target);
+                return Promise.resolve(opts.answer ?? { status: 200, retryAfter: null });
+              },
+            },
+          }),
       ledger: () =>
         opts.ledgerFails === true
           ? Promise.reject(new Error('down'))
@@ -96,6 +106,27 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect(stats.status).toBe(200);
     expect(stats.headers.get('cache-control')).toBe('no-store');
     expect(await stats.json()).toEqual({ kills: 1, executed: 3, replayed: 1, duplicates: 0 });
+  });
+
+  it('REQ-486: without a gate the kill routes answer 404 kill_unavailable, and the counters say so', async () => {
+    const d = await demo({ noGate: true });
+    const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({
+      error: { code: 'kill_unavailable', message: 'This demo has no kill switch' },
+    });
+    const operator = await d.call(`/runs/${RUN}/kill-worker`, OPERATOR);
+    expect(operator.status).toBe(404);
+    expect(await operator.json()).toEqual({ error: 'kill_unavailable' });
+    expect(d.killed).toEqual([]);
+    const stats = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(await stats.json()).toEqual({
+      kills: 0,
+      executed: 3,
+      replayed: 1,
+      duplicates: 0,
+      kill_available: false,
+    });
   });
 
   it('REQ-490: another visitor, the operator token or no token kills nothing', async () => {
@@ -272,6 +303,53 @@ describe('REQ-490: the demo counters', () => {
     expect(b).toEqual(a);
   });
 
+  it('REQ-585: totals carry across a reset the demo made, and the new ledger counts from seq 0', async () => {
+    let ledger: unknown[] = [entry(1, 'run_a:3'), entry(2, 'run_b:3')];
+    const asked: string[] = [];
+    const base = await listen((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://mock');
+      asked.push(url.searchParams.get('since') ?? '');
+      const since = Number(url.searchParams.get('since'));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ entries: ledger.filter((e) => seqOf(e) > since) }));
+    });
+    const now = 0;
+    const read = ledgerOverHttp(base, 5_000, 1_000, () => now, 60_000);
+    expect(await read()).toEqual({ executed: 2, replayed: 0, duplicates: 0 });
+    ledger = [entry(1, 'run_c:3')];
+    read.carryOver();
+    // Carried at once, without waiting for the read window or the rebuild.
+    expect(await read()).toEqual({ executed: 3, replayed: 0, duplicates: 0 });
+    expect(asked).toEqual(['0', '0']);
+  });
+
+  it('REQ-585: the counters say when the demo is waiting to reset its refunded orders', async () => {
+    let resetting = true;
+    const handle = createController({
+      token: OPERATOR,
+      leaseOwnerOf: () => Promise.resolve(null),
+      gate: { kill: () => Promise.reject(new Error('not used')) },
+      log: pino({ level: 'silent' }),
+      visitor: createVisitorRoutes({
+        isVisitor: (hash) => Promise.resolve(hash.equals(hashOf(VISITOR))),
+        ownsRun: () => Promise.resolve(false),
+        leaseOwnerOf: () => Promise.resolve(null),
+        gate: { kill: () => Promise.reject(new Error('not used')) },
+        ledger: () => Promise.resolve({ executed: 0, replayed: 0, duplicates: 0 }),
+        log: pino({ level: 'silent' }),
+        ordersResetting: () => resetting,
+      }),
+    });
+    const base = await listen((req, res) => void handle(req, res));
+    const stats = async (): Promise<unknown> =>
+      (
+        await fetch(`${base}/demo/stats`, { headers: { authorization: `Bearer ${VISITOR}` } })
+      ).json();
+    expect(await stats()).toMatchObject({ orders_resetting: true });
+    resetting = false;
+    expect(await stats()).toMatchObject({ orders_resetting: false });
+  });
+
   it('REQ-490: an entry handed back twice is counted once', () => {
     const tally = ledgerTally();
     tally.add([entry(1, 'run_a:3'), entry(2, 'run_b:3')]);
@@ -341,5 +419,64 @@ describe('REQ-490: the demo counters', () => {
     expect(await q.isVisitor(hashOf(VISITOR))).toBe(true);
     for (const s of seen) expect(s.text).toContain('expires_at > now()');
     expect(seen[0]?.values).toEqual([hashOf(VISITOR), RUN]);
+  });
+});
+
+describe('REQ-585: the demo email outage switch', () => {
+  // A stand-in for the relay: only the switch and its state matter to the routes.
+  function stubRelay(answers: OutageStart[]): EmailRelay & { starts: number } {
+    let down: number | null = null;
+    const relay = {
+      starts: 0,
+      start: () => Promise.resolve(),
+      outage: () => {
+        relay.starts++;
+        const next = answers.shift() ?? { ok: false, retryAfterMs: 60_000 };
+        if (next.ok) down = next.downUntil;
+        return next;
+      },
+      downUntil: () => down,
+      port: 0,
+      stop: () => undefined,
+    };
+    return relay;
+  }
+
+  it('REQ-585: a visitor takes email down, and the counters say until when', async () => {
+    const until = Date.parse('2026-12-08T10:00:45Z');
+    const email = stubRelay([{ ok: true, downUntil: until }]);
+    const d = await demo({ email });
+    const before: unknown = await (await d.call('/demo/stats', VISITOR, 'GET')).json();
+    expect(before).toMatchObject({ email_down_until: null });
+    const res = await d.call('/demo/email-outage');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ email_down_until: '2026-12-08T10:00:45.000Z' });
+    const after: unknown = await (await d.call('/demo/stats', VISITOR, 'GET')).json();
+    expect(after).toMatchObject({ email_down_until: '2026-12-08T10:00:45.000Z' });
+  });
+
+  it('REQ-585: a second outage within the minute is refused with when to try again', async () => {
+    const email = stubRelay([{ ok: false, retryAfterMs: 12_300 }]);
+    const d = await demo({ email });
+    const res = await d.call('/demo/email-outage');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('13');
+    expect(await res.json()).toMatchObject({ error: { code: 'too_soon' } });
+  });
+
+  it('REQ-585: only a live visitor can switch it, and without a relay the route does not exist', async () => {
+    const email = stubRelay([{ ok: true, downUntil: 1 }]);
+    const d = await demo({ email });
+    expect((await d.call('/demo/email-outage', OPERATOR)).status).toBe(401);
+    expect((await d.call('/demo/email-outage', null)).status).toBe(401);
+    // Well formed but not a live visitor: a lapsed token.
+    expect((await d.call('/demo/email-outage', `rdv_${'C'.repeat(43)}`)).status).toBe(401);
+    expect((await d.call('/demo/email-outage', VISITOR, 'GET')).status).toBe(404);
+    expect(email.starts).toBe(0);
+    const bare = await demo({});
+    expect((await bare.call('/demo/email-outage')).status).toBe(404);
+    expect(await (await bare.call('/demo/stats', VISITOR, 'GET')).json()).not.toHaveProperty(
+      'email_down_until',
+    );
   });
 });

@@ -4,16 +4,21 @@ import {
   IntegrationDiff,
   IntegrationDiffQuery,
   IntegrationList,
+  IntegrationMark,
+  IntegrationMarkQuery,
   IntegrationOperation,
   IntegrationOperationParams,
   IntegrationOperationQuery,
   IntegrationParams,
+  NoBody,
+  PutIntegrationMarkRequest,
   PutIntegrationRequest,
 } from '@relay/contract';
+import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import type { IntegrationController } from '../controllers/integration-controller.js';
 import { auditSourceFor } from './audit-source.js';
-import { INTEGRATION_SPEC_BODY_BYTES } from './body-limits.js';
+import { INTEGRATION_MARK_BODY_BYTES, INTEGRATION_SPEC_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -101,5 +106,63 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
       async (req, reply) =>
         sendResult(reply, await controller.diff(req.params.name, req.query.from, req.query.to)),
     );
+    app.put(
+      '/integrations/:name/mark',
+      {
+        bodyLimit: INTEGRATION_MARK_BODY_BYTES,
+        schema: {
+          tags: ['integrations'],
+          description:
+            "Uploads the integration's mark (REQ-511): an SVG for light themes and, optionally, one for dark, each at most 32 KiB. Each file is parsed against an allowlist of shapes, paint and gradients and stored as written out again; script, event handlers, links, external references, style sheets and anything else outside the allowlist refuse the upload with invalid_mark. Replaces any earlier mark.",
+          params: IntegrationParams,
+          body: PutIntegrationMarkRequest,
+          response: {
+            200: IntegrationMark,
+            ...reads,
+            413: ErrorBody,
+            415: ErrorBody,
+            422: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.setMark(req.params.name, req.body, auditSourceFor(req))),
+    );
+    app.delete(
+      '/integrations/:name/mark',
+      {
+        schema: {
+          tags: ['integrations'],
+          description: "Removes the integration's mark; the console shows its monogram again.",
+          params: IntegrationParams,
+          response: { 204: NoBody, ...reads },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.removeMark(req.params.name, auditSourceFor(req))),
+    );
+    for (const theme of ['light', 'dark'] as const) {
+      app.get(
+        `/integrations/:name/mark/${theme}.svg`,
+        {
+          schema: {
+            tags: ['integrations'],
+            description:
+              theme === 'light'
+                ? "The integration's mark as stored, image/svg+xml under a sandbox CSP. Cached for good when `v` is the mark's current sha256."
+                : 'The dark-theme mark; the light one when only that was uploaded.',
+            params: IntegrationParams,
+            querystring: IntegrationMarkQuery,
+            response: { 200: z.string().describe('image/svg+xml'), ...reads },
+          },
+        },
+        async (req, reply) => {
+          const res = await controller.markFile(req.params.name, theme, req.query.v);
+          if (typeof res.body === 'string')
+            void reply.serializer((payload: unknown) => String(payload));
+          return sendResult(reply, res);
+        },
+      );
+    }
   };
 }

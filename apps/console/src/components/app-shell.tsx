@@ -8,10 +8,20 @@ export interface NavItem {
   current: boolean;
 }
 
-/** The profile the api runs under, as a small mono label (brand C section labels). */
+/**
+ * The profile the api runs under, as a small mono label (brand C section labels). Production
+ * takes the danger colours, so a real deployment never looks like a test one (#662).
+ */
 export function EnvironmentBadge(props: { profile: RelayProfile }): JSX.Element {
+  const tone =
+    props.profile === 'production'
+      ? 'border-danger-solid bg-danger-subtle text-danger-text'
+      : 'border-border-strong text-fg-muted';
   return (
-    <span className="rounded-control border border-border-strong px-1.5 label-caps text-fg-muted">
+    <span
+      className={`rounded-control border px-1.5 label-caps ${tone}`}
+      data-profile={props.profile}
+    >
       <span className="visually-hidden">Environment: </span>
       {props.profile}
     </span>
@@ -72,11 +82,12 @@ export function AppShell(props: {
             </a>
           ))}
         </nav>
+        {/* Capped but left-aligned, so a wide screen's spare room sits at the far edge, not between the nav and the page (#662). */}
         <main
           id="main"
           ref={main}
           tabIndex={-1}
-          className="relative mx-auto w-full max-w-[80rem] min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-6"
+          className="relative w-full max-w-[80rem] min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-6"
         >
           {props.children}
         </main>

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AiSpend, ErrorBody } from '@relay/contract';
+import { AiSpend, AiSpendBreakdown, ErrorBody } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-281 part two, D-1351: GET /stats/ai-spend sums the cost ledger over a window at three
@@ -67,6 +67,7 @@ describe('AI spend (REQ-281)', () => {
       // Past 2^53: digits, not a number that would round.
       cost_micros: '9007199254742223',
       unpriced_calls: 1,
+      cache_hits: 0,
     });
     expect(body.workflows.map((w) => [w.workflow_id, w.calls, w.cost_micros])).toEqual([
       ['wf_a', 3, '9007199254742193'],
@@ -86,6 +87,45 @@ describe('AI spend (REQ-281)', () => {
     for (const w of body.workflows) {
       expect(sum(body.runs.filter((r) => r.workflow_id === w.workflow_id))).toBe(w.cost_micros);
     }
+  });
+
+  it('REQ-422: counts the calls the gateway answered from its cache, at every level and in the breakdown', async () => {
+    for (const [run, call, hit] of [
+      ['run_c1', 1, true],
+      ['run_c1', 2, false],
+      ['run_c2', 1, true],
+    ] as const) {
+      await prod.tdb.pool.query(
+        `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+           node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+           cost_source, cache_hit, created_at)
+         VALUES ('ws_default', 'wf_c', $1, 1, 1, $2, 'ai', 'm', 'm', 10, 1, '0', 'provider', $3,
+           '2026-08-10T00:00:00Z')`,
+        [run, call, hit],
+      );
+    }
+    // A window of its own, apart from the other tests' rows.
+    const window = 'from=2026-08-01T00:00:00Z&to=2026-08-30T00:00:00Z';
+    const body = AiSpend.parse((await get(prod, window)).json());
+    expect(body.total).toMatchObject({ calls: 3, cache_hits: 2 });
+    expect(body.workflows.map((w) => [w.workflow_id, w.cache_hits])).toEqual([['wf_c', 2]]);
+    expect(body.runs.map((r) => [r.run_id, r.cache_hits]).sort()).toEqual([
+      ['run_c1', 1],
+      ['run_c2', 1],
+    ]);
+    const split = AiSpendBreakdown.parse(
+      (
+        await prod.app.inject({
+          method: 'GET',
+          url: `/stats/ai-spend/breakdown?${window}`,
+          headers: AUTH,
+        })
+      ).json(),
+    );
+    expect(split.total.cache_hits).toBe(2);
+    expect(split.models.map((m) => [m.model, m.cache_hits])).toEqual([['m', 2]]);
+    expect(split.nodes.map((n) => n.cache_hits)).toEqual([2]);
+    expect(split.days.map((d) => [d.day, d.cache_hits])).toEqual([['2026-08-10', 2]]);
   });
 
   it('REQ-281: narrows to one workflow or one run', async () => {
@@ -108,6 +148,7 @@ describe('AI spend (REQ-281)', () => {
         completion_tokens: 0,
         cost_micros: '0',
         unpriced_calls: 0,
+        cache_hits: 0,
       },
       workflows: [],
       runs: [],

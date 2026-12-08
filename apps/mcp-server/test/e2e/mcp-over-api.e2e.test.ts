@@ -1,5 +1,5 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { ApprovalList, Run, RunList } from '@relay/contract';
+import { ApprovalList, ProductionRunList, Run } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   LOCK_WAIT_MS,
@@ -13,9 +13,9 @@ import {
   STACK_TOKEN,
   type InProcessStack,
 } from '../../../../test/e2e/support/in-process-stack.js';
-import { createRelayApi } from '../../src/api-client/relay-api.js';
+import { createRelayApi } from '../../src/clients/relay-api.js';
 import { createRelayToolsService } from '../../src/services/relay-tools-service.js';
-import { createRelayMcpServer } from '../../src/tools/relay-tools.js';
+import { createRelayMcpServer } from '../../src/controllers/relay-tools.js';
 
 // REQ-132, REQ-135, REQ-471: the MCP server against the real api and worker on the production
 // profile, holding a REQ-212 key with only the three scopes it needs. A run that reaches its gate
@@ -223,7 +223,7 @@ describe(
       const hiddenRuns = async (): Promise<string[]> => {
         const res = await demo('GET', '/runs?workflowId=wf_mcp_hidden');
         expect(res.status).toBe(200);
-        return RunList.parse(await res.json()).runs.map((r) => r.run_id);
+        return ProductionRunList.parse(await res.json()).runs.map((r) => r.run_id);
       };
       const before = await hiddenRuns();
       expect(await tool('start_run', { workflow_id: 'wf_mcp_hidden' })).toMatchObject({

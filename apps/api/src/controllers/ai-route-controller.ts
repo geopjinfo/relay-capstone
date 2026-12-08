@@ -6,7 +6,9 @@ import type {
   RouteInput,
   RouteList,
   RouteRetire,
-} from '../lib/gateway-admin-client.js';
+  RouteTestResult,
+} from '../lib/gateway-schemas.js';
+import type { AiRouteGateService, RouteChangeProof } from '../services/ai-route-gate-service.js';
 import type { AiRouteService } from '../services/ai-route-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -16,7 +18,7 @@ export interface AiRouteController {
   save(
     workspaceId: string,
     alias: string,
-    input: RouteInput,
+    input: RouteInput & RouteChangeProof,
     source: AuditSource,
   ): Promise<HttpResult<RouteChange | ErrorBody>>;
   retire(
@@ -25,12 +27,21 @@ export interface AiRouteController {
     input: RouteRetire,
     source: AuditSource,
   ): Promise<HttpResult<RouteChange | ErrorBody>>;
+  test(
+    workspaceId: string,
+    alias: string,
+    source: AuditSource,
+  ): Promise<HttpResult<RouteTestResult | ErrorBody>>;
 }
 
 // Routes name the workspace's connections; no shared cache should keep them.
 const NO_STORE = { 'cache-control': 'no-store' };
 
-export function createAiRouteController(service: AiRouteService): AiRouteController {
+/** `gate` is there with eval suites on (REQ-501 part two); without it saves are never gated. */
+export function createAiRouteController(
+  service: AiRouteService,
+  gate?: Pick<AiRouteGateService, 'check'>,
+): AiRouteController {
   return {
     async list(workspaceId) {
       const res = await service.list(workspaceId);
@@ -43,7 +54,11 @@ export function createAiRouteController(service: AiRouteService): AiRouteControl
       return { status: SUCCESS_STATUS.getAiRoute, body: res.value, headers: NO_STORE };
     },
     async save(workspaceId, alias, input, source) {
-      const res = await service.save(workspaceId, alias, input, source);
+      const { evidence, override, ...route } = input;
+      // Checked before the gateway hears of it: a refused change stores no version.
+      const verdict = await gate?.check(workspaceId, alias, route, { evidence, override });
+      if (verdict?.ok === false) return toErrorResult(verdict.error);
+      const res = await service.save(workspaceId, alias, route, source, verdict?.value);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.saveAiRoute, body: res.value, headers: NO_STORE };
     },
@@ -51,6 +66,11 @@ export function createAiRouteController(service: AiRouteService): AiRouteControl
       const res = await service.retire(workspaceId, alias, input, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.retireAiRoute, body: res.value, headers: NO_STORE };
+    },
+    async test(workspaceId, alias, source) {
+      const res = await service.test(workspaceId, alias, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.testAiRoute, body: res.value, headers: NO_STORE };
     },
   };
 }

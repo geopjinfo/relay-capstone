@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 if (!process.env.RELAY_DEMO_TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
-// The overlay turns keys on for the api and the worker; the helpers' `docker compose` calls
+// The overlay turns keys on for the api and the worker, and the intake hold on for the api, so a
+// keyed run can be held and released (D-1764); the helpers' `docker compose` calls
 // read both files from COMPOSE_FILE.
 const overlay = join(mkdtempSync(join(tmpdir(), 'relay-keys-')), 'compose.keys.yaml');
 writeFileSync(
@@ -29,6 +30,7 @@ writeFileSync(
       RELAY_DEMO_TOKEN_DISABLED: "false"
       RELAY_CONCURRENCY_KEYS: "true"
       RELAY_THROTTLE_KEYS: "true"
+      RELAY_INTAKE_HOLD: "true"
   worker:
     environment:
       RELAY_PROFILE: production
@@ -159,10 +161,9 @@ compose('down', '-v');
 compose('up', '-d', '--no-build', '--wait');
 try {
   const flags = (await api('GET', '/ops/flags')).flags;
-  if (!flags.some((f) => f.name === 'RELAY_CONCURRENCY_KEYS' && f.value))
-    throw new Error('RELAY_CONCURRENCY_KEYS is not on in the api');
-  if (!flags.some((f) => f.name === 'RELAY_THROTTLE_KEYS' && f.value))
-    throw new Error('RELAY_THROTTLE_KEYS is not on in the api');
+  for (const name of ['RELAY_CONCURRENCY_KEYS', 'RELAY_THROTTLE_KEYS', 'RELAY_INTAKE_HOLD'])
+    if (!flags.some((f) => f.name === name && f.value))
+      throw new Error(`${name} is not on in the api`);
   await publishKeyed('wf_slow_fulfillment', 'wf_keys_fulfil', {
     key: '{{trigger.body.customer_email}}',
     limit: 1,
@@ -327,6 +328,50 @@ try {
     } finally {
       sampling = false;
       await sampler;
+      await world('/admin/config', { latency_ms: 0 }).catch(() => undefined);
+    }
+  });
+
+  await drill('held keyed runs released, kill -9 while one holds its lease', async () => {
+    await world('/admin/reset');
+    await world('/admin/config', { latency_ms: 1_500 });
+    try {
+      await api('PUT', '/workflows/wf_keys_fulfil/intake-hold', { reason: 'keyed drill' });
+      const ids = [];
+      for (const order of ['ord_2001', 'ord_2002', 'ord_2003'])
+        ids.push(
+          await start('wf_keys_fulfil', { order_id: order, customer_email: 'lena@example.com' }),
+        );
+      const parked = sql(`SELECT count(*) FROM jobs WHERE run_id IN (${ids.map(lit).join(',')})
+                            AND state = 'parked' AND intake_held_at IS NOT NULL
+                            AND concurrency_key = 'lena@example.com' AND concurrency_limit = 1`);
+      if (Number(parked) !== 3) throw new Error(`${parked}/3 held jobs parked with their key`);
+      await api('DELETE', '/workflows/wf_keys_fulfil/intake-hold');
+      await waitFor(
+        'a released keyed send in flight',
+        async () =>
+          Number(
+            sql(`SELECT count(*) FROM steps WHERE run_id IN (${ids.map(lit).join(',')})
+                       AND status = 'dispatching'`),
+          ) > 0,
+        60_000,
+      );
+      compose('kill', '-s', 'SIGKILL', 'worker');
+      await sleep(3_000);
+      compose('start', 'worker');
+      await waitSucceeded(ids, 180_000);
+      const reclaims = Number(
+        sql(
+          `SELECT coalesce(sum(reclaim_count), 0) FROM runs WHERE id IN (${ids.map(lit).join(',')})`,
+        ),
+      );
+      if (reclaims < 1) throw new Error('the kill reclaimed nothing');
+      const gaps = stepGaps(ids);
+      if (gaps !== 0) throw new Error(`${gaps} run(s) with a step_seq gap`);
+      const check = duplicationCheck();
+      if (check.code !== 0 || check.executed !== 9) throw new Error(check.out);
+      return `3/3 parked with their key, released, succeeded, reclaims ${reclaims}, executed ${check.executed}, duplicates 0`;
+    } finally {
       await world('/admin/config', { latency_ms: 0 }).catch(() => undefined);
     }
   });

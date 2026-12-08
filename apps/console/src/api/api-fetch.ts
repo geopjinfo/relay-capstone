@@ -56,6 +56,8 @@ export interface RequestOptions {
   ndjson?: boolean;
   /** Sent as `If-Match`: the builder draft revision a save, commit or discard replaces (REQ-314). */
   ifMatch?: number;
+  /** Sent as `Relay-Context-SHA256`: the approval's hash as shown, so a decision binds to it (REQ-383). */
+  contextSha256?: string;
   /** Overrides API_TIMEOUT_MS for a call known to wait on a model (REQ-562). */
   timeoutMs?: number;
   /** Lets the request outlive a closing page (`fetch` keepalive), for a goodbye such as REQ-330's. */
@@ -153,6 +155,9 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       if (options.body !== undefined) headers['content-type'] = 'application/json';
       if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey;
       if (options.ifMatch !== undefined) headers['if-match'] = `"${String(options.ifMatch)}"`;
+      if (options.contextSha256 !== undefined) {
+        headers['relay-context-sha256'] = options.contextSha256;
+      }
 
       const waitMs = options.timeoutMs ?? timeoutMs;
       const timeout = AbortSignal.timeout(waitMs);

@@ -1,11 +1,14 @@
-import { createContext, useContext, type JSX } from 'react';
+import { createContext, useContext, useEffect, useRef, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
+import { nudge } from '../motion/nudge.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
+import { IntegrationMark } from '../components/integration-mark.js';
+import { useStepMarkFiles } from './imported-marks.js';
 import { CategoryContext, CategoryMark } from './categories.js';
-import { branchKey, type Branch } from './collapse.js';
+import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { DraftedContext } from './drafted-steps.js';
 import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
@@ -79,7 +82,17 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const draftedSteps = useContext(DraftedContext);
   const testRun = useContext(TestRunContext);
   const restore = useContext(RestoreContext);
+  const markFiles = useStepMarkFiles(data.type, data.vendor);
   const visit = data.visit;
+  const status = visit?.status;
+  const card = useRef<HTMLDivElement>(null);
+  const lastStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // One nudge as a step turns failed, never a loop: the red edge and chip carry it after.
+    const was = lastStatus.current;
+    lastStatus.current = status;
+    if (status === 'failed' && was !== 'failed' && card.current !== null) nudge(card.current);
+  }, [status]);
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
   const store = useStoreApi();
@@ -154,6 +167,36 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  if (data.kind === 'collapsed' && data.group !== undefined) {
+    const key = groupFoldKey(data.of ?? '');
+    return (
+      <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
+        {fold !== null && (
+          <Button
+            variant="secondary"
+            className={FOLD_BUTTON}
+            aria-label={`Expand group ${data.group}, ${data.label}`}
+            {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+            onFocus={(event) => {
+              if (!fold.isPointerPressed() && event.currentTarget.matches(':focus-visible'))
+                showCard();
+            }}
+            onKeyDown={keepKeys}
+            onClick={(event) => {
+              fold.toggle(key, 'Expand', event.detail === 0);
+            }}
+          >
+            Expand
+          </Button>
+        )}
+        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
+        <Handle type="source" position={Position.Bottom} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
+      </div>
+    );
+  }
   if (data.kind === 'collapsed') {
     const condition = data.of ?? '';
     const branch = data.branch ?? 'Yes';
@@ -187,9 +230,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         });
   return (
     <div
+      ref={card}
       className={BASE}
       data-kind={data.kind}
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
+      data-halo={status === 'waiting' && data.type === 'approval' ? 'true' : undefined}
       data-current={data.current ? 'true' : undefined}
       data-on-path={data.onPath === true ? 'true' : undefined}
       data-diff={data.diff}
@@ -206,6 +251,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             {category !== null && <CategoryMark category={category} />}
           </span>
           <span className="flex items-center gap-1 text-xs text-fg-muted">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} files={markFiles} />}
             {data.kind === 'trigger' && categoryOf !== null && (
               <CategoryMark category="trigger" iconOnly />
             )}
@@ -224,8 +270,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             </span>
             {category !== null && <CategoryMark category={category} />}
           </span>
-          <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
-            {`${data.label} · ${data.type ?? ''}`}
+          <span className="flex min-w-0 items-center gap-1">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} files={markFiles} />}
+            <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
+              {`${data.label} · ${data.type ?? ''}`}
+            </span>
           </span>
         </>
       )}
@@ -305,6 +354,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
                 ? `Step ${String(visit.seq)}, ran ${String(visit.count)} times`
                 : `Step ${String(visit.seq)}`}
             </a>
+          )}
+          {visit.attempt > 1 && (
+            <span className="graph-retry rounded-control border border-border px-1">
+              {`Attempt ${String(visit.attempt)}`}
+            </span>
           )}
         </span>
       )}

@@ -1,5 +1,6 @@
 import type {
   EvalRun,
+  EvalRunComparison,
   EvalRunDetail,
   EvalRunList,
   EvalSchedule,
@@ -70,4 +71,15 @@ export async function getEvalSchedule(
     if (err instanceof ApiError && err.status === 404) return null;
     throw err;
   }
+}
+
+/** Run `id` against the earlier run `against`, case by case (REQ-501). */
+export async function compareEvalRuns(
+  client: ApiClient,
+  id: string,
+  against: string,
+  signal: AbortSignal,
+): Promise<EvalRunComparison> {
+  const path = `/ai/eval-runs/${encodeURIComponent(id)}/compare?${new URLSearchParams({ against }).toString()}`;
+  return (await client.request<EvalRunComparison>(path, { ...SESSION, signal })).body;
 }

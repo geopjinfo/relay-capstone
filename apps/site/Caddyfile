@@ -22,6 +22,8 @@
 :8080 {
 	import headers
 	root * /srv
+	# Off unless the image was built with RELAY_SITE_ANALYTICS=on (REQ-403).
+	import /etc/caddy/analytics/{$RELAY_SITE_ANALYTICS:off}.caddy
 	file_server
 	@hashed path /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"

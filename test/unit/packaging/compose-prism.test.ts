@@ -76,8 +76,24 @@ const V2_LINES: Readonly<Record<string, readonly string[]>> = {
   worker: ['      RELAY_PROFILE: ${RELAY_PROFILE:-graded}'],
 };
 
+// v2 lines that replace a v1 line in place: the Postgres image moved to pgvector on the same
+// major (REQ-475, D-1662). Each is put back to its v1 text before hashing, so nothing else may move.
+const V2_SWAPPED: Readonly<Record<string, readonly (readonly [v1: string, v2: string])[]>> = {
+  postgres: [
+    [
+      '    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
+      '    image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f',
+    ],
+  ],
+};
+
 function withoutV2(service: Block, added: typeof V2_LINES): string {
   const lines = service.text.split('\n');
+  for (const [v1, v2] of V2_SWAPPED[service.name] ?? []) {
+    const at = lines.indexOf(v2);
+    if (at === -1) return `${service.text}\nmissing: ${v2}`;
+    lines[at] = v1;
+  }
   for (const line of added[service.name] ?? []) {
     const at = lines.indexOf(line);
     // A listed line that's gone is left in the hash input as a marker, so the pin fails.
@@ -251,6 +267,15 @@ describe('compose.prism.yaml', () => {
     expect(list(record(service('prism-lite').healthcheck).test).join(' ')).toContain(
       'http://127.0.0.1:8090/health',
     );
+  });
+
+  it('REQ-532: the admin token and the demo key limits come from the env, with the admin API off by default', () => {
+    expect(record(service('prism-lite').environment)['PRISM_ADMIN_TOKEN']).toBe('');
+    const migrate = record(service('prism-migrate').environment);
+    expect([migrate['PRISM_DEMO_RPM'], migrate['PRISM_DEMO_BUDGET_MICROS']]).toEqual([
+      '60',
+      '5000000',
+    ]);
   });
 
   it('REQ-520: the gateway login comes from the env, never a default in the file', () => {

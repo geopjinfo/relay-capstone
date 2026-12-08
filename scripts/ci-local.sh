@@ -78,6 +78,8 @@ run "req:coverage --strict" pnpm run --silent req:coverage --strict
 # suite above is a superset of test:graded, so it isn't run twice. Local only, not in ci.yml (D-270).
 export RELAY_DEMO_TOKEN=${RELAY_DEMO_TOKEN:-$(openssl rand -base64 32)}
 run "gate:graded --skip-suite" bash scripts/gate-graded.sh --skip-suite
+# Known vulnerabilities in the images the gate just built (REQ-271).
+run "scan:images" bash scripts/scan-images.sh
 # The engine coverage floor (D-083, D-264); the include path is relative to the engine project root.
 if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all

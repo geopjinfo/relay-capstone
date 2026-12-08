@@ -70,6 +70,31 @@ function resolvesEditableField(definition: unknown, pointer: string): boolean {
   return target !== undefined;
 }
 
+/**
+ * The flags a definition needs to publish, each with what needs it, in a stable order with no
+ * repeats. A manifest must list every one in `requires` (REQ-469 part two).
+ */
+export function flagsNeeded(
+  definition: RedactedDefinition,
+): { readonly flag: (typeof FLAG_NAMES)[number]; readonly why: string }[] {
+  const found: { flag: (typeof FLAG_NAMES)[number]; why: string }[] = [];
+  const needs = (flag: (typeof FLAG_NAMES)[number], why: string) => {
+    if (!found.some((f) => f.flag === flag && f.why === why)) found.push({ flag, why });
+  };
+  if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
+  if (definition.trigger.type === 'schedule') needs('RELAY_SCHEDULES', 'a schedule trigger');
+  for (const { type } of definition.nodes) {
+    if (!PACK_NODE_TYPES.has(type)) needs('RELAY_EXT_CATALOG', `a ${type} step`);
+    if (type === 'agent') needs('RELAY_AGENT_NODE', 'an agent step');
+    if (type === 'call_workflow') needs('RELAY_SUBWORKFLOWS', 'a call_workflow step');
+  }
+  // Publish checks dedupe whenever it is set, false included.
+  if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
+  if (definition.guards !== undefined) needs('RELAY_AI_INPUT_GUARD', 'guards');
+  if (definition.nodes.some((n) => holdsSecretRef(n.params))) needs('RELAY_SECRETS', '$secret');
+  return found;
+}
+
 /** A checked-in workflow template. Pointers are relative to its definition. */
 export const TemplateManifest = z
   .strictObject({
@@ -87,21 +112,11 @@ export const TemplateManifest = z
     requires: z.array(z.enum(FLAG_NAMES)).min(1).optional(),
   })
   .superRefine(({ definition, fields, samples, requires = [] }, ctx) => {
-    const needs = (flag: (typeof FLAG_NAMES)[number], why: string) => {
+    for (const { flag, why } of flagsNeeded(definition)) {
       if (!requires.includes(flag)) {
         ctx.addIssue({ code: 'custom', path: ['requires'], message: `${why} needs ${flag}` });
       }
-    };
-    if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
-    if (definition.trigger.type === 'schedule') needs('RELAY_SCHEDULES', 'a schedule trigger');
-    for (const { type } of definition.nodes) {
-      if (!PACK_NODE_TYPES.has(type)) needs('RELAY_EXT_CATALOG', `a ${type} step`);
-      if (type === 'agent') needs('RELAY_AGENT_NODE', 'an agent step');
     }
-    // Publish checks dedupe whenever it is set, false included.
-    if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
-    if (definition.guards !== undefined) needs('RELAY_AI_INPUT_GUARD', 'guards');
-    if (definition.nodes.some((n) => holdsSecretRef(n.params))) needs('RELAY_SECRETS', '$secret');
     for (const [index, { params }] of definition.nodes.entries()) {
       const headers = params?.['headers'];
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;

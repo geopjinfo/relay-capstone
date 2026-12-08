@@ -10,6 +10,7 @@ import { TechnicalDetails } from '../components/technical-details.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { ConsentConnections, type ConsentReturn } from './consent-connections.js';
 import { ImportedApis } from './imported-apis.js';
+import { canEditKnowledge, KnowledgeBases } from './knowledge-bases.js';
 
 const STATE_LABELS = {
   ready: 'Ready',
@@ -26,6 +27,8 @@ const STATE_STYLES = {
 const CONNECTIONS = INTEGRATIONS.find((i) => i.id === 'connections');
 // Imported specs are listed only where the api serves them (REQ-493, REQ-495).
 const OPENAPI_IMPORT = { flags: ['RELAY_OPENAPI_IMPORT'] } as const;
+// Bases are listed only where the api serves them (REQ-475).
+const KNOWLEDGE = { flags: ['RELAY_KNOWLEDGE_BASE'] } as const;
 
 export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
   // The shell reads the same flags; one parsed cache entry serves both.
@@ -38,6 +41,8 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
     CONNECTIONS !== undefined &&
     integrationStatus(CONNECTIONS, boot.data).state === 'ready' &&
     (role === 'owner' || role === 'admin');
+  // settings:manage, which a mark upload needs, is the owner's and admin's (REQ-511).
+  const canEditMarks = role === 'owner' || role === 'admin';
   return (
     <section aria-labelledby="integrations-title" className="grid gap-4">
       <h1 id="integrations-title" className="m-0">
@@ -54,7 +59,10 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
         <IntegrationList boot={boot.data} />
       )}
       {boot.data !== undefined && integrationStatus(OPENAPI_IMPORT, boot.data).state === 'ready' ? (
-        <ImportedApis />
+        <ImportedApis canEditMarks={canEditMarks} />
+      ) : null}
+      {boot.data !== undefined && integrationStatus(KNOWLEDGE, boot.data).state === 'ready' ? (
+        <KnowledgeBases canEdit={canEditKnowledge(role)} />
       ) : null}
       {consent && <ConsentConnections back={props.back ?? {}} />}
     </section>

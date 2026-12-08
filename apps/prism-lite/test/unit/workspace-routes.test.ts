@@ -324,3 +324,169 @@ describe('workspace routes (REQ-415 part one)', () => {
     expect(clients.RouteStep.safeParse(step(connA, 'smart')).success).toBe(true);
   });
 });
+
+describe('route test admin route (REQ-426 part one)', () => {
+  it('REQ-426: POST .../routes/{alias}/test runs the tester under the admin token; no run key is 409, no live route 404', async () => {
+    const { routes } = service();
+    const adminToken = randomUUID();
+    const result = {
+      alias: 'smart',
+      ok: true as const,
+      status: 200,
+      latencyMs: 12,
+      connectionId: connA,
+      model: 'vendor/smart',
+      fallback: false,
+      answer: 'ready',
+    };
+    const test = vi.fn((ws: string, alias: string) =>
+      Promise.resolve(
+        ws !== workspace
+          ? { kind: 'run_key_missing' as const }
+          : alias === 'gone'
+            ? { kind: 'not_found' as const }
+            : result,
+      ),
+    );
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes, tester: { test, complete: vi.fn() } },
+    });
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const at = (ws: string, alias: string) => `/admin/workspaces/${ws}/routes/${alias}/test`;
+    try {
+      expect((await app.inject({ method: 'POST', url: at(workspace, 'smart') })).statusCode).toBe(
+        401,
+      );
+      const ok = await app.inject({ method: 'POST', url: at(workspace, 'smart'), headers });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(ok.json()).toEqual(result);
+      expect(test).toHaveBeenCalledWith(workspace, 'smart');
+      const missing = await app.inject({ method: 'POST', url: at('ws_none', 'smart'), headers });
+      expect(missing.statusCode).toBe(409);
+      expect(missing.json()).toMatchObject({ error: { code: 'run_key_missing' } });
+      const gone = await app.inject({ method: 'POST', url: at(workspace, 'gone'), headers });
+      expect(gone.statusCode).toBe(404);
+      expect(gone.json()).toMatchObject({ error: { code: 'not_found' } });
+      expect(
+        (await app.inject({ method: 'POST', url: at(workspace, 'Bad'), headers })).statusCode,
+      ).toBe(400);
+      expect(test).toHaveBeenCalledTimes(3);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('REQ-426: without a tester there is no test route', async () => {
+    const { routes } = service();
+    const adminToken = randomUUID();
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes },
+    });
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/admin/workspaces/${workspace}/routes/smart/test`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('route completion admin route (REQ-338 part one)', () => {
+  it('REQ-338: POST .../routes/{alias}/complete checks the body and token, then answers as the tester does', async () => {
+    const { routes } = service();
+    const adminToken = randomUUID();
+    const result = {
+      alias: 'smart',
+      ok: true as const,
+      status: 200,
+      latencyMs: 9,
+      connectionId: connA,
+      model: 'vendor/smart',
+      fallback: false,
+      text: '{"category":"refund"}',
+      finishReason: 'stop',
+      usage: { prompt: 20, completion: 6 },
+    };
+    const complete = vi.fn((ws: string, alias: string) =>
+      Promise.resolve(
+        ws !== workspace
+          ? { kind: 'run_key_missing' as const }
+          : alias === 'gone'
+            ? { kind: 'not_found' as const }
+            : result,
+      ),
+    );
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes, tester: { test: vi.fn(), complete } },
+    });
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const at = (ws: string, alias: string) => `/admin/workspaces/${ws}/routes/${alias}/complete`;
+    const payload = {
+      messages: [{ role: 'user', content: 'A refund, please' }],
+      maxTokens: 256,
+      temperature: 0,
+    };
+    try {
+      expect(
+        (await app.inject({ method: 'POST', url: at(workspace, 'smart'), payload })).statusCode,
+      ).toBe(401);
+      const ok = await app.inject({
+        method: 'POST',
+        url: at(workspace, 'smart'),
+        headers,
+        payload,
+      });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(ok.json()).toEqual(result);
+      expect(complete).toHaveBeenCalledWith(workspace, 'smart', payload);
+      const missing = await app.inject({
+        method: 'POST',
+        url: at('ws_none', 'smart'),
+        headers,
+        payload,
+      });
+      expect(missing.statusCode).toBe(409);
+      const gone = await app.inject({
+        method: 'POST',
+        url: at(workspace, 'gone'),
+        headers,
+        payload,
+      });
+      expect(gone.statusCode).toBe(404);
+      for (const bad of [
+        { ...payload, messages: [] },
+        { ...payload, maxTokens: 0 },
+        { ...payload, temperature: 3 },
+        { ...payload, stream: true },
+        {
+          ...payload,
+          messages: [
+            { role: 'user', content: 'x'.repeat(40_000) },
+            { role: 'user', content: 'x'.repeat(40_000) },
+          ],
+        },
+      ]) {
+        const res = await app.inject({
+          method: 'POST',
+          url: at(workspace, 'smart'),
+          headers,
+          payload: bad,
+        });
+        expect(res.statusCode, JSON.stringify(bad).slice(0, 80)).toBe(400);
+      }
+      expect(complete).toHaveBeenCalledTimes(3);
+    } finally {
+      await app.close();
+    }
+  });
+});

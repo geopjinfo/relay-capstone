@@ -1,0 +1,67 @@
+{
+  "id": "provision_accounts",
+  "definition": {
+    "id": "provision_accounts",
+    "name": "Provision accounts",
+    "description": "Creates a new hire's accounts through your IT service. Start it by hand, or call it from an onboarding workflow's call_workflow step, which passes the name, email and role as its input.",
+    "trigger": { "type": "manual" },
+    "entry": "create_accounts",
+    "limits": { "max_steps": 5, "timeout_seconds": 3600, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "create_accounts",
+        "type": "http_request",
+        "params": {
+          "method": "POST",
+          "url": "https://it.example.test/accounts",
+          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
+          "body": {
+            "name": "{{trigger.body.name}}",
+            "email": "{{trigger.body.email}}",
+            "role": "{{trigger.body.role}}"
+          }
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "The call carries its step's idempotency key, so a retry or a resumed run doesn't create the accounts twice when the IT service honours the key. Called from another workflow, the caller gets this run's last output, the IT service's answer.",
+  "fields": [
+    { "label": "IT accounts URL", "pointer": "/nodes/0/params/url" },
+    { "label": "IT Authorization header", "pointer": "/nodes/0/params/headers/Authorization" }
+  ],
+  "samples": [
+    {
+      "name": "Accounts created",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "role": "Support Engineer"
+          }
+        },
+        "http": {
+          "create_accounts": { "status": 201, "body": { "accounts": ["mail", "chat", "crm"] } }
+        }
+      },
+      "expected_status": "succeeded",
+      "sends": ["create_accounts"]
+    },
+    {
+      "name": "IT service refuses a duplicate",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "role": "Support Engineer"
+          }
+        },
+        "http": { "create_accounts": { "status": 409, "body": { "error": "account exists" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["create_accounts"]
+    }
+  ]
+}

@@ -28,6 +28,19 @@ services:
       # A shorter lease, so the other worker takes over a killed one's run in about 10 s.
       WORKER_LEASE_MS: "10000"
       WORKER_HEARTBEAT_MS: "2000"
+      # Email goes through the chaos relay, which a visitor can take down (REQ-585). Two retries
+      # (2 s, then 4 s) fail the step well inside a 45 s outage, so the run is left to recover.
+      NOTIFY_EMAIL_URL: http://chaos:9211
+      HTTP_MAX_RETRIES: "2"
+      # The scripted demo model (REQ-509): each showcase's ai step gets that template's own
+      # sample answer, and any other prompt fails the step. Named so a run's record says so.
+      AI_BASE_URL: http://chaos:9212/v1
+      AI_MODEL: relay-demo-scripted
+      # The incident showcase's revert goes to the mock GitHub, with the GITHUB_TOKEN the
+      # demo-secrets step below stored (REQ-509 part three). Nothing else is let past the guard.
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SSRF_ALLOWLIST: mock-github:9213
     deploy:
       replicas: 2
 
@@ -36,15 +49,48 @@ services:
   migrate:
     environment:
       RELAY_PROFILE: production
-      RELAY_SEED_DEMO: "true"
+      # The pack's workflows and the showcase templates (REQ-509), whose AI steps need the
+      # scripted model above.
+      RELAY_SEED_DEMO: showcase
 
   api:
     environment:
       RELAY_PROFILE: production
       RELAY_HOSTED_DEMO: "true"
+      # Recover on the Try page (REQ-585); without it the trial's recover routes answer 404.
+      RELAY_RECOVERY: "true"
+      # The showcases first (REQ-509): migrate seeds them here because RELAY_SEED_DEMO is showcase. The
+      # pack's support triage is left out: the scripted model has no answers for its prompt.
+      RELAY_DEMO_WORKFLOWS: wf_refund_once,wf_triage_guarded,wf_incident_rollback,wf_expense_approval,wf_slow_fulfillment
+      # The triage showcase's input guard (REQ-499) holds an injection for a person.
+      RELAY_AI_INPUT_GUARD: "true"
+      # The incident showcase reads GITHUB_TOKEN from the secrets store (REQ-509 part three).
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
       DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
       # The edge is the only proxy, on a compose network; the api's own port stays on loopback.
       RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # The worker's retry rule, so a step's Retries card shows the waits it really used (REQ-386).
+      HTTP_MAX_RETRIES: "2"
+    depends_on:
+      demo-secrets: { condition: service_completed_successfully }
+
+  # Stores the incident showcase's GITHUB_TOKEN once, as the mock GitHub expects it (REQ-509
+  # part three). --if-absent keeps it on every later start; the value never reaches a log.
+  demo-secrets:
+    image: relay-api:local
+    profiles: ["demo"]
+    command: ["node", "dist/secret-put.js", "--name", "GITHUB_TOKEN", "--if-absent"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      NODE_ENV: production
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SECRET_VALUE: Bearer ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   # One origin for the console, the trial api and the chaos visitor routes (REQ-490).
   demo-edge:
@@ -78,8 +124,8 @@ services:
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     networks: [chaos]
 
-  # The kill switch the demo page calls. No socket and no published port; the api reaches it
-  # on the default network.
+  # The kill switch the demo page calls, and the email relay the workers send to. No socket and
+  # no published port; the api and the workers reach it on the default network.
   chaos:
     <<: *chaos
     environment:
@@ -89,11 +135,24 @@ services:
       MOCK_WORLD_URL: http://mock-world:9210
       # Every mock call takes 3 s, so a side-effect step holds its lease long enough to kill.
       RELAY_DEMO_MOCK_LATENCY_MS: "3000"
+      # The email relay the workers send to; an outage closes it for 45 s, once a minute at most.
+      RELAY_DEMO_EMAIL_PORT: "9211"
+      RELAY_DEMO_EMAIL_OUTAGE_MS: "45000"
+      # The seeded orders refund once each; reset them when one is refunded and no run is live.
+      RELAY_DEMO_ORDER_RESET: "true"
+      # The scripted model the workers' AI_BASE_URL names (REQ-509).
+      RELAY_DEMO_MODEL_PORT: "9212"
+      # The incident showcase's GitHub (REQ-509 part three), reached as mock-github:9213.
+      RELAY_DEMO_GITHUB_PORT: "9213"
+      RELAY_DEMO_GITHUB_TOKEN: ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
     depends_on:
       postgres: { condition: service_healthy }
       mock-world: { condition: service_started }
       chaos-gate: { condition: service_healthy }
-    networks: [default, chaos]
+    networks:
+      default:
+        aliases: [mock-github]
+      chaos: {}
 
 networks:
   chaos:

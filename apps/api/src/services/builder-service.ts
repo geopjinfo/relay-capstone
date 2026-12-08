@@ -256,6 +256,7 @@ export function createBuilderService(deps: {
           log,
           source,
           gitWorkflows: deps.gitWorkflows === true,
+          draftBy: row.updatedBy,
         });
         if (!updated.ok) return updated;
         const ids = new Set(updated.value.definition.nodes.map((n) => n.id));

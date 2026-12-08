@@ -68,6 +68,7 @@ export {
   MAX_CODE_SOURCE_BYTES,
   operationKey,
   pinnedOperationOf,
+  retrieveKnowledgeBaseOf,
   validateDefinition,
   type PinnedOperationRef,
   type PublishOperation,
@@ -107,6 +108,17 @@ export {
   type SecretRefSite,
   type SecretRefValue,
 } from './secrets/secret-ref.js';
+export {
+  definitionPromptHashes,
+  isPromptRef,
+  PROMPT_HASH_PATTERN,
+  PROMPT_REF_KEY,
+  PROMPT_REF_NODE_TYPES,
+  resolvePromptRefs,
+  type PromptRefProblem,
+  type PromptRefValue,
+  type PromptResolution,
+} from './definition/prompt-ref.js';
 export {
   CONNECTION_REF_KEY,
   connectionSecretRef,
@@ -288,6 +300,12 @@ export {
   notionUpdatePageExecutor,
 } from './executors/notion-query-update.js';
 export {
+  SHEETS_FIND_MAX,
+  SHEETS_SCAN_ROWS,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
+} from './executors/sheets-find-update.js';
+export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
   notionCreatePageExecutor,
@@ -304,6 +322,15 @@ export {
   SHEETS_COLUMNS_MAX,
   sheetsAppendRowExecutor,
 } from './executors/sheets-append-row.js';
+export {
+  KNOWLEDGE_BASE_NAME,
+  RETRIEVE_QUERY_MAX_CHARS,
+  RETRIEVE_TOP_K_DEFAULT,
+  RETRIEVE_TOP_K_MAX,
+  retrieveExecutor,
+  retrieveParamsProblem,
+} from './executors/retrieve.js';
+export type { KnowledgePassage, KnowledgeRef, KnowledgeSource } from './ports/knowledge-source.js';
 export type {
   OperationMethod,
   OperationRef,
@@ -376,6 +403,7 @@ export {
   nodeRetryPolicyProblems,
   RETRYABLE_STEP_CODES,
   retryPolicy,
+  stepCodeClass,
   type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
@@ -397,3 +425,6 @@ export {
   SecretsUnavailableError,
   type WrappedKey,
 } from './ports/secret-cipher.js';
+export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';
+export { createMockEmbedder, mockEmbed, MOCK_EMBEDDING_MODEL } from './retrieval/mock-embedder.js';
+export { chunkText, CHUNK_CHARS, CHUNK_OVERLAP_CHARS, MAX_CHUNKS } from './retrieval/chunk.js';

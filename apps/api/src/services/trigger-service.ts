@@ -7,19 +7,28 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type {
+  ApiKeyRepository,
   AuditRepository,
+  IntakeHoldRepository,
   JobRepository,
   RunRepository,
   ConnectionRepository,
   FailureStep,
+  SecretBinding,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
   TriggerType,
   UnitOfWork,
   WorkflowRepository,
+  WorkflowSecretBindingRepository,
 } from '@relay/db';
-import { FAILURE_ROUTER_SOURCE, SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
+import {
+  CHILD_RUN_SOURCE,
+  FAILURE_ROUTER_SOURCE,
+  SCHEDULER_SOURCE,
+  type AuditSource,
+} from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import type { InputChecker } from '../lib/input-check.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
@@ -56,6 +65,16 @@ export interface FailedRun {
   /** The failed run's trigger input and the nodes that succeeded, for undo steps (REQ-583). */
   readonly input: Readonly<Record<string, unknown>> | null;
   readonly succeeded: readonly FailureStep[];
+}
+
+/** A parked call_workflow step's request (REQ-285), as the child-run router read it. */
+export interface ChildCall {
+  readonly parentRunId: string;
+  readonly stepSeq: number;
+  readonly workflowId: string;
+  readonly input: Readonly<Record<string, unknown>>;
+  /** The child's depth: the parent's plus one. */
+  readonly depth: number;
 }
 
 /** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
@@ -137,6 +156,16 @@ export interface TriggerService {
     log: Logger,
   ): Promise<Result<QueuedRun>>;
   /**
+   * One parked call_workflow step's child (REQ-285), inside the child-run router's transaction:
+   * the target's serving version, checked like a manual trigger (input_schema, admission), with
+   * the parent recorded. A child that already exists for the step comes back `replayed: true`.
+   */
+  childIn(
+    repos: ChildTriggerRepositories,
+    call: ChildCall,
+    log: Logger,
+  ): Promise<Result<QueuedRun>>;
+  /**
    * `POST /runs/{id}/rerun` (REQ-230): a finished run again, as a new run with its own id, so
    * every step key and approval is new and the original never reopens. Same checks as a manual
    * trigger: the workflow must be published, secrets are pinned at their current versions.
@@ -159,6 +188,12 @@ export interface TriggerService {
     log: Logger,
     source: AuditSource,
   ): Promise<Result<QueuedRerun>>;
+}
+
+/** RELAY_INTAKE_HOLD's cap on a held workflow's waiting runs, and the refusal's Retry-After. */
+export interface IntakeHoldGate {
+  readonly maxHeldRuns: number;
+  readonly retryAfterSeconds: number;
 }
 
 /** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
@@ -236,15 +271,26 @@ export interface TriggerRepositories {
   /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
   readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
   /** `dueReadyUpTo` is needed only with queue admission on (REQ-261). */
-  readonly jobs: Pick<JobRepository, 'enqueue'> & Partial<Pick<JobRepository, 'dueReadyUpTo'>>;
+  readonly jobs: Pick<JobRepository, 'enqueue'> &
+    Partial<Pick<JobRepository, 'dueReadyUpTo' | 'enqueueAtIntake'>>;
+  /** Needed only with RELAY_INTAKE_HOLD on (REQ-385). */
+  readonly intakeHolds?: Pick<IntakeHoldRepository, 'admission'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
   /** Needed only with connections on (REQ-460), to pin the versions a run uses. */
   readonly connections?: Pick<ConnectionRepository, 'currentVersions'>;
+  /** Needed only with RELAY_SECRET_BINDINGS on (REQ-384): the calling key's tenant. */
+  readonly apiKeys?: Pick<ApiKeyRepository, 'tenantOf'>;
+  /** Needed only with RELAY_SECRET_BINDINGS on (REQ-384): each tenant's bindings. */
+  readonly secretBindings?: Pick<WorkflowSecretBindingRepository, 'list'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+export type ChildTriggerRepositories = TriggerRepositories & {
+  readonly runs: Pick<RunRepository, 'findChildRunId'>;
+};
 
 export type FailureTriggerRepositories = TriggerRepositories & {
   readonly runs: Pick<RunRepository, 'findFailureHandlerRunId'>;
@@ -265,6 +311,13 @@ interface SignedKey {
   readonly anyBody: boolean;
 }
 
+/** A vendor signature the limiter's pre-read already verified, and against which trigger. */
+interface PreVerified {
+  readonly signingSecret: string;
+  readonly scheme: string;
+  readonly signed: SignedKey;
+}
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
@@ -274,6 +327,11 @@ export function createTriggerService(deps: {
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: pin each referenced connection's current version on the run (REQ-460). */
   readonly connections?: boolean;
+  /**
+   * RELAY_SECRET_BINDINGS (REQ-384): a run started by a tenant's API key sends that tenant's
+   * bound secrets. Production only, and only with `secrets` on.
+   */
+  readonly secretBindings?: boolean;
   /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
   readonly cipher?: SecretCipher;
   /** The workspace whose secrets sign its webhooks; required with `cipher`. */
@@ -302,6 +360,12 @@ export function createTriggerService(deps: {
   readonly concurrencyKeys?: boolean;
   /** RELAY_THROTTLE_KEYS (REQ-266): a run's job carries its trigger's throttle. */
   readonly throttleKeys?: boolean;
+  /**
+   * RELAY_INTAKE_HOLD (REQ-385, D-1699): a held workflow's new runs wait parked, and a caller
+   * that can retry is refused with 503 queue_full once `maxHeldRuns` of them wait. Absent: no
+   * gate, and the job insert is v1's.
+   */
+  readonly intakeHold?: IntakeHoldGate;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -419,27 +483,102 @@ export function createTriggerService(deps: {
    * transaction, so the run keeps using it whatever is put or revoked later (REQ-223, D-311).
    * A name with no active version refuses the trigger: the run could only fail at that step.
    * Null when the store is off or nothing is referenced.
+   *
+   * A tenant's run (REQ-384, D-1689) pins its bound secret's version under the definition's
+   * name, and records which name it bound. A name any tenant binds must be bound for this one
+   * too, so a tenant never quietly sends the workspace's shared secret.
    */
   async function pinSecrets(
     repos: TriggerRepositories,
-    definition: TriggerTarget['definition'],
-  ): Promise<Result<Readonly<Record<string, number>> | null>> {
-    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) return ok(null);
+    wf: TriggerTarget,
+    tenant: string | null,
+  ): Promise<
+    Result<{
+      readonly pins: Readonly<Record<string, number>> | null;
+      readonly binding: SecretBinding | null;
+    }>
+  > {
+    const definition = wf.definition;
+    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) {
+      return ok({ pins: null, binding: null });
+    }
     const names = definitionSecretNames(definition);
-    if (names.length === 0) return ok(null);
+    if (names.length === 0) {
+      return ok({ pins: null, binding: tenant === null ? null : { tenant, aliases: {} } });
+    }
     if (deps.secrets !== true) {
       return fail('secret_missing', 'the workflow references secrets but RELAY_SECRETS is off');
     }
     if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
-    const current = await repos.secrets.currentVersions(names);
-    const missing = names.filter((n) => !current.has(n));
+    const aliases: Record<string, string> = {};
+    if (tenant !== null) {
+      if (repos.secretBindings === undefined) throw new Error('secret bindings are not wired');
+      const all = await repos.secretBindings.list(wf.id);
+      const mine = all.find((t) => t.tenant === tenant)?.bindings ?? {};
+      const boundByAny = new Set(all.flatMap((t) => Object.keys(t.bindings)));
+      const unbound = names.filter((n) => boundByAny.has(n) && !Object.hasOwn(mine, n));
+      if (unbound.length > 0) {
+        // The same code as a missing secret: the run could only fail at that step. A new code
+        // would change the graded error catalogue.
+        return fail(
+          'secret_missing',
+          `tenant ${tenant} has no binding for ${unbound.join(', ')} on workflow ${wf.id}`,
+        );
+      }
+      for (const n of names) {
+        const bound = Object.hasOwn(mine, n) ? mine[n] : undefined;
+        if (bound !== undefined) aliases[n] = bound;
+      }
+    }
+    const stored = (n: string): string => aliases[n] ?? n;
+    const current = await repos.secrets.currentVersions([...new Set(names.map(stored))]);
+    const missing = [...new Set(names.map(stored).filter((n) => !current.has(n)))];
     if (missing.length > 0) {
+      const what =
+        Object.keys(aliases).length > 0
+          ? `tenant ${tenant ?? ''} sends`
+          : 'the workflow references';
       return fail(
         'secret_missing',
-        `the workflow references ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
+        `${what} ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
       );
     }
-    return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
+    return ok({
+      pins: Object.fromEntries(names.map((n) => [n, current.get(stored(n)) ?? 0])),
+      binding: tenant === null ? null : { tenant, aliases },
+    });
+  }
+
+  /** A source run's tenant, for its handler or child (REQ-384); null with the flag off. */
+  async function tenantOfRun(repos: TriggerRepositories, runId: string): Promise<string | null> {
+    if (deps.secretBindings !== true) return null;
+    if (repos.runs.load === undefined) throw new Error('run loads are not wired');
+    return (await repos.runs.load(runId))?.secretBinding?.tenant ?? null;
+  }
+
+  /**
+   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run, a failure handler
+   * or a sub-workflow child, its source run's. A key of one tenant can't re-run another tenant's
+   * run. Null with the flag off, so nothing here runs in graded.
+   */
+  async function tenantFor(
+    repos: TriggerRepositories,
+    source: AuditSource | null,
+    inheritedTenant: string | null | undefined,
+  ): Promise<Result<string | null>> {
+    if (deps.secretBindings !== true) return ok(null);
+    let caller: string | null = null;
+    if (source?.actorType === 'api_key' && source.actorId !== null) {
+      if (repos.apiKeys === undefined) throw new Error('api keys are not wired');
+      caller = await repos.apiKeys.tenantOf(source.actorId);
+    }
+    if (inheritedTenant != null && caller !== null && caller !== inheritedTenant) {
+      return fail(
+        'forbidden',
+        `a key for tenant ${caller} can't re-run a run for tenant ${inheritedTenant}`,
+      );
+    }
+    return ok(inheritedTenant ?? caller);
   }
 
   /**
@@ -503,6 +642,39 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * The intake hold gate (REQ-385, D-1760 C1), before the run insert so a refusal commits
+   * nothing: KEY SHARE on the workflow row, then the hold and, for a caller that can retry, the
+   * held count. A schedule occurrence, a failure handler and a call_workflow child are never
+   * refused, as with queue admission; they wait held like any other run. Concurrent triggers can
+   * overshoot the cap by their own number. Ok(held) or the refusal.
+   */
+  async function intakeGate(
+    repos: TriggerRepositories,
+    workflowId: string,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<Result<boolean>> {
+    const gate = deps.intakeHold;
+    if (gate === undefined) return ok(false);
+    if (repos.intakeHolds === undefined) throw new Error('the intake hold repository is not wired');
+    const capped = triggerType === 'manual' || triggerType === 'webhook';
+    const state = await repos.intakeHolds.admission(workflowId, capped ? gate.maxHeldRuns : null);
+    if (!state.held || !capped || state.heldRuns < gate.maxHeldRuns) return ok(state.held);
+    log.warn(
+      { workflow_id: workflowId, trigger_type: triggerType, max_held_runs: gate.maxHeldRuns },
+      'trigger refused: intake held and full',
+    );
+    return {
+      ok: false,
+      error: {
+        code: 'queue_full',
+        message: `this workflow is on hold with ${String(gate.maxHeldRuns)} or more runs waiting; retry after the hold is released`,
+        retryAfterSeconds: gate.retryAfterSeconds,
+      },
+    };
+  }
+
+  /**
    * Inserts the run and its job for a target that passed its checks, in the caller's
    * transaction: the serving version, its secret pins and features (SAD 9a). Manual triggers,
    * hooks and the scheduler (REQ-233) all come here.
@@ -521,6 +693,12 @@ export function createTriggerService(deps: {
       readonly scheduledFor?: Date;
       /** The failed run an `on_failure` run handles (REQ-238). */
       readonly failureOf?: string;
+      /** The call_workflow step that starts a child run (REQ-285). */
+      readonly parent?: {
+        readonly runId: string;
+        readonly stepSeq: number;
+        readonly depth: number;
+      };
       /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
       readonly rerunOf?: string;
       readonly pinVersion?: boolean;
@@ -528,13 +706,17 @@ export function createTriggerService(deps: {
       readonly bulkActionId?: string;
       /** A re-run whose caller acknowledged repeats (REQ-482), for the audit row. */
       readonly acknowledgedRepeats?: boolean;
+      /** A re-run, a handler or a child keeps its source run's tenant (REQ-384). */
+      readonly inheritedTenant?: string | null;
     },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
     }
     // The serving version, not the draft a live edit may have stored since (REQ-220).
-    const pins = await pinSecrets(repos, wf.definition);
+    const tenant = await tenantFor(repos, extra.source, extra.inheritedTenant);
+    if (!tenant.ok) return tenant;
+    const pins = await pinSecrets(repos, wf, tenant.value);
     if (!pins.ok) return pins;
     const connectionPins = await pinConnections(repos, wf.definition);
     if (!connectionPins.ok) return connectionPins;
@@ -542,6 +724,8 @@ export function createTriggerService(deps: {
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
+    const held = await intakeGate(repos, wf.id, admissionTrigger, log);
+    if (!held.ok) return held;
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const rules = jobQueueRules(wf.definition.trigger, input, deps);
     const created = await repos.runs.createQueued({
@@ -553,7 +737,8 @@ export function createTriggerService(deps: {
       input,
       traceId: trace.traceId,
       traceParent: trace.traceParent,
-      ...(pins.value === null ? {} : { secretPins: pins.value }),
+      ...(pins.value.pins === null ? {} : { secretPins: pins.value.pins }),
+      ...(pins.value.binding === null ? {} : { secretBinding: pins.value.binding }),
       ...(connectionPins.value === null ? {} : { connectionPins: connectionPins.value }),
       ...(high ? { priorityCredit: true } : {}),
       ...(rules.concurrency === undefined ? {} : { concurrencyKey: true }),
@@ -562,6 +747,7 @@ export function createTriggerService(deps: {
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
       ...(extra.failureOf === undefined ? {} : { failureOf: extra.failureOf }),
+      ...(extra.parent === undefined ? {} : { parent: extra.parent }),
       ...(extra.pinVersion === true ? { pinVersion: true } : {}),
     });
     if (created.kind === 'not_published') {
@@ -573,12 +759,19 @@ export function createTriggerService(deps: {
     // Only a scheduled run (REQ-233) or a handler run (REQ-238) can collide: the occurrence or
     // the failed run already has its run.
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    await repos.jobs.enqueue(
-      id,
-      high ? deps.priorityOffsetMs : 0,
-      rules.concurrency,
-      rules.throttle,
-    );
+    const priorityMs = high ? deps.priorityOffsetMs : 0;
+    if (deps.intakeHold === undefined) {
+      await repos.jobs.enqueue(id, priorityMs, rules.concurrency, rules.throttle);
+    } else {
+      if (repos.jobs.enqueueAtIntake === undefined) throw new Error('enqueueAtIntake is not wired');
+      await repos.jobs.enqueueAtIntake(
+        id,
+        priorityMs,
+        held.value,
+        rules.concurrency,
+        rules.throttle,
+      );
+    }
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {
@@ -598,11 +791,15 @@ export function createTriggerService(deps: {
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
           ...(extra.failureOf === undefined ? {} : { failure_of: extra.failureOf }),
+          ...(extra.parent === undefined
+            ? {}
+            : { parent_run_id: extra.parent.runId, parent_step_seq: extra.parent.stepSeq }),
+          ...(pins.value.binding === null ? {} : { tenant: pins.value.binding.tenant }),
         },
       });
     }
-    // The failure router logs after its cursor transaction commits (D-511).
-    if (extra.failureOf === undefined) {
+    // The failure router logs after its cursor transaction commits (D-511), the child router too.
+    if (extra.failureOf === undefined && extra.parent === undefined) {
       log.info(
         {
           workflow_id: wf.id,
@@ -632,6 +829,11 @@ export function createTriggerService(deps: {
      * own, so a retry replays even if the parsed body differs, say after a deploy changed a cap.
      */
     keyOnly = false,
+    /**
+     * REQ-469: the pre-read's verdict, reused while the trigger still names the same secret and
+     * scheme, so a vendor request isn't verified (two secret reads, two unwraps) a second time.
+     */
+    preVerified?: PreVerified,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -651,7 +853,13 @@ export function createTriggerService(deps: {
           dedupe,
         } = wf.definition.trigger;
         if (triggerType === 'webhook' && signingSecret !== undefined) {
-          const verified = await checkSignature(repos, signingSecret, scheme, signed, log);
+          const reused =
+            preVerified !== undefined &&
+            preVerified.signingSecret === signingSecret &&
+            preVerified.scheme === scheme;
+          const verified = reused
+            ? ok(preVerified.signed)
+            : await checkSignature(repos, signingSecret, scheme, signed, log);
           if (!verified.ok) return verified;
           if (dedupe === true) {
             key = verified.value.key;
@@ -664,7 +872,16 @@ export function createTriggerService(deps: {
         // with the transaction, so the key stays free (D-317).
         if (key !== undefined) {
           if (repos.triggerKeys === undefined) throw new Error('trigger keys are not wired');
-          const digest = requestDigest(input);
+          // A tenant key's request names its tenant too (REQ-384), so another tenant reusing the
+          // same key and body is refused instead of handed a run that spent the first one's secret.
+          const keyTenant =
+            deps.secretBindings === true &&
+            source?.actorType === 'api_key' &&
+            source.actorId !== null &&
+            repos.apiKeys !== undefined
+              ? await repos.apiKeys.tenantOf(source.actorId)
+              : null;
+          const digest = requestDigest(keyTenant === null ? input : { input, tenant: keyTenant });
           const claim = await repos.triggerKeys.claim({
             workflowId,
             key,
@@ -757,6 +974,7 @@ export function createTriggerService(deps: {
         pinVersion: options.version === 'original',
         ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
         ...(options.acknowledgedRepeats === true ? { acknowledgedRepeats: true } : {}),
+        inheritedTenant: original.secretBinding?.tenant ?? null,
       }),
     );
     if (!res.ok) return res;
@@ -829,6 +1047,37 @@ export function createTriggerService(deps: {
         return queueIn(repos, wf, runId(), FAILURE_TRIGGER, input, trace, log, {
           source: FAILURE_ROUTER_SOURCE,
           failureOf: failed.runId,
+          inheritedTenant: await tenantOfRun(repos, failed.runId),
+        });
+      }),
+    childIn: (repos, call, log) =>
+      within(runTrace(call.workflowId), async (trace) => {
+        const existing = await repos.runs.findChildRunId(call.parentRunId, call.stepSeq);
+        if (existing !== null) return ok({ runId: existing, replayed: true });
+        const wf = await repos.workflows.getTriggerTarget(call.workflowId);
+        if (wf === null) return fail('not_found', `Workflow ${call.workflowId} not found`);
+        // A handler runs only for a failed run, never as a step's child.
+        const refused = checkManual(wf);
+        if (refused !== null) return { ok: false, error: refused };
+        if (wf.status !== 'published' || wf.version === null) {
+          return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+        }
+        const inputSchema = wf.definition.usage?.input_schema;
+        if (deps.inputCheck !== undefined && inputSchema !== undefined) {
+          const problems = deps.inputCheck.check(wf.id, wf.version, inputSchema, call.input);
+          const [first] = problems;
+          if (first !== undefined) {
+            return fail(
+              'input_invalid',
+              `${first.path} ${first.message} (input_schema of version ${String(wf.version)})`,
+              problems,
+            );
+          }
+        }
+        return queueIn(repos, wf, runId(), 'call_workflow', call.input, trace, log, {
+          source: CHILD_RUN_SOURCE,
+          parent: { runId: call.parentRunId, stepSeq: call.stepSeq, depth: call.depth },
+          inheritedTenant: await tenantOfRun(repos, call.parentRunId),
         });
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
@@ -853,6 +1102,7 @@ export function createTriggerService(deps: {
     // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
     // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
     // later, after the relay secret already proved the caller.
+    let preVerified: PreVerified | undefined;
     if (deps.admitWebhook !== undefined) {
       const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
         const target = await repos.workflows.getTriggerTarget(workflowId);
@@ -868,6 +1118,11 @@ export function createTriggerService(deps: {
             log,
           );
           if (!verified.ok) return verified;
+          preVerified = {
+            signingSecret: t.signing_secret,
+            scheme: t.signature_scheme,
+            signed: verified.value,
+          };
         }
         return ok(null);
       });
@@ -890,6 +1145,7 @@ export function createTriggerService(deps: {
       key,
       signed,
       key !== undefined,
+      preVerified,
     );
   }
 }

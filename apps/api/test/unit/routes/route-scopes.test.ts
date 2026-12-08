@@ -12,13 +12,17 @@ import {
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog, loadCatalogs } from '@relay/engine';
+import { createMockEmbedder, loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import { templateStoreOf } from '../../../src/lib/template-store.js';
-import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import {
+  createGatewayAdmin,
+  type GatewayAdmin,
+} from '../../../src/adapters/gateway-admin-client.js';
+import type { ProviderConnectionAudit } from '../../../src/lib/provider-connection-audit.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -38,6 +42,7 @@ const captureStubs = () => ({
   getContent: vi.fn(),
   route: vi.fn<GatewayAdmin['route']>(),
   mintRunKey: vi.fn<GatewayAdmin['mintRunKey']>(),
+  gatewayKey: vi.fn<GatewayAdmin['gatewayKey']>(),
 });
 
 const ENV = {
@@ -51,6 +56,7 @@ async function platformRoutesFor(
   env: Record<string, string>,
   auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
   gateway?: GatewayAdmin,
+  connectionAudit?: ProviderConnectionAudit,
 ): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
@@ -78,11 +84,13 @@ async function platformRoutesFor(
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    embedder: createMockEmbedder(),
     // The pool never connects, so skip the startup read of the stored session limits.
     validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
     catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
+    ...(connectionAudit === undefined ? {} : { providerConnectionAudit: connectionAudit }),
     ...(config.secrets === null
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
@@ -361,6 +369,7 @@ describe('route scopes', () => {
       RELAY_STEP_COMMENTS: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_BUILDER_PRESENCE: 'true',
+      RELAY_INTAKE_HOLD: 'true',
       RELAY_AI_GATEWAY: 'true',
       RELAY_PROVIDER_CONNECTIONS: 'true',
       RELAY_LOCAL_LOGIN: 'true',
@@ -369,11 +378,24 @@ describe('route scopes', () => {
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
       RELAY_EVAL_SUITES: 'true',
+      RELAY_SPEND_ANOMALIES: 'true',
+      RELAY_AI_INSIGHTS: 'true',
+      RELAY_KNOWLEDGE_BASE: 'true',
+      RELAY_GATEWAY_KEYS: 'true',
       RELAY_RETRY_POLICIES: 'true',
+      RELAY_PROMPT_REGISTRY: 'true',
+      RELAY_APPROVAL_RECEIPTS: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
+      RELAY_SECRET_BINDINGS: 'true',
+      RELAY_PROMOTIONS: 'true',
+      RELAY_AI_DRIFT: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
+      RELAY_DRAFT_REVIEW: 'true',
       RELAY_CONCURRENCY_KEYS: 'true',
       RELAY_TEMPLATES: 'true',
+      RELAY_SANDBOX_LIVE_AI: 'true',
+      RELAY_EXAMPLES: 'true',
+      RELAY_WORKSPACE_TEMPLATES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -430,11 +452,17 @@ describe('route scopes', () => {
       .fn<GatewayAdmin['connection']>()
       .mockResolvedValue({ kind: 'ok', body: summary });
     const gateway: GatewayAdmin = { connection, listRequests: vi.fn(), ...captureStubs() };
-    const disabled = await platformRoutesFor(env, auth, gateway);
+    // The pool never connects, so the audit row (REQ-424) is a stand-in here.
+    const audit = {
+      record: vi.fn<ProviderConnectionAudit['record']>().mockResolvedValue(true),
+      outcomeUnknown: vi.fn<ProviderConnectionAudit['outcomeUnknown']>(),
+    };
+    const disabled = await platformRoutesFor(env, auth, gateway, audit);
     const enabled = await platformRoutesFor(
       { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' },
       auth,
       gateway,
+      audit,
     );
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
     const request = {
@@ -461,6 +489,10 @@ describe('route scopes', () => {
       expect(connection).toHaveBeenCalledWith(workspaceId, {
         operation: 'register',
         input: request.payload,
+      });
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorType: 'user' }), {
+        operation: 'register',
+        connection: summary,
       });
       connection.mockResolvedValueOnce({ kind: 'ok', body: { ...summary, apiKey: key } });
       const unsafe = await enabled.inject(request);
@@ -1013,6 +1045,7 @@ describe('route scopes', () => {
       setCapture,
       getContent,
       route: vi.fn(),
+      gatewayKey: vi.fn(),
     };
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
@@ -1041,10 +1074,11 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-382, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-382, REQ-383, REQ-417, REQ-446, REQ-461, REQ-466, REQ-475: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
+      'POST /ops/client-errors': 'no_key',
       'GET /organization': 'no_key',
       'PATCH /organization': 'no_key',
       'GET /workspace': 'no_key',
@@ -1060,6 +1094,7 @@ describe('route scopes', () => {
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
       'POST /sandbox/simulate': 'workflows:read',
+      'POST /sandbox/simulate/live': 'no_key',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
       'GET /catalog/connections': 'workflows:read',
@@ -1068,6 +1103,10 @@ describe('route scopes', () => {
       'GET /integrations/:name': 'workflows:read',
       'GET /integrations/:name/operations/:operation_id': 'workflows:read',
       'GET /integrations/:name/diff': 'workflows:read',
+      'PUT /integrations/:name/mark': 'settings:manage',
+      'DELETE /integrations/:name/mark': 'settings:manage',
+      'GET /integrations/:name/mark/light.svg': 'workflows:read',
+      'GET /integrations/:name/mark/dark.svg': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'GET /workflows/:workflowId/builder': 'workflows:read',
@@ -1090,6 +1129,10 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/comments': 'workflows:read',
       'POST /workflows/:workflowId/comments/:threadId/resolve': 'workflows:read',
       'POST /workflows/:workflowId/comments/:threadId/reopen': 'workflows:read',
+      'GET /workflows/:workflowId/test-cases': 'workflows:read',
+      'PUT /workflows/:workflowId/test-cases/:name': 'workflows:write',
+      'DELETE /workflows/:workflowId/test-cases/:name': 'workflows:write',
+      'POST /workflows/:workflowId/test-cases/run': 'workflows:read',
       'GET /workflows/:workflowId/builder/draft': 'workflows:read',
       'PUT /workflows/:workflowId/builder/draft': 'workflows:write',
       'POST /workflows/:workflowId/builder/draft/commit': 'workflows:write',
@@ -1098,12 +1141,20 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/publish': 'workflows:write',
       'POST /workflows/:workflowId/schedule/pause': 'workflows:write',
       'POST /workflows/:workflowId/schedule/resume': 'workflows:write',
+      'GET /workflows/:workflowId/intake-hold': 'workflows:read',
+      'PUT /workflows/:workflowId/intake-hold': 'workflows:write',
+      'DELETE /workflows/:workflowId/intake-hold': 'workflows:write',
       'GET /workflows/:workflowId/versions': 'workflows:read',
       'GET /workflows/:workflowId/risk': 'workflows:read',
+      'GET /workflows/:workflowId/ai-health': 'workflows:read',
       'GET /workflows/:workflowId/versions/:version': 'workflows:read',
       'GET /workflows/:workflowId/diff': 'workflows:read',
       'GET /workflows/:workflowId/schedule': 'workflows:read',
       'POST /workflows/:workflowId/versions/:version/rollback': 'workflows:write',
+      'POST /workflows/:workflowId/versions/:version/export': 'workflows:read',
+      'GET /environment': 'workflows:read',
+      'POST /workflows/:workflowId/promotions/preview': 'workflows:write',
+      'POST /workflows/:workflowId/promotions/publish': 'workflows:write',
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
@@ -1114,17 +1165,33 @@ describe('route scopes', () => {
       'GET /ai/budgets': 'runs:read',
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
+      'GET /ai/spend-anomalies': 'runs:read',
+      'POST /ai/spend-anomalies/:id/acknowledge': 'no_key',
+      'GET /ai/insights': 'runs:read',
+      'GET /ai/insights/digests': 'runs:read',
       'GET /stats/workflows': 'runs:read',
       'GET /templates': 'workflows:read',
       'GET /templates/:templateId': 'workflows:read',
       'GET /templates/:templateId/thumbnail': 'workflows:read',
       'POST /templates/:templateId/simulate': 'workflows:read',
       'POST /templates/:templateId/instantiate': 'workflows:write',
+      'GET /examples': 'workflows:read',
+      'POST /examples': 'workflows:write',
+      'DELETE /examples': 'workflows:write',
+      'POST /workflows/:workflowId/template-preview': 'workflows:write',
+      'GET /workspace-templates': 'workflows:read',
+      'POST /workspace-templates': 'workflows:write',
+      'GET /workspace-templates/:templateId': 'workflows:read',
+      'DELETE /workspace-templates/:templateId': 'workflows:write',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
+      'GET /runs/:runId/approval-receipts': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
+      'GET /runs/:runId/steps/:stepSeq/retries': 'runs:read',
+      'GET /runs/:runId/version': 'runs:read',
       'GET /runs/:runId/wait-reason': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
+      'POST /runs/:runId/acknowledge': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',
       'GET /runs/:runId/recover': 'runs:write',
@@ -1149,11 +1216,20 @@ describe('route scopes', () => {
       'GET /workflows/:workflowId/approval-policies': 'workflows:read',
       'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
       'POST /workflows/:workflowId/approval-policies/:nodeId/preview': 'workflows:write',
+      'GET /workflows/:workflowId/reviews': 'workflows:read',
+      'POST /workflows/:workflowId/reviews': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/approve': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/request-changes': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/withdraw': 'workflows:write',
+      'GET /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:read',
+      'POST /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:write',
       'GET /workflows/:workflowId/retry-policies': 'workflows:read',
       'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
       'GET /workflows/:workflowId/git-source': 'workflows:read',
       'PUT /workflows/:workflowId/git-source': 'workflows:write',
       'DELETE /workflows/:workflowId/git-source': 'workflows:write',
+      'GET /workflows/:workflowId/secret-bindings': 'workflows:read',
+      'PUT /workflows/:workflowId/secret-bindings/:tenant': 'no_key',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
@@ -1205,6 +1281,7 @@ describe('route scopes', () => {
       'POST /workspace/invites': 'no_key',
       'GET /ai/requests': 'no_key',
       'GET /ai/connections': 'no_key',
+      'GET /ai/connections/health': 'no_key',
       'POST /ai/connections': 'no_key',
       'POST /ai/connections/:connectionId/test': 'no_key',
       'PUT /ai/connections/:connectionId/enabled': 'no_key',
@@ -1216,6 +1293,7 @@ describe('route scopes', () => {
       'GET /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias/retire': 'no_key',
+      'POST /ai/routes/:alias/test': 'no_key',
       'GET /ai/eval-suites': 'workflows:read',
       'GET /ai/eval-suites/:name': 'workflows:read',
       'GET /ai/eval-suites/:name/versions': 'workflows:read',
@@ -1227,15 +1305,33 @@ describe('route scopes', () => {
       'PUT /ai/eval-suites/:name/schedule': 'workflows:write',
       'DELETE /ai/eval-suites/:name/schedule': 'workflows:write',
       'GET /ai/eval-runs': 'workflows:read',
+      'GET /knowledge-bases': 'workflows:read',
+      'POST /knowledge-bases': 'workflows:write',
+      'GET /knowledge-bases/:name': 'workflows:read',
+      'DELETE /knowledge-bases/:name': 'workflows:write',
+      'GET /knowledge-bases/:name/documents': 'workflows:read',
+      'POST /knowledge-bases/:name/documents': 'workflows:write',
+      'DELETE /knowledge-bases/:name/documents/:id': 'workflows:write',
       'GET /ai/eval-runs/:id': 'workflows:read',
+      // REQ-501: comparing two runs reads them.
+      'GET /ai/eval-runs/:id/compare': 'workflows:read',
       'POST /ai/eval-runs/:id/cancel': 'workflows:write',
       'GET /ai/run-key': 'no_key',
       'POST /ai/run-key': 'no_key',
       'GET /ai/default-route': 'no_key',
       'PUT /ai/default-route': 'no_key',
+      // REQ-501: route gates sit beside the routes they gate, sessions only.
+      'GET /ai/route-gates': 'no_key',
+      'PUT /ai/route-gates': 'no_key',
+      'GET /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys/:keyId/revoke': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
+      'GET /ai/prompts': 'no_key',
+      'GET /ai/prompts/:name': 'no_key',
+      'POST /ai/prompts/:name': 'workflows:write',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/limits': 'settings:manage',
       'GET /settings/export': 'settings:manage',
@@ -1339,6 +1435,129 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
+  it('REQ-338: an editor session simulates on the routed model through the wired api; a key and a viewer are refused', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_SANDBOX_LIVE_AI: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+      RELAY_RATE_LIMITS: 'false',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const route = vi.fn<GatewayAdmin['route']>().mockResolvedValue({
+      kind: 'ok',
+      body: {
+        alias: 'triage',
+        ok: true,
+        status: 200,
+        latencyMs: 30,
+        connectionId: 'conn_1',
+        model: 'gpt-4.1-mini-2025-04-14',
+        fallback: false,
+        text: '{"label":"spam"}',
+        finishReason: 'stop',
+        usage: { prompt: 80, completion: 6 },
+      },
+    });
+    const gateway: GatewayAdmin = {
+      connection: vi.fn(),
+      listRequests: vi.fn(),
+      mintRunKey: vi.fn(),
+      getCapture: vi.fn(),
+      setCapture: vi.fn(),
+      getContent: vi.fn(),
+      gatewayKey: vi.fn(),
+      route,
+    };
+    const as = (role: 'viewer' | 'editor') => ({
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId: 'ws_default',
+        accessOf: () => Promise.resolve({ role, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+      apiKeys: {
+        env: 'test' as const,
+        servedWorkspaceId: 'ws_default',
+        find: () =>
+          Promise.resolve({ id: 'key_1', workspaceId: 'ws_default', scopes: [...API_KEY_SCOPES] }),
+        touch: () => undefined,
+      },
+    });
+    const editor = await platformRoutesFor(env, as('editor'), gateway);
+    const viewer = await platformRoutesFor(env, as('viewer'), gateway);
+    const session = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const payload = {
+      definition: {
+        id: 'wf_live',
+        name: 'live',
+        trigger: { type: 'manual' },
+        entry: 'label',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 10_000 },
+        ai_routes: { label: 'triage' },
+        nodes: [
+          {
+            id: 'label',
+            type: 'ai',
+            next: null,
+            params: {
+              prompt: 'Label it',
+              output_schema: {
+                type: 'object',
+                properties: { label: { type: 'string', enum: ['spam', 'ham'] } },
+                required: ['label'],
+              },
+            },
+          },
+        ],
+      },
+    };
+    const request = { method: 'POST' as const, url: '/sandbox/simulate/live', payload };
+    try {
+      const res = await editor.inject({ ...request, headers: session });
+      expect(res.statusCode).toBe(200);
+      const lines = res.body
+        .trimEnd()
+        .split('\n')
+        .map((line) => SimulationEvent.parse(JSON.parse(line)));
+      expect(lines[0]).toMatchObject({
+        node_id: 'label',
+        status: 'succeeded',
+        output: { label: 'spam' },
+      });
+      expect(lines.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+      expect(route).toHaveBeenCalledWith(
+        'ws_default',
+        expect.objectContaining({ operation: 'complete', alias: 'triage' }),
+      );
+      route.mockClear();
+      const key = { authorization: `Bearer ${mintApiKey('test').key}` };
+      expect((await editor.inject({ ...request, headers: key })).statusCode).toBe(403);
+      expect((await viewer.inject({ ...request, headers: session })).statusCode).toBe(403);
+      const demo = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      expect((await editor.inject({ ...request, headers: demo })).statusCode).toBe(403);
+      expect(route).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([editor.close(), viewer.close()]);
+    }
+  });
+
+  it('REQ-338: a live simulation is an editor session action that no key can take', () => {
+    expect(ROUTE_PERMISSIONS['POST /sandbox/simulate/live']).toEqual({
+      action: 'ai:simulate',
+      target: 'workspace',
+    });
+    expect(ROUTE_SCOPES['POST /sandbox/simulate/live']).toBe(NO_KEY);
+    // The plain simulation stays open to read-scoped keys, as before.
+    expect(ROUTE_SCOPES['POST /sandbox/simulate']).toBe('workflows:read');
+  });
+
   it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460, REQ-466, REQ-417: no key can call a key management, secrets, connection, audit, webhook, retention, AI request log or AI budget change route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
@@ -1368,6 +1587,7 @@ describe('route scopes', () => {
         'GET /secrets/:name',
         'POST /secrets/:name/versions/:version/revoke',
         'PUT /secrets/:name',
+        'PUT /workflows/:workflowId/secret-bindings/:tenant',
         'GET /connections',
         'GET /connections/:name',
         'PUT /connections/:name',
@@ -1387,6 +1607,7 @@ describe('route scopes', () => {
         'GET /teams/links',
         'DELETE /teams/links/:tenantId/:aadObjectId',
         'GET /teams/conversations',
+        'POST /ops/client-errors',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',
@@ -1394,6 +1615,7 @@ describe('route scopes', () => {
         'GET /security/acceptances',
         'GET /ai/requests',
         'GET /ai/connections',
+        'GET /ai/connections/health',
         'POST /ai/connections',
         'POST /ai/connections/:connectionId/test',
         'PUT /ai/connections/:connectionId/enabled',
@@ -1405,15 +1627,25 @@ describe('route scopes', () => {
         'GET /ai/routes/:alias',
         'POST /ai/routes/:alias',
         'POST /ai/routes/:alias/retire',
+        'POST /ai/routes/:alias/test',
+        'POST /sandbox/simulate/live',
         'GET /ai/run-key',
         'POST /ai/run-key',
         'GET /ai/default-route',
         'PUT /ai/default-route',
+        'GET /ai/route-gates',
+        'PUT /ai/route-gates',
+        'GET /ai/gateway-keys',
+        'POST /ai/gateway-keys',
+        'POST /ai/gateway-keys/:keyId/revoke',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',
+        'GET /ai/prompts',
+        'GET /ai/prompts/:name',
         'PUT /ai/budgets',
         'DELETE /ai/budgets',
+        'POST /ai/spend-anomalies/:id/acknowledge',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

@@ -26,9 +26,15 @@ import type {
   StreamingUpstream,
   Upstream,
   UpstreamFailure,
+  UpstreamResult,
   UpstreamStreamResult,
-} from './ports.js';
+} from '../domain/ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
+import type { SemanticEntry } from '../domain/cache/semantic.js';
+import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
+import type { CallOutcome, ConnectionHealth } from '../domain/connection-health.js';
+import { missedRequirement } from '../domain/data-controls.js';
+import { NO_TRACING, type GatewayTracer, type UpstreamSpan } from '../domain/tracing.js';
 import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
@@ -47,6 +53,11 @@ export interface ChatRequest {
   readonly otelTraceId: string | undefined;
   /** The caller's `x-prism-cache: allow`: this call may be answered from the cache (REQ-280). */
   readonly cacheAllowed?: boolean;
+  /**
+   * The caller's `x-prism-cache-scope`: one key shared by many tenants (Relay's workers) keeps
+   * each tenant's entries apart (REQ-422). Null when the header was malformed: no cache then.
+   */
+  readonly cacheScope?: string | null;
   /** `stream: true`, which only a key whose policy allows it may ask for (REQ-523). */
   readonly stream?: boolean;
   /** Aborts when the client goes away; a stream stops and settles then. */
@@ -64,6 +75,7 @@ export interface StreamSink {
 
 /** The client stopped reading: a write waited longer than the idle limit. */
 class ClientStalled extends Error {}
+class ClientLeft extends Error {}
 
 export interface StreamPipe {
   /** Writes the stream, then settles and logs the call; resolves once all of that is done. */
@@ -126,10 +138,14 @@ export interface GatewayDeps {
   readonly routes?: {
     find(workspaceId: string, alias: string, version?: number): Promise<RouteVersion | undefined>;
   };
+  /** PRISM_EXTERNAL_KEYS: off, every external key reads as unknown (REQ-423). */
+  readonly externalKeys?: boolean;
   /** Absent, no key can stream. */
   readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
+  /** The semantic cache (REQ-524); absent, no call is ever served from it. */
+  readonly semantic?: SemanticCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
   readonly capture?: CaptureStore;
   /** The loaded pack; absent, the built-in chains and prices. */
@@ -141,6 +157,10 @@ export interface GatewayDeps {
   readonly random?: () => number;
   /** A timer; tests pass one that only moves the fake clock. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Workspace connections' health and breaker (REQ-421); absent, nothing is counted or skipped. */
+  readonly health?: ConnectionHealth;
+  /** Client spans per upstream attempt (REQ-425); absent, nothing is traced. */
+  readonly tracer?: GatewayTracer;
 }
 
 type MutableRow = { -readonly [K in keyof RequestRow]: RequestRow[K] };
@@ -165,8 +185,31 @@ function canonical(value: unknown): string {
   return value === undefined ? 'null' : JSON.stringify(value);
 }
 
-function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
-  return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+function cacheKey(
+  keyId: string,
+  alias: string,
+  maxTokens: number,
+  body: ChatBody,
+  scope: string | undefined,
+): string {
+  // No scope keeps REQ-280's key, so entries stored before REQ-422 still match.
+  const parts =
+    scope === undefined
+      ? { keyId, alias, maxTokens, body }
+      : { keyId, alias, maxTokens, body, scope };
+  return createHash('sha256').update(canonical(parts)).digest('hex');
+}
+
+/**
+ * What a call says about its connection (REQ-421): a refusal made here, or a timeout the caller's
+ * own deadline cut short, says nothing about the provider.
+ */
+function healthOutcome(result: UpstreamResult, clipped: boolean): CallOutcome {
+  if (result.kind === 'ok') return 'ok';
+  if (result.local === true) return 'neutral';
+  if (result.failure === 'rejected') return 'refused';
+  if (result.failure === 'timeout' && clipped) return 'neutral';
+  return 'failed';
 }
 
 export type CallPhase = 'first' | 'repair';
@@ -216,6 +259,91 @@ function deltaText(data: Readonly<Record<string, unknown>>): string {
   return typeof d.content === 'string' ? d.content : '';
 }
 
+/** Whether a stream chunk's first choice carries a tool call, and its finish reason if set. */
+function choiceShape(data: Readonly<Record<string, unknown>>): {
+  readonly toolCall: boolean;
+  readonly finishReason: string | null;
+} {
+  const choices = data['choices'];
+  if (!Array.isArray(choices)) return { toolCall: false, finishReason: null };
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null) return { toolCall: false, finishReason: null };
+  const reason = 'finish_reason' in first ? first.finish_reason : null;
+  const d = 'delta' in first ? first.delta : null;
+  // Some providers send an empty or null tool_calls on every delta; only a real one counts.
+  const toolCall =
+    typeof d === 'object' &&
+    d !== null &&
+    (('tool_calls' in d && Array.isArray(d.tool_calls) && d.tool_calls.length > 0) ||
+      ('function_call' in d && typeof d.function_call === 'object' && d.function_call !== null));
+  return { toolCall, finishReason: typeof reason === 'string' ? reason : null };
+}
+
+/** What a streamed answer is stored as: the body a plain call would have returned. */
+export type StreamedAnswer = Omit<SemanticEntry, 'promptHash' | 'embedding'>;
+
+function completionOf(
+  id: string,
+  model: string,
+  text: string,
+  finishReason: string | null,
+  usage: { prompt: number; completion: number } | undefined,
+): Record<string, unknown> {
+  return {
+    id: `chatcmpl-${id}`,
+    object: 'chat.completion',
+    model,
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: text },
+        finish_reason: finishReason ?? 'stop',
+      },
+    ],
+    ...(usage === undefined
+      ? {}
+      : {
+          usage: {
+            prompt_tokens: usage.prompt,
+            completion_tokens: usage.completion,
+            total_tokens: usage.prompt + usage.completion,
+          },
+        }),
+  };
+}
+
+/** A stored answer as one stream chunk: the whole message as the first choice's delta. */
+function chunkOf(
+  id: string,
+  model: string,
+  body: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const choices = body['choices'];
+  const first: unknown = Array.isArray(choices) ? choices[0] : undefined;
+  const message =
+    typeof first === 'object' && first !== null && 'message' in first ? first.message : undefined;
+  const reason =
+    typeof first === 'object' && first !== null && 'finish_reason' in first
+      ? first.finish_reason
+      : null;
+  const delta: Record<string, unknown> = { role: 'assistant' };
+  if (typeof message === 'object' && message !== null) {
+    if ('content' in message) delta['content'] = message.content;
+    // A streamed tool call names its place in the list; a plain answer's doesn't.
+    if ('tool_calls' in message && Array.isArray(message.tool_calls)) {
+      delta['tool_calls'] = message.tool_calls.map((call: unknown, index) =>
+        typeof call === 'object' && call !== null ? { index, ...call } : call,
+      );
+    }
+  }
+  return {
+    id: `chatcmpl-${id}`,
+    object: 'chat.completion.chunk',
+    model,
+    choices: [{ index: 0, delta, finish_reason: typeof reason === 'string' ? reason : 'stop' }],
+  };
+}
+
 // Every line of a multi-line payload needs its own data: prefix, or the client loses all but
 // the first; the client joins them back with newlines.
 const sse = (data: string, event?: string): string =>
@@ -231,6 +359,7 @@ function errorReply(err: PrismError): ChatReply {
 }
 
 export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
+  const tracer = deps.tracer ?? NO_TRACING;
   const streamMaxMs = config.streamMaxMs ?? STREAM_MAX_MS;
   const streamIdleMs = config.streamIdleMs ?? STREAM_IDLE_MS;
   const retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
@@ -243,10 +372,18 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         setTimeout(resolve, ms);
       }));
 
-  async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
+  /** Undefined for a missing, unknown or disabled key, and for an external key with the flag off. */
+  async function usableKey(apiKey: string | undefined): Promise<VirtualKey | undefined> {
     const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
+    if (key?.enabled !== true) return undefined;
+    if (key.policy.origin === 'external' && deps.externalKeys !== true) return undefined;
+    return key;
+  }
+
+  async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
+    const key = await usableKey(apiKey);
     // A missing, unknown and disabled key look the same to the caller.
-    if (key?.enabled !== true) throw new PrismError('invalid_api_key', 'invalid API key');
+    if (key === undefined) throw new PrismError('invalid_api_key', 'invalid API key');
     return key;
   }
 
@@ -287,7 +424,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 
   return {
-    async chat(req: ChatRequest): Promise<ChatReply> {
+    /**
+     * `as` is a key the gateway already looked up for a call it makes itself (REQ-426); a
+     * caller's call never passes one, so it always authenticates by its own key.
+     */
+    async chat(req: ChatRequest, as?: VirtualKey): Promise<ChatReply> {
       // As before REQ-523, a key that can't stream is turned away before any hold or log row.
       if (req.stream === true && !(await mayAsk(req.apiKey))) {
         return errorReply(
@@ -324,7 +465,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       const routed: { reason?: string } = {};
       let reply: ChatReply;
       try {
-        reply = await run(req, row, started, id, routed);
+        reply = await run(req, row, started, id, routed, as);
       } catch (err) {
         if (!(err instanceof PrismError)) {
           // A bug or a lost database: the row still records the call, then the 500 goes back.
@@ -355,8 +496,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
 
   /** False only for a known, enabled key that may not stream: anything else meets the 401. */
   async function mayAsk(apiKey: string | undefined): Promise<boolean> {
-    const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
-    if (key?.enabled !== true) return true;
+    const key = await usableKey(apiKey);
+    if (key === undefined) return true;
     return canStream(key);
   }
 
@@ -489,8 +630,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     started: number,
     reservationId: string,
     routed: { reason?: string },
+    as: VirtualKey | undefined,
   ): Promise<ChatReply> {
-    const key = await authenticate(req.apiKey);
+    const key = as ?? (await authenticate(req.apiKey));
     row.keyId = key.id;
     // Before any throw below, so a refused call's row is still the key's workspace's.
     const workspaceId = key.workspaceId;
@@ -576,9 +718,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
+      // Relay's repair call asks about an answer that failed its schema: never serve it the
+      // stored answer, nor store its own under the first call's key (REQ-422).
+      req.callPhase !== 'repair' &&
+      req.cacheScope !== null &&
       req.stream !== true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, alias, maxTokens, req.body)
+        ? cacheKey(key.id, alias, maxTokens, req.body, req.cacheScope)
         : undefined;
     // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
     const replayHash =
@@ -632,6 +778,24 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         };
       }
     }
+    // Showcase keys that opted in only, never Relay traffic (REQ-524), and only deterministic
+    // calls, as for the exact-match cache. Streamed calls take part: a hit is replayed as SSE.
+    const semanticQuery =
+      deps.semantic !== undefined &&
+      ttlMs > 0 &&
+      !viaConnection &&
+      key.policy.origin === 'showcase' &&
+      key.policy.semanticCache &&
+      req.body['temperature'] === 0
+        ? deps.semantic.query({
+            keyId: key.id,
+            alias,
+            maxTokens,
+            messages: req.messages,
+            body: req.body,
+          })
+        : undefined;
+    let semanticProbe: SemanticProbe | undefined;
     // Relay keys stay one pass whatever the row says: Relay owns their retries (REQ-128).
     const retries =
       workspaceId === undefined && key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
@@ -678,13 +842,60 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     let charged = 0n;
     let handedOver = false;
     try {
+      // After admission, so a key out of requests or budget is refused before any embedding; a
+      // hit settles its hold at 0 in the finally below.
+      if (deps.semantic !== undefined && semanticQuery !== undefined) {
+        row.cache = 'miss';
+        const found = await deps.semantic.find(semanticQuery, reservationId);
+        semanticProbe = found.probe;
+        if (found.hit !== undefined) {
+          const hit = found.hit.entry;
+          row.provider = hit.provider;
+          row.model = hit.model;
+          row.promptTokens = hit.promptTokens;
+          row.completionTokens = hit.completionTokens;
+          row.cacheHit = true;
+          row.cache = 'hit';
+          const headers = prismHeaders(
+            { provider: hit.provider, model: hit.model },
+            false,
+            0n,
+            'hit',
+          );
+          // A streamed hit is written as SSE; it holds nothing, so the finally settles it at 0 now.
+          return req.stream === true
+            ? {
+                status: 200,
+                headers,
+                body: undefined,
+                stream: { pipe: (sink) => replay(req, row, hit, sink, started) },
+              }
+            : { status: 200, headers, body: hit.body };
+        }
+      }
       const body = { ...req.body, max_tokens: maxTokens };
       if (req.stream === true) {
-        const reply = await openStream(req, row, chain, body, budgetMs, started, hold, retries);
+        const probe = semanticProbe;
+        const keep =
+          probe === undefined || deps.semantic === undefined
+            ? undefined
+            : (answer: StreamedAnswer) => deps.semantic?.keep(probe, answer, ttlMs);
+        const reply = await openStream(
+          req,
+          row,
+          chain,
+          body,
+          budgetMs,
+          started,
+          hold,
+          retries,
+          keep,
+        );
         handedOver = reply.stream !== undefined;
         return reply;
       }
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
+      let failedForReal = false;
       let attempt = 0;
       chain: for (const [i, leg] of legs.entries()) {
         const target = leg.target;
@@ -701,10 +912,70 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const timeoutMs = Math.floor(Math.min(leg.timeoutMs, left));
           // An attempt that can't fit the caller's deadline isn't started (REQ-128).
           if (timeoutMs < config.minAttemptMs) break chain;
+          // Asked right before the call, so a trial it hands out is always made (REQ-421).
+          const admission =
+            workspaceId === undefined
+              ? undefined
+              : deps.health?.allow(workspaceId, target.provider, timeoutMs);
+          if (admission === 'open') {
+            // The log row names the step it skipped, so the request log finds it by connection,
+            // unless an earlier step really failed: then the row keeps the step the error is from.
+            if (!failedForReal) {
+              row.provider = target.provider;
+              row.model = target.model;
+              row.fallback = i > 0;
+            }
+            deps.log.info(
+              {
+                request_id: reservationId,
+                provider: target.provider,
+                model: target.model,
+                reason: 'circuit_open',
+                ...(routeVersion === undefined
+                  ? {}
+                  : { route: alias, route_version: routeVersion, route_step: leg.step }),
+              },
+              'route step skipped',
+            );
+            tracer.skipped(target, 'circuit_open');
+            // A real failure earlier in the chain says more than a skip does.
+            if (!failedForReal) {
+              last = new PrismError(
+                'upstream_unavailable',
+                `${target.provider}: skipped while it cools down after repeated failures`,
+              );
+            }
+            continue chain;
+          }
           attempt += 1;
           row.attempts += 1;
           const callStarted = deps.now();
-          const result = await leg.upstream.call({ target, body, timeoutMs });
+          const span = tracer.upstream({
+            target,
+            connection: workspaceId !== undefined,
+            attempt,
+            stream: false,
+            maxTokens,
+            ...(routeVersion === undefined ? {} : { routeStep: leg.step }),
+          });
+          const result = await ended(span, leg.upstream.call({ target, body, timeoutMs }));
+          span.end(
+            result.kind === 'ok'
+              ? {
+                  outcome: 'ok',
+                  status: 200,
+                  ...(result.usage === undefined ? {} : { usage: result.usage }),
+                }
+              : { outcome: result.failure, status: result.status },
+          );
+          if (workspaceId !== undefined)
+            deps.health?.record(
+              workspaceId,
+              target.provider,
+              healthOutcome(result, timeoutMs < leg.timeoutMs),
+              deps.now() - callStarted,
+              admission === 'trial',
+            );
           deps.log.info(
             {
               request_id: reservationId,
@@ -765,6 +1036,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
               cacheHash === undefined
                 ? undefined
                 : store({ ...answer, entryHash: cacheHash }, ttlMs),
+              semanticProbe === undefined
+                ? undefined
+                : deps.semantic?.keep(semanticProbe, answer, ttlMs),
             ]);
             return {
               status: 200,
@@ -780,6 +1054,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.provider = target.provider;
           row.model = target.model;
           row.fallback = i > 0;
+          failedForReal = true;
           last = new PrismError(
             FAILURE_CODE[result.failure],
             `${target.provider}: ${result.message}`,
@@ -810,12 +1085,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         workspaceId,
         `${step.connectionId}/${step.model}`,
       );
+      // The allowlist may have changed since the route was saved, so the requirement is checked
+      // again on every call (REQ-420).
       const skipped =
         selected === undefined
           ? 'unavailable'
           : structured && !selected.structuredOutput
             ? 'no_structured_output'
-            : undefined;
+            : missedRequirement(selected.dataControls, route.requires) !== undefined
+              ? 'data_controls'
+              : undefined;
       if (selected === undefined || skipped !== undefined) {
         deps.log.info(
           {
@@ -826,6 +1105,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             reason: skipped,
           },
           'route step skipped',
+        );
+        tracer.skipped(
+          { provider: step.connectionId, model: step.model },
+          skipped ?? 'unavailable',
         );
         continue;
       }
@@ -852,6 +1135,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     started: number,
     hold: bigint,
     retries: number,
+    keep?: (answer: StreamedAnswer) => Promise<void> | undefined,
   ): Promise<ChatReply> {
     const streamer = deps.streamer;
     if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
@@ -873,14 +1157,29 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         );
         if (timeoutMs < config.minAttemptMs || signal.aborted) break chain;
         row.attempts += 1;
-        const result: UpstreamStreamResult = await streamer.stream({
+        const span = tracer.upstream({
           target,
-          body,
-          timeoutMs,
-          idleMs: streamIdleMs,
-          maxMs: streamMaxMs,
-          signal,
+          connection: false,
+          attempt: row.attempts,
+          stream: true,
+          maxTokens: typeof body['max_tokens'] === 'number' ? body['max_tokens'] : 0,
         });
+        const result: UpstreamStreamResult = await ended(
+          span,
+          streamer.stream({
+            target,
+            body,
+            timeoutMs,
+            idleMs: streamIdleMs,
+            maxMs: streamMaxMs,
+            signal,
+          }),
+        );
+        span.end(
+          result.kind === 'open'
+            ? { outcome: 'open', status: 200 }
+            : { outcome: result.failure, status: result.status },
+        );
         row.provider = target.provider;
         row.model = target.model;
         row.fallback = i > 0;
@@ -890,7 +1189,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             // The final cost isn't known yet: the header carries the most it can be.
             headers: prismHeaders(target, i > 0, hold, 'miss'),
             body: undefined,
-            stream: { pipe: (sink) => pump(req, row, target, result, sink, signal, started, hold) },
+            stream: {
+              pipe: (sink) => pump(req, row, target, result, sink, signal, started, hold, keep),
+            },
           };
         }
         last = new PrismError(
@@ -913,14 +1214,26 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     signal: AbortSignal,
     started: number,
     hold: bigint,
+    keep?: (answer: StreamedAnswer) => Promise<void> | undefined,
   ): Promise<void> {
     let text = '';
+    // Only a plain text answer can be stored and replayed; a tool call's deltas are not kept.
+    const seen: { toolCall: boolean; finishReason: string | null } = {
+      toolCall: false,
+      finishReason: null,
+    };
     let usage: { prompt: number; completion: number } | undefined;
     let errorCode: string | null = null;
     let surface: unknown;
     let stalled = false;
+    let finished = false;
+    // Read through a call: the signal can flip during any write.
+    const gone = () => signal.aborted;
     const take = (e: StreamEvent) => {
       text += deltaText(e.data);
+      const shape = choiceShape(e.data);
+      if (shape.toolCall) seen.toolCall = true;
+      if (shape.finishReason !== null) seen.finishReason = shape.finishReason;
       const u = e.data['usage'];
       if (typeof u === 'object' && u !== null && 'prompt_tokens' in u && 'completion_tokens' in u) {
         const p = u.prompt_tokens;
@@ -935,23 +1248,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         }
       }
     };
-    // A client that stays connected but stops reading would hold the stream, and its charge,
-    // open forever; each write gets the idle limit.
-    const send = async (chunk: string): Promise<void> => {
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([
-          sink.write(chunk),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              reject(new ClientStalled());
-            }, streamIdleMs);
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    };
+    const send = sender(sink);
     const errorEvent = (code: string, message: string) =>
       send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
     const onAbort = () => {
@@ -983,6 +1280,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           ),
         );
         await send(sse('[DONE]'));
+        // The route's sink resolves quietly once the client has gone; the signal says so.
+        finished = !gone();
+        if (!finished) errorCode = 'client_closed';
       }
     } catch (err) {
       charged = costOf(target, req, usage, text, hold);
@@ -1008,6 +1308,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       await settle(row, row.id, charged, hold);
       row.status = 200;
       row.errorCode = errorCode;
+      // A client that left is the route's to mark; anything else broke the stream (REQ-425).
+      if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
       row.promptTokens = usage?.prompt ?? null;
       row.completionTokens = usage?.completion ?? null;
       row.costMicros = charged;
@@ -1016,6 +1318,89 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     if (surface !== undefined) {
       throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });
+    }
+    if (finished && keep !== undefined && !seen.toolCall && text !== '') {
+      // Stored as the answer a plain call would have had, so either kind of call can hit it.
+      // Not awaited: the write logs its own failure, and the response mustn't wait on it.
+      void keep({
+        provider: target.provider,
+        model: target.model,
+        body: completionOf(row.id, target.model, text, seen.finishReason, usage),
+        promptTokens: usage?.prompt ?? null,
+        completionTokens: usage?.completion ?? null,
+      });
+    }
+  }
+
+  /**
+   * Writes to a stream's client. A client that stays connected but stops reading would hold the
+   * stream, and its charge, open forever; each write gets the idle limit.
+   */
+  function sender(sink: StreamSink): (chunk: string) => Promise<void> {
+    return async (chunk) => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          sink.write(chunk),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new ClientStalled());
+            }, streamIdleMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+  }
+
+  /** A semantic cache hit written as a stream: one chunk, the usage at no cost, then done (REQ-524). */
+  async function replay(
+    req: ChatRequest,
+    row: MutableRow,
+    hit: SemanticEntry,
+    sink: StreamSink,
+    started: number,
+  ): Promise<void> {
+    const write = sender(sink);
+    const left = () => req.signal?.aborted === true;
+    // The route's sink resolves quietly once the client has gone, so the signal is checked first.
+    const send = async (chunk: string) => {
+      if (left()) throw new ClientLeft();
+      await write(chunk);
+    };
+    let errorCode: string | null = null;
+    try {
+      await send(sse(JSON.stringify(chunkOf(row.id, hit.model, hit.body))));
+      await send(
+        sse(
+          JSON.stringify({
+            prompt_tokens: hit.promptTokens ?? estimatePromptTokens(req.messages),
+            completion_tokens:
+              hit.completionTokens ?? estimatePromptTokens([{ content: answerOf(hit.body) ?? '' }]),
+            cost_usd: formatUsd(0n),
+            estimated: hit.promptTokens === null || hit.completionTokens === null,
+          }),
+          'prism.usage',
+        ),
+      );
+      await send(sse('[DONE]'));
+      if (left()) errorCode = 'client_closed';
+    } catch (err) {
+      if (err instanceof ClientLeft || left()) errorCode = 'client_closed';
+      else if (err instanceof ClientStalled) {
+        errorCode = 'client_stalled';
+        sink.close();
+      } else {
+        // A gateway bug: the row records it, then the error goes to the route, as in pump.
+        errorCode = 'internal';
+        throw err;
+      }
+    } finally {
+      row.status = 200;
+      row.errorCode = errorCode;
+      row.latencyMs = Math.max(0, Math.round(deps.now() - started));
+      if (await writeRow(row)) await capture(row, req, answerOf(hit.body));
     }
   }
 
@@ -1037,6 +1422,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           )
         : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
     return c < hold ? c : hold;
+  }
+}
+
+/** A call that throws instead of answering still closes its span, as a bug, before rethrowing. */
+async function ended<T>(span: UpstreamSpan, call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (err) {
+    span.end({ outcome: 'internal' });
+    throw err;
   }
 }
 

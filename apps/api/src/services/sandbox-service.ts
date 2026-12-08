@@ -7,16 +7,25 @@ import {
   type SimulationBudget,
   type SimulationEvent,
 } from '@relay/sandbox';
-import { runSimulationWorker } from '../sandbox-worker.js';
+import { runSimulationWorker, type LiveBridge } from '../sandbox-worker.js';
 import type { Result } from './result.js';
 
 export type { SimulationEvent } from '@relay/sandbox';
 
 /** Simulations one api process runs at once; the rest get 429 rather than queue (REQ-333). */
 export const SIMULATION_CONCURRENCY = 4;
+/** Of those, the ones waiting on a real model; each can hold a slot for minutes (REQ-338). */
+export const LIVE_SIMULATION_CONCURRENCY = 2;
+/** A live simulation's wall clock: room for a few gateway calls of up to 30 s each. */
+export const LIVE_BUDGET: SimulationBudget = { ...DEFAULT_BUDGET, maxMs: 120_000 };
 
 export interface SandboxService {
-  simulate(req: SimulateRequest, log: Logger): Promise<Result<readonly SimulationEvent[]>>;
+  /** With `live`, ai steps call the real model through it (REQ-338). */
+  simulate(
+    req: SimulateRequest,
+    log: Logger,
+    live?: LiveBridge,
+  ): Promise<Result<readonly SimulationEvent[]>>;
 }
 
 export function createSandboxService(deps: {
@@ -27,33 +36,42 @@ export function createSandboxService(deps: {
   readonly budget?: SimulationBudget;
   /** The extension lists `code`: simulations run code steps in the sandbox (REQ-497). */
   readonly code?: boolean;
+  /** Extension node types left out by flags; the thread loads the extension without them. */
+  readonly omitNodeTypes?: readonly string[];
+  readonly liveBudget?: SimulationBudget;
 }): SandboxService {
   const limit = deps.concurrency ?? SIMULATION_CONCURRENCY;
   let running = 0;
+  let runningLive = 0;
+  const busy = (n: number, kind: string) => ({
+    ok: false as const,
+    error: {
+      code: 'rate_limited' as const,
+      message: `${String(n)} ${kind} are already running; retry shortly`,
+      retryAfterSeconds: 1,
+    },
+  });
   return {
-    async simulate(req, log) {
-      if (running >= limit) {
-        return {
-          ok: false,
-          error: {
-            code: 'rate_limited',
-            message: `${String(limit)} simulations are already running; retry shortly`,
-            retryAfterSeconds: 1,
-          },
-        };
+    async simulate(req, log, live) {
+      if (running >= limit) return busy(limit, 'simulations');
+      if (live !== undefined && runningLive >= LIVE_SIMULATION_CONCURRENCY) {
+        return busy(LIVE_SIMULATION_CONCURRENCY, 'live simulations');
       }
       running += 1;
+      if (live !== undefined) runningLive += 1;
       try {
         const result = await runSimulationWorker(
           deps.catalog,
           req,
           deps.validation ?? {},
-          deps.budget ?? DEFAULT_BUDGET,
+          live === undefined ? (deps.budget ?? DEFAULT_BUDGET) : (deps.liveBudget ?? LIVE_BUDGET),
           deps.stepCeiling ?? DEFAULT_STEP_CEILING,
           (err) => {
             log.error({ err }, 'simulation stopped on an unexpected error');
           },
           deps.code === true,
+          deps.omitNodeTypes ?? [],
+          live ?? null,
         );
         if (!result.ok) return result;
         const events = result.value;
@@ -69,6 +87,7 @@ export function createSandboxService(deps: {
         return result;
       } finally {
         running -= 1;
+        if (live !== undefined) runningLive -= 1;
       }
     },
   };

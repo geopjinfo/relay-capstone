@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: relay
           POSTGRES_PASSWORD: relay
@@ -48,7 +48,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # High or critical advisories in production dependencies fail the check (REQ-276, D-408).
       - run: pnpm audit:prod
-      # Type-aware ESLint over the whole repo outgrew Node's default heap and died with an OOM (D-1471).
+      # Type-aware ESLint runs once per workspace (D-1708); the heap is headroom on top (D-1471).
       - run: pnpm lint
         env:
           NODE_OPTIONS: --max-old-space-size=6144

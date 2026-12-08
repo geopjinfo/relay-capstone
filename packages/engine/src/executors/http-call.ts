@@ -15,7 +15,7 @@ export function sentRecord(response: OutboundResponse, errorCode?: StepErrorCode
 /**
  * A failed send as the step's result, with its record; anything not an UpstreamError rethrows.
  * A request refused before sending (invalid_request, or destination_blocked by the SSRF guard)
- * gets no record, since nothing was sent.
+ * gets no record, since nothing was sent, and nor does a connection that was never made.
  */
 export function sendFailure(err: unknown): Extract<StepResult, { kind: 'failed' }> {
   const failed = upstreamFailure(err);
@@ -26,6 +26,7 @@ export function sendFailure(err: unknown): Extract<StepResult, { kind: 'failed' 
   ) {
     return failed;
   }
+  if (err.notSent) return { ...failed, notSent: true };
   const record: HttpCallRecord = {
     kind: 'http_call',
     // Null only when no response came back: a timeout or a lost connection.
@@ -47,7 +48,8 @@ const REFUSED_UNDONE = new Set([429, 503]);
  */
 export function sendFailureOnce(err: unknown): Extract<StepResult, { kind: 'failed' }> {
   const failed = sendFailure(err);
-  if (failed.class !== 'transient') return failed;
+  // A connection never made posted nothing, so a retry can't post twice.
+  if (failed.class !== 'transient' || failed.notSent === true) return failed;
   const status = failed.error.status;
   if (typeof status === 'number' && REFUSED_UNDONE.has(status)) return failed;
   return { ...failed, class: 'permanent' };

@@ -80,6 +80,14 @@ function positiveInt(v: string | undefined): number | undefined {
 const otelTraceId = (v: string | undefined): string | undefined =>
   /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(v ?? '')?.[1];
 
+/** An id, not text: a malformed scope turns the cache off for the call rather than share it. */
+const CACHE_SCOPE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+function cacheScope(header: string | undefined): { cacheScope?: string | null } {
+  if (header === undefined) return {};
+  return { cacheScope: CACHE_SCOPE.test(header) ? header : null };
+}
+
 // Anything but the two phases Relay sends means no phase, so the call never takes part in replay.
 function callPhase(header: string | undefined): { callPhase?: CallPhase } {
   const phase = header?.trim().toLowerCase();
@@ -140,6 +148,7 @@ export function createChatController(gateway: GatewayService) {
         traceId: input.header('x-relay-trace-id')?.slice(0, 64),
         otelTraceId: otelTraceId(input.header('traceparent')),
         cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',
+        ...cacheScope(input.header('x-prism-cache-scope')),
         stream: stream === true,
         ...(routeVersion === undefined ? {} : { routeVersion }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),

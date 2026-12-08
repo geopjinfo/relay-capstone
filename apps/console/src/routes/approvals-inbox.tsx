@@ -8,6 +8,7 @@ import {
   type ApprovalTab,
 } from '../app/approval-filter.js';
 import { stringifySearch } from '../app/search.js';
+import { useView } from '../app/view.js';
 import { ApprovalDetail } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
@@ -23,6 +24,7 @@ import { StatusChip } from '../components/status-chip.js';
 import { useApproval, useApprovalInbox, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
 import { outcomeText } from './approvals-page.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 export const pageHref = (filter: ApprovalFilter): string =>
   `#/approvals${stringifySearch({ ...approvalFilterSearch(filter) })}`;
@@ -282,20 +284,27 @@ export function ApprovalsInbox(props: {
     focusHeading.current = next === null;
     setSending((ids) => new Set([...ids, request.approval.id]));
     onChange({ ...filter, approval: next?.id ?? null });
-    decide.mutate({ approvalId: request.approval.id, decision: request.decision, comment });
+    decide.mutate({
+      approvalId: request.approval.id,
+      decision: request.decision,
+      comment,
+      contextSha256: request.approval.context_sha256,
+    });
   };
 
-  const message = outcome === null ? null : outcomeText(outcome);
+  const view = useView();
+  const message = outcome === null ? null : outcomeText(outcome, view);
   // Opening an approval doesn't refetch: the panes are keyed by the tab and facet only.
   const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
     <section aria-labelledby="approvals-title">
-      <div className="flex items-center gap-2">
-        <h1 id="approvals-title" ref={heading} tabIndex={-1}>
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="approvals-title" ref={heading} tabIndex={-1} className="m-0">
           Approvals
         </h1>
         <ConceptHelp term="Approval" />
       </div>
+      <ContextualHint screen="approvals" heading={() => heading.current} />
       <p role="status" className="m-0 mb-2 text-sm">
         {message}
       </p>

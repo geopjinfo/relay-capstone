@@ -1,9 +1,12 @@
 import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
+import { createHmac } from 'node:crypto';
+import { createLocalSecretCipher } from '@relay/clients';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
 import { createTriggerController } from '../../../src/controllers/trigger-controller.js';
 import {
+  type ChildTriggerRepositories,
   createTriggerService,
   type TriggerRepositories,
 } from '../../../src/services/trigger-service.js';
@@ -745,5 +748,339 @@ describe('queue admission (REQ-261)', () => {
     });
     expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
     expect(reads).toBe(0);
+  });
+});
+
+describe('intake hold gate (REQ-385)', () => {
+  /** A fake whose workflow is `held` with `waiting` held runs; records the gate's calls. */
+  function gated(held: boolean, waiting: number, target: TriggerTarget = workflow) {
+    const f = fakeUow([]);
+    const asked: (number | null)[] = [];
+    const enqueued: { runId: string; held: boolean }[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      jobs: {
+        ...f.repos.jobs,
+        enqueueAtIntake: (runId, _priority, isHeld) => {
+          enqueued.push({ runId, held: isHeld });
+          return Promise.resolve();
+        },
+      },
+      intakeHolds: {
+        admission: (_id, cap) => {
+          asked.push(cap);
+          return Promise.resolve({
+            found: true,
+            held,
+            heldRuns: held && cap !== null ? Math.min(waiting, cap) : 0,
+          });
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      intakeHold: { maxHeldRuns: 2, retryAfterSeconds: 300 },
+    });
+    return { f, svc, asked, enqueued, repos };
+  }
+
+  it('REQ-385: a run of a held workflow is accepted and enqueued held; a free one ready', async () => {
+    const held = gated(true, 0);
+    expect((await held.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(held.enqueued.map((e) => e.held)).toEqual([true]);
+    expect(held.f.committed).toHaveLength(0);
+    const free = gated(false, 0);
+    expect((await free.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(free.enqueued.map((e) => e.held)).toEqual([false]);
+  });
+
+  it('REQ-385: a manual trigger, hook and re-run past the held cap are 503 queue_full, Retry-After 300, no run', async () => {
+    const m = gated(true, 2);
+    const res = await m.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({ code: 'queue_full', retryAfterSeconds: 300 });
+    expect(res.ok ? '' : res.error.message).toContain('on hold with 2 or more runs waiting');
+    expect(m.asked).toEqual([2]);
+    expect(m.f.created).toHaveLength(0);
+    expect(m.f.audited).toHaveLength(0);
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = gated(true, 5, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('queue_full');
+    expect(h.f.created).toHaveLength(0);
+    const r = gated(true, 5);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('queue_full');
+    expect(r.f.created).toHaveLength(0);
+  });
+
+  it('REQ-385: a scheduled fire past the held cap is never refused; it waits held', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const { svc, asked, enqueued, repos } = gated(true, 50, scheduled);
+    expect((await svc.scheduledIn(repos, 'wf_a', new Date(0), log)).ok).toBe(true);
+    expect(asked).toEqual([null]);
+    expect(enqueued.map((e) => e.held)).toEqual([true]);
+  });
+
+  it('REQ-385: with the flag off the hold is never read and the job insert is v1 enqueue', async () => {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      intakeHolds: {
+        admission: () => {
+          reads += 1;
+          return Promise.resolve({ found: true, held: true, heldRuns: 99 });
+        },
+      },
+    };
+    const svc = createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
+    expect(f.committed).toHaveLength(1);
+  });
+});
+
+describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
+  const WS = 'ws_default';
+  const cipher = createLocalSecretCipher(Buffer.alloc(32, 3));
+  async function signedUow(scheme: 'github' | 'stripe') {
+    const { dataKey, wrapped } = await cipher.newKey(WS);
+    const sealed = new Map(
+      ['GH', 'GH_NEXT'].map((name) => [
+        name,
+        cipher.seal(dataKey, { workspaceId: WS, name, version: 1 }, 'gh-secret'),
+      ]),
+    );
+    let target: TriggerTarget = {
+      ...workflow,
+      definition: {
+        ...workflow.definition,
+        trigger: {
+          type: 'webhook',
+          secret: 'whsec_unused',
+          signing_secret: 'GH',
+          signature_scheme: scheme,
+        },
+      },
+    };
+    let opened = 0;
+    const created: NewRun[] = [];
+    const repos: TriggerRepositories = {
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      runs: {
+        createQueued: (run) => {
+          created.push(run);
+          return Promise.resolve({ kind: 'created', run: { ...stub, id: run.runId } });
+        },
+      },
+      jobs: { enqueue: () => Promise.resolve() },
+      secrets: {
+        currentVersions: () => Promise.resolve(new Map()),
+        readKey: () => Promise.resolve(wrapped),
+        activeVersions: (name) => {
+          opened += 1;
+          const ciphertext = sealed.get(name);
+          return Promise.resolve(ciphertext === undefined ? [] : [{ version: 1, ciphertext }]);
+        },
+      },
+      audit: fakeAudit(),
+    };
+    return {
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      created,
+      opened: () => opened,
+      setTarget: (t: TriggerTarget) => {
+        target = t;
+      },
+      target: () => target,
+    };
+  }
+  const body = '{"action":"opened"}';
+  const signed = {
+    id: undefined,
+    timestamp: undefined,
+    signature: undefined,
+    rawBody: body,
+    vendor: {
+      'x-hub-signature-256': `sha256=${createHmac('sha256', 'gh-secret').update(body).digest('hex')}`,
+    },
+  };
+
+  it('REQ-469: a signed delivery is verified once; the run transaction reuses the pre-read verdict', async () => {
+    const f = await signedUow('github');
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      admitWebhook: () => Promise.resolve({ allowed: true }),
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok).toBe(true);
+    expect(f.created).toHaveLength(1);
+    expect(f.opened()).toBe(1);
+  });
+
+  it('REQ-469: a trigger that changed its scheme between the pre-read and the run is verified again', async () => {
+    const f = await signedUow('github');
+    const t = f.target();
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      // A publish lands while the limiter is asked: the run reads a stripe trigger.
+      admitWebhook: () => {
+        f.setTarget({
+          ...t,
+          definition: {
+            ...t.definition,
+            trigger: {
+              type: 'webhook',
+              secret: 'whsec_unused',
+              signing_secret: 'GH',
+              signature_scheme: 'stripe',
+            },
+          },
+        });
+        return Promise.resolve({ allowed: true });
+      },
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok ? null : res.error.code).toBe('webhook_signature_missing');
+    expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-469: a trigger that moved to another signing secret in between is verified again with it', async () => {
+    const f = await signedUow('github');
+    const t = f.target();
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      admitWebhook: () => {
+        f.setTarget({
+          ...t,
+          definition: {
+            ...t.definition,
+            trigger: {
+              type: 'webhook',
+              secret: 'whsec_unused',
+              signing_secret: 'GH_NEXT',
+              signature_scheme: 'github',
+            },
+          },
+        });
+        return Promise.resolve({ allowed: true });
+      },
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok).toBe(true);
+    expect(f.opened()).toBe(2);
+  });
+});
+
+describe('concurrency and throttle keys under an intake hold (REQ-264, REQ-266, REQ-385)', () => {
+  const keyedTarget: TriggerTarget = {
+    ...workflow,
+    definition: {
+      ...workflow.definition,
+      trigger: {
+        type: 'manual',
+        concurrency: { key: 'tenant-{{trigger.body.tenant}}', limit: 2 },
+        throttle: { key: 'vendor', limit: 5, period_seconds: 60 },
+      },
+    },
+  };
+
+  function keyedGate(held: boolean) {
+    const f = fakeUow([], keyedTarget);
+    const enqueued: {
+      runId: string;
+      held: boolean;
+      key: string | null;
+      limit: number | null;
+      throttle: string | null;
+    }[] = [];
+    const repos: ChildTriggerRepositories = {
+      ...f.repos,
+      runs: { ...f.repos.runs, findChildRunId: () => Promise.resolve(null) },
+      workflows: { getTriggerTarget: () => Promise.resolve(keyedTarget) },
+      jobs: {
+        ...f.repos.jobs,
+        enqueueAtIntake: (runId, _priority, isHeld, concurrency, throttle) => {
+          enqueued.push({
+            runId,
+            held: isHeld,
+            key: concurrency?.key ?? null,
+            limit: concurrency?.limit ?? null,
+            throttle:
+              throttle === undefined
+                ? null
+                : `${throttle.key}/${String(throttle.limit)}/${String(throttle.periodMs)}`,
+          });
+          return Promise.resolve();
+        },
+      },
+      intakeHolds: {
+        admission: () => Promise.resolve({ found: true, held, heldRuns: 0 }),
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      concurrencyKeys: true,
+      throttleKeys: true,
+      intakeHold: { maxHeldRuns: 10, retryAfterSeconds: 300 },
+    });
+    return { f, svc, enqueued, repos };
+  }
+
+  it('REQ-264, REQ-266: a held and a free keyed run both go in through the intake insert with their key and throttle, and need the keyed claim', async () => {
+    for (const held of [true, false]) {
+      const g = keyedGate(held);
+      expect((await g.svc.manual('wf_a', { tenant: 't1' }, log, TEST_SOURCE)).ok).toBe(true);
+      expect(g.enqueued).toEqual([
+        expect.objectContaining({ held, key: 'tenant-t1', limit: 2, throttle: 'vendor/5/60000' }),
+      ]);
+      expect(g.f.committed).toHaveLength(0);
+      expect(g.f.created[0]?.concurrencyKey).toBe(true);
+      expect(g.f.created[0]?.throttleKey).toBe(true);
+    }
+  });
+
+  it('REQ-264, REQ-266: a call_workflow child of a held keyed workflow keeps its key and throttle and needs the keyed claim', async () => {
+    const g = keyedGate(true);
+    const res = await g.svc.childIn(
+      g.repos,
+      {
+        parentRunId: 'run_parent',
+        stepSeq: 2,
+        workflowId: 'wf_a',
+        input: { tenant: 't2' },
+        depth: 1,
+      },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(g.enqueued).toEqual([
+      expect.objectContaining({
+        held: true,
+        key: 'tenant-t2',
+        limit: 2,
+        throttle: 'vendor/5/60000',
+      }),
+    ]);
+    expect(g.f.created[0]?.concurrencyKey).toBe(true);
+    expect(g.f.created[0]?.throttleKey).toBe(true);
   });
 });

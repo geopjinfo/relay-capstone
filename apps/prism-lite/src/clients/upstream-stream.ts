@@ -5,7 +5,7 @@ import type {
   UpstreamResult,
   UpstreamStreamCall,
   UpstreamStreamResult,
-} from '../services/ports.js';
+} from '../domain/ports.js';
 
 export { StreamFailure };
 

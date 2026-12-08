@@ -30,6 +30,8 @@ export interface NewApiKeyRequest {
   readonly name: string;
   readonly scopes: readonly ApiKeyScope[];
   readonly expiresAt: Date | null;
+  /** REQ-384; refused unless RELAY_SECRET_BINDINGS is on. */
+  readonly tenant?: string;
 }
 
 export interface CreatedKey {
@@ -57,6 +59,8 @@ export interface ApiKeyService {
 export function createApiKeyService(deps: {
   readonly uow: UnitOfWork<ApiKeyRepositories>;
   readonly env: ApiKeyEnv;
+  /** RELAY_SECRET_BINDINGS (REQ-384): a key may carry a tenant. */
+  readonly secretBindings?: boolean;
   /** For tests; Date.now otherwise. */
   readonly now?: () => number;
 }): ApiKeyService {
@@ -70,6 +74,12 @@ export function createApiKeyService(deps: {
           { code: 'invalid_request', path: 'body.expires_at', message },
         ]);
       }
+      if (req.tenant !== undefined && deps.secretBindings !== true) {
+        const message = 'needs RELAY_SECRET_BINDINGS on';
+        return fail('invalid_request', `body.tenant: ${message}`, [
+          { code: 'invalid_request', path: 'body.tenant', message },
+        ]);
+      }
       const minted = mintApiKey(deps.env);
       return deps.uow.transaction(async ({ apiKeys, audit }) => {
         const record = await apiKeys.create({
@@ -81,6 +91,7 @@ export function createApiKeyService(deps: {
           // The demo token holder has no user id.
           createdByUserId: source.actorType === 'user' ? source.actorId : null,
           expiresAt: req.expiresAt,
+          ...(req.tenant === undefined ? {} : { tenant: req.tenant }),
         });
         await recordAudit(audit, source, {
           area: 'api_keys',
@@ -92,6 +103,7 @@ export function createApiKeyService(deps: {
               name: record.name,
               scopes: record.scopes,
               expires_at: record.expiresAt?.toISOString() ?? null,
+              ...(record.tenant === undefined ? {} : { tenant: record.tenant }),
             },
           },
         });

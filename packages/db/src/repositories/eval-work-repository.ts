@@ -8,6 +8,10 @@ export interface ClaimedEvalRun {
   readonly id: string;
   readonly workspaceId: string;
   readonly model: string | null;
+  /** The gateway route the run calls instead of a model (REQ-500 part three); null for none. */
+  readonly route: string | null;
+  /** The version it calls: picked at start or pinned by an earlier holder; null for neither. */
+  readonly routeVersion: number | null;
   readonly prompt: string;
   readonly outputSchema: Readonly<Record<string, unknown>>;
   readonly cases: readonly EvalCase[];
@@ -79,9 +83,19 @@ export interface FireOptions {
 export interface EvalWorkRepository {
   /**
    * Leases the oldest queued run, or a running one whose lease lapsed, for `leaseSeconds`.
-   * SKIP LOCKED, so two workers never take the same run. Null when none is due.
+   * SKIP LOCKED, so two workers never take the same run. Null when none is due. Without
+   * `routes` (a worker that can't open run keys), runs that call a route are left for another.
    */
-  claim(owner: string, leaseSeconds: number): Promise<ClaimedEvalRun | null>;
+  claim(
+    owner: string,
+    leaseSeconds: number,
+    options?: { readonly routes: boolean },
+  ): Promise<ClaimedEvalRun | null>;
+  /**
+   * Pins the route version a routed run's first answer came from, once; true when it is pinned
+   * to `version` now. False when the lease was lost, the run was cancelled, or it holds another.
+   */
+  pinRoute(id: string, owner: string, version: number): Promise<boolean>;
   /** Extends the lease; false when it was lost or the run was cancelled. */
   heartbeat(id: string, owner: string, leaseSeconds: number): Promise<boolean>;
   /** Stores one case's result once; false when the lease was lost or the run was cancelled. */
@@ -96,6 +110,11 @@ export interface EvalWorkRepository {
   ): Promise<boolean>;
   /** Ends the lease now, leaving the run `running`, so the next claim takes it at once. */
   release(id: string, owner: string): Promise<void>;
+  /**
+   * Hands the run back for `seconds`: its lease ends then, not now, so newer runs are claimed in
+   * the meantime instead of every worker retaking this one each poll.
+   */
+  defer(id: string, owner: string, seconds: number): Promise<void>;
   /** The price in force now for `model`, or null when it has none. */
   price(model: string): Promise<ModelPrice | null>;
   /**
@@ -252,11 +271,14 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
   }
 
   const repo: EvalWorkRepository = {
-    async claim(owner, leaseSeconds) {
+    async claim(owner, leaseSeconds, options) {
+      const routes = options?.routes ?? false;
       const res = await sql<{
         id: string;
         workspace_id: string;
         model: string | null;
+        route: string | null;
+        route_version: number | null;
         prompt: string;
         output_schema: unknown;
         cases: unknown;
@@ -264,8 +286,9 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
       }>`
         WITH due AS (
           SELECT r.id FROM eval_runs r
-           WHERE r.state = 'queued'
-              OR (r.state = 'running' AND r.lease_expires_at <= now())
+           WHERE (r.state = 'queued'
+              OR (r.state = 'running' AND r.lease_expires_at <= now()))
+             AND (${routes} OR r.route IS NULL)
            ORDER BY r.created_at
            LIMIT 1
              FOR UPDATE SKIP LOCKED
@@ -277,9 +300,10 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
                  lease_expires_at = now() + make_interval(secs => ${leaseSeconds})
             FROM due
            WHERE r.id = due.id
-          RETURNING r.id, r.workspace_id, r.suite_name, r.suite_version, r.model
+          RETURNING r.id, r.workspace_id, r.suite_name, r.suite_version, r.model, r.route,
+                    r.route_version
         )
-        SELECT l.id, l.workspace_id, l.model, s.prompt, s.output_schema, s.cases,
+        SELECT l.id, l.workspace_id, l.model, l.route, l.route_version, s.prompt, s.output_schema, s.cases,
                coalesce((SELECT array_agg(e.case_index) FROM eval_results e WHERE e.run_id = l.id),
                         '{}') AS done
           FROM leased l
@@ -306,11 +330,27 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
         id: row.id,
         workspaceId: row.workspace_id,
         model: row.model,
+        route: row.route,
+        routeVersion: row.route_version,
         prompt: row.prompt,
         outputSchema: isObject(row.output_schema) ? row.output_schema : {},
         cases,
         done: new Set(row.done),
       };
+    },
+
+    async pinRoute(id, owner, version) {
+      // Fenced like every write after the claim; a version already pinned is never moved.
+      const row = await db
+        .updateTable('eval_runs')
+        .set({ route_version: sql<number>`coalesce(route_version, ${version}::integer)` })
+        .where('id', '=', id)
+        .where('lease_owner', '=', owner)
+        .where('state', '=', 'running')
+        .where('route', 'is not', null)
+        .returning('route_version')
+        .executeTakeFirst();
+      return row?.route_version === version;
     },
 
     async heartbeat(id, owner, leaseSeconds) {
@@ -372,6 +412,16 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
         .returning('id')
         .executeTakeFirst();
       return row !== undefined;
+    },
+
+    async defer(id, owner, seconds) {
+      await db
+        .updateTable('eval_runs')
+        .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${seconds})` })
+        .where('id', '=', id)
+        .where('lease_owner', '=', owner)
+        .where('state', '=', 'running')
+        .execute();
     },
 
     async release(id, owner) {

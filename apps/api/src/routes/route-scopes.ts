@@ -32,6 +32,7 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
   'GET /ops/health': on('health:read'),
+  'POST /ops/client-errors': on('client_errors:report'),
   'POST /slack/links/preview': on('slack:link'),
   'POST /slack/links': on('slack:link'),
   'GET /slack/links': on('slack:link'),
@@ -58,6 +59,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
   'POST /sandbox/simulate': on('workflows:read'),
+  // Calls the real model and bills the workspace: editors in the builder only (REQ-338).
+  'POST /sandbox/simulate/live': on('ai:simulate'),
   'GET /catalog': on('workflows:read'),
   'GET /catalog/workflows': on('workflows:read'),
   'GET /catalog/connections': on('workflows:read'),
@@ -66,6 +69,16 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /templates/:templateId/thumbnail': on('workflows:read'),
   'POST /templates/:templateId/simulate': on('workflows:read'),
   'POST /templates/:templateId/instantiate': on('workflows:write'),
+  'GET /examples': on('workflows:read'),
+  'POST /examples': on('workflows:write'),
+  // Removal deletes workflows, so it asks for what publish asks for.
+  'DELETE /examples': on('workflows:publish'),
+  // Up to 5 simulations a call, so it is held to the save's scope, not a reader's.
+  'POST /workflows/:workflowId/template-preview': on('workflows:write', 'workflow'),
+  'GET /workspace-templates': on('workflows:read'),
+  'POST /workspace-templates': on('workflows:write'),
+  'GET /workspace-templates/:templateId': on('workflows:read'),
+  'DELETE /workspace-templates/:templateId': on('workflows:write'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -93,6 +106,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/comments/:threadId/resolve': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/comments/:threadId/reopen': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/test-cases': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  // Simulates with fakes only, like /sandbox/simulate.
+  'POST /workflows/:workflowId/test-cases/run': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
@@ -101,13 +119,22 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/risk': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/ai-health': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/versions/:version/export': on('workflows:read', 'workflow'),
+  'GET /environment': on('workflows:read'),
+  'POST /workflows/:workflowId/promotions/preview': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/promotions/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/schedule': on('workflows:read', 'workflow'),
   // Pausing changes when runs start, so it takes the publish action, as rollback does.
   'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/schedule/resume': on('workflows:publish', 'workflow'),
+  // A hold changes when runs start, like a schedule pause (REQ-385).
+  'GET /workflows/:workflowId/intake-hold': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/intake-hold': on('workflows:publish', 'workflow'),
+  'DELETE /workflows/:workflowId/intake-hold': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
@@ -121,13 +148,25 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/budgets': on('runs:read'),
   'PUT /ai/budgets': on('ai:manage'),
   'DELETE /ai/budgets': on('ai:manage'),
+  // AI spend anomaly flags (REQ-598): read like spend, acknowledged by those who manage AI.
+  'GET /ai/spend-anomalies': on('runs:read'),
+  // Insights read the same spend as the usage page (REQ-599).
+  'GET /ai/insights': on('runs:read'),
+  'GET /ai/insights/digests': on('runs:read'),
+  'POST /ai/spend-anomalies/:id/acknowledge': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
+  'GET /runs/:runId/steps/:stepSeq/retries': on('runs:read', 'run'),
+  'GET /runs/:runId/version': on('runs:read', 'run'),
+  // Approval receipts (REQ-383): whoever reads the run reads who decided its gates.
+  'GET /runs/:runId/approval-receipts': on('runs:read', 'run'),
   // Why a due run waits (REQ-382): whoever reads the run reads why it waits.
   'GET /runs/:runId/wait-reason': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
+  // Acknowledging is an operator's call on a run, like cancel (REQ-372, D-1683).
+  'POST /runs/:runId/acknowledge': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
@@ -187,6 +226,17 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
     'workflows:publish',
     'workflow',
   ),
+  // Draft review (REQ-591): an editor asks; a reviewer needs what publishing needs.
+  'GET /workflows/:workflowId/reviews': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/approve': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/request-changes': on(
+    'workflows:publish',
+    'workflow',
+  ),
+  'POST /workflows/:workflowId/reviews/:reviewId/withdraw': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:write', 'workflow'),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
@@ -194,6 +244,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /workflows/:workflowId/git-source': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
   'DELETE /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
+  // A binding picks which credential a tenant's runs spend, so it is secrets management (REQ-384).
+  'GET /workflows/:workflowId/secret-bindings': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/secret-bindings/:tenant': on('secrets:manage', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
@@ -218,6 +271,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /integrations/:name': on('workflows:read'),
   'GET /integrations/:name/operations/:operation_id': on('workflows:read'),
   'GET /integrations/:name/diff': on('workflows:read'),
+  'PUT /integrations/:name/mark': on('settings:manage'),
+  'DELETE /integrations/:name/mark': on('settings:manage'),
+  'GET /integrations/:name/mark/light.svg': on('workflows:read'),
+  'GET /integrations/:name/mark/dark.svg': on('workflows:read'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),
@@ -237,6 +294,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /security/acceptances/:acceptanceId/revoke': on('settings:manage'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
+  'GET /ai/connections/health': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
   'POST /ai/connections': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/test': on('provider_connections:manage'),
@@ -249,6 +307,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/routes/:alias': on('ai:read'),
   'POST /ai/routes/:alias': on('provider_connections:manage'),
   'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
+  'POST /ai/routes/:alias/test': on('provider_connections:manage'),
   // Eval suites (REQ-283) sit beside the workflows they measure: anyone who reads workflows reads
   // them and editors save them, so a key can keep suites in CI next to its definitions.
   'GET /ai/eval-suites': on('workflows:read'),
@@ -261,12 +320,33 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /ai/eval-suites/:name/schedule': on('workflows:write'),
   'DELETE /ai/eval-suites/:name/schedule': on('workflows:write'),
   'GET /ai/eval-runs': on('workflows:read'),
+  // Knowledge bases (REQ-475) feed workflows' retrieve steps: readers of workflows read them,
+  // editors fill and empty them.
+  'GET /knowledge-bases': on('workflows:read'),
+  'POST /knowledge-bases': on('workflows:write'),
+  'GET /knowledge-bases/:name': on('workflows:read'),
+  'DELETE /knowledge-bases/:name': on('workflows:write'),
+  'GET /knowledge-bases/:name/documents': on('workflows:read'),
+  'POST /knowledge-bases/:name/documents': on('workflows:write'),
+  'DELETE /knowledge-bases/:name/documents/:id': on('workflows:write'),
   'GET /ai/eval-runs/:id': on('workflows:read'),
+  'GET /ai/eval-runs/:id/compare': on('workflows:read'),
   'POST /ai/eval-runs/:id/cancel': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),
   'GET /ai/default-route': on('ai:read'),
   'PUT /ai/default-route': on('provider_connections:manage'),
+  'GET /ai/route-gates': on('ai:read'),
+  'PUT /ai/route-gates': on('provider_connections:manage'),
+  // Prompts (REQ-282): readers see them like routes; saving one changes nothing that serves until
+  // a workflow naming it is published, so editors may.
+  'GET /ai/prompts': on('ai:read'),
+  'GET /ai/prompts/:name': on('ai:read'),
+  'POST /ai/prompts/:name': on('workflows:write'),
+  // Gateway keys for apps outside Relay (REQ-423): key metadata is credential data, admins only.
+  'GET /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys/:keyId/revoke': on('ai:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

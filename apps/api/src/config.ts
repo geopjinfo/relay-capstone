@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import {
+  ENVIRONMENTS,
   flagOn,
   resolveProfile,
   RUNTIME_SETTINGS,
+  type Environment,
   type RelayProfile,
   type ResolvedFlag,
 } from '@relay/contract';
@@ -14,16 +17,26 @@ import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type KekConfigResult,
   type LocalKeks,
   OTLP_ENV_SHAPE,
-  otlpExportConfig,
+  otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
 } from '@relay/clients';
-import { secureGatewayAdminUrl, type GatewayAdminSettings } from './lib/gateway-admin-client.js';
+import {
+  secureGatewayAdminUrl,
+  type GatewayAdminSettings,
+} from './adapters/gateway-admin-client.js';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {
@@ -78,6 +91,10 @@ export const API_ENV_SCHEMA = z
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
     ENGINE_MAX_STEPS_CEILING: int(51).default(DEFAULT_STEP_CEILING),
+    // The worker's retry rule, read with the worker's defaults so the api can explain it (REQ-386).
+    HTTP_MAX_RETRIES: int(0, 10).default(5),
+    RETRY_BASE_MS: int().default(2_000),
+    RETRY_CAP_MS: int().default(30_000),
     // Required only while the demo token is accepted; production turns it off by default (REQ-276).
     RELAY_DEMO_TOKEN: z.preprocess(
       (v) => (typeof v === 'string' && v === '' ? undefined : v),
@@ -113,6 +130,11 @@ export const API_ENV_SCHEMA = z
       .transform(Number)
       .pipe(RUNTIME_SETTINGS.require_totp_for_admins.schema)
       .default(RUNTIME_SETTINGS.require_totp_for_admins.default),
+    [RUNTIME_SETTINGS.publish_requires_review.env]: z
+      .enum(['0', '1'])
+      .transform(Number)
+      .pipe(RUNTIME_SETTINGS.publish_requires_review.schema)
+      .default(RUNTIME_SETTINGS.publish_requires_review.default),
     // Local login lockout and rate limit, per account (REQ-216, D-300).
     RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
@@ -162,6 +184,8 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // Which environment this deployment is, for promotions between deployments (REQ-590).
+    RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
     // tenant whose activities are taken. Required and used only with RELAY_TEAMS_APPROVALS on.
     RELAY_TEAMS_APP_ID: z.string().regex(GUID).optional(),
@@ -251,6 +275,9 @@ export const API_ENV_SCHEMA = z
     // Queue admission (REQ-261, D-400); read only with RELAY_QUEUE_ADMISSION on. A trigger is
     // refused with 503 queue_full while this many due jobs already wait for a worker.
     RELAY_MAX_READY_JOBS: int(1, 1_000_000).default(10_000),
+    // Intake hold (REQ-385, D-1699); read only with RELAY_INTAKE_HOLD on. A held workflow refuses
+    // a manual trigger, hook, re-run or recovery with 503 queue_full once this many runs wait.
+    RELAY_MAX_HELD_RUNS: int(1, 1_000_000).default(10_000),
     // Priority (REQ-265, D-404); read only with RELAY_PRIORITY on. A `priority: "high"` run's job
     // sorts as if it had been due this much longer, so it goes ahead of up to this much backlog.
     RELAY_PRIORITY_OFFSET_SECONDS: int(1, 86_400).default(60),
@@ -267,9 +294,13 @@ export const API_ENV_SCHEMA = z
       .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
       .optional(),
     OTEL_ENABLED: bool.default(false),
-    OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
-    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
+    // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -311,6 +342,13 @@ export const API_ENV_SCHEMA = z
         message: 'records live answers, so it needs NL_COMPILER_AI=direct',
       });
     }
+    if (env.RETRY_CAP_MS < env.RETRY_BASE_MS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RETRY_CAP_MS'],
+        message: 'must be at least RETRY_BASE_MS',
+      });
+    }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
         code: 'custom',
@@ -344,6 +382,12 @@ export interface ApiConfig {
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   readonly stepCeiling: number;
+  /** The worker-wide retry rule, the same env as the worker's (REQ-386 explains it). */
+  readonly retry: {
+    readonly httpMaxRetries: number;
+    readonly retryBaseMs: number;
+    readonly retryCapMs: number;
+  };
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -374,6 +418,13 @@ export interface ApiConfig {
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
   };
+  /** What System health says about traces and errors: on or off and the preset, never a key, a DSN or a host (REQ-474). */
+  readonly telemetry: {
+    readonly tracing: boolean;
+    readonly otlpPreset: 'datadog' | 'grafana' | 'honeycomb' | null;
+    readonly errorReporting: boolean;
+    readonly errorEnvironment: string | null;
+  };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
   /**
@@ -387,6 +438,8 @@ export interface ApiConfig {
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
+  /** Set only when RELAY_KNOWLEDGE_BASE is on: the embedding model for uploads (REQ-475). */
+  readonly embeddings: EmbeddingsEnv | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on: a live model, or recorded answers replayed (REQ-551). */
   readonly compilerAi:
@@ -420,10 +473,14 @@ export interface ApiConfig {
   };
   /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
   readonly demo: DemoSettings | null;
+  /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
+  readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
   readonly maxReadyJobs: number | null;
+  /** The intake hold's cap on a held workflow's waiting runs (REQ-385); null unless RELAY_INTAKE_HOLD is on. */
+  readonly maxHeldRuns: number | null;
   /** Priority credit for a high-priority run, in ms (REQ-265); null unless RELAY_PRIORITY is on. */
   readonly priorityOffsetMs: number | null;
   /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
@@ -446,6 +503,8 @@ export interface ApiConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
 }
 
 export interface DemoSettings {
@@ -508,6 +567,7 @@ export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
+  'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
   'RELAY_APPROVAL_LINK_SECRET',
@@ -528,7 +588,11 @@ export function loadApiConfig(
   const parsed = API_ENV_SCHEMA.safeParse(
     profile.ok && profile.profile === 'production'
       ? env
-      : { ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined },
+      : {
+          ...env,
+          RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined,
+          RELAY_PUBLISH_REQUIRES_REVIEW: undefined,
+        },
   );
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
@@ -648,6 +712,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // A binding names secrets in the store, and only the store pins versions (REQ-384).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SECRET_BINDINGS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_SECRET_BINDINGS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     // A budget's spend is read from the cost ledger (REQ-417), so without it every budget reads zero.
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
@@ -659,6 +729,24 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_THROTTLE_KEYS') &&
     !flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
       ? [{ path: 'RELAY_THROTTLE_KEYS', message: 'needs RELAY_CONCURRENCY_KEYS=true' }]
+      : []),
+    // Flags are judged from the cost ledger (REQ-598), so without it there is nothing to judge.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SPEND_ANOMALIES') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_SPEND_ANOMALIES', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // Insights read the cost ledger (REQ-599), so without it there is nothing to read.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_INSIGHTS') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_AI_INSIGHTS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // Only the gateway has the exact-match cache; a workflow's ai_cache would ask nothing (REQ-422).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_CACHE') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_CACHE', message: 'needs RELAY_AI_GATEWAY=true' }]
       : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
@@ -686,10 +774,29 @@ export function loadApiConfig(
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
+      : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_GATEWAY_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS')
+      ? [
+          {
+            path: 'RELAY_PROVIDER_CONNECTIONS',
+            message: 'is required with RELAY_GATEWAY_KEYS=true',
+          },
+        ]
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'is required with RELAY_PROVIDER_CONNECTIONS=true' }]
+      : []),
+    ...(profile.ok && flagOn(profile.flags, 'RELAY_SANDBOX_LIVE_AI')
+      ? (['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'] as const)
+          .filter((name) => !flagOn(profile.flags, name))
+          .map((name) => ({ path: name, message: 'is required with RELAY_SANDBOX_LIVE_AI=true' }))
       : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
@@ -744,12 +851,18 @@ export function loadApiConfig(
           idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
           lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
         };
+  const errors = errorReportingConfig(e, profile.profile);
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
     flags: profile.flags,
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
+    retry: {
+      httpMaxRetries: e.HTTP_MAX_RETRIES,
+      retryBaseMs: e.RETRY_BASE_MS,
+      retryCapMs: e.RETRY_CAP_MS,
+    },
     database: {
       connectionString: e.DATABASE_URL,
       max: e.DATABASE_POOL_MAX,
@@ -861,6 +974,7 @@ export function loadApiConfig(
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
     changeFeed: {
@@ -868,6 +982,7 @@ export function loadApiConfig(
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,
@@ -886,6 +1001,7 @@ export function loadApiConfig(
         }
       : null,
     maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
+    maxHeldRuns: flagOn(profile.flags, 'RELAY_INTAKE_HOLD') ? e.RELAY_MAX_HELD_RUNS : null,
     priorityOffsetMs: flagOn(profile.flags, 'RELAY_PRIORITY')
       ? e.RELAY_PRIORITY_OFFSET_SECONDS * 1_000
       : null,
@@ -902,13 +1018,30 @@ export function loadApiConfig(
         : null,
     otel: {
       enabled: e.OTEL_ENABLED,
-      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
-      export: otlpExportConfig(e),
+      ...otelTarget(e),
+    },
+    errors,
+    telemetry: {
+      tracing: e.OTEL_ENABLED,
+      otlpPreset: e.RELAY_OTLP_PRESET ?? null,
+      errorReporting: errors !== null,
+      errorEnvironment: errors?.environment ?? null,
     },
   });
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
+function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: ApiEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
+}
 
 /** The compiler's model, or null when the compiler is off; load refused anything missing. */
 function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
@@ -1200,6 +1333,26 @@ export function keyToolNodeEnvFromProcess(): 'development' | 'test' | 'productio
   if (!parsed.success)
     throw new ConfigError(['NODE_ENV'], 'NODE_ENV: must be development, test or production');
   return parsed.data;
+}
+
+/**
+ * The value secret-put stores (REQ-509, D-1713): the file RELAY_SECRET_VALUE_FILE names wins over
+ * RELAY_SECRET_VALUE, so it can come from a Docker secret. One trailing newline is dropped from a
+ * file. Null when neither gives a value.
+ */
+export function secretToolValueFromProcess(): string | null {
+  const parsed = z
+    .object({
+      RELAY_SECRET_VALUE: z.string().optional(),
+      RELAY_SECRET_VALUE_FILE: z.string().optional(),
+    })
+    .parse(process.env);
+  const file = parsed.RELAY_SECRET_VALUE_FILE;
+  const value =
+    file !== undefined && file !== ''
+      ? readFileSync(file, 'utf8').replace(/\r?\n$/, '')
+      : parsed.RELAY_SECRET_VALUE;
+  return value === undefined || value === '' ? null : value;
 }
 
 /** The KEKs for the rewrap tool, from the same variables the api reads. */

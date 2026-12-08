@@ -81,7 +81,7 @@ case "$*" in
   *":/old --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 1 ]] || exit 1 ;;
   *":/new --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 2 ]] || exit 1 ;;
   *"up -d --wait"*) [[ -z "\${UP_FAILS:-}" ]] || exit 1; touch "${bin}/up" ;;
-  *"config --images"*) echo postgres:16-alpine ;;
+  *"config --images postgres"*) echo pgvector/pgvector:0.8.7-pg16 ;;
   *"INSERT INTO backup_records"*) [[ -z "\${RECORD_FAILS:-}" ]] || exit 1 ;;
   "run --rm -i"*) cat > /dev/null; [[ -z "\${RECOVERY_FAILS:-}" ]] || exit 1 ;;
   *) cat > /dev/null ;;

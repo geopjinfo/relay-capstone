@@ -13,11 +13,17 @@ import {
   startTracing,
   traceDbQuery,
   tracedAiProvider,
+  type AiSpanOptions,
   type Tracing,
 } from '../../../src/observability/tracing.js';
 import { spanCollector } from '../../support/span-collector.js';
 
 const collected = spanCollector();
+const MOCK: AiSpanOptions = {
+  provider: 'mock',
+  baseUrl: 'http://mock-llm:9001/v1',
+  captureContent: false,
+};
 let tracing: Tracing;
 beforeAll(() => {
   tracing = startTracing({
@@ -35,6 +41,7 @@ describe('ai.complete span', () => {
   it('REQ-061: records model names and token counts, never the prompt or reply', async () => {
     const provider = tracedAiProvider(
       new FakeAiProvider({ mode: 'canned', text: '{"category":"refund"}' }),
+      MOCK,
     );
     await provider.complete(
       {
@@ -57,7 +64,7 @@ describe('ai.complete span', () => {
 
 describe('span nesting and errors', () => {
   it('REQ-061: ai.complete is a child of the step.attempt it runs in', async () => {
-    const provider = tracedAiProvider(new FakeAiProvider({ mode: 'canned', text: '{}' }));
+    const provider = tracedAiProvider(new FakeAiProvider({ mode: 'canned', text: '{}' }), MOCK);
     await inAttemptSpan({ nodeType: 'ai', stepSeq: 7, attempt: 1 }, () =>
       provider.complete(
         { model: 'mock-model', messages: [], temperature: 0, maxTokens: 8, deadlineMs: 1_000 },
@@ -212,6 +219,11 @@ describe('traceparent on every outbound call (REQ-274)', () => {
           apiKey: 'sk-throwaway',
           maxResponseBytes: 10_000,
         }),
+        {
+          provider: 'direct',
+          baseUrl: `http://127.0.0.1:${String(srv.port)}/v1`,
+          captureContent: false,
+        },
       );
       await inAttemptSpan({ nodeType: 'ai', stepSeq: 21, attempt: 1 }, () =>
         provider.complete(

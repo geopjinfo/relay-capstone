@@ -10,8 +10,9 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let on: ApiHarness;
 let keysOnly: ApiHarness;
 let graded: ApiHarness;
+let holding: ApiHarness;
 beforeAll(async () => {
-  [on, keysOnly, graded] = await Promise.all([
+  [on, keysOnly, graded, holding] = await Promise.all([
     startApi({
       env: {
         RELAY_PROFILE: 'production',
@@ -21,10 +22,18 @@ beforeAll(async () => {
     }),
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_CONCURRENCY_KEYS: 'true' } }),
     startApi(),
+    startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_CONCURRENCY_KEYS: 'true',
+        RELAY_THROTTLE_KEYS: 'true',
+        RELAY_INTAKE_HOLD: 'true',
+      },
+    }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([on.close(), keysOnly.close(), graded.close()]);
+  await Promise.all([on.close(), keysOnly.close(), graded.close(), holding.close()]);
 });
 
 function def(id: string, trigger: Record<string, unknown>): Record<string, unknown> {
@@ -68,9 +77,10 @@ async function jobOf(h: ApiHarness, workflowId: string, input: Record<string, un
     throttle_period_ms: number | null;
     concurrency_key: string | null;
     required_features: string[];
+    state: string;
   }>`
     SELECT j.throttle_key, j.throttle_limit, j.throttle_period_ms, j.concurrency_key,
-           r.required_features
+           r.required_features, j.state
       FROM jobs j JOIN runs r ON r.id = j.run_id WHERE j.run_id = ${runId}`.execute(h.db);
   return row.rows[0];
 }
@@ -85,6 +95,7 @@ describe('throttle keys (REQ-266)', () => {
       throttle_period_ms: 60_000,
       concurrency_key: null,
       required_features: ['throttle_keys'],
+      state: 'ready',
     });
     const both = { throttle, concurrency: { key: 'all', limit: 3 } };
     expect((await publish(on, 'wf_tk_both', both)).statusCode).toBe(200);
@@ -119,5 +130,25 @@ describe('throttle keys (REQ-266)', () => {
       expect(res.statusCode).toBe(422);
       expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('unknown_trigger_config');
     }
+  });
+
+  it('REQ-266: under an intake hold a throttled run waits parked with its throttle and needs a throttle-counting worker', async () => {
+    const throttle = { key: 'vendor', limit: 2, period_seconds: 60 };
+    expect((await publish(holding, 'wf_tk_held', { throttle })).statusCode).toBe(200);
+    const placed = await holding.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_tk_held/intake-hold',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify({}),
+    });
+    expect(placed.statusCode, placed.body).toBe(200);
+    expect(await jobOf(holding, 'wf_tk_held', {})).toEqual({
+      throttle_key: 'vendor',
+      throttle_limit: 2,
+      throttle_period_ms: 60_000,
+      concurrency_key: null,
+      required_features: ['throttle_keys'],
+      state: 'parked',
+    });
   });
 });

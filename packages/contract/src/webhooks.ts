@@ -3,14 +3,31 @@ import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
 import { parseTeamsBotUrl } from './teams.js';
 import type { RunStatus } from './runs.js';
-import { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+import { SpendDigestWebhookPayload } from './ai-insights.js';
+import { SpendAnomalyWebhookPayload } from './ai-spend-anomalies.js';
+import { AiDriftWebhookPayload } from './ai-health.js';
+import {
+  isMailtoUrl,
+  RunEventType,
+  WEBHOOK_EVENT_TYPES,
+  WebhookEventType,
+} from './webhook-events.js';
 
 // Outbound webhooks (REQ-237, REQ-467): production profile routes.
 
-export { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+export {
+  isMailtoUrl,
+  RUN_EVENT_TYPES,
+  RunEventType,
+  SPEND_ANOMALY_EVENT_TYPE,
+  AI_DRIFT_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
+  WEBHOOK_EVENT_TYPES,
+  WebhookEventType,
+} from './webhook-events.js';
 
 /** The event type a run status change is delivered as. */
-export const eventTypeOf = (status: RunStatus): WebhookEventType => `run.${status}`;
+export const eventTypeOf = (status: RunStatus): RunEventType => `run.${status}`;
 
 export const WEBHOOK_ID_PATTERN = /^whk_[0-9a-f]{24}$/;
 export const WEBHOOK_DELIVERY_ID_PATTERN = /^msg_[0-9a-f]{24}$/;
@@ -173,7 +190,7 @@ export type ApprovalNotice = z.infer<typeof ApprovalNotice>;
 
 /** The body a run event delivery sends (Standard Webhooks shape: type, timestamp, data). */
 export const WebhookPayload = z.strictObject({
-  type: WebhookEventType,
+  type: RunEventType,
   timestamp: Timestamp,
   data: RunEventMessage.extend({
     workspace_id: z.string(),
@@ -193,6 +210,12 @@ export const WebhookTestPayload = z.strictObject({
 });
 export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
 
-/** Every body a `standard` endpoint can receive: a run event or a test send. */
-export const OutboundWebhookBody = z.union([WebhookPayload, WebhookTestPayload]);
+/** Every body a `standard` endpoint can receive: a run event, a spend flag or digest, or a test send. */
+export const OutboundWebhookBody = z.union([
+  WebhookPayload,
+  SpendAnomalyWebhookPayload,
+  AiDriftWebhookPayload,
+  SpendDigestWebhookPayload,
+  WebhookTestPayload,
+]);
 export type OutboundWebhookBody = z.infer<typeof OutboundWebhookBody>;

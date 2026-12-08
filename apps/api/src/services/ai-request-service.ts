@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AiRequestEntry, AiRequestList } from '@relay/contract';
-import type { GatewayAdmin } from '../lib/gateway-admin-client.js';
+import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 

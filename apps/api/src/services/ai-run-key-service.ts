@@ -8,7 +8,7 @@ import type {
 } from '@relay/db';
 import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { GatewayAdmin } from '../lib/gateway-admin-client.js';
+import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';

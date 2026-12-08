@@ -33,7 +33,54 @@ export const Approval = z.strictObject({
  */
 export const ProductionApproval = Approval.extend({
   decided_via: z.enum(['api_key', 'session', 'slack', 'teams']).optional(),
+  context_sha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional()
+    .describe(
+      'With RELAY_APPROVAL_RECEIPTS (REQ-383): sha256 of the RFC 8785 JSON of {v: 1, approval_id, step_seq, message}. Send it back as Relay-Context-SHA256 on approve or reject to decide only this gate as shown',
+    ),
 });
+
+/** The context header's value (REQ-383): 64 lowercase hex characters. */
+export const ContextSha256 = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** Approve and reject's headers with approval receipts on (REQ-383); other headers pass. */
+export const ApprovalContextHeaders = z.looseObject({
+  'relay-context-sha256': ContextSha256.optional().describe(
+    "The approval's context_sha256 as the caller showed it; a different value is refused with 409 approval_context_mismatch and nothing is decided",
+  ),
+});
+
+/** One link of a run's approval receipt chain (REQ-383). */
+export const ApprovalReceipt = z.strictObject({
+  chain_index: z.int().positive(),
+  approval_id: z.string(),
+  node_id: z.string(),
+  step_seq: z.int().positive(),
+  decision: z.enum(['approved', 'rejected']),
+  decided_by: z.string(),
+  decided_via: z.string().nullable().describe('null for the system, such as an expiry'),
+  decided_at: Timestamp.describe('Millisecond precision: the time the receipt hash covers'),
+  context_sha256: ContextSha256,
+  context_verified: z
+    .boolean()
+    .describe('true when the decider sent Relay-Context-SHA256 and it matched'),
+  prev_receipt_sha256: ContextSha256.nullable().describe('null on the first link'),
+  receipt_sha256: ContextSha256,
+});
+
+/** `GET /runs/{runId}/approval-receipts` (REQ-383, production with the flag). */
+export const ApprovalReceiptChain = z.strictObject({
+  receipts: z.array(ApprovalReceipt).describe('Oldest first'),
+  chain_consistent: z
+    .boolean()
+    .describe(
+      "Every link's hash, index and back-link recompute. It can't show a whole tail rewritten by the database owner; the decision audit rows carry each receipt_sha256 for that",
+    ),
+  broken_at: z.int().positive().nullable().describe('The first link that fails; null when none'),
+});
+export type ApprovalReceiptChain = z.infer<typeof ApprovalReceiptChain>;
 
 /** The longest decision comment (REQ-214); the database CHECK holds the same bound. */
 export const MAX_DECISION_COMMENT = 1_000;

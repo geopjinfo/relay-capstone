@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'reac
 import type { Approval } from '@relay/contract';
 import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
+import { currentView, useView, type View } from '../app/view.js';
 import type { Decision } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { COMMENT_MAX } from '../components/decision-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { IdCell } from '../components/id-cell.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { Skeleton } from '../components/skeleton.js';
 import { StatusChip } from '../components/status-chip.js';
@@ -32,6 +34,16 @@ const STEP_TEXT: Readonly<Record<Decision, (id: string) => string>> = {
   reject: (id) =>
     `Rejecting ${id}. Give a reason, then confirm. The run stops here and ends as cancelled.`,
 };
+
+// The Simple view (REQ-359) leaves the approval id and the worker out.
+const SIMPLE_STEP_TEXT: Readonly<Record<Decision, string>> = {
+  approve: 'Confirm approving this request. The run carries on past this step in a moment.',
+  reject: 'Give a reason, then confirm rejecting. The run stops here and ends as cancelled.',
+};
+
+function stepText(decision: Decision, id: string, view: View): string {
+  return view === 'simple' ? SIMPLE_STEP_TEXT[decision] : STEP_TEXT[decision](id);
+}
 
 /** The run's status beside the facts; a failed read leaves the fact out, not the card. */
 function RunFact(props: { runId: string }): JSX.Element | null {
@@ -61,6 +73,7 @@ function DecisionBar(props: {
   onConfirm: (decision: Decision, comment: string | undefined) => void;
 }): JSX.Element {
   const { approval, sending, failure, say, onConfirm } = props;
+  const view = useView();
   const [step, setStep] = useState<Step>('idle');
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -89,7 +102,7 @@ function DecisionBar(props: {
   const open = (decision: Decision): void => {
     setStep(decision);
     setInvalid(false);
-    say(STEP_TEXT[decision](approval.id));
+    say(stepText(decision, approval.id, view));
     focusNext.current = () => (decision === 'reject' ? reasonRef.current : confirmRef.current);
   };
   const back = (): void => {
@@ -141,7 +154,7 @@ function DecisionBar(props: {
       )}
       {step === 'approve' && (
         <>
-          <p className="m-0 text-sm">{STEP_TEXT.approve(approval.id)}</p>
+          <p className="m-0 text-sm">{stepText('approve', approval.id, view)}</p>
           <div className="flex gap-3">
             <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
               Back
@@ -273,6 +286,15 @@ function ApprovalCard(props: {
             {approval.node_id}, step {approval.step_seq}
           </span>
         </li>
+        {approval.context_sha256 !== undefined && (
+          // What a decision from this card binds to (REQ-383): the api refuses it for any other.
+          <li className={FACT}>
+            <span className={TERM}>Context hash</span>
+            <span className="text-sm">
+              <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
+            </span>
+          </li>
+        )}
         <li className={FACT}>
           <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
           <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
@@ -377,7 +399,8 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
       setFailures((m) => new Map(m).set(o.approvalId, o.error));
       return;
     }
-    const text = outcomeText(o);
+    // Read at answer time, not render time: the callback outlives the render that made it.
+    const text = outcomeText(o, currentView());
     if (text !== null) say(text);
     // The first page is oldest first, like the inbox. It was read before this answer, so the
     // approval just decided is still in it.
@@ -409,7 +432,12 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
               copy.delete(approval.id);
               return copy;
             });
-            decide.mutate({ approvalId: approval.id, decision, comment });
+            decide.mutate({
+              approvalId: approval.id,
+              decision,
+              comment,
+              contextSha256: approval.context_sha256,
+            });
           }}
         />
       )}

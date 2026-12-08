@@ -1,5 +1,11 @@
-import type { JSX, ReactNode } from 'react';
-import type { EvalRun, EvalRunDetail, EvalRunSummary } from '@relay/contract';
+import { useState, type JSX, type ReactNode } from 'react';
+import type {
+  EvalCaseChange,
+  EvalRun,
+  EvalRunComparison,
+  EvalRunDetail,
+  EvalRunSummary,
+} from '@relay/contract';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { Button } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -7,6 +13,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import {
+  useEvalCompare,
   useEvalRun,
   useEvalRunActions,
   useEvalRuns,
@@ -20,6 +27,20 @@ import { evalSuitesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 export interface AiEvalsSearch {
   suite?: string | undefined;
   run?: string | undefined;
+}
+
+/**
+ * What a run calls: its route and pinned version (REQ-500 part three), else its model. A route
+ * with no version yet is pinned by its first answer.
+ */
+export function runTarget(
+  r: Pick<EvalRun, 'model' | 'route' | 'route_version'>,
+  fallback: string,
+): string {
+  if (r.route === null) return r.model ?? fallback;
+  return r.route_version === null
+    ? `route ${r.route}`
+    : `route ${r.route} v${String(r.route_version)}`;
 }
 
 /** The address of a suite, or of one of its runs. */
@@ -222,7 +243,7 @@ function SuitePanel(props: {
                 <td role="cell" className="tabular-nums">
                   {r.suite_version}
                 </td>
-                <td role="cell">{r.model ?? 'default'}</td>
+                <td role="cell">{runTarget(r, 'default')}</td>
                 <td role="cell">{STATE_LABEL[r.state]}</td>
                 <td role="cell">
                   <Time value={r.created_at} />
@@ -295,6 +316,116 @@ function Results(props: { run: EvalRunDetail }): JSX.Element {
   );
 }
 
+const CHANGE_LABEL = {
+  fixed: 'Fixed',
+  broke: 'Broke',
+  answer_changed: 'Answer changed',
+} as const;
+
+/** The pass-rate change in points, signed, with the same rounding as the rates. */
+export function delta(d: number | null): string {
+  if (d === null) return '–';
+  if (d === 0) return '±0 pts';
+  // Rounded to a millionth first: 3/5 - 2/5 arrives as 0.19999999999999996, which is 20 points.
+  const points = Math.trunc(Math.round(Math.abs(d) * 1e6) / 1e3) / 10;
+  return `${d > 0 ? '+' : '−'}${points === 0 ? '<0.1' : String(points)} pts`;
+}
+
+const answer = (side: EvalCaseChange['base']): string =>
+  side.outcome === 'error'
+    ? `Error${side.error_code === null ? '' : ` (${side.error_code})`}`
+    : `${OUTCOME_LABEL[side.outcome]}: ${JSON.stringify(side.output)}`;
+
+function Comparison(props: { data: EvalRunComparison }): JSX.Element {
+  const { data } = props;
+  const going = [data.base.state, data.head.state].some((s) => s === 'queued' || s === 'running');
+  return (
+    <div className="grid content-start gap-3">
+      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
+        <Tile label="Pass rate before / now">
+          {percent(data.pass_rate.base)} / {percent(data.pass_rate.head)}
+        </Tile>
+        <Tile label="Change">{delta(data.pass_rate.delta)}</Tile>
+        <Tile label="Fixed / broke">
+          {count(data.counts.fixed)} / {count(data.counts.broke)}
+        </Tile>
+        <Tile label="Answer changed">{count(data.counts.answer_changed)}</Tile>
+      </dl>
+      <p className="m-0 text-sm text-fg-muted" role="status">
+        Over the {count(data.counts.compared)} cases both runs scored
+        {going ? ', while a run is still going' : ''}.
+      </p>
+      {data.only_in_base.length + data.only_in_head.length > 0 && (
+        <p className="m-0 text-sm text-fg-muted">
+          Left out, scored by one run only:{' '}
+          {[...data.only_in_base, ...data.only_in_head].join(', ')}.
+        </p>
+      )}
+      {data.changes.length === 0 ? (
+        <p className="m-0 text-sm">No case changed.</p>
+      ) : (
+        <Table caption="Changed cases" headers={['Case', 'Change', 'Before', 'Now']}>
+          {data.changes.map((c) => (
+            <tr role="row" key={c.case_id}>
+              <td role="cell" className="font-mono text-xs">
+                {c.case_id}
+              </td>
+              <td role="cell">{CHANGE_LABEL[c.change]}</td>
+              <td role="cell" className="font-mono text-xs">
+                {answer(c.base)}
+              </td>
+              <td role="cell" className="font-mono text-xs">
+                {answer(c.head)}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </div>
+  );
+}
+
+/** Pick an earlier run of the suite and see what changed since (REQ-501). */
+function CompareRuns(props: { suite: string; id: string; createdAt: string }): JSX.Element | null {
+  const runs = useEvalRuns(props.suite);
+  const [against, setAgainst] = useState<string | null>(null);
+  const compare = useEvalCompare(props.id, against);
+  const started = Date.parse(props.createdAt);
+  // Earlier runs only, so "before" is always the older one.
+  const others = (runs.data?.runs ?? []).filter(
+    (r) => r.id !== props.id && Date.parse(r.created_at) < started,
+  );
+  if (others.length === 0) return null;
+  return (
+    <section aria-label="Compare runs" className="grid content-start gap-2">
+      <label className="grid w-fit gap-1 text-sm">
+        Compare with an earlier run
+        <select
+          className="font-sans text-sm"
+          value={against ?? ''}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            setAgainst(v === '' ? null : v);
+          }}
+        >
+          <option value="">None</option>
+          {others.map((r) => (
+            <option key={r.id} value={r.id}>
+              {new Date(r.created_at).toLocaleString()}, version {r.suite_version},{' '}
+              {runTarget(r, 'default model')} ({r.id})
+            </option>
+          ))}
+        </select>
+      </label>
+      {against !== null && compare.isPending && <Loading />}
+      {compare.isError && (
+        <ErrorBanner error={compare.error} onRetry={() => void compare.refetch()} />
+      )}
+      {against !== null && compare.data !== undefined && <Comparison data={compare.data} />}
+    </section>
+  );
+}
+
 function RunPanel(props: { suite: string; id: string }): JSX.Element {
   const run = useEvalRun(props.id);
   const { cancel } = useEvalRunActions(props.suite);
@@ -358,6 +489,7 @@ function RunPanel(props: { suite: string; id: string }): JSX.Element {
         <Confusion key={m.field} matrix={m} />
       ))}
       {data.results.length > 0 && <Results run={data} />}
+      <CompareRuns suite={props.suite} id={data.id} createdAt={data.created_at} />
     </section>
   );
 }

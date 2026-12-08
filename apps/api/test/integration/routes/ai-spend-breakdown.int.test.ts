@@ -159,6 +159,7 @@ describe('AI spend breakdown (REQ-418)', () => {
       completion_tokens: 30,
       cost_micros: '9007199254742223',
       unpriced_calls: 1,
+      cache_hits: 0,
     });
     // By the model that answered, never the one asked for; the dearest first.
     expect(body.models.map((m) => [m.model, m.calls, m.cost_micros, m.unpriced_calls])).toEqual([
@@ -213,6 +214,7 @@ describe('AI spend breakdown (REQ-418)', () => {
         completion_tokens: 0,
         cost_micros: '0',
         unpriced_calls: 0,
+        cache_hits: 0,
       },
       models: [],
       nodes: [],

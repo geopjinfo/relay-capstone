@@ -1,5 +1,5 @@
 import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import { humanize, SEGMENT, type TemplateRef } from './template-parts.js';
 
 type Json = Record<string, unknown>;

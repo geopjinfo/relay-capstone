@@ -35,6 +35,8 @@ export function RunGraph(props: {
       graph={graph}
       label="Run graph"
       developer
+      // Taller than the 24 rem default, so fit-to-view keeps a run's labels readable (#662).
+      heightClass="h-[28rem]"
       stepHref={stepHref}
       {...(onFailure === undefined ? {} : { onFailure })}
     />

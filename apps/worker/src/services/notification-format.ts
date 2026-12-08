@@ -34,12 +34,60 @@ function noticePrefix(notice: unknown): string {
 const escalationLine = (notice: unknown): string =>
   record(notice).kind === 'escalated' ? ' Backup approvers can now decide it.' : '';
 
+const DRIVER_TEXT = new Map([
+  ['more_runs', 'more runs than usual'],
+  ['repair_calls', 'more model calls per run (repair calls)'],
+  ['more_tokens_per_call', 'more tokens per call'],
+  ['pricier_model', 'a pricier model'],
+  ['price_change', 'a higher price per token'],
+]);
+
+/** Micro-dollars as dollars and cents; digits only, so nothing else can ride along. */
+function dollars(v: unknown): string {
+  if (typeof v !== 'string' || !/^\d{1,19}$/.test(v)) return 'an unknown amount';
+  const cents = (BigInt(v) + 5_000n) / 10_000n;
+  return `$${(cents / 100n).toString()}.${(cents % 100n).toString().padStart(2, '0')}`;
+}
+
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** A spend anomaly flag (REQ-598): what, on which day, against what usual, and why. */
+function anomalyText(data: Record<string, unknown>): string {
+  const kind = data.subject_kind === 'model' ? 'model' : 'workflow';
+  const subject = plain(data.subject) ?? 'unknown';
+  const day = isDay(data.day) ? data.day : 'an unknown day';
+  const what = data.metric === 'cost_per_run' ? 'AI cost per run' : 'AI spend';
+  const driver = typeof data.driver === 'string' ? DRIVER_TEXT.get(data.driver) : undefined;
+  const why = driver === undefined ? '' : `, mostly from ${driver}`;
+  return `AI spend anomaly: ${what} of ${kind} ${subject} on ${day} was ${dollars(data.value_micros)} against a usual ${dollars(data.median_micros)}${why}.`;
+}
+
+/**
+ * The weekly digest (REQ-599): the week, its spend against the week before and how many
+ * suggestions wait. Built from days and digits only; the workflows and models stay in the body.
+ */
+function digestText(data: Record<string, unknown>): string {
+  const from = isDay(data.from) ? data.from : 'an unknown day';
+  const to = isDay(data.to) ? data.to : 'an unknown day';
+  const pct = data.change_pct;
+  const change =
+    typeof pct === 'number' && Number.isSafeInteger(pct)
+      ? ` (${pct > 0 ? '+' : ''}${String(pct)}% on the week before)`
+      : '';
+  const n = Array.isArray(data.suggestions) ? data.suggestions.length : 0;
+  const tail =
+    n === 0 ? 'No suggestions.' : `${String(n)} suggestion${n === 1 ? '' : 's'} to review.`;
+  return `AI spend for ${from} to ${to}: ${dollars(data.week_micros)}${change}. ${tail}`;
+}
+
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {
   const body = record(payload);
   if (body.type === 'notification.test')
     return 'Test notification from Relay: this channel is connected.';
   const data = record(body.data);
+  if (body.type === 'ai.spend_anomaly') return anomalyText(data);
+  if (body.type === 'ai.spend_digest') return digestText(data);
   const run = plain(data.run_id) ?? 'unknown';
   const workflow = plain(data.workflow_id) ?? 'unknown';
   const node = plain(data.current_node_id);

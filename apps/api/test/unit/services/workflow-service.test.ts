@@ -632,3 +632,94 @@ it('REQ-494: publish reads pinned operations before its transaction, at most 30,
     await db.destroy();
   }
 });
+
+it('REQ-282: validate opens no transaction for a definition that names no prompt, and one when it does', async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    vi.spyOn(repositories.prompts, 'bodiesByHash').mockResolvedValue(new Map());
+    let opened = 0;
+    const service = createWorkflowService({
+      uow: {
+        transaction: (fn) => {
+          opened += 1;
+          return fn(repositories);
+        },
+      },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: loadCatalog(catalogJson),
+      pageKey: () => null,
+      promptRegistry: true,
+    });
+    const withPrompt = (prompt: unknown) => ({
+      id: 'wf_p',
+      name: 'P',
+      trigger: { type: 'manual' as const },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'a',
+          type: 'ai',
+          params: {
+            prompt,
+            output_schema: {
+              type: 'object',
+              properties: { c: { type: 'string', enum: ['x'] } },
+              required: ['c'],
+            },
+          },
+          next: null,
+        },
+      ],
+    });
+    await service.validate(withPrompt('inline text'));
+    await service.validate(withPrompt({ $prompt: 'short' }));
+    expect(opened).toBe(0);
+    const named = await service.validate(withPrompt({ $prompt: 'a'.repeat(64) }));
+    expect(opened).toBe(1);
+    expect(named.errors.map((e) => e.code)).toEqual(['invalid_prompt_ref']);
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('REQ-475: validate reads each knowledge base retrieve nodes name once and refuses a missing one', async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    const knowledgeBaseReads = vi.fn((names: readonly string[]) =>
+      Promise.resolve(new Map(names.map((n) => [n, n === 'handbook']))),
+    );
+    const service = createWorkflowService({
+      uow: { transaction: (fn) => fn(repositories) },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      knowledgeBaseReads,
+      pageKey: () => null,
+    });
+    const find = (id: string, kb: string, next: string | null) => ({
+      id,
+      type: 'retrieve',
+      params: { knowledge_base: kb, query: '{{trigger.body.q}}' },
+      next,
+    });
+    const view = await service.validate({
+      id: 'wf_kb',
+      name: 'Kb',
+      trigger: { type: 'manual' },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: [find('a', 'handbook', 'b'), find('b', 'handbook', 'c'), find('c', 'gone', null)],
+    });
+    expect(knowledgeBaseReads).toHaveBeenCalledTimes(1);
+    expect(knowledgeBaseReads.mock.calls[0]?.[0]).toEqual(['handbook', 'gone']);
+    expect(view.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_knowledge_base', 'nodes.2.params.knowledge_base'],
+    ]);
+  } finally {
+    await db.destroy();
+  }
+});

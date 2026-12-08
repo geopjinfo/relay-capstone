@@ -9,9 +9,9 @@ import type {
   UsageGroupBy,
   UsageQuery,
   UsageSums,
-} from './ports.js';
+} from '../domain/ports.js';
 
-export type { RequestSearch, UsageQuery } from './ports.js';
+export type { RequestSearch, UsageQuery } from '../domain/ports.js';
 
 /** One row of the admin search: names as the product uses them, never prompt or answer text. */
 export interface RequestView {

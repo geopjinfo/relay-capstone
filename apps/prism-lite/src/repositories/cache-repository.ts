@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { CachedReply, ResponseCache } from '../services/ports.js';
+import type { CachedReply, ResponseCache } from '../domain/ports.js';
 
 // The exact-match cache in Postgres (REQ-280, D-593). Every statement here is read by hand.
 

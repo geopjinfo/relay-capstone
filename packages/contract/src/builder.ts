@@ -28,6 +28,14 @@ export const WorkflowUiNode = z.strictObject({
     .optional(),
   collapsed: z.boolean().optional(),
   group_id: ItemId.optional(),
+  /**
+   * The fingerprint of the step as the NL compiler wrote it (REQ-328 part three); the card is
+   * marked "AI drafted" while the step still has this fingerprint.
+   */
+  drafted: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .optional(),
   /** The "Ask AI" composer's parts (REQ-321); the definition holds only the prompt and schema. */
   composer: z
     .strictObject({
