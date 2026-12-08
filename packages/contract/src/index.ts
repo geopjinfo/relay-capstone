@@ -390,6 +390,8 @@ export {
   EvalSuiteSummary,
   EvalSuiteVersionParams,
   EvalSuiteVersions,
+  EvalSchedule,
+  EvalScheduleSave,
 } from './eval-suites.js';
 export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {

@@ -18,6 +18,8 @@ export interface EvalRun {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly finishedAt: Date | null;
+  /** The schedule occurrence it fired for (REQ-500); null when started by hand. */
+  readonly scheduledFor: Date | null;
 }
 
 /** One case's stored result. */
@@ -76,6 +78,7 @@ const RUN = [
   'created_at',
   'started_at',
   'finished_at',
+  'scheduled_for',
 ] as const;
 
 interface RunRow {
@@ -91,6 +94,7 @@ interface RunRow {
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
+  scheduled_for: Date | null;
 }
 
 const toRun = (r: RunRow): EvalRun => ({
@@ -106,6 +110,7 @@ const toRun = (r: RunRow): EvalRun => ({
   createdAt: r.created_at,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
+  scheduledFor: r.scheduled_for,
 });
 
 /** The api's eval runs; the worker's claim and result writes are part two (b). */

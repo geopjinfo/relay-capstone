@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import type { EvalCase } from './eval-suite-repository.js';
@@ -35,6 +36,41 @@ export interface ModelPrice {
   readonly outputPerMillionMicros: bigint;
 }
 
+/** What one due schedule did when a worker fired it (REQ-500 part two). */
+export interface EvalFire {
+  readonly workspaceId: string;
+  readonly suiteName: string;
+  /** The occurrence it fired for: the next_fire_at it was due at. */
+  readonly occurrence: Date;
+  /**
+   * `queued` made a run. The rest skip this occurrence and move on to the next: a run of the
+   * suite is still queued or running (`overlap`), the workspace is at its active-run limit
+   * (`limit`), the suite is gone (`no_suite`), a run for this occurrence already exists
+   * (`duplicate`), or the stored cron can't be read any more (`bad_cron`, which also stops it).
+   */
+  readonly outcome: 'queued' | 'overlap' | 'limit' | 'no_suite' | 'duplicate' | 'bad_cron';
+  readonly runId: string | null;
+  readonly next: Date | null;
+  /** Why the cron can't be read, for `bad_cron`; null otherwise. */
+  readonly cronError: unknown;
+}
+
+/** A schedule whose fire threw and rolled back; it stays due and is tried again next call. */
+export interface EvalFireError {
+  readonly workspaceId: string;
+  readonly suiteName: string;
+  readonly error: unknown;
+}
+
+export interface FireOptions {
+  /** Most schedules fired in one call; each is its own transaction. */
+  readonly max: number;
+  /** Runs queued or running a workspace may have, as the api's start counts them. */
+  readonly activeLimit: number;
+  /** The cron's next occurrence after `after`, null when it has none; throws on a bad cron. */
+  readonly nextAfter: (cron: string, timezone: string, after: Date) => Date | null;
+}
+
 /**
  * The worker's side of eval runs (REQ-283 part two, D-1673), across every workspace like the
  * webhook sender. Every write after the claim is fenced on the lease owner and the `running`
@@ -62,6 +98,14 @@ export interface EvalWorkRepository {
   release(id: string, owner: string): Promise<void>;
   /** The price in force now for `model`, or null when it has none. */
   price(model: string): Promise<ModelPrice | null>;
+  /**
+   * Fires due eval schedules across workspaces, oldest due first, one transaction each. A
+   * missed stretch fires once and moves on to the next occurrence after now (REQ-233's
+   * catch-up rule).
+   */
+  fireDue(
+    options: FireOptions,
+  ): Promise<{ readonly fired: EvalFire[]; readonly failed: EvalFireError[] }>;
 }
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
@@ -95,6 +139,118 @@ function readCase(v: unknown): EvalCase {
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
 
 export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkRepository {
+  // One schedule, one transaction. Lock order: the schedule row (SKIP LOCKED, so another
+  // worker's fire is never waited on), then the workspace's eval-run advisory lock, the same
+  // one the api's start takes, so the active count can't change before the insert commits.
+  async function fireOne(
+    options: FireOptions,
+    skip: readonly string[],
+    took: (ws: string, suite: string) => void,
+  ): Promise<EvalFire | null> {
+    return db.transaction().execute(async (trx) => {
+      const due = await sql<{
+        workspace_id: string;
+        suite_name: string;
+        cron: string;
+        timezone: string;
+        next_fire_at: Date;
+        now: Date;
+      }>`
+        SELECT workspace_id, suite_name, cron, timezone, next_fire_at, now() AS now
+          FROM eval_schedules
+         WHERE paused_at IS NULL AND next_fire_at <= now()
+           AND workspace_id || '/' || suite_name <> ALL(${[...skip]}::text[])
+         ORDER BY next_fire_at
+         LIMIT 1
+           FOR UPDATE SKIP LOCKED`.execute(trx);
+      const s = due.rows[0];
+      if (s === undefined) return null;
+      took(s.workspace_id, s.suite_name);
+      const occurrence = s.next_fire_at;
+      let next: Date | null;
+      let cronError: unknown = null;
+      let bad = false;
+      try {
+        next = options.nextAfter(s.cron, s.timezone, s.now);
+      } catch (err) {
+        // The api checked it on save; a cron that stops parsing stops the schedule, and the
+        // caller logs why.
+        next = null;
+        bad = true;
+        cronError = err;
+      }
+      const fired = await queueFor(trx, s.workspace_id, s.suite_name, occurrence, bad, options);
+      await trx
+        .updateTable('eval_schedules')
+        .set({
+          next_fire_at: next,
+          // Only a fire that queued a run moves these, so a skipped occurrence never looks like
+          // a run that went missing.
+          ...(fired.runId === null
+            ? {}
+            : { last_fired_at: sql<Date>`now()`, last_run_id: fired.runId }),
+        })
+        .where('workspace_id', '=', s.workspace_id)
+        .where('suite_name', '=', s.suite_name)
+        .execute();
+      return {
+        workspaceId: s.workspace_id,
+        suiteName: s.suite_name,
+        occurrence,
+        outcome: fired.outcome,
+        runId: fired.runId,
+        next,
+        cronError,
+      };
+    });
+  }
+
+  async function queueFor(
+    trx: Kysely<Database>,
+    ws: string,
+    suite: string,
+    occurrence: Date,
+    bad: boolean,
+    options: FireOptions,
+  ): Promise<Pick<EvalFire, 'outcome' | 'runId'>> {
+    if (bad) return { outcome: 'bad_cron', runId: null };
+    const latest = await trx
+      .selectFrom('eval_suites')
+      .select(['version', 'model', 'case_count'])
+      .where('workspace_id', '=', ws)
+      .where('name', '=', suite)
+      .orderBy('version', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    if (latest === undefined) return { outcome: 'no_suite', runId: null };
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.eval_runs:${ws}`}, 0))`.execute(
+      trx,
+    );
+    const active = await trx
+      .selectFrom('eval_runs')
+      .select([
+        (eb) => eb.fn.countAll<string>().as('n'),
+        sql<string>`count(*) FILTER (WHERE suite_name = ${suite})`.as('mine'),
+      ])
+      .where('workspace_id', '=', ws)
+      .where('state', 'in', ['queued', 'running'])
+      .executeTakeFirstOrThrow();
+    // REQ-233's overlap rule: a schedule never stacks runs of the same suite.
+    if (Number(active.mine) > 0) return { outcome: 'overlap', runId: null };
+    if (Number(active.n) >= options.activeLimit) return { outcome: 'limit', runId: null };
+    const inserted = await sql<{ id: string }>`
+      INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, model, cases_total,
+                             scheduled_for)
+      VALUES (${`evr_${randomUUID()}`}, ${ws}, ${suite}, ${latest.version}, ${latest.model},
+              ${latest.case_count}, ${occurrence})
+      ON CONFLICT DO NOTHING
+      RETURNING id`.execute(trx);
+    const row = inserted.rows[0];
+    return row === undefined
+      ? { outcome: 'duplicate', runId: null }
+      : { outcome: 'queued', runId: row.id };
+  }
+
   const repo: EvalWorkRepository = {
     async claim(owner, leaseSeconds) {
       const res = await sql<{
@@ -243,6 +399,34 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
       return row === undefined
         ? null
         : { inputPerMillionMicros: BigInt(row.input), outputPerMillionMicros: BigInt(row.output) };
+    },
+
+    async fireDue(options) {
+      const fired: EvalFire[] = [];
+      const failed: EvalFireError[] = [];
+      // A schedule whose fire throws is left out for the rest of this call, so one broken row
+      // can't hold up the others; it stays due and is tried again next call.
+      const skip: string[] = [];
+      while (fired.length + failed.length < options.max) {
+        // Set by fireOne once it holds a row, so a throw after that names the schedule.
+        const taken: { row: { readonly ws: string; readonly suite: string } | null } = {
+          row: null,
+        };
+        try {
+          const one = await fireOne(options, skip, (ws, suite) => {
+            taken.row = { ws, suite };
+          });
+          if (one === null) break;
+          fired.push(one);
+        } catch (error) {
+          // Nothing was taken (the database itself failed): let the caller see it.
+          if (taken.row === null) throw error;
+          const { ws, suite } = taken.row;
+          skip.push(`${ws}/${suite}`);
+          failed.push({ workspaceId: ws, suiteName: suite, error });
+        }
+      }
+      return { fired, failed };
     },
   };
   return repo;

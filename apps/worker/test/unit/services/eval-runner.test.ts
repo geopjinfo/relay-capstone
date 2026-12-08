@@ -46,7 +46,10 @@ interface FakeRepo extends EvalWorkRepository {
   readonly recorded: NewEvalResult[];
   readonly finished: unknown[];
   readonly released: string[];
+  /** The order fireDue and claim were called in. */
+  readonly calls: string[];
   held: boolean;
+  fireError: Error | null;
 }
 
 function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> = {}): FakeRepo {
@@ -54,8 +57,19 @@ function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> =
     recorded: [],
     finished: [],
     released: [],
+    calls: [],
     held: true,
-    claim: () => Promise.resolve(claims.shift() ?? null),
+    fireError: null,
+    claim: () => {
+      repo.calls.push('claim');
+      return Promise.resolve(claims.shift() ?? null);
+    },
+    fireDue: () => {
+      repo.calls.push('fire');
+      return repo.fireError === null
+        ? Promise.resolve({ fired: [], failed: [] })
+        : Promise.reject(repo.fireError);
+    },
     heartbeat: () => Promise.resolve(repo.held),
     record: (_id, _owner, r) => {
       if (!repo.held) return Promise.resolve(false);
@@ -298,6 +312,54 @@ describe('eval runner', () => {
       output: null,
     });
     expect(repo.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
+  it('REQ-500: schedules fire on their own call, and a pass only claims', async () => {
+    const repo = fakeRepo([]);
+    const { p } = provider(() => reply('{}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    const runner = createEvalRunner(deps(repo, p, { schedules }));
+    await runner.pass();
+    expect(repo.calls).toEqual(['claim']);
+    expect(await runner.fireSchedules()).toBe(0);
+    expect(repo.calls).toEqual(['claim', 'fire']);
+  });
+
+  it('REQ-500: a fire that fails is logged and reported as nothing taken', async () => {
+    const repo = fakeRepo([]);
+    repo.fireError = new Error('connection reset');
+    const { p } = provider(() => reply('{}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    expect(await createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).toBe(0);
+  });
+
+  it('REQ-500: failed fires do not count, so a pass of failing schedules waits for the next poll', async () => {
+    const repo = fakeRepo([]);
+    repo.fireDue = () => {
+      repo.calls.push('fire');
+      return Promise.resolve({
+        fired: [],
+        failed: Array.from({ length: 10 }, (_, i) => ({
+          workspaceId: 'ws_default',
+          suiteName: `s${String(i)}`,
+          error: new Error('broken row'),
+        })),
+      });
+    };
+    const { p } = provider(() => reply('{}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    expect(await createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).toBe(0);
+  });
+
+  it('REQ-500: without schedules, or after shutdown, nothing fires', async () => {
+    const repo = fakeRepo([]);
+    const { p } = provider(() => reply('{}'));
+    expect(await createEvalRunner(deps(repo, p)).fireSchedules()).toBe(0);
+    const stop = new AbortController();
+    stop.abort();
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    await createEvalRunner(deps(repo, p, { schedules, shutdown: stop.signal })).fireSchedules();
+    expect(repo.calls).toEqual([]);
   });
 
   it('REQ-283: nothing due is a pass that claimed nothing', async () => {

@@ -109,6 +109,8 @@ const TENANT_TABLES = [
   'eval_results',
   // Accepted security risks (REQ-602).
   'security_acceptances',
+  // A suite's cron schedule (REQ-500): the api keeps it, workers fire it.
+  'eval_schedules',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -509,6 +511,11 @@ beforeAll(async () => {
     `INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output)
      VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 0, 'a', 'pass', '{}'),
             ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 0, 'a', 'pass', '{}')`,
+  );
+  // An eval schedule in each workspace (REQ-500).
+  await db.pool.query(
+    `INSERT INTO eval_schedules (workspace_id, suite_name, cron, next_fire_at)
+     VALUES ('ws_default', 'home', '0 * * * *', now()), ('ws_other', 'other', '0 * * * *', now())`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

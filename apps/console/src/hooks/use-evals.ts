@@ -1,9 +1,16 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { EvalRunDetail, EvalSuite, EvalSuiteList, EvalRunList } from '@relay/contract';
+import type {
+  EvalRunDetail,
+  EvalSchedule,
+  EvalSuite,
+  EvalSuiteList,
+  EvalRunList,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import {
   cancelEvalRun,
   getEvalRun,
+  getEvalSchedule,
   getEvalSuite,
   listEvalRuns,
   listEvalSuites,
@@ -29,6 +36,15 @@ export function useEvalSuite(name: string): UseQueryResult<EvalSuite> {
   return useQuery({
     queryKey: queryKeys.evalSuite(name),
     queryFn: ({ signal }) => getEvalSuite(client, name, signal),
+  });
+}
+
+/** The suite's schedule (REQ-500); null when it has none. */
+export function useEvalSchedule(suite: string): UseQueryResult<EvalSchedule | null> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalSchedule(suite),
+    queryFn: ({ signal }) => getEvalSchedule(client, suite, signal),
   });
 }
 
