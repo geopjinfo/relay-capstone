@@ -796,6 +796,7 @@ describe('route scopes', () => {
       getCapture,
       setCapture,
       getContent,
+      route: vi.fn(),
     };
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
