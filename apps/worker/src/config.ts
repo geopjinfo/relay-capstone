@@ -421,6 +421,7 @@ export interface WorkerConfig {
     readonly owner: string;
     readonly leaseMs: number;
     readonly heartbeatMs: number;
+    readonly beatTimeoutMs: number;
     readonly maxReclaims: number;
   };
   readonly runner: {
@@ -724,6 +725,10 @@ export function loadWorkerConfig(
     lease: {
       owner: workerId,
       ...leaseNumbers(profile.profile, e),
+      beatTimeoutMs: Math.min(
+        leaseNumbers(profile.profile, e).heartbeatMs,
+        e.DATABASE_STATEMENT_TIMEOUT_MS,
+      ),
       maxReclaims: e.MAX_RECLAIMS,
     },
     runner: {

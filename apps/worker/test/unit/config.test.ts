@@ -27,7 +27,13 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
-    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
+    expect(c.lease).toEqual({
+      owner: 'w1',
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+      beatTimeoutMs: 5_000,
+      maxReclaims: 10,
+    });
     expect(c.runner).toEqual({
       pollMs: 500,
       concurrency: 1,
@@ -72,6 +78,11 @@ describe('worker config', () => {
       leaseMs: 20_000,
       heartbeatMs: 2_000,
     });
+    // A beat waits at most one interval, and never longer than the pool's statement timeout.
+    expect(lease({ RELAY_PROFILE: 'production' }).beatTimeoutMs).toBe(2_500);
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '60000' }).beatTimeoutMs).toBe(
+      5_000,
+    );
     // The check runs on the numbers in force, defaults included.
     expect(
       errorFor({ ...BASE, RELAY_PROFILE: 'production', WORKER_HEARTBEAT_MS: '5000' }).variables,
