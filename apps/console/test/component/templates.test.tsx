@@ -421,3 +421,96 @@ describe('REQ-507: showcases lead the gallery', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 });
+
+const aiFlags = (names: readonly string[]): Response =>
+  json(200, {
+    profile: 'production',
+    flags: ['RELAY_TEMPLATES', ...names].map((name) => ({
+      name,
+      value: true,
+      source: 'env',
+      graded: 'forced_off',
+      description: name,
+    })),
+  });
+const liveRoute = (alias: string, retired = false) => ({
+  alias,
+  version: 1,
+  steps: retired
+    ? []
+    : [
+        {
+          connectionId: '6f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e',
+          model: 'gpt-a',
+          timeoutMs: 30_000,
+          fallback: true,
+        },
+      ],
+  retired,
+  createdAt: '2026-12-01T00:00:00.000Z',
+});
+const NEEDS_AI = /^Needs an AI provider\./;
+const ROUTES_ON = ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'];
+
+describe('REQ-426: AI templates say when the workspace has no AI provider', () => {
+  it('REQ-426: with no default route, AI templates link to Admin > AI and others say nothing', async () => {
+    await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, []),
+      'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+    });
+    const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(await within(triage).findByText(NEEDS_AI)).toBeInTheDocument();
+    expect(within(triage).getByRole('link', { name: 'Admin > AI' })).toHaveAttribute(
+      'href',
+      '#/settings/admin/ai',
+    );
+    const runaway = screen.getByRole('article', { name: RUNAWAY.definition.name });
+    expect(within(runaway).queryByText(NEEDS_AI)).not.toBeInTheDocument();
+  });
+
+  it('REQ-426: a retired default route still counts as missing', async () => {
+    await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, [liveRoute('old', true)]),
+      'GET /ai/default-route': () => json(200, { route: 'old', version: 2 }),
+    });
+    const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(await within(triage).findByText(NEEDS_AI)).toBeInTheDocument();
+  });
+
+  it('REQ-426: a live default route shows no notice', async () => {
+    const { calls } = await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, [liveRoute('fast')]),
+      'GET /ai/default-route': () => json(200, { route: 'fast', version: 1 }),
+    });
+    await waitFor(() => {
+      expect(calls.map((c) => c.path)).toEqual(
+        expect.arrayContaining(['/ai/routes', '/ai/default-route']),
+      );
+    });
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the gateway off', ['RELAY_PROVIDER_CONNECTIONS']],
+    ['provider connections off', ['RELAY_AI_GATEWAY']],
+  ])('REQ-426: with %s there is no notice and no route read', async (_n, on) => {
+    const { calls } = await openGallery({ 'GET /ops/flags': () => aiFlags(on) });
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    expect(calls.map((c) => c.path).filter((p) => p.startsWith('/ai/'))).toEqual([]);
+  });
+
+  it('REQ-426: a failed route read shows no notice rather than a guess', async () => {
+    const { calls } = await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => apiError(403, 'forbidden', 'Forbidden'),
+      'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+    });
+    await waitFor(() => {
+      expect(calls.map((c) => c.path)).toContain('/ai/routes');
+    });
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+  });
+});

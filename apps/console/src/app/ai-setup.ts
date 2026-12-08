@@ -1,4 +1,5 @@
-import type { RouteTestResult } from '../api/ai-settings.js';
+import type { AiDefaultRoute } from '@relay/contract';
+import type { RouteTestResult, RouteVersion } from '../api/ai-settings.js';
 import type { ConnectionName } from './ai-routes.js';
 
 /** The three AI setup steps (REQ-426), in the order a new workspace takes them. */
@@ -100,4 +101,17 @@ export function writeTestedRoute(route: string | null): void {
   } catch {
     held = route;
   }
+}
+
+/**
+ * Whether AI templates should say they need a provider (REQ-426): the workspace has no live
+ * default route for new AI steps. False while either read is missing, so it never warns on a guess.
+ */
+export function aiProviderMissing(
+  defaultRoute: AiDefaultRoute | undefined,
+  routes: readonly Pick<RouteVersion, 'alias' | 'retired'>[] | undefined,
+): boolean {
+  if (defaultRoute === undefined || routes === undefined) return false;
+  const name = defaultRoute.route;
+  return name === null || !routes.some((r) => r.alias === name && !r.retired);
 }

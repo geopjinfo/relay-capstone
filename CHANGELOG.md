@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- AI provider notices (REQ-426 part three, D-1789): with the gateway and provider connections on, template cards with an AI step say "Needs an AI provider" and link to Admin > AI while the workspace has no live default route, and a run step's AI tab names the route it called, pointing Simple view to the models under Technical details.
 - AI setup steps (REQ-426 part two, D-1788): Admin > AI opens with "Set up AI", three steps from adding a provider key to a route that answered a test prompt, with a button that sends the test through the default route and says what came back.
 - Route test (REQ-426 part one, D-1787): `POST /ai/routes/{alias}/test` sends one short fixed prompt through a route as the workspace's run key and reports the connection, model, time and answer start, or the gateway's error code; each test is billed like a run's call and audited as `ai_route_tested`.
 - Key-leak check for the gateway (REQ-427 part one, D-1646): an e2e test drives connection register, rotate, revoke and test, a provider that repeats a key in its errors and answers, the run key and routed runs with capture on, through the gateway process, the api and a worker at `trace`, then searches their logs, the worker's exported spans, every api answer and every database row for each secret. The gateway's wiring moves into `composeGateway` (`apps/prism-lite/src/compose.ts`) so the test runs the same composition as `main.ts`.

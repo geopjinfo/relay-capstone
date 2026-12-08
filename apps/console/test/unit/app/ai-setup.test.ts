@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connectionNamer } from '../../../src/app/ai-routes.js';
 import {
+  aiProviderMissing,
   readTestedRoute,
   routeTestText,
   setupSteps,
@@ -90,5 +91,20 @@ describe('REQ-426: AI setup step helpers', () => {
     expect(readTestedRoute()).toBe('fast');
     writeTestedRoute(null);
     expect(readTestedRoute()).toBeNull();
+  });
+});
+
+describe('REQ-426: aiProviderMissing', () => {
+  const live = { alias: 'fast', retired: false };
+  const old = { alias: 'old', retired: true };
+  it('REQ-426: no default route, a retired one or an unknown one is missing', () => {
+    expect(aiProviderMissing({ route: null, version: 0 }, [live])).toBe(true);
+    expect(aiProviderMissing({ route: 'old', version: 2 }, [live, old])).toBe(true);
+    expect(aiProviderMissing({ route: 'gone', version: 3 }, [live])).toBe(true);
+  });
+  it('REQ-426: a live default route is not missing, and an unread input never warns', () => {
+    expect(aiProviderMissing({ route: 'fast', version: 1 }, [live, old])).toBe(false);
+    expect(aiProviderMissing(undefined, [])).toBe(false);
+    expect(aiProviderMissing({ route: null, version: 0 }, undefined)).toBe(false);
   });
 });
