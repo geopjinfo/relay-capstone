@@ -1,15 +1,19 @@
-import type { AiBudgetKeyQuery, AiBudgetUpdate } from '@relay/contract';
+import type { AiBudgetKeyQuery, AiBudgetUpdate, AiDefaultRouteWrite } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import {
   deleteAiBudget,
   getAiBudgets,
+  getDefaultRoute,
   getRouteHistory,
+  getRunKey,
   listConnectionModels,
   listProviderConnections,
   listRoutes,
+  mintRunKey,
   putAiBudget,
+  putDefaultRoute,
   registerProviderConnection,
   retireRoute,
   saveRoute,
@@ -140,4 +144,61 @@ export function useStructuredModels(connectionId: string) {
     enabled: connectionId !== '',
     select: (models) => models.filter((m) => m.structuredOutput).map((m) => m.model),
   });
+}
+
+/**
+ * The workspace's run key (REQ-416). A workspace that never minted one answers 404, which reads as
+ * "none yet", not as an error. Minting replaces the key the next routed step reads.
+ */
+export function useRunKey() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const key = useQuery({
+    queryKey: queryKeys.aiRunKey(),
+    queryFn: async ({ signal }) => {
+      try {
+        return await getRunKey(client, signal);
+      } catch (error) {
+        // The only 404 a mounted card can get: RunRouting renders it only with RELAY_SECRETS on.
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+  });
+  const mint = useMutation({
+    mutationFn: () => mintRunKey(client),
+    onSuccess: async (minted) => {
+      cache.setQueryData(queryKeys.aiRunKey(), minted);
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+    // A 409 means another admin is minting or just minted: reload, so the next click is a
+    // replace that asks first rather than a silent second mint.
+    onError: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.aiRunKey() });
+    },
+  });
+  return { key, mint };
+}
+
+/** The workspace default route (REQ-416 part four, D-1642). A stale version reloads it. */
+export function useDefaultRoute() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const current = useQuery({
+    queryKey: queryKeys.aiDefaultRoute(),
+    queryFn: ({ signal }) => getDefaultRoute(client, signal),
+  });
+  const save = useMutation({
+    mutationFn: (write: AiDefaultRouteWrite) => putDefaultRoute(client, write),
+    onSuccess: async (saved) => {
+      cache.setQueryData(queryKeys.aiDefaultRoute(), saved);
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.code === 'revision_conflict') {
+        await cache.invalidateQueries({ queryKey: queryKeys.aiDefaultRoute() });
+      }
+    },
+  });
+  return { current, save };
 }
