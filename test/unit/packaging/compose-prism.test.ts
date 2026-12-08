@@ -269,6 +269,15 @@ describe('compose.prism.yaml', () => {
     );
   });
 
+  it('REQ-532: the admin token and the demo key limits come from the env, with the admin API off by default', () => {
+    expect(record(service('prism-lite').environment)['PRISM_ADMIN_TOKEN']).toBe('');
+    const migrate = record(service('prism-migrate').environment);
+    expect([migrate['PRISM_DEMO_RPM'], migrate['PRISM_DEMO_BUDGET_MICROS']]).toEqual([
+      '60',
+      '5000000',
+    ]);
+  });
+
   it('REQ-520: the gateway login comes from the env, never a default in the file', () => {
     const text = readFileSync(new URL('../../../compose.prism.yaml', import.meta.url), 'utf8');
     expect(text).not.toMatch(/prism_gateway:[^$]/);

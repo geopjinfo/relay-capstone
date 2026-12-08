@@ -2235,6 +2235,17 @@ Part two, streamed calls (D-1724):
 - It exits 0 whatever the numbers are, 2 when either split isn't the file D-1443 hashed, and 1 on a bad flag or a model that fails its hash or won't load.
 - Waiting on the MiniLM asset: the run on the real model, recording its threshold and held-out numbers in `EXPERIMENTS.md`, and setting `PRISM_SEMANTIC_CACHE_THRESHOLD` from it.
 
+### REQ-532 Prism verification run and report (v2 Must, G13)
+Depends on REQ-520 to REQ-531. Decision D-1726.
+
+- `pnpm prism:verify` runs against the showcase stack (`compose.prism.yaml`) at `PRISM_VERIFY_URL` (default `http://127.0.0.1:8091`), with the `PRISM_DEMO_KEY` and `PRISM_ADMIN_TOKEN` the stack was started with. Both are required; the stack passes the admin token through and leaves the admin API off when it's unset.
+- Smoke: `/health` answers, a plain call with the demo key answers 200 with a provider and a cost, a streamed call on a pack key ends with the `prism.usage` event and `[DONE]`, and an unknown key gets 401. There is no vendored Prism brief smoke test, so these are ours.
+- Admission: 8 concurrent calls on `prism-team-throttled` (2 a minute) and 5 on `prism-team-broke` (no budget). Over-admission is the number admitted past the key's limit; anything above 0 fails the run, as does a refusal other than 429 or 402.
+- Load: `--calls` (default 100) calls, `--concurrency` (default 10) at a time, through the gateway with the demo key and with the same body straight to the alpha mock (`PRISM_VERIFY_DIRECT_URL`). Every call must answer 200. The report gives p50 and p95 for both paths and the gateway's overhead.
+- Accounting: for each key it charged, the run adds up what callers were told they paid (the cost header, or a stream's `prism.usage` event), then reads `GET /admin/usage?group_by=key` over the run's window, padded by 30 s each side for clock skew. Refused calls count as logged at no cost. The requests logged must equal the calls sent, the logged cost must equal the charges, and the settled charge must equal the cost. A call answered without a charge fails it.
+- Evals: `pnpm prism:eval:routing` (REQ-528) always; `pnpm prism:eval:cache` (REQ-526) when the model flags are given (`--vocab-sha256` and optionally `--model`, `--model-sha256`, `--vocab`). Without them the cache check is pending, not failed.
+- It writes `docs/showcases/prism-verification.md` (or `--out`): the commit, whether the checkout had uncommitted changes, the time, every check with its detail, the latency table and both eval reports. Verdict `failed` if any check failed, `incomplete` if one is pending, else `passed`. Exit 1 on `failed`, 0 otherwise, 2 on a usage or config error.
+
 ### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
 - A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
 - Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.

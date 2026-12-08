@@ -234,3 +234,25 @@ function connectionConfig(e: z.infer<typeof PRISM_ENV_SCHEMA>) {
 }
 
 export type PrismConfig = ReturnType<typeof loadPrismConfig>;
+
+const VERIFY_ENV_SCHEMA = z.object({
+  // The showcase stack's host ports (compose.prism.yaml).
+  PRISM_VERIFY_URL: z.url().default('http://127.0.0.1:8091'),
+  PRISM_VERIFY_DIRECT_URL: z.url().default('http://127.0.0.1:9101/v1'),
+  PRISM_DEMO_KEY: z.string().min(32),
+  PRISM_ADMIN_TOKEN: z.string().min(32),
+});
+
+/** What `pnpm prism:verify` needs from the environment: the same demo key and admin token the stack was started with. */
+export function loadVerifyConfig(env: Readonly<Record<string, string | undefined>> = process.env) {
+  const parsed = VERIFY_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success) throw new ConfigError(parsed.error.issues.map((i) => i.path.join('.')));
+  return {
+    gatewayUrl: parsed.data.PRISM_VERIFY_URL.replace(/\/+$/, ''),
+    directUrl: parsed.data.PRISM_VERIFY_DIRECT_URL.replace(/\/+$/, ''),
+    demoKey: parsed.data.PRISM_DEMO_KEY,
+    adminToken: parsed.data.PRISM_ADMIN_TOKEN,
+  };
+}
+
+export type VerifyConfig = ReturnType<typeof loadVerifyConfig>;
