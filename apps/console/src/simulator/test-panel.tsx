@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
-import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
+import type { SimulateRequest, SimulationEvent, WorkflowDefinition } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
+import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { useCatalog } from '../hooks/use-catalog.js';
 import { useProfile } from '../hooks/use-profile.js';
 import {
   aiSteps,
@@ -15,6 +18,7 @@ import {
   type TestMode,
   type TestSettings,
 } from './simulation.js';
+import { caseFromRun, sendingNodes, TEST_CASE_NAME } from './test-case-draft.js';
 import { useStoredTestData, useTestCalls } from './use-test-data.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
@@ -167,6 +171,16 @@ export function TestPanel(props: {
   const [personal, setPersonal] = useState(true);
   const sampleId = useId();
   const nameId = useId();
+  // The request behind the result on screen, so a test case saves exactly what ran.
+  const [ran, setRan] = useState<{
+    events: readonly SimulationEvent[];
+    body: SimulateRequest;
+  } | null>(null);
+  const [caseName, setCaseName] = useState('');
+  const [savingCase, setSavingCase] = useState(false);
+  const [savedCase, setSavedCase] = useState<string | null>(null);
+  const caseNameId = useId();
+  const catalog = useCatalog();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
   const triggerId = useId();
@@ -193,6 +207,9 @@ export function TestPanel(props: {
     try {
       const events = await calls.simulate(built.body, controller.signal);
       setPlaying(false);
+      // A one-step run replays the last result, so it isn't a run a test case can repeat.
+      setRan(mode.kind === 'step' ? null : { events, body: built.body });
+      setSavedCase(null);
       onResult({ events, definition, shown: events.length });
       return true;
     } catch (error) {
@@ -293,12 +310,45 @@ export function TestPanel(props: {
     });
   };
 
+  const saveCase = (): void => {
+    if (storeId === null || ran === null || savingCase) return;
+    const name = caseName.trim();
+    if (!TEST_CASE_NAME.test(name)) {
+      setProblem({
+        message: 'Name the test case with up to 100 letters, digits, _ or -, no spaces.',
+      });
+      return;
+    }
+    const nodes = catalog.data?.nodes;
+    const file = caseFromRun(
+      ran.body,
+      ran.events,
+      nodes === undefined ? null : sendingNodes(ran.body.definition, nodes),
+    );
+    setSavingCase(true);
+    void attempt(async () => {
+      try {
+        await calls.createTestCase(storeId, name, file);
+        setCaseName('');
+        setSavedCase(name);
+      } catch (error) {
+        // Saves create only, so a name already taken is the only conflict.
+        if (!(error instanceof ApiError && error.code === 'revision_conflict')) throw error;
+        setProblem({ message: `A test case named ${name} already exists. Pick another name.` });
+      } finally {
+        setSavingCase(false);
+      }
+    });
+  };
+
   const total = result?.events.length ?? 0;
   const shown = result?.shown ?? 0;
   const show = (n: number): void => {
     if (result !== null) onResult({ ...result, shown: Math.max(1, Math.min(total, n)) });
   };
   const stale = result !== null && result.definition !== definition;
+  const canSaveCase =
+    storeId !== null && result !== null && !stale && ran !== null && ran.events === result.events;
   // Playback ends by itself at the last event, or when an edit makes the result stale.
   const moving = playing && result !== null && !stale && result.shown < result.events.length;
   // Once stopped by an edit or the end, it stays stopped: Undo mustn't set it moving again.
@@ -517,6 +567,40 @@ export function TestPanel(props: {
             <p className="m-0 text-sm text-warning-text">
               Your draft changed after this simulation. Run it again to see the new path.
             </p>
+          )}
+          {canSaveCase && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label htmlFor={caseNameId} className="grid gap-1 text-sm">
+                Test case name
+                <input
+                  id={caseNameId}
+                  value={caseName}
+                  maxLength={100}
+                  onChange={(e) => {
+                    setCaseName(e.target.value);
+                  }}
+                  className="rounded-control border px-2 py-1 font-mono"
+                />
+              </label>
+              <Button
+                variant="secondary"
+                className={SMALL}
+                aria-disabled={savingCase}
+                onClick={saveCase}
+              >
+                Save as a test case
+              </Button>
+              <span aria-live="polite" className="text-xs">
+                {savedCase !== null && props.workflowId !== undefined && (
+                  <>
+                    {`Saved test case ${savedCase}. It expects this end, path and sends. `}
+                    <a href={hrefFor({ name: 'workflow_tests', workflowId: props.workflowId })}>
+                      Open the Tests page
+                    </a>
+                  </>
+                )}
+              </span>
+            </div>
           )}
           <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
             <Button

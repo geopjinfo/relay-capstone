@@ -3252,6 +3252,7 @@ Part three (D-1756), the console's Tests page, production profile only:
 - "Run all tests" runs every case once on the simulator and shows the counts as a status ("2 passed, 1 failed, 1 couldn't run"; failed and couldn't-run only when there are some), then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
 - Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
 - Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
+- The builder's Simulation panel saves the result on screen as a test case (D-1757): a name (1 to 100 letters, digits, `_` or `-`, checked before any call) and "Save as a test case" store the fixtures that run used (no definition) with an `expect` of its end status, the steps that succeeded in order, and the sends it tried by the api's rule (left out when the catalog hasn't loaded). Saves create only: a name already taken says so and changes nothing. The form shows only under the production profile and only for a whole or up-to-a-step run whose draft hasn't changed since; a saved case links to the Tests page.
 
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 

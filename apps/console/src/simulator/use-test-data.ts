@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { SampleSummary } from '@relay/contract';
+import type { SampleSummary, TestCaseFile } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import {
   createSample,
@@ -7,6 +7,7 @@ import {
   getSample,
   listSamples,
   putPin,
+  putTestCase,
   simulate,
 } from '../api/endpoints.js';
 import { queryKeys } from '../hooks/query-keys.js';
@@ -61,7 +62,13 @@ export function useStoredTestData(workflowId: string | null): {
 /** The Test panel's calls, bound to the session's client: run a simulation, and save samples and pins. */
 export function useTestCalls() {
   const { client } = useApi();
+  const queryClient = useQueryClient();
   return {
+    /** Creates a test case only, never replacing one of that name (REQ-337). */
+    createTestCase: async (workflowId: string, name: string, file: TestCaseFile) => {
+      await putTestCase(client, workflowId, name, { case: file, revision: 0 });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.testCases(workflowId) });
+    },
     simulate: (body: Parameters<typeof simulate>[1], signal: AbortSignal) =>
       simulate(client, body, signal),
     putPin: (workflowId: string, node: string, data: Record<string, unknown>) =>
