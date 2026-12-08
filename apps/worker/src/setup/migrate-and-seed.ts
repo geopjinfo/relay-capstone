@@ -7,6 +7,7 @@ import {
   loadSeeds,
   migrate,
 } from '@relay/db';
+import { DEMO_SHOWCASE_SEEDS } from './demo-showcase.js';
 
 export interface MigrateAndSeedOptions {
   readonly databaseUrl: string;
@@ -15,6 +16,8 @@ export interface MigrateAndSeedOptions {
   readonly log: (message: string) => void;
   /** False skips the pack's demo workflows (production without RELAY_SEED_DEMO, REQ-276). */
   readonly seed?: boolean;
+  /** True adds the trial's rule-based refund copy (RELAY_SEED_DEMO=true, REQ-585, D-1609). */
+  readonly showcase?: boolean;
 }
 
 export interface MigrateAndSeedResult {
@@ -54,11 +57,19 @@ export async function migrateAndSeed(
   );
   try {
     const uow = createUnitOfWork(createDb(pool), createRepositories);
+    const catalog = readJson(options.packDataDir, 'node_catalog.json');
     const seeded = await loadSeeds(uow, {
-      catalog: readJson(options.packDataDir, 'node_catalog.json'),
+      catalog,
       seeds: readJson(options.packDataDir, 'seed_workflows.json'),
     });
-    return { applied, inserted: seeded.inserted, existing: seeded.existing };
+    if (options.showcase !== true)
+      return { applied, inserted: seeded.inserted, existing: seeded.existing };
+    const demo = await loadSeeds(uow, { catalog, seeds: DEMO_SHOWCASE_SEEDS });
+    return {
+      applied,
+      inserted: [...seeded.inserted, ...demo.inserted],
+      existing: [...seeded.existing, ...demo.existing],
+    };
   } finally {
     await pool.end();
   }

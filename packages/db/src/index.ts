@@ -83,6 +83,13 @@ export {
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createSecurityAcceptanceRepository,
+  type AcceptOutcome,
+  type NewSecurityAcceptance,
+  type SecurityAcceptance,
+  type SecurityAcceptanceRepository,
+} from './repositories/security-acceptance-repository.js';
+export {
   createWorkflowGitSourceRepository,
   type GitSource,
   type NewGitSource,
@@ -342,6 +349,21 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+  type EvalScheduleRow,
+} from './repositories/eval-schedule-repository.js';
+export {
+  createEvalWorkRepository,
+  type ClaimedEvalRun,
+  type EvalFire,
+  type EvalFireError,
+  type EvalWorkRepository,
+  type FireOptions,
+  type ModelPrice,
+  type NewEvalResult,
+} from './repositories/eval-work-repository.js';
+export {
   createEvalRunRepository,
   type EvalResult,
   type EvalRun,
@@ -538,6 +560,7 @@ export {
 export {
   createMembersRepository,
   type MembersRepository,
+  type MemberStatus,
 } from './repositories/members-repository.js';
 export {
   createHierarchyRepository,

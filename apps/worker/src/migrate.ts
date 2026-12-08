@@ -11,8 +11,9 @@ const line = (record: Record<string, unknown>): void => {
 
 let databaseUrl: string;
 let seed: boolean;
+let showcase: boolean;
 try {
-  ({ databaseUrl, seed } = loadMigrateConfigFromProcess());
+  ({ databaseUrl, seed, showcase } = loadMigrateConfigFromProcess());
 } catch (err) {
   if (!(err instanceof ConfigError)) throw err;
   process.stderr.write(`${err.message}\n`);
@@ -22,6 +23,7 @@ try {
   const result = await migrateAndSeed({
     databaseUrl,
     seed,
+    showcase,
     packDataDir: PACK_DATA,
     log: (msg) => {
       line({ msg });

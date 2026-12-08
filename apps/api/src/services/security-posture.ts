@@ -21,6 +21,28 @@ export interface PostureFinding {
   readonly fix: string;
 }
 
+/**
+ * What an acceptance is about (REQ-602): the target, the version and the path. A new workflow
+ * version, a different key or admin, or a moved step makes a new subject, so the warning shows
+ * again even with the old acceptance still on file.
+ */
+export function subjectOf(f: {
+  readonly targetType: string;
+  readonly targetId: string | null;
+  readonly version: number | null;
+  readonly path: string | null;
+}): string {
+  return [
+    f.targetType,
+    f.targetId ?? '',
+    f.version === null ? '' : String(f.version),
+    f.path ?? '',
+  ].join('|');
+}
+
+export const isPostureCode = (c: string): c is PostureWarningCode =>
+  POSTURE_WARNING_CODES.some((k) => k === c);
+
 /** Fixed per code, so the same data always ranks the same way (D-1575). */
 export const POSTURE_SEVERITY: Readonly<Record<PostureWarningCode, PostureSeverity>> = {
   demo_token_accepted: 'high',

@@ -68,6 +68,8 @@ export function routeOf(
       return { name: 'ai_requests' };
     case '/ai/usage':
       return { name: 'ai_usage' };
+    case '/ai/evals':
+      return { name: 'ai_evals' };
     case '/integrations':
       if (signedIn) return { name: 'integrations' };
       break;

@@ -96,7 +96,7 @@ const SCHEMA = {
 };
 const body = (over: Record<string, unknown> = {}) => ({
   expectedVersion: 0,
-  prompt: 'Classify this ticket: {{input.subject}}',
+  prompt: 'Classify this ticket: {{trigger.body.subject}}',
   output_schema: SCHEMA,
   model: null,
   cases: [

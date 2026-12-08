@@ -27,10 +27,15 @@ afterAll(async () => {
   await site?.close();
 });
 
+const demoUrl = (id: string): string => new URL(`/demo/${id}.json`, site?.url).href;
+
 const transcript = (page: Page): Promise<string[]> =>
   page.locator('[data-demo="transcript"] li').allInnerTexts();
 
-async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
+async function open(
+  reducedMotion: 'reduce' | 'no-preference',
+  hash = '#demo-title',
+): Promise<{
   page: Page;
   errors: string[];
   requests: string[];
@@ -46,7 +51,7 @@ async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
   page.on('request', (req) => requests.push(req.url()));
   // A paused clock moves only when a test says so, so no beat can slip past a Restart press.
   await page.clock.install();
-  await page.goto(`${site.url}#demo-title`);
+  await page.goto(`${site.url}${hash}`);
   await page.clock.pauseAt(Date.now() + 60_000);
   return { page, errors, requests };
 }
@@ -62,11 +67,11 @@ async function playUntil(page: Page, done: (lines: string[]) => boolean): Promis
   throw new Error(`demo never reached the expected line: ${(await transcript(page)).join(' | ')}`);
 }
 
-const STEP_3 = 'Step 3, approved_notice starts.';
+const AT_REFUND = 'Step 5, issue_refund starts.';
 const closed = (lines: string[]): boolean => /^Nothing was sent twice/.test(lines.at(-1) ?? '');
 
 describe('live run demo (REQ-392)', () => {
-  it('REQ-392: plays by keyboard, restarts the worker at step 3 and says nothing was sent twice', async () => {
+  it('REQ-508: plays the refund by keyboard, restarts the worker mid-refund and says nothing was sent twice', async () => {
     const { page, errors, requests } = await open('no-preference');
     const loaded = requests.length;
     const play = page.getByRole('button', { name: 'Play' });
@@ -74,7 +79,7 @@ describe('live run demo (REQ-392)', () => {
     expect(await transcript(page)).toEqual([]);
     await play.focus();
     await page.keyboard.press('Enter');
-    await playUntil(page, (lines) => lines.includes(STEP_3));
+    await playUntil(page, (lines) => lines.includes(AT_REFUND));
     const restart = page.getByRole('button', { name: 'Restart worker' });
     expect(await restart.getAttribute('aria-disabled')).toBe('false');
     await restart.focus();
@@ -82,9 +87,9 @@ describe('live run demo (REQ-392)', () => {
     await playUntil(page, closed);
     const lines = await transcript(page);
     expect(lines).toContain(
-      'Another worker claims the run and picks up at step 3, from the last checkpoint.',
+      'Another worker claims the run and picks up at step 5, from the last checkpoint.',
     );
-    expect(await page.locator('[data-node="approved_notice"]').getAttribute('data-state')).toBe(
+    expect(await page.locator('[data-node="issue_refund"]').getAttribute('data-state')).toBe(
       'done',
     );
     expect(await page.getByRole('log', { name: 'Transcript' }).count()).toBe(1);
@@ -94,19 +99,20 @@ describe('live run demo (REQ-392)', () => {
     );
     for (const n of iterations) expect(n).toBe(1);
     expect(errors).toEqual([]);
-    // The whole play fetched nothing: the recording shipped with the script.
+    // Playing fetched nothing more: the open tab's recording came with the page load.
     expect(requests.slice(loaded)).toEqual([]);
+    expect(requests.filter((url) => url.includes('/demo/'))).toEqual([demoUrl('refund')]);
     expect(requests.every((url) => url.startsWith(site?.url ?? '-'))).toBe(true);
     await page.close();
   }, 60_000);
 
-  it('REQ-392: axe finds no WCAG 2.2 AA issue with the demo mid-restart and finished', async () => {
+  it('REQ-508: axe finds no WCAG 2.2 AA issue with the demo mid-restart and finished', async () => {
     const { page } = await open('reduce');
     await page.getByRole('button', { name: 'Play' }).click();
-    await playUntil(page, (lines) => lines.includes(STEP_3));
+    await playUntil(page, (lines) => lines.includes(AT_REFUND));
     await page.getByRole('button', { name: 'Restart worker' }).click();
     expect(await transcript(page)).toContain(
-      'Another worker claims the run and picks up at step 3, from the last checkpoint.',
+      'Another worker claims the run and picks up at step 5, from the last checkpoint.',
     );
     // axe waits on its own timers, so the clock runs while it checks and stops again after.
     const axe = async (): Promise<string[]> => {
@@ -131,7 +137,7 @@ describe('live run demo (REQ-392)', () => {
     await page.close();
   }, 60_000);
 
-  it('REQ-392: under reduced motion the demo steps without animating', async () => {
+  it('REQ-508: under reduced motion the demo steps without animating', async () => {
     const { page, errors } = await open('reduce');
     await page.getByRole('button', { name: 'Play' }).click();
     await playUntil(page, (lines) => lines.length >= 2);
@@ -150,5 +156,45 @@ describe('live run demo (REQ-392)', () => {
     expect(await page.locator('[data-demo="status"]').innerText()).toBe('Paused');
     expect(errors).toEqual([]);
     await page.close();
+  }, 60_000);
+
+  it('REQ-508: tabs switch by keyboard, load each recording once on open, and deep links work', async () => {
+    const { page, errors, requests } = await open('no-preference');
+    const refund = page.getByRole('tab', { name: 'Refund with no double charge' });
+    await expect.poll(() => refund.isVisible()).toBe(true);
+    await expect.poll(() => refund.getAttribute('aria-selected')).toBe('true');
+    const demoCalls = () => requests.filter((url) => url.includes('/demo/'));
+    expect(demoCalls()).toEqual([demoUrl('refund')]);
+    await refund.focus();
+    await page.keyboard.press('ArrowRight');
+    const triage = page.getByRole('tab', { name: 'Support triage with injection defence' });
+    await expect.poll(() => triage.getAttribute('aria-selected')).toBe('true');
+    await expect
+      .poll(() => page.getByRole('button', { name: 'Try an injection' }).isVisible())
+      .toBe(true);
+    expect(page.url()).toMatch(/#triage$/);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => refund.getAttribute('aria-selected')).toBe('true');
+    expect(demoCalls()).toEqual([demoUrl('refund'), demoUrl('triage')]);
+    await page.getByRole('button', { name: 'Restart worker' }).waitFor();
+    // Try an injection, reached by a link on the same page: the guard holds the ticket.
+    await page.goto(new URL('/#triage', site?.url).href);
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+    await page.getByRole('button', { name: 'Try an injection' }).click();
+    await playUntil(page, (lines) => lines.at(-1) === 'The run ends cancelled.');
+    expect(await transcript(page)).toContain(
+      'A person rejects it, so the model never sees the ticket.',
+    );
+    const deep = await open('no-preference', '#incident');
+    await expect
+      .poll(() =>
+        deep.page.getByRole('tab', { name: 'Incident to rollback' }).getAttribute('aria-selected'),
+      )
+      .toBe('true');
+    expect(deep.requests.filter((url) => url.includes('/demo/'))).toEqual([demoUrl('incident')]);
+    expect(errors).toEqual([]);
+    expect(deep.errors).toEqual([]);
+    await page.close();
+    await deep.page.close();
   }, 60_000);
 });

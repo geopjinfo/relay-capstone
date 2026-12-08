@@ -14,3 +14,25 @@ export const AiRunKey = z.strictObject({
   mintedAt: Timestamp,
 });
 export type AiRunKey = z.infer<typeof AiRunKey>;
+
+/** A route name as the gateway accepts it (REQ-415): never a `connectionId/model` selector. */
+const RouteName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+
+/**
+ * The workspace's default route (REQ-416 part four, D-1642): the route the builder gives a new AI
+ * step. It never changes a published workflow; each step still names its route in `ai_routes`.
+ */
+export const AiDefaultRoute = z.strictObject({
+  route: RouteName.nullable().describe('The route new AI steps start on, or null for none'),
+  version: z
+    .int()
+    .min(0)
+    .describe('The write token: send it back with a change; 0 before the first one'),
+});
+export type AiDefaultRoute = z.infer<typeof AiDefaultRoute>;
+
+export const AiDefaultRouteWrite = z.strictObject({
+  route: RouteName.nullable(),
+  version: z.int().min(0),
+});
+export type AiDefaultRouteWrite = z.infer<typeof AiDefaultRouteWrite>;

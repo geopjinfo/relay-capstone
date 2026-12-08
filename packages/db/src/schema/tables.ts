@@ -88,6 +88,11 @@ export interface RunsTable {
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
   /** Node id to model, pinned at the run's first claim with RELAY_AI_NODE_MODELS on (REQ-289). */
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
+  /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
+  parent_run_id: Defaulted<string | null>;
+  parent_step_seq: Defaulted<number | null>;
+  /** Calls from the top run down: 0 for a run nobody called, at most 3. */
+  call_depth: Defaulted<number>;
 }
 
 export interface StepsTable {
@@ -155,6 +160,10 @@ export interface WaitpointsTable {
   deadline_at: Timestamp;
   settled_at: Defaulted<Date | null>;
   created_at: CreatedAt;
+  /** `child_run` for a call_workflow step (REQ-285); event deliveries match `event` rows only. */
+  kind: Defaulted<'event' | 'child_run'>;
+  /** A child_run row's `{workflow_id, input}`; null on an event row. */
+  request: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface JobsTable {
@@ -472,6 +481,23 @@ export interface EvalRunsTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
   started_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  /** The occurrence a scheduled run fired for (REQ-500); null for a run started by hand. */
+  scheduled_for: ColumnType<Date | null, Date | string | null | undefined, never>;
+}
+
+/** A suite's cron schedule (REQ-500 part two, migration 0098). */
+export interface EvalSchedulesTable {
+  workspace_id: string;
+  suite_name: string;
+  cron: string;
+  timezone: string;
+  next_fire_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  paused_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_fired_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_run_id: ColumnType<string | null, string | null | undefined, string | null>;
+  created_by: ColumnType<string | null, string | null | undefined, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 export type EvalRunState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
@@ -894,6 +920,20 @@ export interface ApprovalPoliciesTable {
   assignee_input_path: ColumnType<string | null, string | null | undefined, never>;
 }
 
+/** An accepted security page warning (REQ-602); revoking sets the two revoked columns. */
+export interface SecurityAcceptancesTable {
+  id: string;
+  workspace_id: string;
+  code: string;
+  subject: string;
+  reason: string;
+  review_at: Date | null;
+  accepted_by: string;
+  accepted_at: Generated<Date>;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+}
+
 /** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
 export interface ApprovalNoticesTable {
   /** bigint identity, read as text. */
@@ -1035,6 +1075,7 @@ export interface Database {
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
   approval_notices: ApprovalNoticesTable;
+  security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;
@@ -1069,6 +1110,7 @@ export interface Database {
   eval_suites: EvalSuitesTable;
   eval_runs: EvalRunsTable;
   eval_results: EvalResultsTable;
+  eval_schedules: EvalSchedulesTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;

@@ -1,5 +1,5 @@
 import type { DemoWorkflow } from '@relay/contract';
-import { useEffect, useId, useState, useSyncExternalStore, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { VisitorStore } from '../../api/demo-visitor-store.js';
@@ -8,7 +8,8 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { StatusChip } from '../../components/status-chip.js';
-import { ChaosCounters, KillWorker } from './chaos-panel.js';
+import { ChaosCounters, EmailOutage, KillWorker } from './chaos-panel.js';
+import { TrialRecover } from './trial-recover.js';
 import {
   useChaosStats,
   useDecideDemoRun,
@@ -21,6 +22,12 @@ import {
 
 /** What each seeded workflow starts with, from the pack's sample payloads; editable before a start. */
 export const SAMPLE_INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
+  wf_refund_once_demo: {
+    order_id: 'ord_2001',
+    amount_usd: 89,
+    days_since_delivery: 6,
+    customer_email: 'buyer@example.com',
+  },
   wf_expense_approval: {
     amount_usd: 250,
     employee_email: 'dev1@example.com',
@@ -52,6 +59,7 @@ function StartForm(props: {
   client: ApiClient;
   workflow: DemoWorkflow;
   onStarted: (runId: string) => void;
+  paused: boolean;
 }): JSX.Element {
   const { client, workflow } = props;
   const inputId = useId();
@@ -84,7 +92,7 @@ function StartForm(props: {
       )}
       <div>
         <Button
-          disabled={input === null || start.isPending}
+          disabled={input === null || start.isPending || props.paused}
           onClick={() => {
             if (input !== null) start.mutate(input);
           }}
@@ -96,16 +104,29 @@ function StartForm(props: {
   );
 }
 
-function RunPanel(props: { client: ApiClient; runId: string; chaos: boolean }): JSX.Element {
+function RunPanel(props: {
+  client: ApiClient;
+  runId: string;
+  chaos: boolean;
+  onOpen: (runId: string) => void;
+  paused: boolean;
+  /** Set when this panel replaced the one whose button opened it, so focus lands here. */
+  focus: boolean;
+}): JSX.Element {
   const { client, runId } = props;
   const run = useDemoRun(client, runId);
   const decide = useDecideDemoRun(client, runId);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const loaded = run.isSuccess;
+  useEffect(() => {
+    if (props.focus && loaded) heading.current?.focus();
+  }, [props.focus, loaded]);
   if (run.isPending) return <Loading />;
   if (run.isError) return <ErrorBanner error={run.error} onRetry={() => void run.refetch()} />;
   const { data } = run;
   return (
     <section aria-label={`Run ${runId}`} className="flex flex-col gap-2">
-      <h2>
+      <h2 ref={heading} tabIndex={-1}>
         {data.workflow_name} <StatusChip status={data.status} labelled />
       </h2>
       <ol className="flex flex-col gap-1">
@@ -141,6 +162,9 @@ function RunPanel(props: { client: ApiClient; runId: string; chaos: boolean }): 
         <KillWorker client={client} runId={runId} running={data.status === 'running'} />
       )}
       {data.error !== null && <p>{data.error.message}</p>}
+      {data.status === 'failed' && (
+        <TrialRecover client={client} runId={runId} onOpen={props.onOpen} paused={props.paused} />
+      )}
     </section>
   );
 }
@@ -178,15 +202,25 @@ function RunList(props: {
 function Trial(props: { client: ApiClient }): JSX.Element {
   const { client } = props;
   const [selected, setSelected] = useState<string | null>(null);
+  // A run opened from inside the run panel takes focus, since the button pressed is gone.
+  const [focusRun, setFocusRun] = useState(false);
   const workflows = useDemoWorkflows(client);
   // Only a server running the chaos demo answers this; anywhere else the panel stays out.
   const chaos = useChaosStats(client);
   const startId = useId();
   const runsId = useId();
+  // Starting runs now would only hold the reset back: it waits for no run to be live (REQ-585).
+  const resetting = chaos.data?.orders_resetting === true;
   return (
     <div className="flex flex-col gap-6">
       <section aria-labelledby={startId}>
         <h2 id={startId}>Start a run</h2>
+        {resetting && (
+          <p role="status">
+            The demo is resetting its sample orders, which can each be refunded once. Try again in a
+            moment.
+          </p>
+        )}
         {workflows.isPending ? (
           <Loading />
         ) : workflows.isError ? (
@@ -194,14 +228,30 @@ function Trial(props: { client: ApiClient }): JSX.Element {
         ) : (
           <ul>
             {workflows.data.workflows.map((w) => (
-              <StartForm key={w.workflow_id} client={client} workflow={w} onStarted={setSelected} />
+              <StartForm
+                key={w.workflow_id}
+                client={client}
+                workflow={w}
+                onStarted={(id) => {
+                  setFocusRun(false);
+                  setSelected(id);
+                }}
+                paused={resetting}
+              />
             ))}
           </ul>
         )}
       </section>
       <section aria-labelledby={runsId}>
         <h2 id={runsId}>Your runs</h2>
-        <RunList client={client} selected={selected} onSelect={setSelected} />
+        <RunList
+          client={client}
+          selected={selected}
+          onSelect={(id) => {
+            setFocusRun(false);
+            setSelected(id);
+          }}
+        />
       </section>
       {selected !== null && (
         // Keyed, so a kill's message and state never carry over to another run.
@@ -210,9 +260,18 @@ function Trial(props: { client: ApiClient }): JSX.Element {
           client={client}
           runId={selected}
           chaos={chaos.data !== undefined}
+          onOpen={(id) => {
+            setFocusRun(true);
+            setSelected(id);
+          }}
+          paused={resetting}
+          focus={focusRun}
         />
       )}
       {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
+      {chaos.data?.email_down_until !== undefined && (
+        <EmailOutage client={client} downUntil={chaos.data.email_down_until} />
+      )}
     </div>
   );
 }

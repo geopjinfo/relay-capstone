@@ -76,6 +76,8 @@ export const SimulationEvent = z.discriminatedUnion('type', [
     pinned: z.boolean().optional(),
     sent: z.array(z.unknown()),
     ai_calls: z.array(z.unknown()).optional(),
+    /** The workspace route a routed AI step would call (REQ-416); simulated, never called. */
+    route: z.string().optional(),
     at_ms: z.number(),
   }),
   z.object({

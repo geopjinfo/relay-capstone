@@ -10,6 +10,7 @@ import type {
   StepRecord,
   StepRepository,
   UnitOfWork,
+  WorkflowRepository,
 } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
@@ -52,11 +53,20 @@ export interface RunService {
   get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
   getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
+  /** The version a run executes and the one its workflow serves now (REQ-374). */
+  version(runId: string): Promise<Result<RunVersionRead>>;
   /**
    * Marks a finished run as seen, so it leaves the attention list (REQ-372). Writes one audit row
    * the first time and nothing after; the run itself never changes.
    */
   acknowledge(runId: string, source: AuditSource): Promise<Result<RunAcknowledged>>;
+}
+
+export interface RunVersionRead {
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly workflowVersion: number | null;
+  readonly currentVersion: number | null;
 }
 
 /** When a run was first acknowledged (REQ-372). */
@@ -73,6 +83,7 @@ export interface RunRepositories {
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -111,6 +122,20 @@ export function createRunService(deps: {
           steps,
           ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
+        });
+      }),
+
+    version: (runId) =>
+      deps.uow.transaction(async (repos) => {
+        const run = await repos.runs.load(runId);
+        if (run === null) return fail('not_found', `Run ${runId} not found`);
+        // A workflow saved back to a draft serves nothing, so there is nothing to compare with.
+        const workflow = await repos.workflows.get(run.workflowId);
+        return ok({
+          runId: run.id,
+          workflowId: run.workflowId,
+          workflowVersion: run.workflowVersion ?? null,
+          currentVersion: workflow?.publishedVersion ?? null,
         });
       }),
 

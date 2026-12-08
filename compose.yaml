@@ -292,6 +292,9 @@ services:
     build:
       context: .
       dockerfile: apps/site/Dockerfile
+      # Page analytics (REQ-403) stay off unless the image is built with on.
+      args:
+        RELAY_SITE_ANALYTICS: ${RELAY_SITE_ANALYTICS:-off}
     image: relay-site:local
     ports: ["127.0.0.1:8085:8080"]
     healthcheck:

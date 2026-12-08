@@ -131,6 +131,8 @@ export type SimulationEvent =
       /** What the step would have sent, exactly as built; secret references stay references. */
       readonly sent: readonly OutboundRequest[];
       readonly ai_calls?: readonly unknown[];
+      /** The route a routed AI step would call (REQ-416). */
+      readonly route?: string;
       readonly at_ms: number;
     }
   | {
@@ -649,7 +651,11 @@ export async function simulate(
       let result: StepResult;
       let attempt = 1;
       let sent: OutboundRequest[];
-      let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
+      let extra: {
+        readonly ai_calls?: readonly unknown[];
+        readonly pinned?: boolean;
+        readonly route?: string;
+      };
       for (;;) {
         sent = [];
         if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
@@ -697,8 +703,11 @@ export async function simulate(
         const attempts =
           result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
         const aiCalls = attempts?.filter((a) => a.kind === 'ai_call') ?? [];
+        // A routed step would call its route; the simulation answers in its place (REQ-416).
+        const route = node.type === 'ai' ? own(input.definition.ai_routes, node.id) : undefined;
         extra = {
           ...(aiCalls.length > 0 ? { ai_calls: aiCalls } : {}),
+          ...(route === undefined ? {} : { route }),
           ...(pinned ? { pinned: true } : {}),
         };
         if (result.kind !== 'failed') break;

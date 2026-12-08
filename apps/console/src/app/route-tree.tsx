@@ -159,14 +159,31 @@ const WorkflowDetailPage = lazy(async () => {
   return { default: module.WorkflowDetailPage };
 });
 
+/** `?from=&to=` opens the Changes section on those two versions (REQ-374); kept as text. */
+export interface WorkflowSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows/$workflowId',
+  validateSearch: (search: Record<string, unknown>): WorkflowSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
+    const { from, to } = workflowRoute.useSearch();
+    const older = version(from);
+    const newer = version(to);
     return (
       <Suspense fallback={<Loading />}>
-        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+        <WorkflowDetailPage
+          key={workflowId}
+          workflowId={workflowId}
+          compare={older === null || newer === null ? null : { from: older, to: newer }}
+        />
       </Suspense>
     );
   },
@@ -642,6 +659,46 @@ const aiUsageRoute = createRoute({
   },
 });
 
+const AiEvalsPage = lazy(async () => {
+  const module = await import('../routes/ai-evals-page.js');
+  return { default: module.AiEvalsPage };
+});
+
+/** `#/ai/evals?suite=&run=`: eval suites and their runs (REQ-283), the selection in the URL. */
+const aiEvalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/evals',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { suite?: string | undefined; run?: string | undefined } => ({
+    suite: text(search['suite']),
+    run: text(search['run']),
+  }),
+  component: function AiEvalsRoute(): JSX.Element {
+    const search = aiEvalsRoute.useSearch();
+    const navigate = aiEvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-evals-title">
+          <h1 id="ai-evals-title">AI evals</h1>
+          <p>The AI evals page needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiEvalsPage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
   return { default: module.AppearancePage };
@@ -743,6 +800,7 @@ export const routeTree = rootRoute.addChildren([
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,
+  aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
   templatesRoute,

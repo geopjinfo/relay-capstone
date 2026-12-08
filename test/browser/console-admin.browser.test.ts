@@ -3,11 +3,16 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuditEventList, SESSION_COOKIE } from '@relay/contract';
+import {
+  AuditEventList,
+  SESSION_COOKIE,
+  SettingsDocument,
+  SettingsImportResult,
+  WorkspaceMembers,
+} from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession, memberSession } from './support/console-session.js';
 
-// Config export and import (REQ-445) isn't built, so its round-trip waits for part two (D-1422).
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
 const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
 const axeSource = readFileSync(consoleRequire.resolve('axe-core/axe.min.js'), 'utf8');
@@ -19,9 +24,15 @@ const PRODUCTION = {
   RELAY_PROFILE: 'production',
   RELAY_LOCAL_LOGIN: 'true',
   RELAY_RETENTION: 'true',
+  // Part two's sections (REQ-447): keys, secrets, outbound webhooks and schedules.
+  RELAY_API_KEYS: 'true',
+  RELAY_SECRETS: 'true',
+  RELAY_SECRETS_KEK: Buffer.alloc(32, 5).toString('base64'),
+  RELAY_WEBHOOKS: 'true',
+  RELAY_SCHEDULES: 'true',
 };
 
-/** Every admin section with its heading, in the nav's order. */
+/** The admin sections every profile has, with their headings, in the nav's order. */
 const SECTIONS = [
   ['', 'Admin'],
   ['/members', 'Members and roles'],
@@ -30,6 +41,15 @@ const SECTIONS = [
   ['/limits', 'Runtime limits'],
   ['/system', 'System'],
   ['/features', 'Features'],
+] as const;
+
+/** The sections the production flags above add; axe covers them as well. */
+const FLAGGED_SECTIONS = [
+  ['/api-keys', 'API keys'],
+  ['/secrets', 'Secrets'],
+  ['/inbound-webhooks', 'Inbound webhooks'],
+  ['/outbound-webhooks', 'Outbound webhooks'],
+  ['/schedules', 'Schedules'],
 ] as const;
 
 interface Served {
@@ -53,6 +73,9 @@ let browser: Browser | undefined;
 let production: Served | undefined;
 let adminToken = '';
 let editorToken = '';
+const MOVER = 'mover-suite@example.com';
+const LEAVER = 'leaver-suite@example.com';
+const SCHEDULED = 'suite-nightly';
 
 function prod(): Served {
   if (production === undefined) throw new Error('api not started');
@@ -63,6 +86,35 @@ beforeAll(async () => {
   production = await serve(PRODUCTION);
   adminToken = await adminSession(prod().harness, 'admin-suite@example.com');
   editorToken = await memberSession(prod().harness, 'editor-suite@example.com', 'editor');
+  await memberSession(prod().harness, MOVER, 'editor');
+  await memberSession(prod().harness, LEAVER, 'editor');
+  const created = await prod().harness.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: AUTH,
+    payload: {
+      id: SCHEDULED,
+      name: 'Suite nightly',
+      trigger: { type: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+      entry: 'say',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'say',
+          type: 'notify',
+          params: { channel: 'chat', to: '#ops', message: 'tick' },
+          next: null,
+        },
+      ],
+    },
+  });
+  expect(created.statusCode, created.body).toBe(201);
+  const published = await prod().harness.app.inject({
+    method: 'POST',
+    url: `/workflows/${SCHEDULED}/publish`,
+    headers: AUTH,
+  });
+  expect(published.statusCode, published.body).toBe(200);
   browser = await chromium.launch();
 }, 120_000);
 
@@ -105,11 +157,11 @@ async function heading(page: Page, name: string): Promise<void> {
   await page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
 }
 
-/** The audit rows for one action, newest first, read as the admin. */
-async function auditRows(action: string): Promise<AuditEventList['events']> {
+/** The audit rows for one action (in one area, when given), newest first, read as the admin. */
+async function auditRows(action: string, area?: string): Promise<AuditEventList['events']> {
   const res = await prod().harness.app.inject({
     method: 'GET',
-    url: `/audit-events?action=${action}&limit=50`,
+    url: `/audit-events?action=${action}&limit=50${area === undefined ? '' : `&area=${area}`}`,
     cookies: { [SESSION_COOKIE]: adminToken },
   });
   expect(res.statusCode, res.body).toBe(200);
@@ -318,13 +370,217 @@ describe('admin area in a real browser (REQ-447)', () => {
     }
   }, 90_000);
 
+  it('REQ-447: an admin changes a member role and removes a member, each with one audit row', async () => {
+    const listed = await prod().harness.app.inject({
+      method: 'GET',
+      url: '/workspace/members',
+      cookies: { [SESSION_COOKIE]: adminToken },
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const idOf = (email: string) =>
+      WorkspaceMembers.parse(listed.json()).members.find((m) => m.email === email)?.user_id;
+    const page = await open(prod(), adminToken, '/settings/admin/members');
+    try {
+      await heading(page, 'Members and roles');
+      const mover = page.getByRole('row').filter({ hasText: MOVER });
+      await mover.getByLabel(`Role for ${MOVER}`).selectOption('admin');
+      await mover.getByRole('button', { name: 'Save role' }).click();
+      await page.getByText('Role saved.').waitFor();
+      await mover.getByRole('cell', { name: 'admin', exact: true }).waitFor();
+
+      const leaver = page.getByRole('row').filter({ hasText: LEAVER });
+      await leaver.getByRole('button', { name: 'Remove' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm removal' }).click();
+      await page.getByText('Member removed.').waitFor();
+      await leaver.waitFor({ state: 'detached' });
+
+      const roles = await auditRows('role_set', 'members');
+      expect(roles).toHaveLength(1);
+      expect(roles[0]).toMatchObject({
+        target_type: 'user',
+        target_id: idOf(MOVER),
+        outcome: 'success',
+      });
+      expect(roles[0]?.summary).toMatchObject({
+        before: { role: 'editor' },
+        after: { role: 'admin' },
+      });
+      const removed = await auditRows('member_removed', 'members');
+      expect(removed).toHaveLength(1);
+      expect(removed[0]).toMatchObject({
+        target_type: 'user',
+        target_id: idOf(LEAVER),
+        outcome: 'success',
+      });
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  it('REQ-447: an admin creates an API key that works until it is revoked, each step one audit row', async () => {
+    const page = await open(prod(), adminToken, '/settings/admin/api-keys');
+    try {
+      await heading(page, 'API keys');
+      await page.getByLabel('Key name').fill('Suite key');
+      await page.getByLabel('runs:read').check();
+      await page.getByRole('button', { name: 'Create API key' }).click();
+      const shown = page.getByRole('code').filter({ hasText: /^rly_(live|test)_[A-Za-z0-9]{36}$/ });
+      await shown.waitFor();
+      const key = (await shown.textContent()) ?? '';
+      await page.getByRole('button', { name: 'Done' }).click();
+      // Shown once: after Done the page holds no copy of it.
+      await shown.waitFor({ state: 'detached' });
+      expect(await page.content()).not.toContain(key);
+
+      const runs = () =>
+        prod().harness.app.inject({
+          method: 'GET',
+          url: '/runs',
+          headers: { authorization: `Bearer ${key}` },
+        });
+      expect((await runs()).statusCode).toBe(200);
+
+      await page.getByRole('button', { name: 'Revoke Suite key' }).click();
+      const dialog = page.getByRole('alertdialog');
+      // Revoking asks for the key's name first (REQ-362).
+      await dialog.getByRole('textbox', { name: /^Type .+ to confirm$/ }).fill('Suite key');
+      await dialog.getByRole('button', { name: 'Revoke' }).click();
+      await page.getByRole('status').filter({ hasText: 'Revoked' }).waitFor();
+      expect((await runs()).statusCode).toBe(401);
+
+      const created = await auditRows('created', 'api_keys');
+      const revoked = await auditRows('revoked', 'api_keys');
+      expect(created).toHaveLength(1);
+      expect(revoked).toHaveLength(1);
+      expect(revoked[0]?.target_id).toBe(created[0]?.target_id);
+      expect(created[0]).toMatchObject({
+        target_type: 'api_key',
+        summary: { after: { name: 'Suite key', scopes: ['runs:read'] } },
+      });
+      // The trail is readable by every admin, so a leaked key there would outlive the revoke.
+      expect(JSON.stringify([...created, ...revoked])).not.toContain(key);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  it('REQ-447: automation changes: a secret version, an outbound webhook and a schedule pause, each with one audit row', async () => {
+    const page = await open(prod(), adminToken, '/settings/admin/secrets');
+    const value = 'suite-write-only-value';
+    try {
+      await heading(page, 'Secrets');
+      await page.getByLabel('Secret name').fill('SUITE_TOKEN');
+      await page.getByLabel('Secret value').fill(value);
+      await page.getByRole('button', { name: 'Save secret version' }).click();
+      await page.getByRole('button', { name: 'Versions for SUITE_TOKEN' }).click();
+      await page.getByRole('button', { name: 'Revoke SUITE_TOKEN version 1' }).click();
+      const confirm = page.getByRole('alertdialog');
+      await confirm.getByRole('textbox', { name: /^Type .+ to confirm$/ }).fill('SUITE_TOKEN');
+      await confirm.getByRole('button', { name: 'Revoke' }).click();
+      await page.getByText('Revoked', { exact: true }).first().waitFor();
+      const added = await auditRows('version_added', 'secrets');
+      const dropped = await auditRows('version_revoked', 'secrets');
+      expect(added).toHaveLength(1);
+      expect(dropped).toHaveLength(1);
+      expect(added[0]).toMatchObject({ target_id: 'SUITE_TOKEN', outcome: 'success' });
+      expect(dropped[0]).toMatchObject({ target_id: 'SUITE_TOKEN', outcome: 'success' });
+      expect(JSON.stringify([...added, ...dropped])).not.toContain(value);
+
+      const admin = page.getByRole('navigation', { name: 'Admin' });
+      await admin.getByRole('link', { name: 'Outbound webhooks', exact: true }).click();
+      await heading(page, 'Outbound webhooks');
+      const form = page.getByRole('form', { name: 'Create webhook' });
+      await form.getByLabel('Endpoint URL').fill('https://example.com/suite-hook');
+      await form.getByLabel('run.failed').check();
+      await form.getByRole('button', { name: 'Create webhook' }).click();
+      await page.getByRole('heading', { name: 'Webhook created' }).waitFor();
+      await page.getByRole('button', { name: 'Done' }).click();
+      await page.getByText('https://example.com/suite-hook').first().waitFor();
+      const endpoints = await auditRows('endpoint_created', 'webhooks');
+      expect(endpoints).toHaveLength(1);
+      expect(endpoints[0]).toMatchObject({ outcome: 'success' });
+
+      await admin.getByRole('link', { name: 'Schedules', exact: true }).click();
+      await heading(page, 'Schedules');
+      await page.getByRole('button', { name: 'Pause schedule' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Pause' }).click();
+      await page.getByRole('button', { name: 'Resume schedule' }).waitFor();
+      const paused = await auditRows('schedule_paused', 'workflows');
+      expect(paused).toHaveLength(1);
+      expect(paused[0]).toMatchObject({ target_id: SCHEDULED, outcome: 'success' });
+      await page.getByRole('button', { name: 'Resume schedule' }).click();
+      await page.getByRole('button', { name: 'Pause schedule' }).waitFor();
+      const resumed = await auditRows('schedule_resumed', 'workflows');
+      expect(resumed).toHaveLength(1);
+      expect(resumed[0]).toMatchObject({ target_id: SCHEDULED, outcome: 'success' });
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  it('REQ-447, REQ-445: an exported settings document imported back undoes a console change in one audit row', async () => {
+    const session = { cookies: { [SESSION_COOKIE]: adminToken } };
+    const exported = await prod().harness.app.inject({
+      method: 'GET',
+      url: '/settings/export',
+      ...session,
+    });
+    expect(exported.statusCode, exported.body).toBe(200);
+    const document = SettingsDocument.parse(exported.json());
+    const before = document.runtime['hook_workflow'];
+
+    const page = await open(prod(), adminToken, '/settings/admin/limits');
+    try {
+      await heading(page, 'Runtime limits');
+      const card = page.getByRole('article', { name: 'Hooks per workflow' });
+      await card.getByLabel('New value').fill('77');
+      await card.getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('status').filter({ hasText: 'Setting saved.' }).waitFor();
+      await card.getByText('77', { exact: true }).waitFor();
+      const changed = (await auditRows('setting_changed')).length;
+
+      const importDoc = (body: Record<string, unknown>) =>
+        prod().harness.app.inject({
+          method: 'POST',
+          url: '/settings/import',
+          headers: { 'x-relay-csrf': '1' },
+          ...session,
+          payload: body,
+        });
+      const dry = await importDoc({ document, apply: false });
+      expect(dry.statusCode, dry.body).toBe(200);
+      const plan = SettingsImportResult.parse(dry.json());
+      expect(plan.changes).toEqual([
+        expect.objectContaining({ key: 'hook_workflow', before: 77, after: before }),
+      ]);
+      // A dry run writes nothing: the trail and the stored value are as the console left them.
+      expect(await auditRows('setting_changed')).toHaveLength(changed);
+      await page.reload();
+      await heading(page, 'Runtime limits');
+      await card.getByText('77', { exact: true }).waitFor();
+      const applied = await importDoc({ document, apply: true, versions: plan.versions });
+      expect(applied.statusCode, applied.body).toBe(200);
+
+      await page.reload();
+      await heading(page, 'Runtime limits');
+      // Wait for the card's own read, so the check sees the stored value and not the loading state.
+      await card.getByText(String(before ?? 600), { exact: true }).waitFor();
+      expect(await card.getByText('77', { exact: true }).count()).toBe(0);
+      const rows = await auditRows('setting_changed');
+      expect(rows).toHaveLength(changed + 1);
+      expect(rows[0]).toMatchObject({ target_id: 'hook_workflow', outcome: 'success' });
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
   it.each(themes)(
     'REQ-447: axe reports zero WCAG 2.2 AA violations across the admin sections in %s',
     async (theme) => {
       const page = await open(prod(), adminToken, '/settings/admin', theme);
       try {
         const found: Record<string, string[]> = {};
-        for (const [path, title] of SECTIONS) {
+        for (const [path, title] of [...SECTIONS, ...FLAGGED_SECTIONS]) {
           await page.goto(`${prod().origin}/console/#/settings/admin${path}`);
           await heading(page, title);
           // Each section's own reads settle before axe runs: no skeleton left on the page.
@@ -335,7 +591,9 @@ describe('admin area in a real browser (REQ-447)', () => {
         expect(
           await page.locator('html').evaluate((html) => getComputedStyle(html).colorScheme),
         ).toBe(theme);
-        expect(found).toEqual(Object.fromEntries(SECTIONS.map(([, title]) => [title, []])));
+        expect(found).toEqual(
+          Object.fromEntries([...SECTIONS, ...FLAGGED_SECTIONS].map(([, title]) => [title, []])),
+        );
       } finally {
         await page.close();
       }

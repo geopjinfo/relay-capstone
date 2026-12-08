@@ -1,0 +1,122 @@
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type {
+  EvalRunComparison,
+  EvalRunDetail,
+  EvalSchedule,
+  EvalSuite,
+  EvalSuiteList,
+  EvalRunList,
+} from '@relay/contract';
+import { useApi } from '../api/api-context.js';
+import {
+  cancelEvalRun,
+  compareEvalRuns,
+  getEvalRun,
+  getEvalSchedule,
+  getEvalSuite,
+  listEvalRuns,
+  listEvalSuites,
+  startEvalRun,
+} from '../api/eval-suites.js';
+import { queryKeys } from './query-keys.js';
+
+/** How often an unfinished run is read again while it's on screen. */
+export const EVAL_POLL_MS = 2_000;
+
+const active = (state: string | undefined): boolean => state === 'queued' || state === 'running';
+
+export function useEvalSuites(): UseQueryResult<EvalSuiteList> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalSuites(),
+    queryFn: ({ signal }) => listEvalSuites(client, signal),
+  });
+}
+
+export function useEvalSuite(name: string): UseQueryResult<EvalSuite> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalSuite(name),
+    queryFn: ({ signal }) => getEvalSuite(client, name, signal),
+  });
+}
+
+/**
+ * Run `id` against `against` (REQ-501); off until one is picked. Read again while either is
+ * still going, so the diff fills in as cases land.
+ */
+export function useEvalCompare(
+  id: string,
+  against: string | null,
+): UseQueryResult<EvalRunComparison> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalCompare(id, against ?? ''),
+    queryFn: ({ signal }) => compareEvalRuns(client, id, against ?? '', signal),
+    enabled: against !== null,
+    refetchInterval: (query) => {
+      const c = query.state.data;
+      if (query.state.status === 'error' || c === undefined) return false;
+      return active(c.base.state) || active(c.head.state) ? EVAL_POLL_MS : false;
+    },
+  });
+}
+
+/** The suite's schedule (REQ-500); null when it has none. */
+export function useEvalSchedule(suite: string): UseQueryResult<EvalSchedule | null> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalSchedule(suite),
+    queryFn: ({ signal }) => getEvalSchedule(client, suite, signal),
+  });
+}
+
+/** The suite's runs, read again while any of them is still going. */
+export function useEvalRuns(suite: string): UseQueryResult<EvalRunList> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalRuns(suite),
+    queryFn: ({ signal }) => listEvalRuns(client, suite, signal),
+    refetchInterval: (query) =>
+      query.state.data?.runs.some((r) => active(r.state)) === true ? EVAL_POLL_MS : false,
+  });
+}
+
+/** One run with its summary, read again until it finishes. */
+export function useEvalRun(id: string): UseQueryResult<EvalRunDetail> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalRun(id),
+    queryFn: ({ signal }) => getEvalRun(client, id, signal),
+    // Not after a failed read: the last good answer may still say running.
+    refetchInterval: (query) =>
+      query.state.status !== 'error' && active(query.state.data?.state) ? EVAL_POLL_MS : false,
+  });
+}
+
+/** Start and cancel; each refreshes the suite's run list (and the audit log, which records both). */
+export function useEvalRunActions(suite: string) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const changed = async (of: string = suite): Promise<void> => {
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: queryKeys.evalRuns(of) }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+  };
+  const start = useMutation({
+    mutationFn: () => startEvalRun(client, suite),
+    onSuccess: () => changed(),
+  });
+  const cancel = useMutation({
+    mutationFn: (id: string) => cancelEvalRun(client, id),
+    onSuccess: async (run) => {
+      // The run's own suite, which the answer names, so its list is the one refreshed.
+      await Promise.all([
+        changed(run.suite),
+        cache.invalidateQueries({ queryKey: queryKeys.evalRun(run.id) }),
+      ]);
+    },
+  });
+  return { start, cancel };
+}

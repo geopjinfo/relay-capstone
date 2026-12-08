@@ -21,7 +21,7 @@ import {
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
-import { flagOn } from '@relay/contract';
+import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
   createDb,
   createPool,
@@ -35,6 +35,7 @@ import {
   createUnitOfWork,
   createApprovalRepository,
   createWebhookSendRepository,
+  createEvalWorkRepository,
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
@@ -44,6 +45,7 @@ import {
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
+import { createEvalRunner } from './services/eval-runner.js';
 import {
   createWebhookSender,
   type ApprovalLinks,
@@ -65,6 +67,8 @@ import {
   airtableUpdateRecordExecutor,
   notionQueryPagesExecutor,
   notionUpdatePageExecutor,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -81,7 +85,11 @@ import {
   recoveryCeilingFeature,
   UpstreamError,
   waitEventExecutor,
+  callWorkflowExecutor,
+  nextFireAfter,
   type AiProvider,
+  type NodeSpec,
+  type StepType,
   type EmailTransport,
   type OperationSource,
   type McpCaller,
@@ -359,7 +367,13 @@ export function workerExecutors(
   };
   return {
     http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    notify: notifyExecutor({
+      client,
+      mockWorldUrl: config.mockWorld.baseUrl,
+      ...(config.mockWorld.notifyEmailUrl === null
+        ? {}
+        : { emailUrl: config.mockWorld.notifyEmailUrl }),
+    }),
     order_action: orderActionExecutor({
       client: withOrderActionCredential(client, {
         token: config.mockWorld.orderActionToken,
@@ -380,6 +394,10 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-285: it only parks; the api's router starts the child, so the worker needs no flag.
+    ...(deps.extensionNodeTypes?.includes('call_workflow') === true
+      ? { call_workflow: callWorkflowExecutor }
       : {}),
     // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
     ...(deps.extensionNodeTypes?.includes('agent') === true
@@ -430,6 +448,12 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('notion_update_page') === true
       ? { notion_update_page: notionUpdatePageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_find_rows') === true
+      ? { sheets_find_rows: sheetsFindRowsExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_update_row') === true
+      ? { sheets_update_row: sheetsUpdateRowExecutor({ client }) }
       : {}),
   };
 }
@@ -663,6 +687,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
     ),
   });
+  // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -674,7 +700,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop(), wake?.stop(), webhooks?.stop()]);
+          await Promise.all([
+            worker.stop(),
+            sealer.stop(),
+            wake?.stop(),
+            webhooks?.stop(),
+            evals?.stop(),
+          ]);
         } finally {
           await presence?.stop();
         }
@@ -799,6 +831,70 @@ function startWebhooks(
     stop: async () => {
       abort.abort();
       await loop.stop();
+    },
+  };
+}
+
+/** An eval run's lease; the heartbeat extends it every third of that while a case is out. */
+export const EVAL_LEASE_SECONDS = 60;
+/** Due eval schedules one fire pass takes; a full pass is followed by another at once. */
+export const EVAL_FIRES_PER_PASS = 10;
+/** How often a worker looks for due eval schedules. */
+export const EVAL_SCHEDULE_POLL_MS = 5_000;
+
+/** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
+function startEvalRuns(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  provider: AiProvider,
+  spec: NodeSpec<StepType>,
+  logger: Logger,
+): WebhookLoop | null {
+  if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
+  const abort = new AbortController();
+  const log = logger.child({ component: 'eval-runner' });
+  const runner = createEvalRunner({
+    repo: createEvalWorkRepository(db),
+    provider,
+    ai: {
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+      allowed: config.ai.nodeModels?.allowed ?? null,
+    },
+    spec,
+    owner: config.lease.owner,
+    leaseSeconds: EVAL_LEASE_SECONDS,
+    heartbeatMs: (EVAL_LEASE_SECONDS * 1_000) / 3,
+    shutdown: abort.signal,
+    log,
+    schedules: {
+      max: EVAL_FIRES_PER_PASS,
+      activeLimit: EVAL_SUITE_LIMITS.activeRuns,
+      nextAfter: nextFireAfter,
+    },
+  });
+  const loop = startWebhookLoop({
+    pass: () => runner.pass(),
+    batch: 1,
+    pollMs: 2_000,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval run',
+  });
+  // Schedules fire on their own loop, so an occurrence isn't late while this worker works a run.
+  const fires = startWebhookLoop({
+    pass: () => runner.fireSchedules(),
+    batch: EVAL_FIRES_PER_PASS,
+    pollMs: EVAL_SCHEDULE_POLL_MS,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval schedule',
+  });
+  return {
+    stop: async () => {
+      abort.abort();
+      await Promise.all([loop.stop(), fires.stop()]);
     },
   };
 }
