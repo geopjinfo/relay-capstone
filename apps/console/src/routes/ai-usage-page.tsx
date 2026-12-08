@@ -22,7 +22,9 @@ import { Time } from '../components/time.js';
 import { useAiSpend, useAiSpendBreakdown } from '../hooks/use-ai-spend.js';
 import { SpendForecast } from './ai-forecast-panel.js';
 import { SpendAnomalies } from './spend-anomaly-panel.js';
+import { SpendInsights } from './ai-insights-panel.js';
 import {
+  aiInsightsEnabled,
   costLedgerEnabled,
   spendAnomaliesEnabled,
   useBootFlagsQuery,
@@ -379,6 +381,7 @@ export function AiUsagePage(props: {
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : costLedgerEnabled(flags.data) ? (
         <>
+          {aiInsightsEnabled(flags.data) ? <SpendInsights /> : null}
           <SpendForecast />
           {spendAnomaliesEnabled(flags.data) && <SpendAnomalies />}
           <AiUsage
