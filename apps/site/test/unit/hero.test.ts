@@ -32,7 +32,9 @@ describe('hero (REQ-391)', () => {
 
   it('REQ-391: offers two calls to action, See it run and Read the docs', () => {
     const links = [
-      ...hero.matchAll(/<a class="btn-link[^"]*"\s+href="([^"]+)"\s*>([^<]+)<\/a\s*>/g),
+      ...hero.matchAll(
+        /<a\s+class="btn-link[^"]*"\s+href="([^"]+)"(?:\s+data-cta="[^"]*")?\s*>([^<]+)<\/a\s*>/g,
+      ),
     ];
     expect(links.map((m) => (m[2] ?? '').trim())).toEqual(['See it run', 'Read the docs']);
     // See it run goes to the live demo (REQ-392).
