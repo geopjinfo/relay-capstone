@@ -74,7 +74,8 @@ Commands:
   run <workflowId>                trigger --tail, with trigger's options
   login [--url <url>]             Check the token piped on stdin and save it with the url
   logout                          Delete the saved login
-  pull <workflowId>               Write the serving version as stable JSON
+  pull <workflowId>               Write the serving version as stable JSON, and its saved
+                                  test cases to relay/tests/<id>/ (production profile)
       --out <file>                Where (default relay/workflows/<id>.json, or the
                                   repository's folder in relay/relay.config.json)
       --draft                     The stored draft instead
@@ -95,7 +96,8 @@ Commands:
       --pr <number>               The pull request, or
       --head <owner:branch>       its head, to find a fork's pull request
       --author <login>            Whose earlier comment to edit (default github-actions[bot])
-  deploy <file.json>              Validate, create or update, then publish
+  deploy <file.json>              Validate, create or update, then publish, then save each
+                                  changed test case in relay/tests/<id>/ (none is deleted)
       --force                     Even when nothing changed (a secret-only change)
       --ref <branch>              The branch a detached checkout deploys (Git link)
       --no-git                    Don't send the commit or set the Git link

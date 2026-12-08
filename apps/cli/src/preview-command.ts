@@ -26,7 +26,7 @@ export const MAX_FILE_BYTES = 1024 * 1024;
  * regular file whose real path is inside the repository: a symlink could otherwise pull any file
  * on the runner into a public comment.
  */
-function readInside(root: string, path: string): { text: string } | { problem: string } {
+export function readInside(root: string, path: string): { text: string } | { problem: string } {
   const full = join(root, path);
   let stat;
   try {
@@ -152,7 +152,7 @@ async function runCase(
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** Case files for a workflow id, sorted, from the working tree. */
-function caseFiles(root: string, id: string): string[] {
+export function caseFiles(root: string, id: string): string[] {
   // Only a plain id names a folder, so `../workflows` can't turn other files into test cases.
   if (!ID.test(id)) return [];
   const dir = join(root, TESTS_DIR, id);

@@ -3246,6 +3246,12 @@ Part two (D-1655), production profile only:
 - `POST /workflows/{id}/test-cases/run` simulates every saved case against the workflow's stored definition with the same checker as `relay test`, and answers `passed`, `failed` and per case `status` (`passed`, `failed`, or `invalid` when the case or the definition can't run), the mismatch lines, the end status and the steps run. Nothing is sent and nothing is stored. A full simulator is 429 for the whole call.
 - Reads and runs take `workflows:read`, writes take `workflows:write`. No run, worker or hook reads a case. The graded profile serves none of these routes.
 
+Part two (b) (D-1657), the CLI:
+
+- `relay pull <workflowId>` (without `--out`) and `relay pull --all` also write each saved case to `relay/tests/<workflowId>/<name>.json` (next to the repository's workflows folder when `relay/relay.config.json` names one, else under the working directory) as stable JSON, and name each local case file the server doesn't have, which they leave alone.
+- `relay deploy <file>`, after the workflow deploys or is unchanged, saves each case file in that folder whose content differs from the server's saved case, by name, and names each case the server has but the folder doesn't, which it leaves alone. A case file is read only as a regular file inside the folder (the preview's rule); a bad name, invalid JSON, a body that isn't a case file, or a refused save is named and makes the exit 1, while the rest are still saved. A server without test case routes (graded) is named once and the exit stays 0. With no case files, deploy asks nothing about cases.
+- A case pulled and deployed again unchanged sends no write.
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.

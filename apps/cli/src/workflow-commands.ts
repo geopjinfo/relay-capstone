@@ -18,6 +18,7 @@ import {
 import type { CliConfig, SavedLogin } from './config.js';
 import { diffLines, redactLocal, stableJson } from './definition-json.js';
 import { repoSettings, type GitDeploy } from './git-repo.js';
+import { deployCases, pullCases } from './test-case-sync.js';
 
 /** What the server runs for a workflow, as `pull`, `diff` and `deploy` read it (REQ-502). */
 type Remote =
@@ -165,6 +166,8 @@ export async function pull(
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, stableJson(definition));
   io.out(`pulled ${workflowId}${versionText(version)} to ${target}`);
+  // A file pulled elsewhere has no tests folder beside it.
+  if (opts.out === undefined) await pullCases(client, io.out, workflowId, cwd);
   return EXIT.ok;
 }
 
@@ -229,6 +232,7 @@ export async function pullAll(
       join(dir, `${id}.json`),
       stableJson(opts.draft ? remote.stored : remote.definition),
     );
+    await pullCases(client, io.out, id, io.cwd ?? process.cwd());
     pulled += 1;
   }
   io.out(`pulled ${String(pulled)} workflow${pulled === 1 ? '' : 's'} to ${dir}`);
@@ -368,7 +372,7 @@ export async function deploy(
   ) {
     io.out(`unchanged ${workflowId}${versionText(remote.version)}`);
     await linkGit(client, io, workflowId, git);
-    return EXIT.ok;
+    return deployCases(client, io, workflowId, io.cwd ?? process.cwd());
   }
   const saved =
     remote.kind === 'missing'
@@ -395,5 +399,5 @@ export async function deploy(
   const after = await remoteOf(client, workflowId);
   io.out(`deployed ${workflowId}${after.kind === 'serving' ? versionText(after.version) : ''}`);
   await linkGit(client, io, workflowId, git);
-  return EXIT.ok;
+  return deployCases(client, io, workflowId, io.cwd ?? process.cwd());
 }
