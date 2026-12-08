@@ -1,7 +1,7 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { ApprovalPage, RunList, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
+import { acknowledgeRun, getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
 import { OVERVIEW_RANGES, overviewFrom, type OverviewRange } from '../app/overview-range.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
@@ -62,29 +62,59 @@ export function useRecentRuns(): UseQueryResult<RunList> {
 }
 
 /**
- * Runs in the range that ended failed or cancelled, newest first, for the attention list. The
- * window start is worked out when the query runs, so a poll keeps it current.
+ * Runs that ended failed or cancelled, newest first, for the attention list. In production
+ * (`acknowledged` true) that is every one nobody has acknowledged yet, whatever the range
+ * (REQ-372); elsewhere it is those in the range, the window start worked out when the query runs
+ * so a poll keeps it current. Undefined waits until the profile is known.
  */
-export function useAttentionRuns(range: OverviewRange): UseQueryResult<RunList> {
+export function useAttentionRuns(
+  range: OverviewRange,
+  acknowledged: boolean | undefined,
+): UseQueryResult<RunList> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
-    queryKey: queryKeys.overviewRuns(`attention:${range}`),
+    queryKey: queryKeys.overviewRuns(
+      acknowledged === true ? 'attention:open' : `attention:${range}`,
+    ),
     queryFn: ({ signal }) =>
       listRuns(
         client,
-        {
-          workflowId: null,
-          cursor: null,
-          status: ATTENTION_RUN_STATUSES,
-          createdFrom: overviewFrom(range, Date.now()),
-        },
+        acknowledged === true
+          ? { workflowId: null, cursor: null, status: ATTENTION_RUN_STATUSES, unacknowledged: true }
+          : {
+              workflowId: null,
+              cursor: null,
+              status: ATTENTION_RUN_STATUSES,
+              createdFrom: overviewFrom(range, Date.now()),
+            },
         signal,
       ),
+    enabled: acknowledged !== undefined,
     refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
+  });
+}
+
+/**
+ * Acknowledge one run (REQ-372). Sent once (no retry); on success the run leaves the cached
+ * attention list at once, so the next poll can't flash it back, and the list is read again.
+ */
+export function useAcknowledgeRun() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  const key = queryKeys.overviewRuns('attention:open');
+  return useMutation({
+    mutationFn: (runId: string) => acknowledgeRun(client, runId),
+    retry: 0,
+    onSuccess: async (_answer, runId) => {
+      queryClient.setQueryData<RunList>(key, (list) =>
+        list === undefined ? list : { ...list, runs: list.runs.filter((r) => r.run_id !== runId) },
+      );
+      await queryClient.invalidateQueries({ queryKey: key });
+    },
   });
 }
 

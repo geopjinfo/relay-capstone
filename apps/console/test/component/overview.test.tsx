@@ -101,6 +101,8 @@ const failedRun = summaryOf(
 
 function routes(over: Record<string, Responder> = {}): Record<string, Responder> {
   return {
+    // The range-bound attention list; production's acknowledged list is overview-acknowledge.test.
+    'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }),
     [`GET ${STATS_24H}`]: () => json(200, stats()),
     [`GET ${RECENT}`]: () => json(200, runs(recentRuns(12))),
     [`GET ${ATTENTION_24H}`]: () => json(200, runs([failedRun])),
@@ -351,7 +353,9 @@ describe('overview (signed in, REQ-248)', () => {
   it('REQ-248: the attention list shows approvals waiting oldest first, then failed or cancelled runs', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     const section = await screen.findByRole('region', { name: 'Needs attention' });
-    const links = await within(section).findAllByRole('link');
+    // The run list waits for the profile (REQ-372), so it can land after the approvals.
+    await within(section).findByRole('link', { name: failedRun.workflow_name });
+    const links = within(section).getAllByRole('link');
     expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
       ['Expense needs approval (apr_old)', '#/approvals?approval=apr_old'],
       ['Expense needs approval (apr_new)', '#/approvals?approval=apr_new'],

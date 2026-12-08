@@ -56,6 +56,7 @@ import type {
   RerunRequest,
   RerunResponse,
   Run,
+  RunAcknowledgement,
   RunList,
   RunOverview,
   Stats,
@@ -433,6 +434,8 @@ export interface RunListParams {
   trigger?: string | null;
   createdFrom?: string | null;
   idPrefix?: string | null;
+  /** Production only (REQ-372): leave out runs someone acknowledged. */
+  unacknowledged?: boolean;
 }
 
 export async function listRuns(
@@ -449,6 +452,7 @@ export async function listRuns(
     const value = params[key] ?? null;
     if (value !== null) query.set(key, value);
   }
+  if (params.unacknowledged === true) query.set('unacknowledged', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -597,6 +601,16 @@ export async function cancelRun(
   runId: string,
 ): Promise<ApiResponse<CancelResponse>> {
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
+}
+
+/** Marks a finished run as seen, so it leaves the attention list (REQ-372, production only). */
+export async function acknowledgeRun(
+  client: ApiClient,
+  runId: string,
+): Promise<RunAcknowledgement> {
+  return (
+    await client.request<RunAcknowledgement>(`/runs/${seg(runId)}/acknowledge`, { method: 'POST' })
+  ).body;
 }
 
 /**
