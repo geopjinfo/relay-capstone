@@ -2811,7 +2811,7 @@ Part three (D-1606) gives the chaos demo an email outage switch:
 
 Part four (D-1607) keeps the refund showcase working on a long-lived demo:
 - The mock world refunds each seeded order once (a second refund answers 409), and `pack/` can't change. With `RELAY_DEMO_ORDER_RESET` on, the chaos controller checks every 30 s and calls the mock world's `POST /admin/reset` only when every seeded order is refunded and no demo run is `queued`, `running` or `waiting_approval`.
-- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s.
+- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s. The ledger is read once more under the lock, so the counters miss no entry, and a reset whose answer is lost counts once the orders show it landed.
 - `GET /chaos/demo/stats` adds `orders_resetting`, true while every order is refunded and the reset waits for a quiet moment. The counters keep their totals across a reset, and the demo latency is set again.
 - Never a reset while any demo run is live.
 

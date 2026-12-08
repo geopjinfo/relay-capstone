@@ -276,7 +276,10 @@ export function ledgerOverHttp(
   timeoutMs = 3_000,
   now: () => number = Date.now,
   rebuildMs = 300_000,
-): (() => Promise<LedgerCounts>) & { carryOver: () => void } {
+): (() => Promise<LedgerCounts>) & {
+  carryOver: () => void;
+  refresh: () => Promise<LedgerCounts>;
+} {
   let tally = ledgerTally();
   // Counts from before a reset the demo made on purpose (REQ-585), kept so the totals only grow.
   let carried: LedgerCounts = { executed: 0, replayed: 0, duplicates: 0 };
@@ -300,6 +303,11 @@ export function ledgerOverHttp(
     return inFlight;
   };
   return Object.assign(counts, {
+    /** Reads the ledger now, whatever the window, so a reset right after loses nothing. */
+    refresh(): Promise<LedgerCounts> {
+      readAt = Number.NEGATIVE_INFINITY;
+      return counts();
+    },
     /** The ledger was just cleared: keep what was counted and count the new one from seq 0. */
     carryOver(): void {
       carried = total();

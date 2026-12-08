@@ -13,6 +13,8 @@ export interface OrderResetOptions {
   /** The orders the mock world seeds; each refunds once until it is reset. */
   readonly orderIds: readonly string[];
   readonly log: Logger;
+  /** Called under the lock just before a reset, so the counters see the ledger's last entries. */
+  readonly beforeReset?: () => Promise<unknown>;
   /** Called after a reset, so the demo counters can keep their totals across it. */
   readonly onReset: () => void;
   readonly timeoutMs?: number;
@@ -32,6 +34,8 @@ const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_
  */
 export function orderReset(opts: OrderResetOptions) {
   const timeoutMs = opts.timeoutMs ?? 5_000;
+  // Admin routes get no demo latency, so the reset answers at once; the lock stays short.
+  const resetTimeoutMs = 1_000;
   let pending = false;
 
   async function allRefunded(): Promise<boolean> {
@@ -66,12 +70,23 @@ export function orderReset(opts: OrderResetOptions) {
         await client.query('ROLLBACK');
         return 'waiting';
       }
-      // The one network call under the lock, bounded by its own timeout.
-      const res = await fetch(`${opts.mockWorldUrl}/admin/reset`, {
-        method: 'POST',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) throw new Error(`mock world reset answered ${String(res.status)}`);
+      await opts.beforeReset?.();
+      // The network calls under the lock, each bounded by a short timeout.
+      let landed = false;
+      let why = 'no answer';
+      try {
+        const res = await fetch(`${opts.mockWorldUrl}/admin/reset`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(resetTimeoutMs),
+        });
+        landed = res.ok;
+        why = `answered ${String(res.status)}`;
+      } catch (err) {
+        why = err instanceof Error ? err.message : String(err);
+      }
+      // A reset whose answer was lost may still have landed: the orders tell.
+      if (!landed) landed = !(await allRefunded().catch(() => true));
+      if (!landed) throw new Error(`mock world reset failed: ${why}`);
       await client.query('COMMIT');
       pending = false;
       opts.onReset();

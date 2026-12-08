@@ -11,11 +11,12 @@ afterEach(() => {
 
 const ORDERS = ['ord_2001', 'ord_2002', 'ord_2003'];
 
-async function world(opts: { refunded: readonly string[]; resetStatus?: number }) {
+async function world(opts: { refunded: string[]; resetStatus?: number; resetLands?: boolean }) {
   const calls: string[] = [];
   const server = createServer((req, res) => {
     calls.push(`${req.method ?? ''} ${req.url ?? ''}`);
     if (req.url === '/admin/reset') {
+      if (opts.resetLands === true) opts.refunded.length = 0;
       res.writeHead(opts.resetStatus ?? 200, { 'content-type': 'application/json' });
       res.end('{"ok":true}');
       return;
@@ -61,13 +62,17 @@ function database(live: boolean) {
   };
 }
 
-function subject(url: string, db: ReturnType<typeof database>) {
+function subject(url: string, db: ReturnType<typeof database>, seen: string[] = []) {
   let resets = 0;
   const reset = orderReset({
     connect: db.connect,
     mockWorldUrl: url,
     orderIds: ORDERS,
     log: pino({ level: 'silent' }),
+    beforeReset: () => {
+      seen.push(`ledger read after: ${db.statements.at(-1) ?? ''}`);
+      return Promise.resolve();
+    },
     onReset: () => {
       resets++;
     },
@@ -87,7 +92,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
   });
 
   it('REQ-585: never resets while a demo run is queued, running or waiting', async () => {
-    const w = await world({ refunded: ORDERS });
+    const w = await world({ refunded: [...ORDERS] });
     const db = database(true);
     const s = subject(w.url, db);
     expect(await s.reset.tick()).toBe('waiting');
@@ -105,7 +110,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
   });
 
   it('REQ-585: resets under the lock once every order is refunded and nothing is live', async () => {
-    const w = await world({ refunded: ORDERS });
+    const w = await world({ refunded: [...ORDERS] });
     const db = database(false);
     const s = subject(w.url, db);
     expect(await s.reset.tick()).toBe('reset');
@@ -123,13 +128,42 @@ describe('REQ-585: the quiet-moment order reset', () => {
   });
 
   it('REQ-585: a failed reset rolls back, drops the connection and keeps the totals', async () => {
-    const w = await world({ refunded: ORDERS, resetStatus: 500 });
+    const w = await world({ refunded: [...ORDERS], resetStatus: 500 });
     const db = database(false);
     const s = subject(w.url, db);
-    await expect(s.reset.tick()).rejects.toThrow('mock world reset answered 500');
+    await expect(s.reset.tick()).rejects.toThrow('mock world reset failed: answered 500');
     expect(db.statements.at(-1)).toBe('ROLLBACK');
     expect(db.released()[0]).toBeInstanceOf(Error);
     expect(s.resets()).toBe(0);
     expect(s.reset.pending()).toBe(true);
+  });
+
+  it('REQ-585: reads the ledger under the lock, after the live check and before the reset', async () => {
+    const w = await world({ refunded: [...ORDERS] });
+    const db = database(false);
+    const seen: string[] = [];
+    const s = subject(w.url, db, seen);
+    await s.reset.tick();
+    expect(seen).toEqual([
+      `ledger read after: SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
+    ]);
+  });
+
+  it('REQ-585: a reset whose answer was lost still counts once the orders show it landed', async () => {
+    const w = await world({ refunded: [...ORDERS], resetStatus: 500, resetLands: true });
+    const db = database(false);
+    const s = subject(w.url, db);
+    expect(await s.reset.tick()).toBe('reset');
+    expect(db.statements.at(-1)).toBe('COMMIT');
+    expect(s.resets()).toBe(1);
+  });
+
+  it('REQ-585: a live run seen under the lock never reads the ledger or resets', async () => {
+    const w = await world({ refunded: [...ORDERS] });
+    const db = database(true);
+    const seen: string[] = [];
+    const s = subject(w.url, db, seen);
+    await s.reset.tick();
+    expect(seen).toEqual([]);
   });
 });

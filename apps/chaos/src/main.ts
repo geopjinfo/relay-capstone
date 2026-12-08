@@ -49,6 +49,7 @@ const reset = config.RELAY_DEMO_ORDER_RESET
       mockWorldUrl: config.MOCK_WORLD_URL,
       orderIds: ['ord_2001', 'ord_2002', 'ord_2003'],
       log,
+      beforeReset: () => ledger.refresh(),
       onReset: () => {
         ledger.carryOver();
         // A reset clears the latency too.
