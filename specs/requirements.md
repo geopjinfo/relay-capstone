@@ -3256,6 +3256,18 @@ Depends on parts one and two. Decision D-1573.
 - `GET /approvals/{id}/votes` shows `assignee_user_id`, or null. `GET` and `PUT` policy answers and the `policy_changed` audit show the path.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
+### REQ-489 Approval SLA view, api part (v2 Should, G11)
+
+Depends on REQ-247 (inbox) and REQ-488. Decision D-1574. The inbox and overview screens are the console's.
+
+- `GET /approvals/sla` (production, `approvals:read`) lists pending gates oldest first, at most `limit` (1 to 200, default 200). Each shows `approval_id`, `run_id`, `workflow_id`, `node_id`, `opened_at` and `waiting_seconds`. It also shows `escalates_at` and `expires_at` from the policy version the run follows; with `RELAY_APPROVAL_POLICIES` off, both are null, as decisions then ignore policies. `due_at` is the escalation, else the expiry. `overdue` is true once `due_at` has passed, and `escalated_to` names the backup approvers once the gate has escalated. `at` is the database time every value was measured at.
+- `GET /approvals/stats?days=N` (production, `approvals:read`, N 1 to 90, default 30) gives, per workflow with a decision in the window or a gate waiting now:
+  - `decided`: approvals and rejections by someone in the window;
+  - `median_seconds` and `p95_seconds`: from gate open to decision (continuous percentiles);
+  - `expired`: gates the expiry sweep ended, which stay out of the times;
+  - `pending`: gates waiting now.
+- Out-of-range `limit` or `days` is 400. Under `graded` neither route exists, and the graded OpenAPI document is unchanged.
+
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 
 Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
