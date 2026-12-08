@@ -25,6 +25,8 @@ export const queryKeys = {
   /** A source's undo handler (REQ-583), or null when none has its id. Its own writes refresh it. */
   undoHandler: (handlerId: string) => ['undo-handler', handlerId] as const,
   workflowPages: () => ['workflow-pages'] as const,
+  // Under workflows, so loading or removing examples refreshes the tags with the lists.
+  examples: () => ['workflows', 'examples'] as const,
   /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
   folderPages: (projectId: string, nested: boolean) =>
     ['workflow-pages', 'folder', projectId, nested] as const,

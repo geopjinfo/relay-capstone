@@ -1,4 +1,7 @@
 import type {
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -1104,4 +1107,19 @@ export async function removeProjectGrant(
     method: 'DELETE',
     cookieOnly: true,
   });
+}
+
+/** The example workflows loaded in this workspace (REQ-346, production with the flag). */
+export async function listExamples(client: ApiClient, signal?: AbortSignal): Promise<ExampleList> {
+  return (await client.request<ExampleList>('/examples', signal ? { signal } : {})).body;
+}
+
+/** Loads the showcase templates as example drafts; a second call adds nothing (REQ-346). */
+export async function loadExamples(client: ApiClient): Promise<ExampleLoadResponse> {
+  return (await client.request<ExampleLoadResponse>('/examples', { method: 'POST' })).body;
+}
+
+/** Removes every example still untouched; the rest come back with a reason (REQ-346). */
+export async function removeExamples(client: ApiClient): Promise<ExampleRemoveResponse> {
+  return (await client.request<ExampleRemoveResponse>('/examples', { method: 'DELETE' })).body;
 }
