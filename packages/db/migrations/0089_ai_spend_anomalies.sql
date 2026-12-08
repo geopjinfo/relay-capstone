@@ -46,3 +46,54 @@ CREATE POLICY ai_spend_anomalies_api_workspace ON ai_spend_anomalies AS RESTRICT
   FOR ALL TO relay_api
   USING (workspace_id = current_setting('relay.workspace_id', true))
   WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
+
+-- Each workspace's AI spend rolled up per UTC day and workflow or model (D-1611). The sweep rolls a
+-- day up once, after it ends, from that day's ledger rows alone, and judges from these rows, so it
+-- never re-reads 28 days of the ledger. Ledger rows are booked at commit time, so a day that has
+-- ended takes no new rows. Rows older than the window are deleted as new days are rolled up.
+CREATE TABLE ai_spend_daily (
+  workspace_id    text NOT NULL,
+  day             date NOT NULL,
+  subject_kind    text NOT NULL CHECK (subject_kind IN ('workflow', 'model')),
+  subject         text NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 512),
+  cost_micros     bigint NOT NULL CHECK (cost_micros >= 0),
+  runs            integer NOT NULL CHECK (runs >= 1),
+  calls           integer NOT NULL CHECK (calls >= runs),
+  tokens          bigint NOT NULL CHECK (tokens >= 0),
+  later_calls     integer NOT NULL CHECK (later_calls >= 0),
+  fallback_calls  integer NOT NULL CHECK (fallback_calls >= 0),
+  newest_price_id bigint,
+  top_model       text NOT NULL CHECK (char_length(top_model) BETWEEN 1 AND 200),
+  PRIMARY KEY (workspace_id, subject_kind, subject, day)
+);
+-- The judged day's candidates are read by day.
+CREATE INDEX ai_spend_daily_day_idx ON ai_spend_daily (workspace_id, day);
+GRANT SELECT, INSERT, DELETE ON ai_spend_daily TO relay_api;
+ALTER TABLE ai_spend_daily ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ai_spend_daily_api ON ai_spend_daily FOR ALL TO relay_api
+  USING (true) WITH CHECK (true);
+CREATE POLICY ai_spend_daily_api_workspace ON ai_spend_daily AS RESTRICTIVE
+  FOR ALL TO relay_api
+  USING (workspace_id = current_setting('relay.workspace_id', true))
+  WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
+
+-- One row per workspace and UTC day once it is rolled up; judged_at and flags are set once a
+-- sweep has judged it, so the hourly passes after the first do nothing (D-1611).
+CREATE TABLE ai_spend_anomaly_days (
+  workspace_id text NOT NULL,
+  day          date NOT NULL,
+  rolled_at    timestamptz NOT NULL DEFAULT now(),
+  judged_at    timestamptz,
+  flags        integer CHECK (flags >= 0),
+  PRIMARY KEY (workspace_id, day),
+  CONSTRAINT ai_spend_anomaly_days_judged_shape CHECK ((judged_at IS NULL) = (flags IS NULL))
+);
+GRANT SELECT, INSERT ON ai_spend_anomaly_days TO relay_api;
+GRANT UPDATE (judged_at, flags) ON ai_spend_anomaly_days TO relay_api;
+ALTER TABLE ai_spend_anomaly_days ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ai_spend_anomaly_days_api ON ai_spend_anomaly_days FOR ALL TO relay_api
+  USING (true) WITH CHECK (true);
+CREATE POLICY ai_spend_anomaly_days_api_workspace ON ai_spend_anomaly_days AS RESTRICTIVE
+  FOR ALL TO relay_api
+  USING (workspace_id = current_setting('relay.workspace_id', true))
+  WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));

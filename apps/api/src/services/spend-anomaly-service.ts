@@ -25,6 +25,11 @@ export type { SpendAnomaly } from '@relay/db';
 
 /** The dearest subjects judged a day: a bound on the read, far past any real workspace's mix. */
 const MAX_SUBJECTS = 200;
+/**
+ * A day is rolled up a minute after it ends: a ledger row is booked at its transaction's start
+ * and seen at commit, and no checkpoint transaction stays open that long.
+ */
+export const SETTLE_MS = 60_000;
 
 /** A flag's delivery event id: digits, apart from run events and approval notices (D-1611). */
 export const anomalyEventIdOf = (seq: string): string => `2-${seq}`;
@@ -94,9 +99,11 @@ export interface SpendAnomalySweeper {
 
 /**
  * The daily anomaly job (REQ-598, D-1611). It runs every `everyMs` and judges the last whole UTC
- * day, so the first pass after midnight does the work and later ones find every flag recorded.
- * The read is one read-only statement; the flags and their deliveries then commit together, and
- * the table's unique key means several apis sweeping at once record and send each flag once.
+ * day once. The first pass after midnight rolls each day of the window not yet rolled up from
+ * that day's ledger rows alone (one day after the first time), then judges from the rollups and
+ * marks the day judged; later passes see the mark and do nothing. The flags, their deliveries and
+ * the mark commit together, and the unique keys mean several apis sweeping at once record and
+ * send each flag once.
  */
 export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): SpendAnomalySweeper {
   const now = opts.now ?? (() => new Date());
@@ -104,7 +111,19 @@ export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): Spe
 
   async function sweep(): Promise<readonly SpendAnomaly[]> {
     const at = now();
-    const day = judgedDay(at);
+    const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+    const pending = await opts.uow.transaction(async ({ spendAnomalies }) => ({
+      ok: true,
+      value: (await spendAnomalies.judged(day)) ? null : await spendAnomalies.unrolledDays(day),
+    }));
+    if (pending.value === null) return [];
+    // One transaction per day, so a first sweep over a long ledger stays within the timeout.
+    for (const d of pending.value) {
+      await opts.uow.transaction(async ({ spendAnomalies }) => {
+        await spendAnomalies.rollUp(d);
+        return { ok: true, value: null };
+      });
+    }
     const read = await opts.uow.transaction(async ({ spendAnomalies }) => ({
       ok: true,
       value: await spendAnomalies.dailyMetrics({ day, floorMicros, maxSubjects: MAX_SUBJECTS }),
@@ -119,8 +138,10 @@ export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): Spe
       threshold: opts.threshold ?? DEFAULT_THRESHOLD,
       floorMicros,
     });
-    if (flags.length === 0) return [];
     const res = await opts.uow.transaction(async ({ spendAnomalies, webhookDerive }) => {
+      // Marking first takes the day's row lock: a second sweep waits here, then finds the day
+      // judged and records and sends nothing.
+      if (!(await spendAnomalies.markJudged(day, flags.length))) return { ok: true, value: [] };
       const recorded = await spendAnomalies.record(
         flags.map((f) => ({ ...f, id: `san_${randomBytes(16).toString('hex')}` })),
       );

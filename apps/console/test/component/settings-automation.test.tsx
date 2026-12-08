@@ -399,6 +399,36 @@ it('REQ-252: a forbidden secrets API explains access and hides the form', async 
   expect(screen.queryByLabelText('Secret value')).not.toBeInTheDocument();
 });
 
+it('REQ-598: offers ai.spend_anomaly as an event only when the anomaly sweep is on', async () => {
+  const off = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [] }) },
+  });
+  expect(await screen.findByLabelText('run.failed')).toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.spend_anomaly')).not.toBeInTheDocument();
+  off.unmount();
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_SPEND_ANOMALIES',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'AI spend anomaly flags',
+            },
+          ],
+        }),
+    },
+  });
+  expect(await screen.findByLabelText('ai.spend_anomaly')).toBeInTheDocument();
+});
+
 it('REQ-252: Outbound webhooks validates creation and edits, disables and enables an endpoint', async () => {
   const user = userEvent.setup();
   let webhook: Webhook | null = null;

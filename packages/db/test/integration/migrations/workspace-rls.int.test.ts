@@ -82,6 +82,9 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
   'ai_spend_anomalies',
+  // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
+  'ai_spend_daily',
+  'ai_spend_anomaly_days',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -457,6 +460,16 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'workflow', 'wf_home', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}'),
             ($2, 'ws_other', 'workflow', 'wf_other', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}')`,
     [`san_${'a'.repeat(32)}`, `san_${'b'.repeat(32)}`],
+  );
+  await db.pool.query(
+    `INSERT INTO ai_spend_anomaly_days (workspace_id, day)
+     VALUES ('ws_default', '2026-12-01'), ('ws_other', '2026-12-01')`,
+  );
+  await db.pool.query(
+    `INSERT INTO ai_spend_daily (workspace_id, day, subject_kind, subject, cost_micros, runs, calls,
+       tokens, later_calls, fallback_calls, top_model)
+     VALUES ('ws_default', '2026-12-01', 'workflow', 'wf_home', 9, 1, 1, 1, 0, 0, 'm'),
+            ('ws_other', '2026-12-01', 'workflow', 'wf_other', 9, 1, 1, 1, 0, 0, 'm')`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

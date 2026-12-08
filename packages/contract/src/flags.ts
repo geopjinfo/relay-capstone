@@ -463,7 +463,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_SPEND_ANOMALIES',
     description:
-      "AI spend anomaly flags: an hourly api sweep judges yesterday's spend and cost per run of each workflow and model against its 28-day median (robust z-score 3.5, $1 floor), records each flag with its driver, queues an ai.spend_anomaly delivery and serves /ai/spend-anomalies for acknowledging; needs RELAY_COST_LEDGER (REQ-598)",
+      "AI spend anomaly flags: an hourly api sweep judges yesterday's spend and cost per run of each workflow and model against its 28-day median (robust z-score 3.5, $1 floor), judged once per day from daily rollups, records each flag with its driver, queues an ai.spend_anomaly delivery and serves /ai/spend-anomalies for acknowledging; needs RELAY_COST_LEDGER (REQ-598)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],

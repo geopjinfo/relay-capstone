@@ -1,12 +1,28 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AiSpendAnomalies,
   AiSpendAnomalyAcknowledged,
+  API_KEY_SCOPES,
+  CreatedApiKey,
   ErrorBody,
   OutboundWebhookBody,
   SpendAnomalyWebhookPayload,
   WebhookWithSecret,
+  type WorkspaceRole,
 } from '@relay/contract';
+import {
+  createAccessRepository,
+  createAuditRepository,
+  createSessionRepository,
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
+import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
+import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-598, D-1611/D-1612: the daily sweep flags yesterday's spend against its trailing median,
@@ -20,9 +36,9 @@ let quiet: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
 
-/** Yesterday (UTC) minus `back` days, at noon: the sweep judges yesterday. */
+/** Yesterday (UTC, a minute ago to match the settle delay) minus `back` days, at noon. */
 const dayAt = (back: number): string =>
-  `(((now() AT TIME ZONE 'UTC')::date - 1 - ${String(back)})::timestamp AT TIME ZONE 'UTC' + interval '12 hours')`;
+  `((((now() - interval '1 minute') AT TIME ZONE 'UTC')::date - 1 - ${String(back)})::timestamp AT TIME ZONE 'UTC' + interval '12 hours')`;
 
 /** `runs` one-call runs of `workflow` on `model`, $2 each, `back` days before yesterday. */
 const runs = (h: ApiHarness, workflow: string, model: string, back: number, count: number) =>
@@ -58,8 +74,8 @@ beforeAll(async () => {
         RELAY_WEBHOOKS: 'true',
       },
     }),
-    // Flags without webhooks: recorded, never sent.
-    startApi({ env }),
+    // Flags without webhooks: recorded, never sent. Sessions need a sign-in method on.
+    startApi({ env: { ...env, RELAY_LOCAL_LOGIN: 'true' } }),
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_COST_LEDGER: 'true' } }),
     startApi(),
   ]);
@@ -67,6 +83,39 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all([prod.close(), quiet.close(), off.close(), graded.close()]);
 });
+
+/** A signed-in person with `role`, given a session row directly (login is REQ-211's test). */
+async function member(h: ApiHarness, role: WorkspaceRole): Promise<Record<string, string>> {
+  const made = await createUserAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex),
+    })),
+    hasher: {
+      hash: () => Promise.reject(new Error('unused')),
+      verify: () => Promise.resolve(false),
+    },
+  }).createSsoOnly({
+    email: `anomaly-${randomUUID()}@example.com`,
+    displayName: null,
+    orgId: DEFAULT_ORG_ID,
+    orgRole: 'member',
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: role,
+  });
+  if (!made.ok) throw new Error(made.error.message);
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: hashSessionToken(minted.token),
+    userId: made.value.userId,
+    method: 'oidc',
+    expiresAt: new Date(Date.now() + 3_600_000),
+    userAgent: null,
+  });
+  return { cookie: `__Host-relay_session=${minted.token}`, 'x-relay-csrf': '1' };
+}
 
 const sweeper = (h: ApiHarness) => {
   if (h.spendAnomalies === undefined) throw new Error('the anomaly sweep is not wired');
@@ -207,9 +256,99 @@ describe('spend anomaly sweep (REQ-598)', () => {
 describe('spend anomaly flags without webhooks or the flag (REQ-598)', () => {
   it('REQ-598: records flags without RELAY_WEBHOOKS, and sends nothing', async () => {
     await history(quiet, 'wf_spike', 'luna', 30);
-    expect((await sweeper(quiet).sweep()).length).toBe(2);
+    // Two apis on one database sweep the same day at once: each flag is recorded once, and the
+    // day is marked judged once.
+    const twin = await startApi({
+      database: quiet.tdb,
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_COST_LEDGER: 'true',
+        RELAY_SPEND_ANOMALIES: 'true',
+      },
+    });
+    try {
+      const [a, b] = await Promise.all([sweeper(quiet).sweep(), sweeper(twin).sweep()]);
+      expect(a.length + b.length).toBe(2);
+    } finally {
+      await twin.close();
+    }
+    const recorded = await quiet.tdb.pool.query(`SELECT 1 FROM ai_spend_anomalies`);
+    expect(recorded.rowCount).toBe(2);
+    const judged = await quiet.tdb.pool.query<{ flags: number }>(
+      `SELECT flags FROM ai_spend_anomaly_days WHERE judged_at IS NOT NULL`,
+    );
+    expect(judged.rows).toEqual([{ flags: 2 }]);
     const sent = await quiet.tdb.pool.query(`SELECT 1 FROM webhook_deliveries`);
     expect(sent.rowCount).toBe(0);
+  });
+
+  it('REQ-598: judges a day once: a later pass skips the ledger read', async () => {
+    // A spike booked after the day was judged isn't read on the next hourly pass...
+    await history(quiet, 'wf_late', 'late-model', 30);
+    expect(await sweeper(quiet).sweep()).toEqual([]);
+    // ...though the same ledger flags it once the day is no longer judged or rolled up.
+    await quiet.tdb.pool.query(`DELETE FROM ai_spend_anomaly_days`);
+    await quiet.tdb.pool.query(`DELETE FROM ai_spend_daily`);
+    const late = await sweeper(quiet).sweep();
+    expect(late.map((f) => f.subject)).toEqual(expect.arrayContaining(['wf_late', 'late-model']));
+  });
+
+  it('REQ-598: only an admin acknowledges: an editor session and an API key get 403', async () => {
+    const [flag] = await list(quiet);
+    if (flag === undefined) throw new Error('no flag to acknowledge');
+    const url = `/ai/spend-anomalies/${flag.id}/acknowledge`;
+    const editor = await quiet.app.inject({
+      method: 'POST',
+      url,
+      headers: await member(quiet, 'editor'),
+    });
+    expect(editor.statusCode, editor.body).toBe(403);
+    const made = await quiet.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: { ...AUTH, 'content-type': 'application/json' },
+      payload: JSON.stringify({ name: 'all-scopes', scopes: [...API_KEY_SCOPES] }),
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const key = CreatedApiKey.parse(JSON.parse(made.body));
+    const byKey = await quiet.app.inject({
+      method: 'POST',
+      url,
+      headers: { authorization: `Bearer ${key.key}` },
+    });
+    expect(byKey.statusCode, byKey.body).toBe(403);
+    const admin = await quiet.app.inject({
+      method: 'POST',
+      url,
+      headers: await member(quiet, 'admin'),
+    });
+    expect(admin.statusCode, admin.body).toBe(200);
+  });
+
+  it('REQ-598: an endpoint can subscribe to ai.spend_anomaly only with the flag on', async () => {
+    const plain = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+        RELAY_WEBHOOKS: 'true',
+      },
+    });
+    try {
+      const refused = await plain.app.inject({
+        method: 'POST',
+        url: '/webhooks',
+        headers: JSON_AUTH,
+        payload: JSON.stringify({
+          url: 'https://hooks.example.test/anomalies',
+          event_types: ['run.failed', 'ai.spend_anomaly'],
+        }),
+      });
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(ErrorBody.parse(JSON.parse(refused.body)).error.code).toBe('invalid_request');
+    } finally {
+      await plain.close();
+    }
   });
 
   it('REQ-598: is off by default and refused under graded: no sweep and no routes', async () => {

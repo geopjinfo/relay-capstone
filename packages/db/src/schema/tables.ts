@@ -440,6 +440,31 @@ export interface AiBudgetsTable {
 }
 
 /** A day's AI spend that sat far above its trailing median (REQ-598). */
+/** The UTC days rolled up for spend anomaly sweeps, and whether one judged them (REQ-598). */
+export interface AiSpendAnomalyDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  rolled_at: Generated<Date>;
+  judged_at: Date | null;
+  flags: number | null;
+}
+
+/** A workspace's AI spend per UTC day and workflow or model (REQ-598). */
+export interface AiSpendDailyTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  subject_kind: 'workflow' | 'model';
+  subject: string;
+  cost_micros: ColumnType<string, string, never>;
+  runs: number;
+  calls: number;
+  tokens: ColumnType<string, string, never>;
+  later_calls: number;
+  fallback_calls: number;
+  newest_price_id: ColumnType<string | null, string | null, never>;
+  top_model: string;
+}
+
 export interface AiSpendAnomaliesTable {
   id: string;
   seq: ColumnType<string, never, never>;
@@ -979,6 +1004,8 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_spend_anomalies: AiSpendAnomaliesTable;
+  ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
+  ai_spend_daily: AiSpendDailyTable;
   ai_budget_holds: AiBudgetHoldsTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;

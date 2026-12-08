@@ -2000,7 +2000,12 @@ export function wireApi(w: Wiring): WiredApi {
       ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
-      ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
+      ...webhookEndpointRoutesFor(
+        w,
+        hooks,
+        flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+        spendAnomalies !== undefined,
+      ),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
@@ -2272,6 +2277,7 @@ function webhookEndpointRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
   on: boolean,
+  spendAnomalies: boolean,
 ): RouteRegistrar[] {
   if (!on) return [];
   if (w.secretCipher === undefined) {
@@ -2291,6 +2297,7 @@ function webhookEndpointRoutesFor(
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     teamsBot: w.teams !== undefined,
+    spendAnomalies,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }

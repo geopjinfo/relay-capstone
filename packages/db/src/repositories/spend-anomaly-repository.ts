@@ -21,6 +21,10 @@ export interface AnomalyDayMetrics {
   readonly tokens: number;
   /** Calls after a step attempt's first: repair calls, and an agent's later turns. */
   readonly laterCalls: number;
+  /** Calls a different model answered than the one asked for. */
+  readonly fallbackCalls: number;
+  /** The newest ai_prices row that priced a call that day, or null when none did. */
+  readonly newestPriceId: number | null;
   /** The model that answered most calls that day; for a model subject, the model. */
   readonly topModel: string;
 }
@@ -80,8 +84,19 @@ export type AcknowledgeOutcome =
 
 /** AI spend anomaly flags (REQ-598): the ledger read the sweep judges, and the flags it keeps. */
 export interface SpendAnomalyRepository {
-  /** Each candidate subject's days in [day - 28, day], from one read-only statement. */
+  /** The days in [day - 28, day] not rolled up yet, oldest first. */
+  unrolledDays(day: string): Promise<readonly string[]>;
+  /**
+   * Rolls one ended UTC day of the ledger up per workflow and model, marks it rolled, and drops
+   * rollups past the window. Safe to repeat: a day already rolled adds nothing.
+   */
+  rollUp(day: string): Promise<void>;
+  /** Each candidate subject's rolled-up days in [day - 28, day]. */
   dailyMetrics(query: AnomalyMetricsQuery): Promise<readonly AnomalySubjectDays[]>;
+  /** Whether a sweep has already judged this UTC day for the workspace. */
+  judged(day: string): Promise<boolean>;
+  /** Records the rolled day as judged; false when another sweep got there first. */
+  markJudged(day: string, flags: number): Promise<boolean>;
   /** Inserts the flags not yet recorded; returns only the ones this call inserted. */
   record(flags: readonly NewSpendAnomaly[]): Promise<readonly SpendAnomaly[]>;
   /** Open flags first, then the newest day; at most `limit`. */
@@ -91,6 +106,14 @@ export interface SpendAnomalyRepository {
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HISTORY_DAYS = 28;
+/** Rollups are kept a week past the window, then deleted. */
+const KEEP_DAYS = HISTORY_DAYS + 7;
+
+function checkDay(day: string): void {
+  if (!DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) {
+    throw new DomainError('invalid_argument', `not a UTC day: ${day}`);
+  }
+}
 
 interface AnomalyRow {
   id: string;
@@ -138,16 +161,71 @@ export function createSpendAnomalyRepository(
 ): SpendAnomalyRepository {
   const ws = scope.workspaceId;
   return {
+    async unrolledDays(day) {
+      checkDay(day);
+      const rows = await sql<{ day: string }>`
+        SELECT to_char(d::date::timestamp, 'YYYY-MM-DD') AS day
+        FROM generate_series(${day}::date - ${HISTORY_DAYS}::int, ${day}::date, interval '1 day') d
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ai_spend_anomaly_days m WHERE m.workspace_id = ${ws} AND m.day = d::date)
+        ORDER BY d`.execute(db);
+      return rows.rows.map((r) => r.day);
+    },
+
+    async rollUp(day) {
+      checkDay(day);
+      // One day's rows only: GROUPING SETS rolls them up per workflow and run, per model and run,
+      // and per workflow and model (for the top model), then per subject.
+      await sql`
+        WITH r AS (
+          SELECT GROUPING(workflow_id, model_returned, run_id) AS g, workflow_id,
+                 model_returned, run_id, sum(cost) AS cost, count(*) AS calls,
+                 sum(tokens) AS tokens, count(*) FILTER (WHERE call_no > 1) AS later_calls,
+                 count(*) FILTER (WHERE fallback) AS fallback_calls, max(price_id) AS price_id
+          FROM (
+            SELECT workflow_id, model_returned, run_id, call_no, price_id,
+                   model_requested <> model_returned AS fallback,
+                   prompt_tokens::bigint + completion_tokens AS tokens,
+                   coalesce(cost_micros, 0) AS cost
+            FROM ai_cost_ledger
+            WHERE created_at >= ${day}::date::timestamp AT TIME ZONE 'UTC'
+              AND created_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
+              AND workspace_id = ${ws}
+          ) l
+          GROUP BY GROUPING SETS ((workflow_id, run_id), (model_returned, run_id),
+                                  (workflow_id, model_returned))
+        ), top AS (
+          SELECT DISTINCT ON (workflow_id) workflow_id, model_returned
+          FROM r WHERE g = 1
+          ORDER BY workflow_id, calls DESC, model_returned COLLATE "C"
+        ), s AS (
+          SELECT CASE g WHEN 2 THEN 'workflow' ELSE 'model' END AS kind,
+                 CASE g WHEN 2 THEN workflow_id ELSE model_returned END AS subject,
+                 sum(cost) AS cost, count(*) AS runs, sum(calls) AS calls, sum(tokens) AS tokens,
+                 sum(later_calls) AS later_calls, sum(fallback_calls) AS fallback_calls,
+                 max(price_id) AS price_id
+          FROM r WHERE g IN (2, 4)
+          GROUP BY 1, 2
+        )
+        INSERT INTO ai_spend_daily (workspace_id, day, subject_kind, subject, cost_micros, runs,
+          calls, tokens, later_calls, fallback_calls, newest_price_id, top_model)
+        SELECT ${ws}, ${day}::date, s.kind, s.subject, s.cost, s.runs, s.calls, s.tokens,
+               s.later_calls, s.fallback_calls, s.price_id, coalesce(top.model_returned, s.subject)
+        FROM s LEFT JOIN top ON s.kind = 'workflow' AND top.workflow_id = s.subject
+        ON CONFLICT DO NOTHING`.execute(db);
+      await sql`
+        INSERT INTO ai_spend_anomaly_days (workspace_id, day) VALUES (${ws}, ${day}::date)
+        ON CONFLICT DO NOTHING`.execute(db);
+      await sql`
+        DELETE FROM ai_spend_daily
+        WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
+    },
+
     async dailyMetrics({ day, floorMicros, maxSubjects }) {
-      if (!DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) {
-        throw new DomainError('invalid_argument', `not a UTC day: ${day}`);
-      }
+      checkDay(day);
       if (!Number.isSafeInteger(maxSubjects) || maxSubjects < 1) {
         throw new DomainError('invalid_argument', 'maxSubjects must be a positive integer');
       }
-      await sql`SET LOCAL transaction_read_only = on`.execute(db);
-      // Candidates are picked on the judged day alone, then their whole window is read. The two
-      // joins are separate so each hashes on its own key (D-1501's lesson).
       const rows = await sql<{
         kind: AnomalySubjectKind;
         subject: string;
@@ -157,41 +235,26 @@ export function createSpendAnomalyRepository(
         calls: number;
         tokens: string;
         later_calls: number;
+        fallback_calls: number;
+        price_id: string | null;
         top_model: string;
       }>`
-        WITH l AS (
-          SELECT workflow_id, model_returned, run_id, call_no,
-                 prompt_tokens::bigint + completion_tokens AS tokens,
-                 coalesce(cost_micros, 0) AS cost, (created_at AT TIME ZONE 'UTC')::date AS day
-          FROM ai_cost_ledger
-          WHERE created_at >= (${day}::date - ${HISTORY_DAYS}::int)::timestamp AT TIME ZONE 'UTC'
-            AND created_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
-            AND workspace_id = ${ws}
-        ), cand AS (
-          SELECT kind, subject FROM (
-            SELECT 'workflow' AS kind, workflow_id AS subject, sum(cost) AS c
-            FROM l WHERE day = ${day}::date GROUP BY workflow_id
-            UNION ALL
-            SELECT 'model', model_returned, sum(cost)
-            FROM l WHERE day = ${day}::date GROUP BY model_returned
-          ) t
-          WHERE c >= ${floorMicros.toString()}::bigint
-          ORDER BY c DESC, kind, subject COLLATE "C"
+        WITH cand AS (
+          SELECT subject_kind, subject FROM ai_spend_daily
+          WHERE workspace_id = ${ws} AND day = ${day}::date
+            AND cost_micros >= ${floorMicros.toString()}::bigint
+          ORDER BY cost_micros DESC, subject_kind, subject COLLATE "C"
           LIMIT ${maxSubjects}
-        ), joined AS (
-          SELECT c.kind, c.subject, l.* FROM cand c JOIN l ON l.workflow_id = c.subject
-          WHERE c.kind = 'workflow'
-          UNION ALL
-          SELECT c.kind, c.subject, l.* FROM cand c JOIN l ON l.model_returned = c.subject
-          WHERE c.kind = 'model'
         )
-        SELECT kind, subject, to_char(day::timestamp, 'YYYY-MM-DD') AS day,
-               sum(cost)::text AS cost, count(DISTINCT run_id)::int AS runs, count(*)::int AS calls,
-               sum(tokens)::text AS tokens, (count(*) FILTER (WHERE call_no > 1))::int AS later_calls,
-               mode() WITHIN GROUP (ORDER BY model_returned COLLATE "C") AS top_model
-        FROM joined
-        GROUP BY kind, subject, day
-        ORDER BY kind, subject COLLATE "C", day`.execute(db);
+        SELECT d.subject_kind AS kind, d.subject, to_char(d.day::timestamp, 'YYYY-MM-DD') AS day,
+               d.cost_micros::text AS cost, d.runs, d.calls, d.tokens::text AS tokens,
+               d.later_calls, d.fallback_calls, d.newest_price_id::text AS price_id,
+               d.top_model
+        FROM cand
+        JOIN ai_spend_daily d ON d.workspace_id = ${ws} AND d.subject_kind = cand.subject_kind
+          AND d.subject = cand.subject
+          AND d.day BETWEEN ${day}::date - ${HISTORY_DAYS}::int AND ${day}::date
+        ORDER BY d.subject_kind, d.subject COLLATE "C", d.day`.execute(db);
       const out: { kind: AnomalySubjectKind; subject: string; days: AnomalyDayMetrics[] }[] = [];
       for (const r of rows.rows) {
         const last = out.at(-1);
@@ -202,6 +265,8 @@ export function createSpendAnomalyRepository(
           calls: r.calls,
           tokens: Number(r.tokens),
           laterCalls: r.later_calls,
+          fallbackCalls: r.fallback_calls,
+          newestPriceId: r.price_id === null ? null : Number(r.price_id),
           topModel: r.top_model,
         };
         if (last !== undefined && last.kind === r.kind && last.subject === r.subject)
@@ -209,6 +274,22 @@ export function createSpendAnomalyRepository(
         else out.push({ kind: r.kind, subject: r.subject, days: [d] });
       }
       return out;
+    },
+
+    async judged(day) {
+      const rows = await sql<{ one: number }>`
+        SELECT 1 AS one FROM ai_spend_anomaly_days
+        WHERE workspace_id = ${ws} AND day = ${day}::date AND judged_at IS NOT NULL`.execute(db);
+      return rows.rows.length > 0;
+    },
+
+    async markJudged(day, flags) {
+      // The row's lock makes a second sweep judging the same day wait, then match nothing.
+      const rows = await sql<{ one: number }>`
+        UPDATE ai_spend_anomaly_days SET judged_at = now(), flags = ${flags}
+        WHERE workspace_id = ${ws} AND day = ${day}::date AND judged_at IS NULL
+        RETURNING 1 AS one`.execute(db);
+      return rows.rows.length > 0;
     },
 
     async record(flags) {

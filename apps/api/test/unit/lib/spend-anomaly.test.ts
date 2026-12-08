@@ -32,6 +32,8 @@ function day(
     calls: 10,
     tokens: 10_000,
     laterCalls: 0,
+    fallbackCalls: 0,
+    newestPriceId: 1,
     topModel: 'gpt-6-luna',
     ...over,
   };
@@ -55,7 +57,7 @@ describe('robust score (REQ-598)', () => {
     // History 1..9: median 5, deviations 4,3,2,1,0,1,2,3,4 → MAD 2. (13 - 5) * 0.6745 / 2 = 2.698.
     const h = [1, 2, 3, 4, 5, 6, 7, 8, 9];
     expect(median(h)).toBe(5);
-    expect(robustScore(13, h)).toBe(2.7);
+    expect(robustScore(13, h)).toBeCloseTo(2.698, 3);
     expect(robustScore(5, h)).toBe(0);
     expect(robustScore(2, h)).toBe(0);
   });
@@ -63,7 +65,7 @@ describe('robust score (REQ-598)', () => {
   it('REQ-598: falls back to the mean absolute deviation when half the history is the same', () => {
     // History: six 10s and two 20s. Median 10, MAD 0; mean deviation 20 / 8 = 2.5.
     // (30 - 10) / (1.2533 * 2.5) = 6.38.
-    expect(robustScore(30, [10, 10, 10, 10, 10, 10, 20, 20])).toBe(6.38);
+    expect(robustScore(30, [10, 10, 10, 10, 10, 10, 20, 20])).toBeCloseTo(6.383, 3);
   });
 
   it('REQ-598: scores a rise of a quarter over a history with no spread at the ceiling', () => {
@@ -79,6 +81,79 @@ describe('detectAnomalies (REQ-598)', () => {
   it('REQ-598: flags nothing on a flat series', () => {
     const s = series(28, () => 20, day(JUDGED, 20));
     expect(detectAnomalies([s], { day: JUDGED })).toEqual([]);
+  });
+
+  it('REQ-598: flags nothing on a nearly flat series that rose by cents', () => {
+    // $19.99 / $20.01 (MAD one cent): $20.06 scores past 3.5 but rose 6 cents, under the floor.
+    const s = series(28, (i) => (i % 2 === 0 ? 19.99 : 20.01), day(JUDGED, 20.06));
+    expect(detectAnomalies([s], { day: JUDGED })).toEqual([]);
+  });
+
+  it('REQ-598: needs a rise of a quarter, not just a high score', () => {
+    // MAD 1 cent around $100: $110 scores far past 3.5 and rose $10, but only by a tenth.
+    const s = series(28, (i) => (i % 2 === 0 ? 99.99 : 100.01), day(JUDGED, 110));
+    expect(detectAnomalies([s], { day: JUDGED })).toEqual([]);
+  });
+
+  it('REQ-598: compares the raw score with the threshold, not the rounded one', () => {
+    // History 1..9 (median 5, MAD 2): x scores 3.486, which rounds to 3.49 but sits under it.
+    const x = 5 + (3.486 * 2) / 0.6745;
+    const days: DayMetrics[] = [];
+    for (let i = 0; i < 9; i += 1) days.push(day(addDays(JUDGED, i - 9), i + 1));
+    days.push(day(JUDGED, x));
+    const s: SubjectDays = { kind: 'workflow', subject: 'wf_a', days };
+    expect(detectAnomalies([s], { day: JUDGED, threshold: 3.49 })).toEqual([]);
+  });
+
+  it('REQ-598: a weekly job is judged on its active days, so its usual Monday never alerts', () => {
+    // $10 every 7th day for four weeks, nothing between: the day-by-day median is 0.
+    const days: DayMetrics[] = [];
+    for (const back of [28, 21, 14, 7]) days.push(day(addDays(JUDGED, -back), 10));
+    const usual: SubjectDays = {
+      kind: 'workflow',
+      subject: 'wf_weekly',
+      days: [...days, day(JUDGED, 10)],
+    };
+    expect(detectAnomalies([usual], { day: JUDGED })).toEqual([]);
+    // A $50 Monday is a real spike against the four $10 Mondays.
+    const spike: SubjectDays = {
+      ...usual,
+      days: [...days, day(JUDGED, 50, { runs: 50, calls: 50, tokens: 50_000 })],
+    };
+    expect(detectAnomalies([spike], { day: JUDGED })[0]).toMatchObject({
+      metric: 'daily_spend',
+      medianMicros: 10_000_000n,
+      driver: 'more_runs',
+    });
+  });
+
+  it('REQ-598: a subject seen on fewer than 4 days of a mostly empty history is not judged', () => {
+    const days = [day(addDays(JUDGED, -14), 10), day(addDays(JUDGED, -7), 10), day(JUDGED, 90)];
+    expect(
+      detectAnomalies([{ kind: 'workflow', subject: 'wf_new', days }], { day: JUDGED }),
+    ).toEqual([]);
+  });
+
+  it('REQ-598: a history that cost nothing is not enough history when pricing starts', () => {
+    // 28 unpriced (or $0) days, then the model gets a price: no flag, not a 999.99 score.
+    const s = series(28, () => 0, day(JUDGED, 50));
+    expect(detectAnomalies([s], { day: JUDGED })).toEqual([]);
+  });
+
+  it('REQ-598: flags cost per run only when the extra spend it caused reaches the floor', () => {
+    // 2 runs a day at $1 each; today 2 runs at $1.40: per-run up 40%, but only 80 cents extra.
+    const s = series(
+      28,
+      (i) => (i % 2 === 0 ? 1.99 : 2.01),
+      day(JUDGED, 2.8, { runs: 2, calls: 2, tokens: 2_800 }),
+    );
+    const two = {
+      ...s,
+      days: s.days.map((d) => (d.day === JUDGED ? d : { ...d, runs: 2, calls: 2, tokens: 2_000 })),
+    };
+    expect(detectAnomalies([two], { day: JUDGED }).map((f) => f.metric)).not.toContain(
+      'cost_per_run',
+    );
   });
 
   it('REQ-598: flags nothing on a steadily growing series', () => {
@@ -126,6 +201,12 @@ describe('detectAnomalies (REQ-598)', () => {
     const s = series(28, (i) => (i % 2 === 0 ? 19 : 21), today);
     const [flag] = detectAnomalies([s], { day: JUDGED });
     expect(flag?.driver).toBe('repair_calls');
+    // The same extra calls as more first calls (more steps, no repairs) aren't repair calls.
+    const steps = day(JUDGED, 60, { calls: 30, tokens: 30_000 });
+    const [plain] = detectAnomalies([series(28, (i) => (i % 2 === 0 ? 19 : 21), steps)], {
+      day: JUDGED,
+    });
+    expect(plain?.driver).toBe('unclear');
     expect(flag?.factors).toEqual({
       runs: 1,
       calls_per_run: 3,
@@ -135,7 +216,7 @@ describe('detectAnomalies (REQ-598)', () => {
   });
 
   it('REQ-598: names a pricier model when a workflow fell back to another model', () => {
-    const today = day(JUDGED, 100, { topModel: 'big-model' });
+    const today = day(JUDGED, 100, { topModel: 'big-model', fallbackCalls: 10 });
     const [flag] = detectAnomalies([series(28, (i) => (i % 2 === 0 ? 19 : 21), today)], {
       day: JUDGED,
     });
@@ -144,11 +225,30 @@ describe('detectAnomalies (REQ-598)', () => {
   });
 
   it('REQ-598: names a price change when the same model got dearer per token', () => {
-    const today = day(JUDGED, 100);
+    // A newer ai_prices row (id 2) priced the day's calls.
+    const today = day(JUDGED, 100, { newestPriceId: 2 });
     const [flag] = detectAnomalies([series(28, (i) => (i % 2 === 0 ? 19 : 21), today, 'model')], {
       day: JUDGED,
     });
     expect(flag).toMatchObject({ kind: 'model', subject: 'gpt-6-luna', driver: 'price_change' });
+  });
+
+  it('REQ-598: names a pricier model when a share of calls fell back, though the usual model held', () => {
+    // 3 of 10 calls answered by a dearer fallback; the most-used model is unchanged.
+    const today = day(JUDGED, 100, { fallbackCalls: 3 });
+    const [flag] = detectAnomalies([series(28, (i) => (i % 2 === 0 ? 19 : 21), today)], {
+      day: JUDGED,
+    });
+    expect(flag?.driver).toBe('pricier_model');
+  });
+
+  it('REQ-598: says unclear when tokens got dearer with no fallback and no new price', () => {
+    // A shift from prompt to completion tokens raises cost per token; no price changed.
+    const today = day(JUDGED, 100);
+    const [flag] = detectAnomalies([series(28, (i) => (i % 2 === 0 ? 19 : 21), today, 'model')], {
+      day: JUDGED,
+    });
+    expect(flag).toMatchObject({ metric: 'daily_spend', driver: 'unclear' });
   });
 
   it('REQ-598: says unclear when no single driver moved by a quarter', () => {

@@ -48,6 +48,10 @@ interface Call {
   readonly run: string;
   readonly callNo?: number;
   readonly model?: string;
+  /** The model asked for, when another one answered. */
+  readonly requested?: string;
+  /** An ai_prices row: the call is priced from the table. */
+  readonly priceId?: string;
   readonly tokens?: number;
   readonly cost: number | null;
   readonly at: string;
@@ -59,9 +63,10 @@ async function book(c: Call): Promise<void> {
   await db.pool.query(
     `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
        node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
-       cost_source, created_at)
-     VALUES ($1, $2, $3, $4, 1, $5, 'ai', $6, $6, $7, 0, $8,
-             CASE WHEN $8::bigint IS NULL THEN 'unpriced' ELSE 'provider' END, $9)`,
+       cost_source, price_id, created_at)
+     VALUES ($1, $2, $3, $4, 1, $5, 'ai', $10, $6, $7, 0, $8,
+             CASE WHEN $8::bigint IS NULL THEN 'unpriced'
+                  WHEN $11::bigint IS NULL THEN 'provider' ELSE 'price_table' END, $11, $9)`,
     [
       c.ws ?? 'ws_default',
       c.workflow,
@@ -72,20 +77,44 @@ async function book(c: Call): Promise<void> {
       c.tokens ?? 100,
       c.cost,
       c.at,
+      c.requested ?? c.model ?? 'luna',
+      c.priceId ?? null,
     ],
   );
 }
 
+let lunaPrice = '';
+
+/** Rolls up every day of the window not rolled yet, a transaction each, as the sweep does. */
+async function rollWindow(day: string): Promise<readonly string[]> {
+  const days = await inTx((r) => r.spendAnomalies.unrolledDays(day));
+  for (const d of days) await inTx((r) => r.spendAnomalies.rollUp(d));
+  return days;
+}
+
 describe('dailyMetrics (REQ-598)', () => {
   beforeAll(async () => {
-    // The judged day: wf_a has two runs, one with a repair call on another model.
-    await book({ workflow: 'wf_a', run: 'run_a1', cost: 3_000_000, at: `${DAY}T00:00:00Z` });
+    const price = await db.pool.query<{ id: string }>(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros,
+         output_per_million_micros, source)
+       VALUES ('luna', '2026-01-01T00:00:00Z', 1, 1, 'test') RETURNING id::text AS id`,
+    );
+    lunaPrice = price.rows[0]?.id ?? '';
+    // The judged day: wf_a has two runs, one with a repair call that fell back to another model.
+    await book({
+      workflow: 'wf_a',
+      run: 'run_a1',
+      cost: 3_000_000,
+      priceId: lunaPrice,
+      at: `${DAY}T00:00:00Z`,
+    });
     await book({ workflow: 'wf_a', run: 'run_a2', cost: 1_000_000, at: `${DAY}T10:00:00Z` });
     await book({
       workflow: 'wf_a',
       run: 'run_a2',
       callNo: 2,
       model: 'zeta',
+      requested: 'luna',
       tokens: 50,
       cost: 500_000,
       at: `${DAY}T23:59:59.999Z`,
@@ -131,6 +160,9 @@ describe('dailyMetrics (REQ-598)', () => {
       cost: 50_000_000,
       at: `${DAY}T05:00:00Z`,
     });
+    // The 29 days of the window, each rolled once; a second pass finds nothing left to roll.
+    expect(await rollWindow(DAY)).toHaveLength(29);
+    expect(await rollWindow(DAY)).toEqual([]);
   });
 
   it("REQ-598: reads each candidate subject's UTC days in the 28 days up to the judged day", async () => {
@@ -152,6 +184,8 @@ describe('dailyMetrics (REQ-598)', () => {
         calls: 1,
         tokens: 100,
         laterCalls: 0,
+        fallbackCalls: 0,
+        newestPriceId: null,
         topModel: 'luna',
       },
       {
@@ -161,6 +195,8 @@ describe('dailyMetrics (REQ-598)', () => {
         calls: 3,
         tokens: 250,
         laterCalls: 1,
+        fallbackCalls: 1,
+        newestPriceId: Number(lunaPrice),
         topModel: 'luna',
       },
     ]);
@@ -182,6 +218,15 @@ describe('dailyMetrics (REQ-598)', () => {
       r.spendAnomalies.dailyMetrics({ day: DAY, floorMicros: 1_000_000n, maxSubjects: 1 }),
     );
     expect(out.map((s) => s.subject)).toEqual(['wf_a']);
+  });
+
+  it('REQ-598: counts fallback calls under the model that answered them', async () => {
+    const out = await inTx((r) =>
+      r.spendAnomalies.dailyMetrics({ day: DAY, floorMicros: 1n, maxSubjects: 10 }),
+    );
+    expect(out.find((s) => s.subject === 'zeta')?.days).toEqual([
+      expect.objectContaining({ runs: 1, calls: 1, laterCalls: 1, fallbackCalls: 1 }),
+    ]);
   });
 
   it('REQ-598: refuses a malformed day', async () => {
@@ -241,5 +286,36 @@ describe('record, list and acknowledge (REQ-598)', () => {
     expect(again).toMatchObject({ kind: 'already', anomaly: { acknowledgedBy: 'usr_1' } });
     const missing = await inTx((r) => r.spendAnomalies.acknowledge(`san_${'9'.repeat(32)}`, 'u'));
     expect(missing).toEqual({ kind: 'not_found' });
+  });
+});
+
+describe('rollups and judged days (REQ-598)', () => {
+  it('REQ-598: rolling a day up twice adds nothing, and old rollups past the window go', async () => {
+    const count = async (day: string) =>
+      Number(
+        (
+          await db.pool.query<{ n: string }>(
+            `SELECT count(*)::text AS n FROM ai_spend_daily WHERE day = $1`,
+            [day],
+          )
+        ).rows[0]?.n,
+      );
+    const before = await count(DAY);
+    await inTx((r) => r.spendAnomalies.rollUp(DAY));
+    expect(await count(DAY)).toBe(before);
+    // 36 days on, DAY falls out of the kept window when a later day is rolled up.
+    await inTx((r) => r.spendAnomalies.rollUp('2027-01-12'));
+    expect(await count(DAY)).toBe(0);
+  });
+
+  it('REQ-598: marks a day judged once, so later hourly passes skip the read', async () => {
+    const day = '2026-12-05';
+    await inTx((r) => r.spendAnomalies.rollUp(day));
+    expect(await inTx((r) => r.spendAnomalies.judged(day))).toBe(false);
+    expect(await inTx((r) => r.spendAnomalies.markJudged(day, 2))).toBe(true);
+    // A second api that judged the same day at the same time adds nothing.
+    expect(await inTx((r) => r.spendAnomalies.markJudged(day, 2))).toBe(false);
+    expect(await inTx((r) => r.spendAnomalies.judged(day))).toBe(true);
+    expect(await inTx((r) => r.spendAnomalies.judged('2026-12-04'))).toBe(false);
   });
 });
