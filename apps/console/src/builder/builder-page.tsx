@@ -32,7 +32,7 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
         Builder: {workflow.data?.name ?? workflowId}
       </h1>
       {/* Only beside a canvas: a tip about moving steps means nothing on a load error. */}
-      {workflow.data !== undefined && (
+      {workflow.data !== undefined && layout !== 'loading' && (
         <ContextualHint screen="builder" heading={() => document.getElementById('builder-title')} />
       )}
       <p className="m-0 text-sm">

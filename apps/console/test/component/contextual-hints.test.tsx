@@ -18,8 +18,10 @@ const ROUTES = {
 };
 
 afterEach(() => {
-  window.localStorage.clear();
   vi.restoreAllMocks();
+  // Clears what a blocked-storage test left in page memory, even when it failed early.
+  act(showHintsAgain);
+  window.localStorage.clear();
 });
 
 const tip = () => screen.queryByRole('note', { name: 'Tip' });
@@ -50,6 +52,19 @@ describe('contextual hints (REQ-367)', () => {
     await screen.findByRole('group', { name: 'Builder canvas' });
     expect(screen.getAllByRole('note', { name: 'Tip' })).toHaveLength(1);
     expect(tip()).toHaveTextContent(HINTS.builder);
+  });
+
+  it('REQ-367: the builder shows no tip when the workflow fails to load', async () => {
+    renderSignedIn({
+      hash: '#/workflows/wf_missing/builder',
+      routes: {
+        'GET /workflows/wf_missing': () =>
+          json(404, { error: { code: 'not_found', message: 'workflow not found' } }),
+      },
+    });
+    await screen.findByRole('alert');
+    expect(tip()).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Builder canvas' })).toBeNull();
   });
 
   it('REQ-367: Got it hides the tip for good and puts focus on the heading', async () => {
@@ -91,9 +106,6 @@ describe('contextual hints (REQ-367)', () => {
     await pageHeading('Workflows');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Got it' }));
     expect(tip()).toBeNull();
-    // What this tab held back is page memory; clear it for the next test.
-    vi.restoreAllMocks();
-    act(showHintsAgain);
   });
 
   it('REQ-367: with storage blocked, Got it hides the tip and Show tips again brings it back', async () => {
@@ -123,8 +135,6 @@ describe('contextual hints (REQ-367)', () => {
     expect(tip()).toBeNull();
     act(showHintsAgain);
     expect(tip()).toHaveTextContent(HINTS.workflows);
-    vi.restoreAllMocks();
-    act(showHintsAgain);
   });
 
   it('REQ-367: Help > Show tips again brings every tip back and says so', async () => {
