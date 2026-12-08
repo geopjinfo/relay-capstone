@@ -188,6 +188,8 @@ export function RunPlayback(props: {
                 setMode(still(ordered, n));
                 setDraft({ text, at: n });
               } else {
+                // Typing ends play and Live too, so the next tick or poll can't wipe the draft.
+                if (mode.kind === 'live' || playing) setMode(still(ordered, at));
                 setDraft({ text, at });
               }
             }}
