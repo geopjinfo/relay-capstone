@@ -52,6 +52,9 @@
     },
     {
       "path": "../apps/trustdesk"
+    },
+    {
+      "path": "../apps/chaos"
     }
   ]
 }
