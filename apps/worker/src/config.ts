@@ -577,6 +577,12 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // An MCP call's url and token come from its pinned connection (REQ-470).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&
+    !flagOn(profile.flags, 'RELAY_CONNECTIONS')
+      ? [{ path: 'RELAY_MCP_CLIENT', message: 'needs RELAY_CONNECTIONS=true' }]
+      : []),
     // A hold is dropped when the ledger books the real cost (REQ-417); without it spend never counts.
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&

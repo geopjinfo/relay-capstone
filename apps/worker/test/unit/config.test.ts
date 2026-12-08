@@ -608,6 +608,27 @@ describe('worker connections config (REQ-460)', () => {
   });
 });
 
+describe('worker MCP config (REQ-470)', () => {
+  it('REQ-470: the worker refuses RELAY_MCP_CLIENT without connections, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    const KEYS = {
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    };
+    expect(errorFor({ ...PROD, ...KEYS, RELAY_MCP_CLIENT: 'true' }).message).toContain(
+      'needs RELAY_CONNECTIONS=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_MCP_CLIENT: 'true' }).variables).toContain('RELAY_MCP_CLIENT');
+    const c = loadWorkerConfig({
+      ...PROD,
+      ...KEYS,
+      RELAY_CONNECTIONS: 'true',
+      RELAY_MCP_CLIENT: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
+  });
+});
+
 describe('worker AI budgets config (REQ-417)', () => {
   it('REQ-584: the worker reads retry policies only with the flag on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };

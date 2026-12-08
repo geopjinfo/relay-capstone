@@ -1,4 +1,5 @@
-import type { ErrorBody, TriggerResponse } from '@relay/contract';
+import type { ErrorBody, PostmarkInbound, TriggerResponse } from '@relay/contract';
+import { fromPostmark, inboundEmailKey } from '../lib/inbound-email.js';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SignedRequest } from '../lib/standard-webhooks.js';
@@ -24,15 +25,25 @@ export interface TriggerController {
     log: Logger,
     signed?: SignedRequest,
   ): Res;
+  /** `POST /hooks/{id}/email/postmark` (REQ-468): answers 200, which is what Postmark counts as delivered. */
+  inboundEmail(
+    workflowId: string,
+    secret: string | undefined,
+    payload: PostmarkInbound,
+    log: Logger,
+  ): Res;
 }
 
 // Visible ASCII, no spaces: a repeated header arrives joined with ", " and is refused, not merged.
 const KEY_SHAPE = /^[\x21-\x7e]{1,255}$/;
 
-function toResponse(res: Result<QueuedRun>): HttpResult<TriggerResponse | ErrorBody> {
+function toResponse(
+  res: Result<QueuedRun>,
+  status: number = SUCCESS_STATUS.trigger,
+): HttpResult<TriggerResponse | ErrorBody> {
   if (!res.ok) return toErrorResult(res.error);
   return {
-    status: SUCCESS_STATUS.trigger,
+    status,
     body: { run_id: res.value.runId, status: 'queued' },
     // The replay is the first answer again, so the body is the same; the header tells them apart.
     ...(res.value.replayed === true ? { headers: { 'idempotent-replayed': 'true' } } : {}),
@@ -66,5 +77,12 @@ export function createTriggerController(
     },
     webhook: async (workflowId, secret, body, log, signed) =>
       toResponse(await service.webhook(workflowId, secret, body, log, signed)),
+    inboundEmail: async (workflowId, secret, payload, log) => {
+      const email = fromPostmark(payload);
+      return toResponse(
+        await service.inboundEmail(workflowId, secret, email, log, inboundEmailKey(email)),
+        SUCCESS_STATUS.inboundEmail,
+      );
+    },
   };
 }
