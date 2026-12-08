@@ -7,8 +7,9 @@
 -- same conditional update an event delivery uses, after locking only the parent's job row.
 SET lock_timeout = '5s';
 
--- Both tables up front, in one statement, so this migration never holds one while it waits for
--- the other behind a worker checkpoint.
+-- Both tables up front, waitpoints then runs, the order the app's writers take them. LOCK TABLE
+-- still takes them one at a time, so a purge (runs, then its waitpoints cascade) can deadlock with
+-- this; Postgres aborts one side and the migration is safe to re-run.
 LOCK TABLE waitpoints, runs IN ACCESS EXCLUSIVE MODE;
 
 -- Every existing row is an event wait. A child_run row carries its request, an event row none.
@@ -53,7 +54,7 @@ CREATE UNIQUE INDEX runs_parent_step_key
 -- without this a worker could repoint a child at another run's waiting step and the router would
 -- deliver a result there. No role, the owner's included, changes parentage after the insert.
 CREATE FUNCTION relay_runs_parent_fixed() RETURNS trigger
-  LANGUAGE plpgsql AS $$
+  LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
   IF NEW.parent_run_id IS DISTINCT FROM OLD.parent_run_id
      OR NEW.parent_step_seq IS DISTINCT FROM OLD.parent_step_seq
