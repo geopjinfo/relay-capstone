@@ -87,6 +87,7 @@ export const SUCCESS_STATUS = {
   getEvalRun: 200,
   cancelEvalRun: 200,
   getEvalSchedule: 200,
+  compareEvalRuns: 200,
   updateEvalSchedule: 200,
   createEvalSchedule: 201,
   deleteEvalSchedule: 204,

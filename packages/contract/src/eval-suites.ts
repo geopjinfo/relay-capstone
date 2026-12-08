@@ -231,6 +231,51 @@ export const EvalSchedule = z.strictObject({
   created_by: z.string().nullable(),
   updated_at: Timestamp,
 });
+/** `GET /ai/eval-runs/{id}/compare?against=` (REQ-501): the run to compare with. */
+export const EvalRunCompareQuery = z.strictObject({
+  against: z.string().min(1).max(64).describe('The earlier run, read as the baseline'),
+});
+
+const CaseSide = z.strictObject({
+  outcome: z.enum(['pass', 'fail', 'error']),
+  output: z.unknown(),
+  mismatched: z.array(z.string()),
+  error_code: z.string().nullable(),
+});
+
+export const EvalCaseChange = z.strictObject({
+  case_id: z.string(),
+  change: z
+    .enum(['fixed', 'broke', 'answer_changed'])
+    .describe(
+      'fixed: passes now and did not; broke: passed and does not now; answer_changed: same pass or not, different answer or outcome',
+    ),
+  base: CaseSide,
+  head: CaseSide,
+});
+
+export const EvalRunComparison = z.strictObject({
+  base: EvalRun.describe('The run named by `against`'),
+  head: EvalRun.describe('The run in the path'),
+  pass_rate: z
+    .strictObject({
+      base: z.number().min(0).max(1).nullable(),
+      head: z.number().min(0).max(1).nullable(),
+      delta: z.number().min(-1).max(1).nullable().describe('head minus base; null if either is'),
+    })
+    .describe('Over the cases both runs scored, so a missing case moves neither side'),
+  counts: z.strictObject({
+    compared: z.int().min(0),
+    fixed: z.int().min(0),
+    broke: z.int().min(0),
+    answer_changed: z.int().min(0),
+    unchanged: z.int().min(0),
+  }),
+  changes: z.array(EvalCaseChange).describe("In the head run's case order"),
+  only_in_base: z.array(z.string()).describe('Case ids scored by the base run only'),
+  only_in_head: z.array(z.string()).describe('Case ids scored by the head run only'),
+});
+
 export const EvalRunParams = z.strictObject({ id: z.string().min(1).max(64) });
 export const EvalRunListQuery = z.strictObject({ suite: EvalSuiteName.optional() });
 
@@ -243,6 +288,9 @@ export type EvalRunList = z.infer<typeof EvalRunList>;
 export type EvalScheduleSave = z.infer<typeof EvalScheduleSave>;
 export type EvalSchedule = z.infer<typeof EvalSchedule>;
 export type EvalRunParams = z.infer<typeof EvalRunParams>;
+export type EvalRunCompareQuery = z.infer<typeof EvalRunCompareQuery>;
+export type EvalCaseChange = z.infer<typeof EvalCaseChange>;
+export type EvalRunComparison = z.infer<typeof EvalRunComparison>;
 export type EvalRunListQuery = z.infer<typeof EvalRunListQuery>;
 export type EvalCase = z.infer<typeof EvalCase>;
 export type EvalSuiteSave = z.infer<typeof EvalSuiteSave>;

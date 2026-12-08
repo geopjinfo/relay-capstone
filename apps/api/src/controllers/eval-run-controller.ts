@@ -2,6 +2,8 @@ import type {
   ErrorBody,
   EvalCaseResult,
   EvalRun as EvalRunBody,
+  EvalCaseChange as EvalCaseChangeBody,
+  EvalRunComparison as EvalRunComparisonBody,
   EvalRunDetail,
   EvalRunList,
   EvalSchedule,
@@ -9,6 +11,7 @@ import type {
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type {
+  EvalCaseChange,
   EvalResult,
   EvalRun,
   EvalRunService,
@@ -26,6 +29,7 @@ export interface EvalRunController {
   list(suite: string | undefined): Promise<HttpResult<EvalRunList | ErrorBody>>;
   get(id: string): Promise<HttpResult<EvalRunDetail | ErrorBody>>;
   cancel(id: string, source: AuditSource): Promise<HttpResult<EvalRunBody | ErrorBody>>;
+  compare(id: string, against: string): Promise<HttpResult<EvalRunComparisonBody | ErrorBody>>;
   schedule(name: string): Promise<HttpResult<EvalSchedule | ErrorBody>>;
   setSchedule(
     name: string,
@@ -53,6 +57,20 @@ const runOf = (r: EvalRun): EvalRunBody => ({
   started_at: iso(r.startedAt),
   finished_at: iso(r.finishedAt),
   scheduled_for: iso(r.scheduledFor),
+});
+
+const sideOf = (r: EvalResult): EvalCaseChangeBody['base'] => ({
+  outcome: r.outcome,
+  output: r.output,
+  mismatched: [...r.mismatched],
+  error_code: r.errorCode,
+});
+
+const changeOf = (c: EvalCaseChange): EvalCaseChangeBody => ({
+  case_id: c.caseId,
+  change: c.change,
+  base: sideOf(c.base),
+  head: sideOf(c.head),
 });
 
 const scheduleOf = (s: EvalScheduleRow): EvalSchedule => ({
@@ -118,6 +136,29 @@ export function createEvalRunController(service: EvalRunService): EvalRunControl
             latency_ms: s.latencyMs,
           },
           results: results.map(resultOf),
+        },
+      };
+    },
+    async compare(id, against) {
+      const res = await service.compare(id, against);
+      if (!res.ok) return toErrorResult(res.error);
+      const c = res.value;
+      return {
+        status: SUCCESS_STATUS.compareEvalRuns,
+        body: {
+          base: runOf(c.base),
+          head: runOf(c.head),
+          pass_rate: c.passRate,
+          counts: {
+            compared: c.counts.compared,
+            fixed: c.counts.fixed,
+            broke: c.counts.broke,
+            answer_changed: c.counts.answerChanged,
+            unchanged: c.counts.unchanged,
+          },
+          changes: c.changes.map(changeOf),
+          only_in_base: [...c.onlyInBase],
+          only_in_head: [...c.onlyInHead],
         },
       };
     },

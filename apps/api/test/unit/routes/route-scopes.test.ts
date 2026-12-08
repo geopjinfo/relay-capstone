@@ -1226,6 +1226,8 @@ describe('route scopes', () => {
       'DELETE /ai/eval-suites/:name/schedule': 'workflows:write',
       'GET /ai/eval-runs': 'workflows:read',
       'GET /ai/eval-runs/:id': 'workflows:read',
+      // REQ-501: comparing two runs reads them.
+      'GET /ai/eval-runs/:id/compare': 'workflows:read',
       'POST /ai/eval-runs/:id/cancel': 'workflows:write',
       'GET /ai/run-key': 'no_key',
       'POST /ai/run-key': 'no_key',
