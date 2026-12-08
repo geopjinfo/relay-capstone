@@ -29,7 +29,12 @@ export {
   type TriggerType,
 } from './catalog/catalog.js';
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
-export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
+export {
+  extensionFileWithout,
+  loadCatalog,
+  loadCatalogs,
+  loadExtensionCatalog,
+} from './catalog/load-catalog.js';
 export { stepSpec } from './catalog/step-spec.js';
 export {
   onFailureSchema,
@@ -57,6 +62,7 @@ export {
 export {
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
+  WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,
@@ -219,6 +225,18 @@ export {
   type RequestSigning,
 } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
+export {
+  CALL_OPERATION_METHODS,
+  callOperationExecutor,
+  CheckCache,
+  READ_METHODS,
+} from './executors/call-operation.js';
+export type {
+  OperationMethod,
+  OperationRef,
+  OperationSource,
+  PinnedOperation,
+} from './ports/operation-source.js';
 export { notifyExecutor } from './executors/notify.js';
 export {
   plainEmailAddress,

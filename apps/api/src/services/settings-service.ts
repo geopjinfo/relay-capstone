@@ -4,11 +4,16 @@ import {
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
   SettingRollback,
+  SettingsImport,
   SettingsRollback,
   SettingWrite,
   type SettingHistory,
   type SettingHistoryEntry,
+  type SettingsDocument,
+  type SettingsImportResult,
   type BootSetting,
+  type Limit,
+  type LimitsList,
   type RelayProfile,
   type SettingKey,
   type SettingLevel,
@@ -65,7 +70,19 @@ export interface SettingsEnv {
   readonly overrides: Readonly<Partial<Record<RuntimeSettingKey, number>>>;
   readonly profileFromEnv: boolean;
   readonly windowOverride?: number;
+  readonly maxReadyJobsOverride?: number;
 }
+
+/** What the api enforces outside the settings store, for the limits list (REQ-442). */
+export interface LimitsFacts {
+  readonly rateLimitsOn: boolean;
+  readonly admissionOn: boolean;
+  // The cap admission enforces, or would enforce with its flag on.
+  readonly maxReadyJobs: number;
+  readonly maxBodyBytes: number;
+}
+
+const RATE_LIMIT_KEYS = ['hook_ip', 'hook_workflow', 'api_key'] as const;
 
 /** Stored rows at each level; the workspace's own and its org's (REQ-450). */
 export interface SettingRows {
@@ -82,6 +99,7 @@ export function createSettingsService(deps: {
   readonly workspaceId: string;
   readonly env: SettingsEnv;
   readonly windowSeconds: number;
+  readonly limits: LimitsFacts;
   readonly cache: Cache<Promise<SettingRows>>;
   readonly uow: UnitOfWork<{
     settings: SettingsRepository;
@@ -218,12 +236,70 @@ export function createSettingsService(deps: {
     readonly after: number | null;
     readonly actor: Writer;
     readonly source: AuditSource;
-    readonly note?: { readonly rollback_to?: number; readonly rollback_before?: string };
+    readonly note?: {
+      readonly rollback_to?: number;
+      readonly rollback_before?: string;
+      readonly imported?: true;
+    };
     /**
      * A section rollback checks the session pair and cleans up once, against the final values,
      * so a valid restore isn't refused for a halfway state (REQ-444).
      */
     readonly policyChecked?: boolean;
+  }
+
+  /**
+   * After a multi-key write: checks the session pair once against the final values and cleans up
+   * expired sessions once, at the tighter of the old and new policy, as a single PUT would do.
+   */
+  async function settlePolicy(
+    repos: Repos,
+    policyOrgId: string | undefined,
+    rows: SettingRows,
+    changed: readonly RuntimeSettingKey[],
+  ): Promise<Result<SettingRows>> {
+    const updated = await repos.settings.listLevels();
+    const isLimit = (k: RuntimeSettingKey) =>
+      k === 'session_idle_minutes' || k === 'session_absolute_hours';
+    if (policyOrgId !== undefined && changed.some(isLimit)) {
+      const previous = sessionLimits(rows);
+      const next = sessionLimits(updated);
+      const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
+      if (issue !== undefined) return fail('invalid_request', issue.message);
+      await repos.sessions.deleteExpiredForPolicy(
+        policyOrgId,
+        Math.min(previous.idleSeconds, next.idleSeconds),
+        Math.min(previous.absoluteSeconds, next.absoluteSeconds),
+      );
+    }
+    return ok(updated);
+  }
+
+  /**
+   * The workspace's own value of each key, null where it inherits. A stored value outside today's
+   * bounds already reads as unset everywhere else, so it exports as null too.
+   */
+  function ownValues(rows: SettingRows, keys: readonly RuntimeSettingKey[]) {
+    return keys.map((key) => {
+      const row = rows.workspace.find((r) => r.key === key);
+      return {
+        key,
+        value: RUNTIME_SETTINGS[key].schema.safeParse(row?.value).data ?? null,
+        version: row?.version ?? 0,
+      };
+    });
+  }
+
+  function importPlan(rows: SettingRows, document: SettingsDocument) {
+    const keys = RuntimeSettingKey.options.filter((k) => document.runtime[k] !== undefined);
+    const own = ownValues(rows, keys);
+    const versions: Partial<Record<RuntimeSettingKey, number>> = {};
+    for (const { key, version } of own) versions[key] = version;
+    const changes = own.flatMap(({ key, value, version }) => {
+      const after = document.runtime[key] ?? null;
+      return after === value ? [] : [{ key, before: value, after, version }];
+    });
+    return { keys, versions, changes };
   }
 
   /**
@@ -377,6 +453,61 @@ export function createSettingsService(deps: {
       const rows = await readRows();
       return [...Object.values(boot), ...RuntimeSettingKey.options.map((k) => effective(k, rows))];
     },
+    async limits(): Promise<LimitsList> {
+      const facts = deps.limits;
+      const rows = await readRows();
+      // Rate limits resolve through effective(), so this list never disagrees with GET /settings/runtime.
+      const rate = RATE_LIMIT_KEYS.map((key): Limit => {
+        const setting = effective(key, rows);
+        return {
+          key,
+          value: setting.value,
+          unit: 'requests',
+          source: setting.source,
+          env: RUNTIME_SETTINGS[key].env,
+          flag: 'RELAY_RATE_LIMITS',
+          enforced: facts.rateLimitsOn,
+          // A write under an env override is stored but changes nothing until the env is unset.
+          editable: !setting.readonly && setting.source !== 'env',
+        };
+      });
+      const window = boot.rate_window_seconds;
+      return {
+        limits: [
+          ...rate,
+          {
+            key: 'rate_window_seconds',
+            value: env.windowOverride ?? deps.windowSeconds,
+            unit: 'seconds',
+            source: window.source,
+            env: 'RELAY_RATE_WINDOW_SECONDS',
+            flag: 'RELAY_RATE_LIMITS',
+            enforced: facts.rateLimitsOn,
+            editable: false,
+          },
+          {
+            key: 'max_ready_jobs',
+            value: facts.maxReadyJobs,
+            unit: 'jobs',
+            source: env.maxReadyJobsOverride === undefined ? 'default' : 'env',
+            env: 'RELAY_MAX_READY_JOBS',
+            flag: 'RELAY_QUEUE_ADMISSION',
+            enforced: facts.admissionOn,
+            editable: false,
+          },
+          {
+            key: 'max_body_bytes',
+            value: facts.maxBodyBytes,
+            unit: 'bytes',
+            source: 'default',
+            env: null,
+            flag: null,
+            enforced: true,
+            editable: false,
+          },
+        ],
+      };
+    },
     put(key: SettingKey, body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {
       if (!allows(actor) || key === 'profile' || key === 'rate_window_seconds') {
         return Promise.resolve(denied());
@@ -456,8 +587,6 @@ export function createSettingsService(deps: {
       if (keys.some((k) => !writable('workspace', k, actor))) return denied();
       const source = auditSourceOf(actor, trail.requestId, trail.traceId);
       const changed: RuntimeSettingKey[] = [];
-      const isLimit = (k: RuntimeSettingKey) =>
-        k === 'session_idle_minutes' || k === 'session_absolute_hours';
       const result = await uow.transaction(async (repos): Promise<Result<SettingRows>> => {
         changed.length = 0;
         // First the audit reads, before any lock, so a long scan holds up no other writer.
@@ -493,25 +622,101 @@ export function createSettingsService(deps: {
           if (!applied.ok) return applied;
           changed.push(key);
         }
-        const updated = await repos.settings.listLevels();
-        if (policyOrgId !== undefined && changed.some(isLimit)) {
-          const previous = sessionLimits(rows);
-          const next = sessionLimits(updated);
-          const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
-          if (issue !== undefined) return fail('invalid_request', issue.message);
-          // One cleanup at the tighter of the old and new policy, as a single PUT would do.
-          await repos.sessions.deleteExpiredForPolicy(
-            policyOrgId,
-            Math.min(previous.idleSeconds, next.idleSeconds),
-            Math.min(previous.absoluteSeconds, next.absoluteSeconds),
-          );
-        }
-        return ok(updated);
+        return settlePolicy(repos, policyOrgId, rows, changed);
       });
       if (!result.ok) return result;
       cache.invalidate(workspaceId);
       log.info({ section, before, keys: changed, workspaceId }, 'runtime settings rolled back');
       return ok(keys.map((key) => effective(key, result.value)));
+    },
+    async exportDocument(): Promise<SettingsDocument> {
+      const runtime: Partial<Record<RuntimeSettingKey, number | null>> = {};
+      for (const { key, value } of ownValues(await readRows(), RuntimeSettingKey.options)) {
+        runtime[key] = value;
+      }
+      return { relay_settings: 1, runtime };
+    },
+    async importDocument(
+      body: unknown,
+      actor: Actor | undefined,
+      log: Logger,
+      trail: AuthTrail,
+    ): Promise<Result<SettingsImportResult>> {
+      if (!allows(actor)) return denied();
+      const parsed = SettingsImport.safeParse(body);
+      if (!parsed.success) {
+        return fail(
+          'invalid_request',
+          'Send {document: {relay_settings: 1, runtime: {key: whole number or null}}, apply}',
+        );
+      }
+      const { document, apply, versions } = parsed.data;
+      for (const key of RuntimeSettingKey.options) {
+        const value = document.runtime[key];
+        if (
+          value !== undefined &&
+          value !== null &&
+          !RUNTIME_SETTINGS[key].schema.safeParse(value).success
+        ) {
+          return fail('invalid_request', `${key} is outside its allowed range`);
+        }
+      }
+      if (!apply) {
+        const plan = importPlan(await readRows(), document);
+        return ok({ applied: false, changes: plan.changes, versions: plan.versions });
+      }
+      const named = RuntimeSettingKey.options.filter((k) => document.runtime[k] !== undefined);
+      if (versions === undefined || named.some((k) => versions[k] === undefined)) {
+        return fail(
+          'invalid_request',
+          `versions must name every key in the document: ${named.join(', ')}`,
+        );
+      }
+      const source = auditSourceOf(actor, trail.requestId, trail.traceId);
+      const result = await uow.transaction(
+        async (
+          repos,
+        ): Promise<Result<{ rows: SettingRows; plan: ReturnType<typeof importPlan> }>> => {
+          const policyOrgId = named.some((k) => RUNTIME_SETTINGS[k].section === 'security')
+            ? await repos.settings.lockSessionPolicy()
+            : undefined;
+          const rows = await repos.settings.listLevels();
+          const plan = importPlan(rows, document);
+          // Under the lock: every key must still be at the version the caller saw.
+          if (plan.keys.some((k) => plan.versions[k] !== versions[k])) return conflict();
+          if (plan.changes.some(({ key }) => !writable('workspace', key, actor))) return denied();
+          // Registry order, so two imports or rollbacks take row locks in the same order.
+          for (const { key, version, after } of plan.changes) {
+            const applied = await applyIn(repos, {
+              level: 'workspace',
+              key,
+              version,
+              after,
+              actor,
+              source,
+              note: { imported: true },
+              policyChecked: true,
+            });
+            if (!applied.ok) return applied;
+          }
+          const settled = await settlePolicy(
+            repos,
+            policyOrgId,
+            rows,
+            plan.changes.map((c) => c.key),
+          );
+          return settled.ok ? ok({ rows: settled.value, plan }) : settled;
+        },
+      );
+      if (!result.ok) return result;
+      cache.invalidate(workspaceId);
+      const { plan, rows } = result.value;
+      log.info({ keys: plan.changes.map((c) => c.key), workspaceId }, 'runtime settings imported');
+      return ok({
+        applied: true,
+        changes: plan.changes,
+        versions: importPlan(rows, document).versions,
+      });
     },
     putOrg(
       key: RuntimeSettingKey,

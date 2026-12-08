@@ -25,7 +25,9 @@ export type LintCode =
   | 'approval_context_missing'
   | 'condition_not_numeric'
   | 'unreachable_node'
-  | 'step_cap_too_low';
+  | 'step_cap_too_low'
+  // REQ-481: added by the api, which knows what each connection declares; never from lintDefinition.
+  | 'unprotected_send';
 
 export interface LintFinding {
   readonly code: LintCode;

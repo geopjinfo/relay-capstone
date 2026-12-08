@@ -18,6 +18,7 @@ export const CONTRACT_ROUTES = [
   '/audit-events',
   '/catalog',
   '/sandbox',
+  '/templates',
   '/secrets',
   '/settings/retention',
   '/settings/runtime',

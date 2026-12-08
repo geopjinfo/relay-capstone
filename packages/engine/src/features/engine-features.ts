@@ -44,6 +44,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
  * run retries by whichever worker happened to claim it (REQ-584).
+ * `call_operation_step` is needed by a run with a `call_operation` node (REQ-494). A worker
+ * declares it only when it can read imported operations, which RELAY_OPENAPI_IMPORT turns on.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -64,6 +66,7 @@ export const ENGINE_FEATURES = [
   'oauth2_consent',
   'agent_step',
   'retry_policies',
+  'call_operation_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -93,6 +96,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     wait_event: 'wait_event_step',
     send_email: 'send_email_step',
     agent: 'agent_step',
+    call_operation: 'call_operation_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */

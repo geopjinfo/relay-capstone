@@ -227,6 +227,11 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  EmailApprovalLinkConfirm,
+  EmailApprovalLinkPreview,
+  EmailApprovalLinkRequest,
+} from './email-approval-links.js';
+export {
   SLACK_APPROVE_ACTION,
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
@@ -245,14 +250,21 @@ export {
   TeamsLink,
   TeamsLinkCode,
   TeamsLinkConfirm,
+  TeamsConversation,
+  TeamsConversationList,
   TeamsLinkList,
   TeamsLinkParams,
   TeamsLinkPreview,
   TeamsLinkRequest,
   parseTeamsBotUrl,
-  TEAMS_APPROVE,
+  TEAMS_CARD_TEXT_MAX,
   TEAMS_REASON_INPUT,
-  TEAMS_REJECT,
+  TEAMS_VERB_APPROVE,
+  TEAMS_VERB_REFRESH,
+  TEAMS_VERB_REJECT,
+  TeamsCardData,
+  teamsLineCard,
+  teamsPendingCard,
   TEAMS_SERVICE_HOSTS,
   teamsBotUrl,
   teamsServiceUrl,
@@ -291,6 +303,7 @@ export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   IDEMPOTENCY_SOURCES,
   IDEMPOTENCY_SUPPORT,
+  connectionsIn,
   idempotencyLabel,
   isIdempotencySupport,
   SIDE_EFFECT_NODE_TYPES,
@@ -406,6 +419,10 @@ export {
   resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  LIMIT_KEYS,
+  Limit,
+  LimitsList,
+  type LimitKey,
   OrgSettingParams,
   Setting,
   SETTING_LEVELS,
@@ -421,9 +438,28 @@ export {
   WorkspaceSetting,
 } from './settings.js';
 export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
-export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
+export {
+  RuntimeSettingParams,
+  SettingRollback,
+  SettingsDocument,
+  SettingsImport,
+  SettingsImportChange,
+  SettingsImportResult,
+  SettingsRollback,
+} from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export { TemplateManifest } from './template-manifest.js';
+export {
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateWebhookSecret,
+  TemplateInstantiateResponse,
+  TemplateList,
+  TemplateListQuery,
+  TemplateParams,
+  TemplateSimulateRequest,
+  TemplateSummary,
+} from './templates.js';
 export {
   InputGuard,
   ProductionRunResponse,
@@ -474,6 +510,8 @@ export {
   ConnectionType,
   ConnectionUsage,
   ConnectionVersion,
+  MCP_TOOLS_MAX,
+  mcpToolNames,
   normalizeOrigin,
   PutConnectionRequest,
 } from './connections.js';
@@ -497,6 +535,11 @@ export {
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
+  IntegrationDiff,
+  IntegrationDiffQuery,
+  IntegrationOperationChange,
+  IntegrationSchemaChange,
+  INTEGRATION_CHANGE_KINDS,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,
@@ -512,3 +555,15 @@ export {
   WaitpointParams,
   WaitpointStatus,
 } from './waitpoints.js';
+export {
+  addCheckFirst,
+  isCheckedFirst,
+  isSendNode,
+  CHECK_FIRST_OPS,
+  type CheckFirstLookup,
+  type CheckFirstOp,
+  type CheckFirstResult,
+  type PatternDefinition,
+  type PatternNode,
+  type WithNodes,
+} from './check-before-send.js';

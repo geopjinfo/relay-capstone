@@ -10,6 +10,7 @@ import {
   type TriggerSpec,
 } from '../../../src/catalog/catalog.js';
 import { EXTENSION_CATALOG_FILE } from '../../../src/catalog/extension-catalog.js';
+import { CALL_OPERATION_METHODS } from '../../../src/executors/call-operation.js';
 import {
   loadCatalog,
   loadCatalogs,
@@ -133,6 +134,7 @@ describe('catalog overlay', () => {
       'wait_event',
       'send_email',
       'agent',
+      'call_operation',
     ]);
     expect(on.extension?.triggerTypes).toEqual([]);
     // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
@@ -150,6 +152,31 @@ describe('catalog overlay', () => {
       'reply_to',
     ]);
     expect(on.pack.nodeTypes).not.toContain('send_email');
+  });
+
+  it('REQ-494: call_operation pins its integration, version, operation and method, and templates only the four value groups', () => {
+    const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
+    const call = on.extension?.node('call_operation');
+    expect(call?.sideEffect).toBe(true);
+    expect(call?.requiredParams).toEqual(['integration', 'version', 'operation', 'method']);
+    expect(call?.templatableParams).toEqual(['path', 'query', 'header', 'body']);
+    expect(call?.params.get('method')?.enum).toEqual([...CALL_OPERATION_METHODS]);
+    expect(on.pack.nodeTypes).not.toContain('call_operation');
+  });
+
+  it('REQ-494: an app can load the extension catalog without call_operation, as if it were unknown', () => {
+    const loaded = loadCatalogs(readPackJson('node_catalog.json'), {
+      extension: true,
+      omitNodeTypes: ['call_operation'],
+    });
+    expect(loaded.extension?.nodeTypes).toEqual([
+      'code',
+      'match_input',
+      'wait_event',
+      'send_email',
+      'agent',
+    ]);
+    expect(loaded.extension?.has('call_operation')).toBe(false);
   });
 
   it('REQ-207: with the extension off, a broken extension file is never read', () => {

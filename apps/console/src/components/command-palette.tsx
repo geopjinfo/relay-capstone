@@ -239,6 +239,8 @@ export function ShortcutDialogs(props: {
   nav: readonly NavTarget[];
   goTo: (href: string) => void;
   onOpenChange: (open: OpenDialog) => void;
+  /** Where focus goes on close when the opener is gone (a menu item that has unmounted). */
+  returnTo?: HTMLElement | null;
 }): JSX.Element {
   // The page picked, gone to only as the popup lets go of focus, so the move isn't fought by
   // the focus trap; the jump itself then places focus, on the new page or back where it was.
@@ -259,7 +261,7 @@ export function ShortcutDialogs(props: {
           finalFocus={() => {
             const href = pending.current;
             pending.current = null;
-            if (href === null) return true;
+            if (href === null) return props.returnTo ?? true;
             props.goTo(href);
             return false;
           }}

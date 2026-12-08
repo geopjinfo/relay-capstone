@@ -356,6 +356,30 @@ const slackLinkRoute = createRoute({
   },
 });
 
+const TeamsLinkPage = lazy(async () => {
+  const module = await import('../routes/teams-link-page.js');
+  return { default: module.TeamsLinkPage };
+});
+
+/**
+ * `#/link/teams/{code}`: where Relay's Teams link lands (REQ-462 part three), a signed-in session
+ * only, since a link joins a Teams account to a person.
+ */
+const teamsLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'link/teams/$code',
+  component: function TeamsLinkRoute(): JSX.Element {
+    const { code } = teamsLinkRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TeamsLinkPage key={code} code={code} />
+      </Suspense>
+    );
+  },
+});
+
 const IntegrationsPage = lazy(async () => {
   const module = await import('../routes/integrations-page.js');
   return { default: module.IntegrationsPage };
@@ -376,6 +400,47 @@ const integrationsRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <IntegrationsPage back={back} />
+      </Suspense>
+    );
+  },
+});
+
+const TemplatesPage = lazy(async () => {
+  const module = await import('../routes/templates-page.js');
+  return { default: module.TemplatesPage };
+});
+
+/** `#/templates`: the template gallery (REQ-342), a signed-in session only. */
+const templatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'templates',
+  component: function TemplatesRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TemplatesPage />
+      </Suspense>
+    );
+  },
+});
+
+const UseTemplatePage = lazy(async () => {
+  const module = await import('../routes/use-template-page.js');
+  return { default: module.UseTemplatePage };
+});
+
+/** `#/templates/{id}/use`: the use-template wizard (REQ-343), a signed-in session only. */
+const templateUseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'templates/$templateId/use',
+  component: function TemplateUseRoute(): JSX.Element {
+    const { templateId } = templateUseRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <UseTemplatePage key={templateId} templateId={templateId} />
       </Suspense>
     );
   },
@@ -612,10 +677,13 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
+  teamsLinkRoute,
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,
   integrationsRoute,
+  templatesRoute,
+  templateUseRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

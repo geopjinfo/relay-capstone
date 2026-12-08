@@ -911,6 +911,32 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('email approval links config (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'x'.repeat(32),
+  };
+
+  it('REQ-464: the flag reads its link secret, needs one of 32 characters or more, and needs sign-in', () => {
+    expect(loadApiConfig(READY).emailApprovals).toEqual({ linkSecret: 'x'.repeat(32) });
+    expect(loadApiConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).emailApprovals).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_EMAIL_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_APPROVAL_LINK_SECRET: 'short' }).variables).toEqual([
+      'RELAY_APPROVAL_LINK_SECRET',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_EMAIL_APPROVALS');
+  });
+});
+
 describe('teams approvals config (REQ-462)', () => {
   const kek = Buffer.alloc(32, 8).toString('base64');
   const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
@@ -1163,5 +1189,26 @@ describe('REQ-433: what System health says about the instance', () => {
     ).toContain('RELAY_AI_BUDGETS');
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
+  });
+  it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_MCP_CLIENT: 'true' }).variables).toEqual(['RELAY_MCP_CLIENT']);
+    expect(
+      // Connections on too, so only graded's own refusal can name the MCP flag.
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_CONNECTIONS: 'true',
+        RELAY_MCP_CLIENT: 'true',
+      }).variables,
+    ).toContain('RELAY_MCP_CLIENT');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
+      RELAY_CONNECTIONS: 'true',
+      RELAY_MCP_CLIENT: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
   });
 });

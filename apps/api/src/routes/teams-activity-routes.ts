@@ -1,5 +1,6 @@
 import { ErrorBody, NoBody } from '@relay/contract';
 import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import { toErrorResult } from '../controllers/http-result.js';
 import type { TeamsActivityController } from '../controllers/teams-activity-controller.js';
@@ -16,6 +17,13 @@ export type TeamsTokenCheck =
 export interface TeamsTokenVerifier {
   verify(token: string): Promise<TeamsTokenCheck>;
 }
+
+/** An Adaptive Card action's answer: the card Teams shows the presser in place of theirs. */
+const TeamsInvokeAnswer = z.strictObject({
+  statusCode: z.literal(200),
+  type: z.literal('application/vnd.microsoft.card.adaptive'),
+  value: z.record(z.string(), z.unknown()).describe('An Adaptive Card 1.4'),
+});
 
 /** Teams activities are small; an install carries the member list, which this still covers. */
 const BODY_LIMIT = 256 * 1024;
@@ -83,10 +91,11 @@ export function teamsActivityRoutes(deps: {
             tags: ['teams'],
             description:
               "The Teams bot's messaging endpoint, called by the Bot Connector with a Bot " +
-              'Framework token. Records where the bot is installed; answers 200 with no body.',
+              'Framework token. Records where the bot is installed and answers 200 with no body; ' +
+              "a press on Relay's approval card is answered with the card to show in its place.",
             body: TeamsActivityBody,
             response: {
-              200: NoBody,
+              200: z.union([NoBody, TeamsInvokeAnswer]),
               400: ErrorBody,
               401: ErrorBody,
               403: ErrorBody,

@@ -12,6 +12,7 @@ import { ApprovalDetail } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
 import { EmptyState } from '../components/empty-state.js';
+import { ConceptHelp } from '../components/concept-help.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
 import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -289,9 +290,12 @@ export function ApprovalsInbox(props: {
   const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
     <section aria-labelledby="approvals-title">
-      <h1 id="approvals-title" ref={heading} tabIndex={-1}>
-        Approvals
-      </h1>
+      <div className="flex items-center gap-2">
+        <h1 id="approvals-title" ref={heading} tabIndex={-1}>
+          Approvals
+        </h1>
+        <ConceptHelp term="Approval" />
+      </div>
       <p role="status" className="m-0 mb-2 text-sm">
         {message}
       </p>
