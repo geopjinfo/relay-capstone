@@ -41,6 +41,8 @@ function serviceWith(runLinks: boolean | undefined) {
       getForRun: () => Promise.resolve(null),
     },
     approvals: { listForRun: () => Promise.resolve([]) },
+    // The run version read (REQ-374) isn't what these tests check.
+    workflows: { get: () => Promise.reject(new Error('unused')) },
     childRuns: {
       parentOf: () => {
         reads.push('parentOf');
