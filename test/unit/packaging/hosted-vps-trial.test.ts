@@ -22,6 +22,12 @@ const TOKENS = {
 const VPS = 'deploy/hosted-trial/vps/compose.vps.yaml';
 const PROXY_NET = 'deploy/hosted-trial/vps/compose.vps-proxy-network.yaml';
 
+// The gate exports COMPOSE_PROJECT_NAME and COMPOSE_FILE for its own stack; either would override
+// the files and project name this test reads.
+const hostEnv = { ...process.env };
+delete hostEnv['COMPOSE_PROJECT_NAME'];
+delete hostEnv['COMPOSE_FILE'];
+
 function config(extra: readonly string[], profiles: readonly string[], env = {}) {
   const out = execFileSync(
     'docker',
@@ -33,7 +39,7 @@ function config(extra: readonly string[], profiles: readonly string[], env = {})
       '--format',
       'json',
     ],
-    { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, ...TOKENS, ...env } },
+    { cwd: repoRoot, encoding: 'utf8', env: { ...hostEnv, ...TOKENS, ...env } },
   );
   return record(JSON.parse(out));
 }
