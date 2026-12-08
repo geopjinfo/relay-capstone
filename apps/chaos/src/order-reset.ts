@@ -12,6 +12,8 @@ export interface OrderResetOptions {
   readonly mockWorldUrl: string;
   /** The orders the mock world seeds; each refunds once until it is reset. */
   readonly orderIds: readonly string[];
+  /** Every this many ticks the ledger is read from the start (default 20). */
+  readonly rereadEvery?: number;
   readonly log: Logger;
   /** Called under the lock just before a reset, so the counters see the ledger's last entries. */
   readonly beforeReset?: () => Promise<unknown>;
@@ -43,6 +45,10 @@ export function orderReset(opts: OrderResetOptions) {
   // entries; a reset empties the ledger and restarts its numbering, so the cursor goes back to 0.
   let cursor = 0;
   let refunded = false;
+  // Read from the start now and then too: a mock world that restarted numbers its ledger from 1
+  // again, and a cursor past that would miss its refunds.
+  const rereadEvery = opts.rereadEvery ?? 20;
+  let reads = 0;
 
   /** Seeded-order refunds that were carried out (2xx) among the entries after `since`. */
   async function readLedger(since: number): Promise<{ refund: boolean; lastSeq: number }> {
@@ -78,6 +84,7 @@ export function orderReset(opts: OrderResetOptions) {
   }
 
   async function anyRefunded(): Promise<boolean> {
+    if (++reads % rereadEvery === 0) afterReset();
     const read = await readLedger(cursor);
     cursor = read.lastSeq;
     refunded ||= read.refund;
@@ -130,8 +137,9 @@ export function orderReset(opts: OrderResetOptions) {
           .then((r) => r.refund)
           .catch(() => true));
       if (!landed) throw new Error(`mock world reset failed: ${why}`);
-      await client.query('COMMIT');
+      // The ledger is empty now, whatever happens to the COMMIT.
       afterReset();
+      await client.query('COMMIT');
       pending = false;
       opts.onReset();
       opts.log.warn('mock world reset: a seeded order was refunded and no demo run was live');

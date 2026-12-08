@@ -211,6 +211,31 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(w.calls[0]).toBe('GET /admin/ledger?since=0');
   });
 
+  it('REQ-585: reads the ledger from the start again now and then, for a restarted mock world', async () => {
+    const w = await world({ refunded: [] });
+    const db = database(true);
+    let resets = 0;
+    const reset = orderReset({
+      connect: db.connect,
+      mockWorldUrl: w.url,
+      orderIds: ORDERS,
+      log: pino({ level: 'silent' }),
+      onReset: () => {
+        resets++;
+      },
+      rereadEvery: 3,
+    });
+    for (let i = 0; i < 4; i++) await reset.tick();
+    const reads = w.calls.filter((c) => c.startsWith('GET /admin/ledger'));
+    expect(reads).toEqual([
+      'GET /admin/ledger?since=0',
+      'GET /admin/ledger?since=92',
+      'GET /admin/ledger?since=0',
+      'GET /admin/ledger?since=92',
+    ]);
+    expect(resets).toBe(0);
+  });
+
   it('REQ-585: a ledger it cannot read fails the tick and resets nothing', async () => {
     for (const bad of [{ ledgerStatus: 500 }, { ledgerBody: '{"count":0}' }]) {
       const w = await world({ refunded: [...ORDERS], ...bad });
