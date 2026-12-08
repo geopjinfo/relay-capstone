@@ -111,7 +111,9 @@ export function otelTracer(): GatewayTracer {
             annotate: (more: TraceAttributes) => {
               span.setAttributes(more);
               const status = more['http.response.status_code'];
-              if (typeof status === 'number' && status >= 500)
+              const serverFault =
+                typeof status === 'number' && status >= 500 && more['prism.client_closed'] !== true;
+              if (serverFault || more['error.type'] !== undefined)
                 span.setStatus({ code: SpanStatusCode.ERROR });
             },
             discard: () => {
@@ -167,6 +169,12 @@ export function otelTracer(): GatewayTracer {
         'prism.target': target.provider,
         'prism.reason': reason,
       });
+    },
+    streamFailed(code) {
+      const span = trace.getActiveSpan();
+      if (span === undefined) return;
+      span.setAttribute('prism.stream_failed', true);
+      failed(span, code);
     },
   };
 }

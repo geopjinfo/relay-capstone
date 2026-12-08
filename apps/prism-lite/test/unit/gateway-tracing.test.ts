@@ -375,7 +375,37 @@ describe('gateway tracing (REQ-425)', () => {
       traceparent: `00-${TRACE}-${PARENT}-01`,
     });
     expect(res.statusCode).toBe(401);
+    // The body is checked before the key, so a junk body with no key at all is a 400.
+    const junk = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { traceparent: `00-${TRACE}-${PARENT}-01`, 'x-prism-route-version': 'abc' },
+      payload: { model: 'fast' },
+    });
+    expect(junk.statusCode).toBe(400);
     expect(collected.spans).toHaveLength(0);
+  });
+
+  it('REQ-425: a stream that breaks after its 200 marks the request span as failed', async () => {
+    const app = appWith([], tracing.tracer, [
+      { events: [delta('a'), delta('b')], breakWith: 'unavailable' },
+    ]);
+    expect((await chat(app, {}, true)).statusCode).toBe(200);
+    const server = only('POST /v1/chat/completions');
+    expect(server.attributes['http.response.status_code']).toBe(200);
+    expect(server.attributes['prism.stream_failed']).toBe(true);
+    expect(server.attributes['error.type']).toBe('upstream_unavailable');
+    expect(server.status.code).toBe(2);
+  });
+
+  it('REQ-425: a caller that left is marked, and the 5xx it was answered with is not an error', async () => {
+    await tracing.tracer.request({}, {}, (span) => {
+      span.annotate({ 'http.response.status_code': 504, 'prism.client_closed': true });
+      return Promise.resolve();
+    });
+    const server = only('POST /v1/chat/completions');
+    expect(server.attributes['prism.client_closed']).toBe(true);
+    expect(server.status.code).toBe(0);
   });
 
   it('REQ-425: a refused keyed call keeps its span with the status and no upstream span', async () => {
@@ -433,6 +463,7 @@ describe('gateway tracing (REQ-425)', () => {
     ).rejects.toThrow('secret detail');
     const server = only('POST /v1/chat/completions');
     expect(server.attributes['error.type']).toBe('TypeError');
+    expect(server.attributes['http.response.status_code']).toBe(500);
     expect(server.status).toEqual({ code: 2 });
     expect(trace.getSpan(context.active())).toBeUndefined();
   });

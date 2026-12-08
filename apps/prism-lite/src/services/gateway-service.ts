@@ -1109,6 +1109,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       await settle(row, row.id, charged, hold);
       row.status = 200;
       row.errorCode = errorCode;
+      // A client that left is the route's to mark; anything else broke the stream (REQ-425).
+      if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
       row.promptTokens = usage?.prompt ?? null;
       row.completionTokens = usage?.completion ?? null;
       row.costMicros = charged;

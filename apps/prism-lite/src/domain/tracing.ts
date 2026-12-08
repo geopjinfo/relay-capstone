@@ -65,6 +65,8 @@ export interface GatewayTracer {
   upstream(attempt: UpstreamAttempt): UpstreamSpan;
   /** A route step the breaker skipped, as an event on the request span. */
   skipped(target: Target, reason: string): void;
+  /** A stream that broke after its 200 went out, by error code, on the request span. */
+  streamFailed(code: string): void;
 }
 
 const NO_SPAN: UpstreamSpan = { end: () => undefined };
@@ -73,4 +75,5 @@ export const NO_TRACING: GatewayTracer = {
   request: (...[, , fn]) => fn({ annotate: () => undefined, discard: () => undefined }),
   upstream: () => NO_SPAN,
   skipped: () => undefined,
+  streamFailed: () => undefined,
 };

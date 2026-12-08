@@ -72,14 +72,18 @@ export function chatRoutes(
           if (!reply.raw.writableFinished) gone.abort();
         });
         const out = await chat.completions({ body: req.body, header, signal: gone.signal });
-        // Authentication is the gateway's first step, so a 401 is a caller with no key at all.
-        if (out.status === 401) span.discard();
-        span.annotate(replyAttributes(out.status, out.headers));
-        if (out.stream === undefined) {
+        // A 400 or 401 is refused before any provider call, and the body check runs before the
+        // key check, so such a caller may hold no key at all: its span is never exported.
+        if (out.status === 400 || out.status === 401) span.discard();
+        span.annotate({
+          ...replyAttributes(out.status, out.headers),
           // A caller that left before an answer isn't the gateway's or the provider's failure.
-          if (gone.signal.aborted) span.annotate({ 'prism.client_closed': true });
+          ...(out.stream === undefined && gone.signal.aborted
+            ? { 'prism.client_closed': true }
+            : {}),
+        });
+        if (out.stream === undefined)
           return reply.code(out.status).headers(out.headers).send(out.body);
-        }
         const body = new PassThrough();
         // A write after the client left is dropped, never thrown: the stream settles on the abort.
         body.on('error', () => undefined);
@@ -103,10 +107,6 @@ export function chatRoutes(
         } catch (err) {
           // The stream is already settled and logged; a 500 can't follow a 200 that went out.
           req.log.error({ err }, 'stream failed');
-          span.annotate({
-            'prism.stream_failed': true,
-            'error.type': err instanceof Error ? err.name : typeof err,
-          });
         } finally {
           body.end();
           if (gone.signal.aborted) span.annotate({ 'prism.client_closed': true });
