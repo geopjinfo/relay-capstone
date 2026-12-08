@@ -1,0 +1,173 @@
+import type { RouteChange, RouteInput, RouteStep, RouteVersion } from '../api/ai-settings.js';
+
+/** The gateway's rules for a route (REQ-415), checked here so a bad draft never leaves the page. */
+export const ROUTE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+export const ROUTE_MAX_STEPS = 8;
+export const MIN_TIMEOUT_S = 1;
+export const MAX_TIMEOUT_S = 120;
+export const DEFAULT_TIMEOUT_S = 30;
+
+/** One step as the form holds it: text inputs stay text until the save. */
+export interface StepDraft {
+  readonly key: number;
+  connectionId: string;
+  model: string;
+  timeoutSeconds: string;
+  fallback: boolean;
+}
+
+export interface RouteDraft {
+  name: string;
+  steps: StepDraft[];
+}
+
+/** A problem with the draft: the name, or a step by its index (0-based). */
+export type DraftProblem =
+  | { readonly field: 'name'; readonly message: string }
+  | { readonly field: 'steps'; readonly message: string }
+  | { readonly field: 'step'; readonly index: number; readonly message: string };
+
+let nextKey = 0;
+
+export function emptyStep(): StepDraft {
+  nextKey += 1;
+  return {
+    key: nextKey,
+    connectionId: '',
+    model: '',
+    timeoutSeconds: String(DEFAULT_TIMEOUT_S),
+    fallback: true,
+  };
+}
+
+/** The draft for editing a saved version, or a new route when there is none. */
+export function draftOf(route: RouteVersion | null): RouteDraft {
+  if (route === null) return { name: '', steps: [emptyStep()] };
+  const steps = route.steps.map((step) => ({
+    ...emptyStep(),
+    connectionId: step.connectionId,
+    model: step.model,
+    timeoutSeconds: String(step.timeoutMs / 1000),
+    fallback: step.fallback,
+  }));
+  // A retired route has no steps; bringing it back starts from one empty step.
+  return { name: route.alias, steps: steps.length === 0 ? [emptyStep()] : steps };
+}
+
+/** Moves the step at `from` one place up (-1) or down (+1); out of range leaves it. */
+export function moveStep(steps: readonly StepDraft[], from: number, by: -1 | 1): StepDraft[] {
+  const to = from + by;
+  if (to < 0 || to >= steps.length) return [...steps];
+  const next = [...steps];
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) next.splice(to, 0, moved);
+  return next;
+}
+
+function timeoutOf(text: string): number | null {
+  if (!/^\d+(\.\d{1,3})?$/.test(text.trim())) return null;
+  const seconds = Number(text);
+  return seconds >= MIN_TIMEOUT_S && seconds <= MAX_TIMEOUT_S ? seconds : null;
+}
+
+/** The first problem, in page order, or the body to send. */
+export function checkDraft(
+  draft: RouteDraft,
+  expectedVersion: number | null,
+): { ok: true; alias: string; input: RouteInput } | { ok: false; problem: DraftProblem } {
+  if (!ROUTE_NAME.test(draft.name)) {
+    return {
+      ok: false,
+      problem: {
+        field: 'name',
+        message:
+          'Use lowercase letters, digits and hyphens, starting with a letter, up to 40 characters.',
+      },
+    };
+  }
+  if (draft.steps.length === 0 || draft.steps.length > ROUTE_MAX_STEPS) {
+    return {
+      ok: false,
+      problem: { field: 'steps', message: `A route has 1 to ${String(ROUTE_MAX_STEPS)} steps.` },
+    };
+  }
+  const seen = new Set<string>();
+  const steps: RouteStep[] = [];
+  for (const [index, step] of draft.steps.entries()) {
+    const at = (message: string): { ok: false; problem: DraftProblem } => ({
+      ok: false,
+      problem: { field: 'step', index, message: `Step ${String(index + 1)}: ${message}` },
+    });
+    if (step.connectionId === '') return at('choose a connection.');
+    if (step.model === '') return at('choose a model.');
+    const seconds = timeoutOf(step.timeoutSeconds);
+    if (seconds === null) {
+      return at(`the timeout is ${String(MIN_TIMEOUT_S)} to ${String(MAX_TIMEOUT_S)} seconds.`);
+    }
+    const pair = `${step.connectionId}/${step.model}`;
+    if (seen.has(pair)) return at('that connection and model are already a step.');
+    seen.add(pair);
+    steps.push({
+      connectionId: step.connectionId,
+      model: step.model,
+      timeoutMs: Math.round(seconds * 1000),
+      fallback: step.fallback,
+    });
+  }
+  return {
+    ok: true,
+    alias: draft.name,
+    input: expectedVersion === null ? { steps } : { steps, expectedVersion },
+  };
+}
+
+/**
+ * Where the api's step refusal belongs. Its message names the step ("Step 2 has a model ..."),
+ * and the console takes only the message from an error body.
+ */
+export function refusedStep(message: string): number | null {
+  const match = /^Step (\d+) /.exec(message);
+  if (match === null) return null;
+  const index = Number(match[1]) - 1;
+  return index >= 0 && index < ROUTE_MAX_STEPS ? index : null;
+}
+
+/** "openai · gpt-4.1-mini", or the id's start when the connection isn't known to this page. */
+export type ConnectionName = (connectionId: string) => string;
+
+export function stepLabel(step: RouteStep, name: ConnectionName): string {
+  return `${name(step.connectionId)} · ${step.model}`;
+}
+
+export function stepDetail(step: RouteStep): string {
+  const seconds = `${String(step.timeoutMs / 1000)} s`;
+  return step.fallback ? `${seconds}, then the next step` : `${seconds}, then the call fails`;
+}
+
+/** One line per change in a save's diff, in the order the api gave them. */
+export function describeChanges(change: RouteChange, name: ConnectionName): string[] {
+  if (change.route.retired) return ['Retired: calls naming this route are refused.'];
+  if (change.previousVersion === null) {
+    return [`New route with ${String(change.route.steps.length)} steps.`];
+  }
+  if (change.changes.length === 0) return ['No step changed.'];
+  return change.changes.map((c) => {
+    switch (c.kind) {
+      case 'added':
+        return `Added step ${String(c.index + 1)}: ${stepLabel(c.step, name)}.`;
+      case 'removed':
+        return `Removed ${stepLabel(c.step, name)}.`;
+      case 'changed':
+        return `Step ${String(c.index + 1)}, ${stepLabel(c.to, name)}: ${stepDetail(c.from)} became ${stepDetail(c.to)}.`;
+      case 'moved':
+        return `Moved ${stepLabel(c.step, name)} from step ${String(c.from + 1)} to ${String(c.to + 1)}.`;
+    }
+  });
+}
+
+/** Live routes first by name, then retired ones by name. */
+export function sortRoutes(routes: readonly RouteVersion[]): RouteVersion[] {
+  return [...routes].sort(
+    (a, b) => Number(a.retired) - Number(b.retired) || a.alias.localeCompare(b.alias),
+  );
+}

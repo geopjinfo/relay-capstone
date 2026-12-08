@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import type { RouteChange, RouteStep, RouteVersion } from '../../../src/api/ai-settings.js';
+import {
+  checkDraft,
+  describeChanges,
+  draftOf,
+  emptyStep,
+  moveStep,
+  refusedStep,
+  sortRoutes,
+  stepDetail,
+  type RouteDraft,
+} from '../../../src/app/ai-routes.js';
+
+const A = '6f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e';
+const B = '7f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e';
+const at = '2026-12-01T00:00:00.000Z';
+const name = (id: string) => (id === A ? 'openai' : 'acme');
+
+const step = (over: Partial<RouteStep> = {}): RouteStep => ({
+  connectionId: A,
+  model: 'gpt-a',
+  timeoutMs: 30_000,
+  fallback: true,
+  ...over,
+});
+
+const version = (over: Partial<RouteVersion> = {}): RouteVersion => ({
+  alias: 'fast',
+  version: 1,
+  steps: [step()],
+  retired: false,
+  createdAt: at,
+  ...over,
+});
+
+function draft(name: string, steps: Partial<RouteDraft['steps'][number]>[]): RouteDraft {
+  return { name, steps: steps.map((s) => ({ ...emptyStep(), ...s })) };
+}
+
+describe('REQ-415: route editor helpers', () => {
+  it('REQ-415: builds the body to save, with expectedVersion only when editing a saved version', () => {
+    const d = draft('eu-only', [
+      { connectionId: A, model: 'gpt-a', timeoutSeconds: '2.5', fallback: true },
+      { connectionId: B, model: 'm-1', timeoutSeconds: '120', fallback: false },
+    ]);
+    expect(checkDraft(d, null)).toEqual({
+      ok: true,
+      alias: 'eu-only',
+      input: {
+        steps: [
+          { connectionId: A, model: 'gpt-a', timeoutMs: 2500, fallback: true },
+          { connectionId: B, model: 'm-1', timeoutMs: 120_000, fallback: false },
+        ],
+      },
+    });
+    const edited = checkDraft(d, 4);
+    expect(edited.ok && edited.input.expectedVersion).toBe(4);
+  });
+
+  it('REQ-415: refuses a bad name, a missing choice, a timeout out of range and a repeated step', () => {
+    const ok = { connectionId: A, model: 'gpt-a', timeoutSeconds: '30' };
+    for (const bad of ['', 'Fast', '1fast', 'fast_lane', `f${'a'.repeat(40)}`]) {
+      expect(checkDraft(draft(bad, [ok]), null)).toMatchObject({
+        ok: false,
+        problem: { field: 'name' },
+      });
+    }
+    expect(checkDraft(draft('fast', []), null)).toMatchObject({
+      ok: false,
+      problem: { field: 'steps', message: 'A route has 1 to 8 steps.' },
+    });
+    expect(
+      checkDraft(
+        draft(
+          'fast',
+          Array.from({ length: 9 }, () => ok),
+        ),
+        null,
+      ),
+    ).toMatchObject({
+      ok: false,
+      problem: { field: 'steps' },
+    });
+    expect(checkDraft(draft('fast', [ok, { ...ok, connectionId: '' }]), null)).toEqual({
+      ok: false,
+      problem: { field: 'step', index: 1, message: 'Step 2: choose a connection.' },
+    });
+    expect(checkDraft(draft('fast', [{ ...ok, model: '' }]), null)).toEqual({
+      ok: false,
+      problem: { field: 'step', index: 0, message: 'Step 1: choose a model.' },
+    });
+    for (const t of ['0.5', '121', '', 'ten', '1e2', '-3', '2.0001']) {
+      expect(checkDraft(draft('fast', [{ ...ok, timeoutSeconds: t }]), null)).toEqual({
+        ok: false,
+        problem: {
+          field: 'step',
+          index: 0,
+          message: 'Step 1: the timeout is 1 to 120 seconds.',
+        },
+      });
+    }
+    expect(checkDraft(draft('fast', [ok, ok]), null)).toEqual({
+      ok: false,
+      problem: {
+        field: 'step',
+        index: 1,
+        message: 'Step 2: that connection and model are already a step.',
+      },
+    });
+  });
+
+  it('REQ-415: edits a saved version as text, and brings a retired route back from one empty step', () => {
+    const d = draftOf(version({ steps: [step({ timeoutMs: 1500, fallback: false })] }));
+    expect(d.name).toBe('fast');
+    expect(d.steps).toMatchObject([
+      { connectionId: A, model: 'gpt-a', timeoutSeconds: '1.5', fallback: false },
+    ]);
+    const back = draftOf(version({ steps: [], retired: true, version: 3 }));
+    expect(back.steps).toHaveLength(1);
+    expect(back.steps[0]).toMatchObject({ connectionId: '', model: '', timeoutSeconds: '30' });
+    expect(draftOf(null)).toMatchObject({ name: '', steps: [{ connectionId: '' }] });
+    expect(new Set([...d.steps, ...back.steps].map((s) => s.key)).size).toBe(2);
+  });
+
+  it('REQ-415: moves a step one place and leaves the ends where they are', () => {
+    const steps = draft('fast', [{ model: 'a' }, { model: 'b' }, { model: 'c' }]).steps;
+    expect(moveStep(steps, 0, 1).map((s) => s.model)).toEqual(['b', 'a', 'c']);
+    expect(moveStep(steps, 2, -1).map((s) => s.model)).toEqual(['a', 'c', 'b']);
+    expect(moveStep(steps, 0, -1).map((s) => s.model)).toEqual(['a', 'b', 'c']);
+    expect(moveStep(steps, 2, 1).map((s) => s.model)).toEqual(['a', 'b', 'c']);
+    expect(steps.map((s) => s.model)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('REQ-415: finds the step an api refusal names, and nothing for other messages', () => {
+    expect(refusedStep('Step 2 has a model without structured output')).toBe(1);
+    expect(refusedStep('Step 8 names a connection that is off')).toBe(7);
+    expect(refusedStep('Step 9 x')).toBeNull();
+    expect(refusedStep('Step 0 x')).toBeNull();
+    expect(refusedStep('The route changed since that version')).toBeNull();
+  });
+
+  it('REQ-415: describes a save as one line per step change', () => {
+    const fresh: RouteChange = {
+      route: version({ steps: [step(), step({ connectionId: B, model: 'm-1' })] }),
+      previousVersion: null,
+      changes: [],
+    };
+    expect(describeChanges(fresh, name)).toEqual(['New route with 2 steps.']);
+    const edit: RouteChange = {
+      route: version({ version: 2 }),
+      previousVersion: 1,
+      changes: [
+        { kind: 'added', index: 1, step: step({ connectionId: B, model: 'm-1' }) },
+        { kind: 'removed', index: 0, step: step({ model: 'gpt-b' }) },
+        {
+          kind: 'changed',
+          index: 0,
+          from: step(),
+          to: step({ timeoutMs: 5000, fallback: false }),
+        },
+        { kind: 'moved', from: 2, to: 0, step: step({ model: 'gpt-c' }) },
+      ],
+    };
+    expect(describeChanges(edit, name)).toEqual([
+      'Added step 2: acme · m-1.',
+      'Removed openai · gpt-b.',
+      'Step 1, openai · gpt-a: 30 s, then the next step became 5 s, then the call fails.',
+      'Moved openai · gpt-c from step 3 to 1.',
+    ]);
+    expect(describeChanges({ ...edit, changes: [] }, name)).toEqual(['No step changed.']);
+    expect(
+      describeChanges(
+        { route: version({ steps: [], retired: true }), previousVersion: 1, changes: [] },
+        name,
+      ),
+    ).toEqual(['Retired: calls naming this route are refused.']);
+    expect(stepDetail(step({ timeoutMs: 120_000 }))).toBe('120 s, then the next step');
+  });
+
+  it('REQ-415: lists live routes by name before retired ones', () => {
+    const sorted = sortRoutes([
+      version({ alias: 'zeta' }),
+      version({ alias: 'alpha', retired: true, steps: [] }),
+      version({ alias: 'beta' }),
+    ]);
+    expect(sorted.map((r) => r.alias)).toEqual(['beta', 'zeta', 'alpha']);
+  });
+});

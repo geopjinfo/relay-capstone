@@ -4,13 +4,19 @@ import { useApi } from '../api/api-context.js';
 import {
   deleteAiBudget,
   getAiBudgets,
+  getRouteHistory,
+  listConnectionModels,
   listProviderConnections,
+  listRoutes,
   putAiBudget,
   registerProviderConnection,
+  retireRoute,
+  saveRoute,
   setProviderConnectionEnabled,
   testProviderConnection,
   type ProviderConnection,
   type ProviderConnectionInput,
+  type RouteInput,
 } from '../api/ai-settings.js';
 import { queryKeys } from './query-keys.js';
 
@@ -74,4 +80,54 @@ export function useAiBudgets() {
     onSuccess: changed,
   });
   return { budgets, save, remove };
+}
+
+/**
+ * Routes (REQ-415). A save or retire writes an audit row and changes the route's history, so
+ * both go stale; the list is refreshed rather than patched, since the api sorts it.
+ */
+export function useAiRoutes() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const routes = useQuery({
+    queryKey: queryKeys.aiRoutes(),
+    queryFn: ({ signal }) => listRoutes(client, signal),
+  });
+  const changed = async (): Promise<void> => {
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: queryKeys.aiRoutes() }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+  };
+  const save = useMutation({
+    mutationFn: ({ alias, input }: { alias: string; input: RouteInput }) =>
+      saveRoute(client, alias, input),
+    onSuccess: changed,
+  });
+  const retire = useMutation({
+    mutationFn: ({ alias, expectedVersion }: { alias: string; expectedVersion: number }) =>
+      retireRoute(client, alias, expectedVersion),
+    onSuccess: changed,
+  });
+  return { routes, save, retire };
+}
+
+export function useRouteHistory(alias: string, enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiRoute(alias),
+    queryFn: ({ signal }) => getRouteHistory(client, alias, signal),
+    enabled,
+  });
+}
+
+/** A connection's models that can return structured output: the only ones a route step takes. */
+export function useStructuredModels(connectionId: string) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiModels(connectionId),
+    queryFn: ({ signal }) => listConnectionModels(client, connectionId, signal),
+    enabled: connectionId !== '',
+    select: (models) => models.filter((m) => m.structuredOutput).map((m) => m.model),
+  });
 }
