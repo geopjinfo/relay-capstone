@@ -504,7 +504,8 @@ declare global {
 }
 
 // The INP "good" line. Measured at 30 to 70 ms a key press and 70 to 110 ms a selection since
-// REQ-326, from 150 to 300 ms a key press before it (EXPERIMENTS E-022, D-1240).
+// REQ-326, from 150 to 300 ms a key press before it (EXPERIMENTS E-022, D-1240). A key press is 16
+// to 32 ms since D-1902, which keeps a press from redrawing the other 199 steps.
 const OPEN_MS = 3_000;
 const SELECT_MS = 200;
 const KEY_MS = 200;

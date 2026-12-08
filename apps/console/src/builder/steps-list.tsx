@@ -1,6 +1,15 @@
-import { useContext, useId, useMemo, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
-import type { WorkflowDefinition } from '@relay/contract';
+import {
+  memo,
+  useContext,
+  useId,
+  useMemo,
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import type { StepCategory, WorkflowDefinition } from '@relay/contract';
 import { plainText, stepSentence, type StepNames } from '@relay/contract/narrate';
+import { useStableHandler } from '../hooks/use-stable-handler.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { stepVendor } from '../components/integration-vendor.js';
 import { useStepMarkFiles } from './imported-marks.js';
@@ -62,6 +71,9 @@ export function StepsList(props: {
         selected.has(row.id) ? [...selected].filter((id) => id !== row.id) : [...selected, row.id],
       );
   };
+  // Rows are memoised, so they get handlers that stay the same and read the latest props.
+  const onChoose = useStableHandler(choose);
+  const onAdd = useStableHandler(props.onAdd);
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>): void => {
     const target = e.target;
     if (!(target instanceof HTMLElement) || !target.hasAttribute('data-step-row')) return;
@@ -115,65 +127,21 @@ export function StepsList(props: {
           className="m-0 grid list-none gap-2 p-0"
           onKeyDown={onKeyDown}
         >
-          {rows.map((row, i) => {
-            const id = plainText(row.id);
-            const name = props.names[row.id];
-            const node = definition.nodes[row.index];
-            return (
-              <li
-                key={row.index}
-                className={`grid gap-1 ${INDENT[Math.min(row.depth, INDENT.length - 1)] ?? ''}`}
-              >
-                {i === firstNever && <h3 className="m-0 mt-1 text-sm">Never runs</h3>}
-                {row.branch !== null && (
-                  <span className="text-xs font-medium text-fg-muted">{`If ${row.branch.toLowerCase()}:`}</span>
-                )}
-                {row.repeated ? (
-                  <p className="m-0 text-sm">
-                    <code className="font-mono">{id}</code>
-                    {` repeats an id another step has. Publish refuses this; delete or rename one.`}
-                  </p>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      data-step-row={String(row.index)}
-                      aria-pressed={selected.has(row.id)}
-                      aria-describedby={`${titleId}-${String(row.index)}`}
-                      className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border border-border bg-transparent px-2 py-1 text-left text-sm text-fg aria-pressed:border-accent aria-pressed:bg-subtle`}
-                      onClick={(e: MouseEvent) => {
-                        choose(row, e.shiftKey);
-                      }}
-                    >
-                      <CategoryMark category={categoryOf?.(row.type) ?? null} />
-                      <RowMark type={row.type} params={node?.params} />
-                      {name !== undefined && name !== '' && <span>{plainText(name)}</span>}
-                      <code className="font-mono">{id}</code>
-                      <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
-                    </button>
-                    <p id={`${titleId}-${String(row.index)}`} className="m-0 text-xs text-fg-muted">
-                      {`${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`}
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {row.ways.map((way) => (
-                        <button
-                          key={way.port}
-                          type="button"
-                          className={ADD}
-                          onClick={() => {
-                            props.onAdd({ from: row.id, port: way.port });
-                          }}
-                        >
-                          {way.port === 'next' ? 'Add step after ' : `Add step on ${way.label} `}
-                          <span className="sr-only">{way.port === 'next' ? id : `of ${id}`}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </li>
-            );
-          })}
+          {rows.map((row, i) => (
+            <StepRowItem
+              key={row.index}
+              row={row}
+              node={definition.nodes[row.index]}
+              name={props.names[row.id]}
+              selected={selected.has(row.id)}
+              neverHeading={i === firstNever}
+              titleId={titleId}
+              typeNames={props.typeNames}
+              category={categoryOf?.(row.type) ?? null}
+              onChoose={onChoose}
+              onAdd={onAdd}
+            />
+          ))}
         </ul>
       )}
       <details>
@@ -191,6 +159,104 @@ export function StepsList(props: {
     </section>
   );
 }
+
+const sameWays = (a: readonly WayOutRow[], b: readonly WayOutRow[]): boolean =>
+  a.length === b.length &&
+  a.every((w, i) => {
+    const v = b[i];
+    return v !== undefined && w.port === v.port && w.label === v.label && w.target === v.target;
+  });
+
+interface RowProps {
+  readonly row: StepRow;
+  readonly node: WorkflowDefinition['nodes'][number] | undefined;
+  readonly name: string | undefined;
+  readonly selected: boolean;
+  readonly neverHeading: boolean;
+  readonly titleId: string;
+  readonly typeNames: StepNames;
+  readonly category: StepCategory | null;
+  readonly onChoose: (row: StepRow, toggle: boolean) => void;
+  readonly onAdd: (edge: EdgeRef) => void;
+}
+
+// An edit replaces only the node it changes, so a key press in one step's settings redraws that
+// row, not all 200 (D-1902). Rows are rebuilt on every edit, so they compare by their fields.
+const sameRowProps = (a: RowProps, b: RowProps): boolean =>
+  a.node === b.node &&
+  a.name === b.name &&
+  a.selected === b.selected &&
+  a.neverHeading === b.neverHeading &&
+  a.titleId === b.titleId &&
+  a.typeNames === b.typeNames &&
+  a.category === b.category &&
+  a.onChoose === b.onChoose &&
+  a.onAdd === b.onAdd &&
+  a.row.index === b.row.index &&
+  a.row.id === b.row.id &&
+  a.row.type === b.row.type &&
+  a.row.depth === b.row.depth &&
+  a.row.branch === b.row.branch &&
+  a.row.reachable === b.row.reachable &&
+  a.row.repeated === b.row.repeated &&
+  sameWays(a.row.ways, b.row.ways);
+
+const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
+  const { row, node, titleId } = props;
+  const id = plainText(row.id);
+  const name = props.name;
+  return (
+    <li className={`grid gap-1 ${INDENT[Math.min(row.depth, INDENT.length - 1)] ?? ''}`}>
+      {props.neverHeading && <h3 className="m-0 mt-1 text-sm">Never runs</h3>}
+      {row.branch !== null && (
+        <span className="text-xs font-medium text-fg-muted">{`If ${row.branch.toLowerCase()}:`}</span>
+      )}
+      {row.repeated ? (
+        <p className="m-0 text-sm">
+          <code className="font-mono">{id}</code>
+          {` repeats an id another step has. Publish refuses this; delete or rename one.`}
+        </p>
+      ) : (
+        <>
+          <button
+            type="button"
+            data-step-row={String(row.index)}
+            aria-pressed={props.selected}
+            aria-describedby={`${titleId}-${String(row.index)}`}
+            className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border border-border bg-transparent px-2 py-1 text-left text-sm text-fg aria-pressed:border-accent aria-pressed:bg-subtle`}
+            onClick={(e: MouseEvent) => {
+              props.onChoose(row, e.shiftKey);
+            }}
+          >
+            <CategoryMark category={props.category} />
+            <RowMark type={row.type} params={node?.params} />
+            {name !== undefined && name !== '' && <span>{plainText(name)}</span>}
+            <code className="font-mono">{id}</code>
+            <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
+          </button>
+          <p id={`${titleId}-${String(row.index)}`} className="m-0 text-xs text-fg-muted">
+            {`${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`}
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {row.ways.map((way) => (
+              <button
+                key={way.port}
+                type="button"
+                className={ADD}
+                onClick={() => {
+                  props.onAdd({ from: row.id, port: way.port });
+                }}
+              >
+                {way.port === 'next' ? 'Add step after ' : `Add step on ${way.label} `}
+                <span className="sr-only">{way.port === 'next' ? id : `of ${id}`}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </li>
+  );
+}, sameRowProps);
 
 function RowMark(props: { type: string; params: unknown }): JSX.Element | null {
   const vendor = stepVendor(props.type, props.params);

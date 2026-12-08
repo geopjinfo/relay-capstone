@@ -37,8 +37,11 @@ export function useValidation(definition: WorkflowDefinition): Checks {
       clearTimeout(timer);
     };
   }, [definition]);
+  // React Query hashes its key on every render; keyed by the object, that walked the whole
+  // definition on each key press (D-1902). The text changes only when a check is due.
+  const dueJson = useMemo(() => JSON.stringify(due), [due]);
   const query = useQuery({
-    queryKey: queryKeys.validate(due),
+    queryKey: queryKeys.validate(dueJson),
     queryFn: ({ signal }) => validateWorkflow(client, due, signal),
     staleTime: Infinity,
     retry: false,
