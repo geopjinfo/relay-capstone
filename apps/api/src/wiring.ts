@@ -1499,6 +1499,9 @@ export function wireApi(w: Wiring): WiredApi {
                 demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
                 apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
                 secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+                ssoMfaUnchecked:
+                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
                 totpRequired: requireTotpForAdmins,
               }),
             ),

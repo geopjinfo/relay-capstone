@@ -61,8 +61,16 @@ export function createSecurityPostureService(deps: {
   readonly demoTokenAccepted: boolean;
   /** RELAY_API_KEYS is on, so key rows are worth reading. */
   readonly apiKeys: boolean;
-  /** RELAY_SECRETS is on. */
+  /** RELAY_SECRETS is on: secrets are read, and webhook signing is possible. */
   readonly secrets: boolean;
+  /** RELAY_AI_INPUT_GUARD is on, so publish accepts `guards.ai_input`. */
+  readonly aiInputGuard: boolean;
+  /**
+   * SSO sign-in is on with RELAY_OIDC_MFA=idp: an admin with no local login then signs in with
+   * no second factor Relay checks. With `amr` Relay refuses a token showing none, and with SSO
+   * off such a user can't sign in at all.
+   */
+  readonly ssoMfaUnchecked: boolean;
   /** require_totp_for_admins is on: admins are made to enrol, so no MFA warning is raised. */
   readonly totpRequired: () => Promise<boolean>;
   readonly now?: () => Date;
@@ -71,7 +79,8 @@ export function createSecurityPostureService(deps: {
   return {
     async read() {
       const at = now();
-      const totpRequired = await deps.totpRequired();
+      const mfaUnchecked = deps.ssoMfaUnchecked && !(await deps.totpRequired());
+      const allows = { aiInputGuard: deps.aiInputGuard, signing: deps.secrets };
       return deps.uow.transaction(async ({ workflows, apiKeys, secrets, members, auditRead }) => {
         const found: PostureFinding[] = deps.demoTokenAccepted ? [demoTokenFinding()] : [];
         let after: PageKey | undefined;
@@ -88,12 +97,12 @@ export function createSecurityPostureService(deps: {
               break;
             }
             read += 1;
-            found.push(...definitionFindings(wf, deps.catalog));
+            found.push(...definitionFindings(wf, deps.catalog, allows));
           }
           if (truncated || page.next === null) break;
           after = page.next;
         }
-        if (!totpRequired)
+        if (mfaUnchecked)
           found.push(...adminFindings(await members.withoutTotp(['owner', 'admin'])));
         if (deps.apiKeys) found.push(...keyFindings(await apiKeys.list(), at));
         if (deps.secrets) found.push(...secretFindings(await secrets.list(), at));
@@ -111,7 +120,8 @@ export function createSecurityPostureService(deps: {
         const auditHighlights = await auditRead.latest(
           {
             from: since(POSTURE_HIGHLIGHT_DAYS),
-            areas: ['members', 'api_keys', 'secrets', 'webhooks', 'platform'],
+            // `data` holds setting changes (sign-in policy among them), exports and erasures.
+            areas: ['members', 'api_keys', 'secrets', 'webhooks', 'platform', 'data'],
             outcomes: [],
             orDenied: true,
           },

@@ -2660,12 +2660,13 @@ Depends on REQ-215, REQ-216, REQ-436 and REQ-432. Decision D-1575. The console p
   - `approval_path_missing` and `approval_already_used` (high): publish's approval-path check run again, so versions published before a rule changed are caught too.
   - `ai_input_unguarded` (medium): an `ai` step whose prompt templates run data while the workflow sets no `guards.ai_input`.
   - `webhook_unsigned` (medium): a webhook trigger with no `signing_secret`, so only the shared `X-Relay-Secret` checks it.
-- `admin_without_mfa` (medium): an active owner or admin with no local credentials, so no Relay TOTP code (local accounts always have one). Not raised while `require_totp_for_admins` is on, since such admins must enrol before they can act.
+  - Their `fix` is the workflow's builder, or the Features page while the flag publish needs is off (`RELAY_AI_INPUT_GUARD` for a guard, `RELAY_SECRETS` for signing).
+- `admin_without_mfa` (medium): an active owner or admin with no local credentials (local accounts always have TOTP) while SSO sign-in is on with `RELAY_OIDC_MFA=idp`, so Relay checks no second factor for them. Not raised with `amr` (Relay refuses an ID token that shows none), with SSO off (they can't sign in), or while `require_totp_for_admins` is on (they must enrol before they can act).
 - `api_key_unused` (low): a live key unused for over 90 days (or never used and created over 90 days ago). `api_key_old` (low): a live key with no expiry created over 365 days ago. Read only with `RELAY_API_KEYS` on.
 - `secret_never_rotated` (low): a secret with one version, still active, created over 180 days ago. Read only with `RELAY_SECRETS` on. Secrets carry no expiry, so there is no near-expiry warning.
 - `demo_token_accepted` (high): `RELAY_DEMO_TOKEN_DISABLED` is off in production.
-- `security_events`: refused or failed sign-ins (`auth` area, outcome `failure` or `denied`) from the last 7 days, newest first, at most 20. `audit_highlights`: member, key, secret, webhook and platform events, and denied events in any other area, from the last 30 days, newest first, at most 20. Both use the audit event shape.
-- One read-only transaction under the workspace; nothing on a run path is read or written.
+- `security_events`: refused or failed sign-ins (`auth` area, outcome `failure` or `denied`) from the last 7 days, newest first, at most 20. `audit_highlights`: member, key, secret, webhook, platform and data events (setting changes, exports, erasures), and denied events in any other area but `auth`, from the last 30 days, newest first, at most 20. Both use the audit event shape.
+- It only reads, in one transaction under the workspace; nothing on a run path is read or written.
 
 ## v2 G14 failed-run recovery
 

@@ -8,6 +8,7 @@ import {
   keyFindings,
   secretFindings,
   sortFindings,
+  type PostureFinding,
 } from '../../../src/services/security-posture.js';
 
 const read = (file: string): unknown =>
@@ -39,6 +40,7 @@ const base = {
   entry: 'pay',
 };
 
+const ALL = { aiInputGuard: true, signing: true };
 const at = new Date('2026-12-08T00:00:00Z');
 const daysAgo = (n: number) => new Date(at.getTime() - n * 86_400_000);
 
@@ -47,6 +49,7 @@ describe('security posture rules (REQ-600)', () => {
     const found = definitionFindings(
       { id: 'wf_support_triage', version: 3, definition: seed('wf_support_triage') },
       catalog,
+      ALL,
     );
     expect(found.map((f) => [f.code, f.path, f.severity])).toEqual([
       ['ai_input_unguarded', 'nodes.0', 'medium'],
@@ -64,7 +67,9 @@ describe('security posture rules (REQ-600)', () => {
 
   it('REQ-600: manual seeds with every side effect covered raise nothing', () => {
     for (const id of ['wf_slow_fulfillment', 'wf_runaway'])
-      expect(definitionFindings({ id, version: 1, definition: seed(id) }, catalog)).toEqual([]);
+      expect(definitionFindings({ id, version: 1, definition: seed(id) }, catalog, ALL)).toEqual(
+        [],
+      );
   });
 
   it('REQ-600: a side effect no approval covers is a high warning at its node', () => {
@@ -73,13 +78,65 @@ describe('security posture rules (REQ-600)', () => {
       trigger: { type: 'manual' },
       nodes: [{ id: 'pay', type: 'order_action', params: { action: 'refund', order_id: 'o1' } }],
     });
-    const found = definitionFindings({ id: 'wf_posture', version: 1, definition: def }, catalog);
+    const found = definitionFindings(
+      { id: 'wf_posture', version: 1, definition: def },
+      catalog,
+      ALL,
+    );
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({
       code: 'approval_path_missing',
       severity: 'high',
       path: 'nodes.0',
     });
+  });
+
+  it('REQ-600: a second side effect after one approval is approval_already_used, sorted by node index', () => {
+    const nodes = [
+      { id: 'gate', type: 'approval', params: { message: 'ok?' }, next: 'pay' },
+      {
+        id: 'pay',
+        type: 'order_action',
+        params: { action: 'refund', order_id: 'o1' },
+        next: 'wait0',
+      },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        id: `wait${String(i)}`,
+        type: 'delay',
+        params: { seconds: 1 },
+        next: i === 8 ? 'again' : `wait${String(i + 1)}`,
+      })),
+      { id: 'again', type: 'order_action', params: { action: 'refund', order_id: 'o2' } },
+    ];
+    const def = definition({ ...base, entry: 'gate', trigger: { type: 'manual' }, nodes });
+    const found = sortFindings(
+      definitionFindings({ id: 'wf_posture', version: 2, definition: def }, catalog, ALL),
+    );
+    expect(found.map((f) => [f.code, f.path])).toEqual([['approval_already_used', 'nodes.11']]);
+    const at2 = (path: string): PostureFinding => ({
+      code: 'approval_path_missing',
+      severity: 'high',
+      targetType: 'workflow',
+      targetId: 'wf',
+      version: 1,
+      path,
+      message: 'm',
+      fix: '#/x',
+    });
+    const byIndex = sortFindings([at2('nodes.10'), at2('nodes.2')]);
+    expect(byIndex.map((f) => f.path)).toEqual(['nodes.2', 'nodes.10']);
+  });
+
+  it('REQ-600: with the guard flag or the secrets store off, the fix is the Features page', () => {
+    const found = definitionFindings(
+      { id: 'wf_support_triage', version: 1, definition: seed('wf_support_triage') },
+      catalog,
+      { aiInputGuard: false, signing: false },
+    );
+    expect(found.map((f) => [f.code, f.fix])).toEqual([
+      ['ai_input_unguarded', '#/settings/admin/features'],
+      ['webhook_unsigned', '#/settings/admin/features'],
+    ]);
   });
 
   it('REQ-600: a workflow input guard, a signed webhook or a literal prompt clears those warnings', () => {
@@ -89,7 +146,9 @@ describe('security posture rules (REQ-600)', () => {
       guards: { ai_input: 'record' },
       trigger: { ...triage.trigger, signing_secret: 'triage_hook' },
     });
-    expect(definitionFindings({ id: 'g', version: 1, definition: guarded }, catalog)).toEqual([]);
+    expect(definitionFindings({ id: 'g', version: 1, definition: guarded }, catalog, ALL)).toEqual(
+      [],
+    );
     const literal = definition({
       ...base,
       entry: 'ask',
@@ -106,7 +165,9 @@ describe('security posture rules (REQ-600)', () => {
       ],
     });
     expect(
-      definitionFindings({ id: 'l', version: 1, definition: literal }, catalog).map((f) => f.code),
+      definitionFindings({ id: 'l', version: 1, definition: literal }, catalog, ALL).map(
+        (f) => f.code,
+      ),
     ).not.toContain('ai_input_unguarded');
   });
 

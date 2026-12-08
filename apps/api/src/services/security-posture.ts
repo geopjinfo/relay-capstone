@@ -37,6 +37,7 @@ export const POSTURE_SEVERITY: Readonly<Record<PostureWarningCode, PostureSeveri
 const DAY_MS = 86_400_000;
 const olderThan = (d: Date, days: number, at: Date) => at.getTime() - d.getTime() > days * DAY_MS;
 
+const FEATURES = '#/settings/admin/features';
 const builder = (id: string) => `#/workflows/${encodeURIComponent(id)}/builder`;
 
 function finding(
@@ -68,6 +69,8 @@ function templatesInput(params: unknown): boolean {
 export function definitionFindings(
   wf: { readonly id: string; readonly version: number; readonly definition: WorkflowDefinition },
   catalog: Catalog,
+  /** What publish allows here: a guard needs RELAY_AI_INPUT_GUARD, a signature RELAY_SECRETS. */
+  allows: { readonly aiInputGuard: boolean; readonly signing: boolean },
 ): PostureFinding[] {
   const out: PostureFinding[] = [];
   const { id, version, definition: def } = wf;
@@ -93,8 +96,11 @@ export function definitionFindings(
           targetId: id,
           version,
           path: `nodes.${String(i)}`,
-          message: `AI step "${node.id}" reads run data with no input guard set on the workflow`,
-          fix: builder(id),
+          message: allows.aiInputGuard
+            ? `AI step "${node.id}" reads run data with no input guard set on the workflow`
+            : `AI step "${node.id}" reads run data, and the input guard (RELAY_AI_INPUT_GUARD) is off`,
+          // Publish refuses a guard while the flag is off, so the fix starts with the flag.
+          fix: allows.aiInputGuard ? builder(id) : FEATURES,
         }),
       );
     });
@@ -106,8 +112,10 @@ export function definitionFindings(
         targetId: id,
         version,
         path: 'trigger',
-        message: 'The webhook is checked only by the shared X-Relay-Secret header, not a signature',
-        fix: builder(id),
+        message: allows.signing
+          ? 'The webhook is checked only by the shared X-Relay-Secret header, not a signature'
+          : 'The webhook is checked only by the shared X-Relay-Secret header; signing needs the secrets store (RELAY_SECRETS)',
+        fix: allows.signing ? builder(id) : FEATURES,
       }),
     );
   }
@@ -185,7 +193,7 @@ export function adminFindings(
     finding('admin_without_mfa', {
       targetType: 'user',
       targetId: a.user_id,
-      message: `${a.role === 'owner' ? 'Owner' : 'Admin'} ${a.email} signs in without a Relay TOTP code`,
+      message: `${a.role === 'owner' ? 'Owner' : 'Admin'} ${a.email} signs in only through SSO, and with RELAY_OIDC_MFA=idp Relay does not check a second factor`,
       fix: '#/settings/admin/security',
     }),
   );
@@ -204,10 +212,17 @@ export function demoTokenFinding(): PostureFinding {
 export function sortFindings(list: readonly PostureFinding[]): PostureFinding[] {
   const rank = (f: PostureFinding) =>
     POSTURE_SEVERITIES.indexOf(f.severity) * 100 + POSTURE_WARNING_CODES.indexOf(f.code);
+  // Plain code-unit order, not the locale's, and node paths by index so nodes.2 comes before nodes.10.
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const nodeIndex = (p: string | null) => {
+    const m = p === null ? null : /^nodes\.(\d+)/.exec(p);
+    return m === null ? -1 : Number(m[1]);
+  };
   return [...list].sort(
     (a, b) =>
       rank(a) - rank(b) ||
-      (a.targetId ?? '').localeCompare(b.targetId ?? '') ||
-      (a.path ?? '').localeCompare(b.path ?? ''),
+      cmp(a.targetId ?? '', b.targetId ?? '') ||
+      nodeIndex(a.path) - nodeIndex(b.path) ||
+      cmp(a.path ?? '', b.path ?? ''),
   );
 }
