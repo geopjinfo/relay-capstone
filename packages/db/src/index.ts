@@ -318,6 +318,12 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createAiRunKeyRepository,
+  type AiRunKeyRepository,
+  type RunKeyRecord,
+  type SealedRunKey,
+} from './repositories/ai-run-key-repository.js';
+export {
   createAiBudgetHoldRepository,
   type AiBudgetHoldRepository,
   type BudgetShortfall,
