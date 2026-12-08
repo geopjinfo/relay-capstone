@@ -1637,7 +1637,7 @@ Part two, the last backup (D-1633):
 - A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
 - A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
 - Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval, with the cache on or off.
-- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
+- Relay's side (which workflows opt in, and never a repair call) is REQ-422.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
@@ -4216,7 +4216,7 @@ Part one, per workflow:
 - A run whose snapshot sets `ai_cache` needs the `ai_cache` engine feature, which only a worker with `RELAY_AI_GATEWAY` on declares, so an older worker never claims a run it can't read and the api's start guard checks the workers before the flag goes on.
 - In such a run, each `ai` step's first call goes out with `x-prism-cache: allow`. The repair call never does, and the provider never sends the header on a repair even if asked. `agent` steps never ask. Every Relay call is at temperature 0, which the gateway's cache already requires.
 - The gateway never reads or writes the exact cache for a call marked `x-relay-call-phase: repair`, whatever the caller asks: the repair is about an answer that failed its schema, so it must get a new one.
-- The cache key is the gateway's (REQ-280): the key, the alias, `max_tokens` and the whole request body, so the messages and the output schema sent as structured output are in it. A workspace route call is not cached until part three.
+- Entries are kept per workspace: with the opt-in the worker also sends `x-prism-cache-scope: <workspace id>`, and the gateway adds the scope to its key (REQ-280's key, the alias, `max_tokens` and the whole request body, whose system message holds the output schema). Without the scope Relay never asks, since its one gateway key serves every workspace and a hit would show one workspace another's answer. A malformed scope turns the cache off for that call. A workspace route call never asks until part three.
 
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 

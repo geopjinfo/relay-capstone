@@ -51,6 +51,11 @@ export interface ChatRequest {
   readonly otelTraceId: string | undefined;
   /** The caller's `x-prism-cache: allow`: this call may be answered from the cache (REQ-280). */
   readonly cacheAllowed?: boolean;
+  /**
+   * The caller's `x-prism-cache-scope`: one key shared by many tenants (Relay's workers) keeps
+   * each tenant's entries apart (REQ-422). Null when the header was malformed: no cache then.
+   */
+  readonly cacheScope?: string | null;
   /** `stream: true`, which only a key whose policy allows it may ask for (REQ-523). */
   readonly stream?: boolean;
   /** Aborts when the client goes away; a stream stops and settles then. */
@@ -176,8 +181,19 @@ function canonical(value: unknown): string {
   return value === undefined ? 'null' : JSON.stringify(value);
 }
 
-function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
-  return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+function cacheKey(
+  keyId: string,
+  alias: string,
+  maxTokens: number,
+  body: ChatBody,
+  scope: string | undefined,
+): string {
+  // No scope keeps REQ-280's key, so entries stored before REQ-422 still match.
+  const parts =
+    scope === undefined
+      ? { keyId, alias, maxTokens, body }
+      : { keyId, alias, maxTokens, body, scope };
+  return createHash('sha256').update(canonical(parts)).digest('hex');
 }
 
 /**
@@ -695,9 +711,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       // Relay's repair call asks about an answer that failed its schema: never serve it the
       // stored answer, nor store its own under the first call's key (REQ-422).
       req.callPhase !== 'repair' &&
+      req.cacheScope !== null &&
       req.stream !== true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, alias, maxTokens, req.body)
+        ? cacheKey(key.id, alias, maxTokens, req.body, req.cacheScope)
         : undefined;
     // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
     const replayHash =

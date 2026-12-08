@@ -71,6 +71,20 @@ describe('exact-match cache opt-in on workflow definitions (REQ-422 part one)', 
       code: 'invalid_request',
       details: [{ path: 'body.ai_cache' }],
     });
+    expect((await post(graded, '/workflows', definition('wf_cache_graded_edit'))).statusCode).toBe(
+      201,
+    );
+    const edit = await graded.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_cache_graded_edit',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(definition('wf_cache_graded_edit', { ai_cache: true })),
+    });
+    expect(edit.statusCode).toBe(400);
+    expect(ErrorBody.parse(edit.json()).error).toMatchObject({
+      code: 'invalid_request',
+      details: [{ path: 'body.ai_cache' }],
+    });
     const doc = JSON.stringify(
       (await graded.app.inject({ method: 'GET', url: '/docs/json' })).json(),
     );

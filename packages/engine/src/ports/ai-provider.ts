@@ -38,6 +38,11 @@ export interface AiRequest {
    * only, never the repair, and sent only by a provider configured for a gateway.
    */
   readonly cacheAllowed?: boolean;
+  /**
+   * Keeps cached answers apart per workspace (REQ-422): the worker's one gateway key serves
+   * every workspace, so without it one workspace could get, or probe for, another's answer.
+   */
+  readonly cacheScope?: string;
 }
 
 /** Which route a call goes to, and the key it is sent with; the key is never stored or traced. */

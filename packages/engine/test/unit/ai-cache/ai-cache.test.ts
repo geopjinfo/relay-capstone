@@ -80,11 +80,15 @@ describe('exact-match cache opt-in (REQ-422 part one)', () => {
 
   it('REQ-422: only the first call may be served from the cache, never the repair', async () => {
     const provider = new Scripted(['not json', '{"category":"refund"}']);
-    const result = await aiExecutor({ provider, ...deps }).execute(step, { ...ctx, aiCache: true });
+    const result = await aiExecutor({ provider, ...deps }).execute(step, {
+      ...ctx,
+      aiCache: true,
+      workspaceId: 'ws_a',
+    });
     expect(result.kind).toBe('succeeded');
-    expect(provider.requests.map((r) => [r.callPhase, r.cacheAllowed])).toEqual([
-      ['first', true],
-      ['repair', undefined],
+    expect(provider.requests.map((r) => [r.callPhase, r.cacheAllowed, r.cacheScope])).toEqual([
+      ['first', true, 'ws_a'],
+      ['repair', undefined, undefined],
     ]);
     const plain = new Scripted(['{"category":"question"}']);
     await aiExecutor({ provider: plain, ...deps }).execute(step, ctx);

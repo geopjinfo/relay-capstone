@@ -218,7 +218,9 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             stepKey,
             callPhase: n === 1 ? 'first' : 'repair',
             // A repair asks about the answer that failed, so it is never served from a cache.
-            ...(n === 1 && ctx.aiCache === true ? { cacheAllowed: true } : {}),
+            ...(n === 1 && ctx.aiCache === true && ctx.workspaceId !== undefined
+              ? { cacheAllowed: true, cacheScope: ctx.workspaceId }
+              : {}),
             ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
           },
           ctx.signal,
