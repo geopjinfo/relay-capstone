@@ -18,6 +18,8 @@ export function initialsOf(label: string): string {
 export function PresenceBar(props: {
   readonly enabled: boolean;
   readonly presence: BuilderPresence | null;
+  /** False for a viewer the api won't give the lock to; it sees the warning without the button. */
+  readonly mayEdit: boolean;
   readonly onTakeOver: () => void;
 }): JSX.Element | null {
   const { presence } = props;
@@ -59,8 +61,8 @@ export function PresenceBar(props: {
           </ul>
         </div>
       )}
-      {/* Always there while the flag is on, so a warning that arrives is announced. */}
-      <div aria-live="polite" className="empty:hidden">
+      {/* Always there and displayed while the flag is on, so a warning that arrives is announced. */}
+      <div aria-live="polite">
         {theirs !== null && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-warning-solid bg-warning-subtle p-2 text-sm text-warning-text">
             <p className="m-0">
@@ -68,9 +70,11 @@ export function PresenceBar(props: {
                 ? `${takenBy} took over editing. Your changes still save, but they may overwrite theirs.`
                 : `${theirs} is editing this workflow. Changes you make now may overwrite theirs.`}
             </p>
-            <Button type="button" variant="secondary" onClick={props.onTakeOver}>
-              Take over editing
-            </Button>
+            {props.mayEdit && (
+              <Button type="button" variant="secondary" onClick={props.onTakeOver}>
+                Take over editing
+              </Button>
+            )}
           </div>
         )}
       </div>

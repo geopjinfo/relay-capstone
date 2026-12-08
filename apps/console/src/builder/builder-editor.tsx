@@ -516,6 +516,7 @@ export function BuilderEditor(props: {
       <PresenceBar
         enabled={presence.enabled}
         presence={presence.presence}
+        mayEdit={presence.mayEdit}
         onTakeOver={presence.takeOver}
       />
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">

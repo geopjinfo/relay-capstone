@@ -225,6 +225,78 @@ describe('builder presence and soft lock (REQ-330)', () => {
     expect(beatKind(100_000, 100_000, false, true)).toBe('presence');
   });
 
+  it('REQ-330: an older heartbeat answering after a take-over does not bring the warning back', async () => {
+    let beats = 0;
+    let release: (r: Response) => void = () => undefined;
+    const { user, calls } = await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/builder/presence`]: () => {
+          beats += 1;
+          if (beats === 1) return json(200, answer({ heartbeat_seconds: 1 }));
+          if (beats === 2) {
+            return new Promise<Response>((resolve) => {
+              release = resolve;
+            });
+          }
+          return json(200, answer({ lock: { label: ME.label, yours: true, expires_at: EXPIRES } }));
+        },
+        [`PUT /workflows/${WF}/builder/lock`]: () =>
+          json(200, answer({ lock: { label: ME.label, yours: true, expires_at: EXPIRES } })),
+      },
+    });
+    await screen.findByText(/is editing this workflow/);
+    await waitFor(
+      () => {
+        expect(sent(calls, 'PUT', '/builder/presence')).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    await user.click(screen.getByRole('button', { name: 'Take over editing' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/is editing this workflow/)).not.toBeInTheDocument();
+    });
+    release(json(200, answer()));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/is editing this workflow/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-330: a viewer refused the lock keeps the bar, loses Take over editing, and only heartbeats', async () => {
+    const { user, calls } = await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/builder/presence`]: () =>
+          json(200, answer({ heartbeat_seconds: 1 })),
+        [`PUT /workflows/${WF}/builder/lock`]: () =>
+          json(403, { error: { code: 'forbidden', message: 'no' } }),
+      },
+    });
+    await screen.findByText(/is editing this workflow/);
+    await deleteStep(user, 'notify_customer');
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Take over editing' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('list', { name: 'Also here:' })).toBeInTheDocument();
+    const locks = sent(calls, 'PUT', '/builder/lock').length;
+    const beats = sent(calls, 'PUT', '/builder/presence').length;
+    await waitFor(
+      () => {
+        expect(sent(calls, 'PUT', '/builder/presence').length).toBeGreaterThan(beats);
+      },
+      { timeout: 3_000 },
+    );
+    expect(sent(calls, 'PUT', '/builder/lock')).toHaveLength(locks);
+  });
+
+  it('REQ-330: a page back from the back/forward cache says hello again', async () => {
+    const { calls } = await openBuilder();
+    await screen.findByRole('list', { name: 'Also here:' });
+    const before = sent(calls, 'PUT', '/builder/presence').length;
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    await waitFor(() => {
+      expect(sent(calls, 'PUT', '/builder/presence')).toHaveLength(before + 1);
+    });
+  });
+
   it('REQ-330: the take-over notice ends when the lock ends', async () => {
     let beats = 0;
     await openBuilder({

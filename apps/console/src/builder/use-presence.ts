@@ -30,6 +30,8 @@ export interface PresenceState {
   readonly enabled: boolean;
   /** Null until the first answer, and after a failed one. */
   readonly presence: BuilderPresence | null;
+  /** False once the api refused this caller the lock (workflows:read only): no take-over. */
+  readonly mayEdit: boolean;
   readonly takeOver: () => void;
 }
 
@@ -46,6 +48,7 @@ export function useBuilderPresence(workflowId: string, definition: unknown): Pre
   const lastClaim = useRef(0);
   // A viewer without workflows:write gets a 403 on the lock; it stays a plain viewer after that.
   const canLock = useRef(true);
+  const [mayEdit, setMayEdit] = useState(true);
   // Answers can land out of order (a take-over overtaking a beat); only the newest one counts.
   const sentSeq = useRef(0);
   const shownSeq = useRef(0);
@@ -69,7 +72,10 @@ export function useBuilderPresence(workflowId: string, definition: unknown): Pre
         },
         (error: unknown) => {
           if (kind === 'lock' && error instanceof ApiError && error.status === 403) {
+            // Not a failure of presence: this caller may only view. The next beat is a heartbeat.
             canLock.current = false;
+            setMayEdit(false);
+            return;
           }
           if (!open.current || seq < shownSeq.current) return;
           shownSeq.current = seq;
@@ -106,8 +112,9 @@ export function useBuilderPresence(workflowId: string, definition: unknown): Pre
     const hide = (): void => {
       leave();
     };
-    const show = (): void => {
-      send(false);
+    // Back from the back/forward cache: the leave already went, so say hello again.
+    const show = (event: PageTransitionEvent): void => {
+      if (event.persisted) send(false);
     };
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
@@ -126,7 +133,8 @@ export function useBuilderPresence(workflowId: string, definition: unknown): Pre
     if (!enabled || definition === seen.current) return;
     seen.current = definition;
     lastEdit.current = Date.now();
-    if (Date.now() - lastClaim.current > every / 2) send(false);
+    // A viewer refused the lock just waits for the next beat; nothing to claim.
+    if (canLock.current && Date.now() - lastClaim.current > every / 2) send(false);
   }, [enabled, definition, send, every]);
 
   const takeOver = useCallback(() => {
@@ -134,5 +142,5 @@ export function useBuilderPresence(workflowId: string, definition: unknown): Pre
     send(true);
   }, [send]);
 
-  return { enabled, presence: enabled ? presence : null, takeOver };
+  return { enabled, presence: enabled ? presence : null, mayEdit, takeOver };
 }
