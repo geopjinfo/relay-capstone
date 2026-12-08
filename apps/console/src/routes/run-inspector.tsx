@@ -3,7 +3,7 @@ import type { Run, RunLinks } from '@relay/contract';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
-import { Duration } from '../components/duration.js';
+import { formatDuration } from '../components/time.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
@@ -173,9 +173,8 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Duration</dt>
-          <dd className={VALUE}>
-            <Duration ms={run.duration_ms} />
-          </dd>
+          {/* A header value, not a column: sans like its neighbours, digits still even (#662). */}
+          <dd className={`${VALUE} tabular-nums`}>{formatDuration(run.duration_ms)}</dd>
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Steps</dt>
@@ -271,7 +270,12 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
         <>
           <Summary run={run.data} now={now} />
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
+          <div
+            className={`grid gap-4 ${
+              // The inspector column only while a step is open, so the graph gets the width (#662).
+              props.step === null ? '' : 'xl:grid-cols-[minmax(0,1fr)_28rem]'
+            }`}
+          >
             <div className="grid min-w-0 content-start gap-3">
               <RunStory lines={story} stepHref={stepHref} />
               {run.data.steps.length === 0 ? (

@@ -59,6 +59,9 @@ export function SavedViews(props: {
           value={name}
           maxLength={40}
           placeholder="Name this view"
+          // A text input's intrinsic width is 20 characters, which pushed Save past a 13 rem
+          // facet column (#662); flex-1 sizes it instead.
+          size={1}
           disabled={props.current === ''}
           onChange={(e) => {
             setName(e.currentTarget.value);

@@ -177,15 +177,28 @@ export function RunsExplorer(props: {
               onChange({ ...filter, trigger: trigger ?? null });
             }}
           />
-          <p className="m-0 text-sm text-fg-muted">
-            {filter.range === null
-              ? 'Pick a time range to see counts.'
-              : filter.workflowId !== null
+          {filter.range === null ? (
+            // Counts need a range; one press picks the busiest-looking one instead of a hint alone.
+            <p className="m-0 text-sm text-fg-muted">
+              Counts need a time range.{' '}
+              <Button
+                variant="link"
+                onClick={() => {
+                  onChange({ ...filter, range: '24h' });
+                }}
+              >
+                Count the last 24 hours
+              </Button>
+            </p>
+          ) : (
+            <p className="m-0 text-sm text-fg-muted">
+              {filter.workflowId !== null
                 ? 'Counts cover every workflow, so they are left out here.'
                 : counts.isError
                   ? 'Counts are unavailable right now.'
                   : `Counts: every run created in the ${TIME_RANGES[filter.range].label.toLowerCase()}. Scheduled runs have no count yet.`}
-          </p>
+            </p>
+          )}
           <SavedViews
             views={views.views}
             current={isFiltered(filter) ? props.query : ''}
