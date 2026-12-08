@@ -45,6 +45,7 @@ const BASE =
 
 // The card is a fixed size, so it shows the first few and counts the rest.
 const SHOWN_ANSWERS = 3;
+const DIFF_WORDS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
 
 function AnswerChips(props: { answers: readonly string[] }): JSX.Element {
   const shown = props.answers.slice(0, SHOWN_ANSWERS);
@@ -187,6 +188,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
       data-current={data.current ? 'true' : undefined}
       data-on-path={data.onPath === true ? 'true' : undefined}
+      data-diff={data.diff}
     >
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
@@ -224,6 +226,9 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         </>
       )}
       {data.answers !== undefined && <AnswerChips answers={data.answers} />}
+      {data.diff !== undefined && (
+        <span className="graph-diff-mark text-xs font-medium">{DIFF_WORDS[data.diff]}</span>
+      )}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}

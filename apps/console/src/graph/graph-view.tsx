@@ -1,6 +1,7 @@
 import { useMemo, type JSX } from 'react';
 import type { Run, WorkflowDefinition } from '@relay/contract';
 import { Canvas } from '../builder/canvas.js';
+import { diffGraph } from '../builder/diff-graph.js';
 import { buildGraph } from '../builder/graph-model.js';
 
 /** A workflow's definition as a read-only graph (REQ-249). */
@@ -37,5 +38,36 @@ export function RunGraph(props: {
       stepHref={stepHref}
       {...(onFailure === undefined ? {} : { onFailure })}
     />
+  );
+}
+
+/**
+ * Two definitions as one read-only graph (REQ-325): the newer one's steps, with the older one's
+ * removed steps as ghosts, and every added, removed or changed step and edge marked in words.
+ */
+export function DiffGraph(props: {
+  from: WorkflowDefinition;
+  to: WorkflowDefinition;
+  fromLabel: string;
+  toLabel: string;
+}): JSX.Element {
+  const { graph, counts } = useMemo(() => diffGraph(props.from, props.to), [props.from, props.to]);
+  const steps = (n: number): string => `${String(n)} ${n === 1 ? 'step' : 'steps'}`;
+  const edges = (n: number): string => `${String(n)} ${n === 1 ? 'way' : 'ways'}`;
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-sm">
+        {`From ${props.fromLabel.toLowerCase()} to ${props.toLabel.toLowerCase()}: ${steps(counts.added)} added, ${steps(counts.changed)} changed, ${steps(counts.removed)} removed; ${edges(counts.edgesAdded)} between steps added, ${edges(counts.edgesRemoved)} removed.`}
+      </p>
+      <ul aria-label="Legend" className="m-0 flex list-none flex-wrap gap-3 p-0 text-xs">
+        <li>Added: a solid green border, and new ways are thick green lines</li>
+        <li>Changed: an amber border (its type or settings differ)</li>
+        <li>
+          Removed: a dashed card and dashed lines, kept as a ghost from{' '}
+          {props.fromLabel.toLowerCase()}
+        </li>
+      </ul>
+      <Canvas graph={graph} label="Version changes graph" developer />
+    </div>
   );
 }

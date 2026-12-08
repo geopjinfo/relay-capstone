@@ -56,6 +56,7 @@ import type {
   RunOverview,
   Stats,
   Step,
+  VersionDetail,
   VersionList,
   TriggerResponse,
   ValidateResponse,
@@ -157,6 +158,21 @@ export async function listVersions(
 
 /** A version number, or the stored draft. */
 export type VersionRef = number | 'draft';
+
+/** One published version with its definition (REQ-221); its secret reads as the placeholder. */
+export async function getWorkflowVersion(
+  client: ApiClient,
+  workflowId: string,
+  version: number,
+  signal?: AbortSignal,
+): Promise<VersionDetail> {
+  return (
+    await client.request<VersionDetail>(
+      `/workflows/${seg(workflowId)}/versions/${String(version)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
 
 /** The structural changes from one version, or the draft, to another (REQ-221). */
 export async function getWorkflowDiff(
