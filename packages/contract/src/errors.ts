@@ -26,6 +26,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_connection_ref',
   'invalid_ai_routes',
   'invalid_operation',
+  'invalid_knowledge_base',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -124,6 +125,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_ai_routes',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
+  // retrieve is production-only (REQ-475), so graded publish never sends this.
+  'invalid_knowledge_base',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',

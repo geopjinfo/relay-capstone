@@ -3145,6 +3145,17 @@ Depends on part one. Decision D-1664.
 - `GET /knowledge-bases/{name}/documents` lists documents without their text, newest first, at most 200; `DELETE /knowledge-bases/{name}/documents/{id}` removes one and its chunks.
 - Readers of workflows (`workflows:read`) read bases and documents; editors (`workflows:write`) make, fill and empty them. Each change is an audit event naming the base and document, never the text.
 
+### REQ-475 Retrieval step, part three: the retrieve step (v2 Could, G10, size M)
+
+Depends on part two. Decision D-1665.
+
+- With `RELAY_KNOWLEDGE_BASE` and `RELAY_EXT_CATALOG` on, the extension catalog lists a `retrieve` step: `knowledge_base` (a literal base name), `query` (templatable text, not blank, at most 8,000 characters once rendered) and `top_k` (1 to 20, 5 when left out). With the flag off the api leaves the type out of publish and `GET /catalog`.
+- Publish checks the literal values the same way the step does, and refuses a base the workspace doesn't have with 422 `invalid_knowledge_base`, reading the names before its transaction (at most 20 per publish; a failed read leaves them to the run).
+- A run holding a retrieve node needs the engine feature `retrieve_step`. A worker declares it only with the flag on, which makes it read the same `EMBEDDINGS_*` settings as the api and refuse to start when the knowledge base tables are missing; the api refuses to start while a live worker lacks it.
+- The step is a read: no step key and no dispatching row. It reads the base in the run's workspace, embeds the rendered query with the worker's embedder and returns `{passages, count}`: the `top_k` nearest chunks, nearest first, each `{text, score, document_id, chunk, title, source}` with `score` the cosine similarity. A base with no documents succeeds with count 0.
+- A missing base, one filled with another embedding model, or a run with no workspace fails the step for good with `knowledge_base_unavailable`. Bad rendered params fail with `invalid_params` before any read. A provider error keeps its transient or permanent class, a timeout is transient `upstream_timeout`, and a vector that can't be searched fails with `upstream_invalid_response`. A database failure hands the lease back, as every step does.
+- Retrieved passages are uploaded text. An AI step that reads them treats them as untrusted input, like any run data.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

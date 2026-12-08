@@ -64,6 +64,7 @@ export {
   MAX_CODE_SOURCE_BYTES,
   operationKey,
   pinnedOperationOf,
+  retrieveKnowledgeBaseOf,
   validateDefinition,
   type PinnedOperationRef,
   type PublishOperation,
@@ -299,6 +300,15 @@ export {
   SHEETS_COLUMNS_MAX,
   sheetsAppendRowExecutor,
 } from './executors/sheets-append-row.js';
+export {
+  KNOWLEDGE_BASE_NAME,
+  RETRIEVE_QUERY_MAX_CHARS,
+  RETRIEVE_TOP_K_DEFAULT,
+  RETRIEVE_TOP_K_MAX,
+  retrieveExecutor,
+  retrieveParamsProblem,
+} from './executors/retrieve.js';
+export type { KnowledgePassage, KnowledgeRef, KnowledgeSource } from './ports/knowledge-source.js';
 export type {
   OperationMethod,
   OperationRef,

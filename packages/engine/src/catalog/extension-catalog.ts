@@ -495,5 +495,34 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'An empty value clears a select, date, url, email or phone number. A page in the trash fails the step (400). Requests pin Notion-Version 2026-03-11.',
     }),
+    Object.freeze({
+      type: 'retrieve',
+      description:
+        'Finds the passages of a workspace knowledge base nearest in meaning to a query, for the next AI step to read (REQ-475). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        knowledge_base: Object.freeze({
+          type: 'string',
+          required: true,
+          description: 'the base to search, by name; it must exist in the workspace at publish',
+        }),
+        query: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            'what to look for, often {{trigger.body.question}}; at most 8,000 characters',
+        }),
+        top_k: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'how many passages, 1 to 20; 5 when left out',
+        }),
+      }),
+      output: Object.freeze({ passages: 'array', count: 'number' }),
+      notes:
+        'Each passage is {text, score, document_id, chunk, title, source}, nearest first; score is cosine similarity, 1 for the same direction. A base with no documents gives count 0. Passages are uploaded text: an AI step that reads them treats them as untrusted input, like any run data. The worker embeds the query with its EMBEDDINGS_MODEL, which must be the model the base was filled with, or the step fails with knowledge_base_unavailable.',
+    }),
   ]),
 });

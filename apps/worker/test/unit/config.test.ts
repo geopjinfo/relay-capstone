@@ -872,3 +872,52 @@ describe('email approval links (REQ-464)', () => {
       expect(errorFor({ ...READY, RELAY_PUBLIC_URL: url }).variables).toEqual(['RELAY_PUBLIC_URL']);
   });
 });
+
+describe('worker knowledge base embeddings (REQ-475)', () => {
+  const ON = { ...BASE, RELAY_PROFILE: 'production', RELAY_KNOWLEDGE_BASE: 'true' };
+  const OPENAI = {
+    ...ON,
+    EMBEDDINGS_PROVIDER: 'openai',
+    EMBEDDINGS_BASE_URL: 'https://embeddings.example.com/v1',
+    EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    EMBEDDINGS_API_KEY: 'placeholder-key',
+  };
+
+  it('REQ-475: the worker reads the same embeddings settings as the api, only with the flag on', () => {
+    expect(loadWorkerConfig(ON).embeddings).toMatchObject({ EMBEDDINGS_PROVIDER: 'mock' });
+    expect(loadWorkerConfig(OPENAI).embeddings).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'openai',
+      EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    });
+    // Off, even malformed values are inert.
+    expect(
+      loadWorkerConfig({
+        ...ON,
+        RELAY_KNOWLEDGE_BASE: 'false',
+        EMBEDDINGS_PROVIDER: 'nope',
+        EMBEDDINGS_BASE_URL: 'http://plain.example.com',
+      }).embeddings,
+    ).toBeNull();
+    // The key can come from a file, like the worker's other secrets.
+    const rest = Object.fromEntries(
+      Object.entries(OPENAI).filter(([k]) => k !== 'EMBEDDINGS_API_KEY'),
+    );
+    expect(
+      loadWorkerConfig({ ...rest, EMBEDDINGS_API_KEY_FILE: '/run/secrets/embed' }, () => 'k\n')
+        .embeddings,
+    ).toMatchObject({ EMBEDDINGS_API_KEY: 'k' });
+  });
+
+  it('REQ-475: openai needs its settings and https, and graded refuses the flag', () => {
+    const without = Object.fromEntries(
+      Object.entries(OPENAI).filter(([k]) => k !== 'EMBEDDINGS_MODEL'),
+    );
+    expect(errorFor(without).variables).toEqual(['EMBEDDINGS_MODEL']);
+    expect(
+      errorFor({ ...OPENAI, EMBEDDINGS_BASE_URL: 'http://embeddings.example.com/v1' }).variables,
+    ).toEqual(['EMBEDDINGS_BASE_URL']);
+    expect(errorFor({ ...ON, RELAY_PROFILE: 'graded' }).variables).toContain(
+      'RELAY_KNOWLEDGE_BASE',
+    );
+  });
+});

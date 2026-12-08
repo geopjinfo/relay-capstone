@@ -155,6 +155,7 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | I | Personal data goes to the provider | Prompts carry what the definition templates into them | Reduced: a definition's `redaction` block masks listed paths and emails, phone numbers and card numbers before the prompt leaves, on by default for new production workflows (REQ-571, D-1250). What isn't listed or matched still goes |
 | I | The system prompt leaks something secret | Rule: no secret or internal URL in any prompt; the wrapper is public by design | Built (rule) |
 | D | A looping workflow runs up model spend | `max_tokens` per call, one repair per attempt, step cap, at most 12 model calls per step (SAD 13.1.7 LLM10). Prism-lite adds per-key RPM and a monthly budget with holds (D-235 to D-237) | Built. Run-level token cap is Good To Have (REQ-103) |
+| T | A knowledge base passage carries an instruction into the prompt that reads it | Passages are uploaded text and reach a prompt only through a template, like any run data: model output stays enum-bound and Ajv-checked, and the AI input guard and redaction apply to them as to the rest of the step's input. Only editors can upload, and each upload is an audit event | Reduced (REQ-475 part three, D-1665). A passage is still trusted as much as the editor who uploaded it |
 | E | The model calls tools | `ai` nodes have no tools and there is no agent node (LLM06) | Built |
 
 ### B7 Metrics

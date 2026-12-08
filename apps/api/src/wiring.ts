@@ -257,6 +257,7 @@ import { createReadinessService, type DrainState } from './services/readiness-se
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
 import { pinnedOperationReads } from './services/operation-reads.js';
+import { knowledgeBaseReads } from './services/knowledge-base-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -998,6 +999,19 @@ export function wireApi(w: Wiring): WiredApi {
             createUnitOfWork(
               w.db,
               (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
+      : {}),
+    // The extension lists retrieve only with RELAY_KNOWLEDGE_BASE on (REQ-475, D-1665).
+    ...(w.extension?.nodeTypes.includes('retrieve') === true
+      ? {
+          knowledgeBaseReads: knowledgeBaseReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE) }),
               hooks,
             ),
             w.logger,

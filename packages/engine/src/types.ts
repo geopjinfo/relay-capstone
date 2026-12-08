@@ -43,7 +43,8 @@ export type StepErrorCode =
   | 'invalid_attachment'
   | 'operation_unavailable'
   | 'invalid_params'
-  | 'output_mismatch';
+  | 'output_mismatch'
+  | 'knowledge_base_unavailable';
 
 export interface StepError {
   readonly code: StepErrorCode;
