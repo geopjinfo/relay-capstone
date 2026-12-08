@@ -1,10 +1,29 @@
 # Site analytics on (REQ-403, D-1509): counted from Caddy's own access log, so nothing leaves
 # this server and the page still runs no script and sets no cookie.
-@cta path /hit/cta/*
+# One method and the page's four exact names (CTAS in plugins/analytics.ts), so a stray name,
+# method or long path can't write to the log that holds the counts.
+@cta {
+	method POST
+	path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
+}
 respond @cta 204
+@stray {
+	path /hit/*
+	not {
+		method POST
+		path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
+	}
+}
+respond @stray 404
 
 # Only page loads and call-to-action pings are logged; every other request stays out.
-@untracked not path / /index.html /hit/cta/*
+@untracked {
+	not path / /index.html
+	not {
+		method POST
+		path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
+	}
+}
 log_skip @untracked
 # A browser that asks not to be tracked is not counted at all.
 @dnt header DNT 1

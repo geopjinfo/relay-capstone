@@ -45,7 +45,10 @@ function hit(line: string): Hit | 'ignore' | 'bad' {
   if (typeof ts !== 'number' || typeof status !== 'number' || !record(request)) return 'bad';
   const { method, uri } = request;
   if (typeof method !== 'string' || typeof uri !== 'string') return 'bad';
-  const day = new Date(ts * 1000).toISOString().slice(0, 10);
+  const at = new Date(ts * 1000);
+  // A corrupted or foreign line can hold any number; one bad record mustn't stop the count.
+  if (!Number.isFinite(ts) || Number.isNaN(at.getTime())) return 'bad';
+  const day = at.toISOString().slice(0, 10);
   if (method === 'GET' && status === 200 && PAGES.has(uri)) return { day, kind: 'view' };
   if (method === 'POST' && status === 204 && uri.startsWith(HIT_PATH)) {
     const name = uri.slice(HIT_PATH.length);

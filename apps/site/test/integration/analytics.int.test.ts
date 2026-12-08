@@ -89,11 +89,37 @@ describe('site analytics in Caddy (REQ-403)', () => {
 
   it('REQ-403: on, the log keeps no address, agent, referrer, query string or cookie', async () => {
     if (onBox === undefined) throw new Error('not started');
-    const text = (await logs(onBox)).join('\n');
+    await visit(onBox);
+    const lines = await logs(onBox);
+    // Checked against real traffic: an empty log would pass every check below.
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    const text = lines.join('\n');
     expect(text).not.toMatch(/remote_ip|client_ip|remote_port|headers|user_id/);
     expect(text).not.toMatch(/Probe|secret-agent|elsewhere|utm_source|uid=42|172\.|127\.0\.0\.1/);
     const res = await fetch(`${base(onBox)}/`);
     expect(res.headers.get('set-cookie')).toBeNull();
+  }, 30_000);
+
+  it('REQ-403: on, a wrong method, an unknown name or a long path gets 404 and is not logged', async () => {
+    if (onBox === undefined) throw new Error('not started');
+    const url = base(onBox);
+    const before = (await logs(onBox)).length;
+    const stray = [
+      ['GET', '/hit/cta/hero-docs'],
+      ['PUT', '/hit/cta/hero-docs'],
+      ['DELETE', '/hit/cta/hero-docs'],
+      ['POST', '/hit/cta/made-up'],
+      ['POST', '/hit/cta/hero-docs;uid=42'],
+      ['POST', `/hit/cta/${'a'.repeat(16_000)}`],
+      ['POST', '/hit/other'],
+    ] as const;
+    for (const [method, path] of stray) {
+      const res = await fetch(`${url}${path}`, { method });
+      expect(res.status, `${method} ${path.slice(0, 40)}`).toBe(404);
+    }
+    const after = await logs(onBox);
+    expect(after).toHaveLength(before);
+    expect(after.join('\n')).not.toMatch(/made-up|uid=42|aaaa|hit\/other/);
   }, 30_000);
 
   it('REQ-403: off, nothing is logged and there is no hit endpoint', async () => {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { render, tally } from '../../analytics/tally.js';
-import { CTAS, addPings, analytics, siteAnalytics } from '../../plugins/analytics.js';
+import { CTAS, HIT_PATH, addPings, analytics, siteAnalytics } from '../../plugins/analytics.js';
 import { seo } from '../../plugins/seo.js';
 import { siteConfig } from '../../vite.config.js';
 
@@ -81,7 +81,6 @@ describe('site analytics on the server (REQ-403)', () => {
   it('REQ-403: on, it logs only page loads and pings, skips DNT and GPC, and keeps no identifier', () => {
     const on = directives('analytics/on.caddy');
     expect(on).toMatch(/respond @cta 204/);
-    expect(on).toMatch(/@untracked not path \/ \/index\.html \/hit\/cta\/\*/);
     expect(on).toMatch(/log_skip @untracked/);
     expect(on).toMatch(/@dnt header DNT 1\s+log_skip @dnt/);
     expect(on).toMatch(/@gpc header Sec-GPC 1\s+log_skip @gpc/);
@@ -98,6 +97,30 @@ describe('site analytics on the server (REQ-403)', () => {
     }
     expect(on).toMatch(/request>uri regexp \\\?\.\*\$ ""/);
     expect(on).not.toMatch(/cookie|reverse_proxy|Content-Security-Policy/i);
+  });
+
+  it("REQ-403: on, the hit route takes a POST to one of the page's calls to action only", () => {
+    const on = directives('analytics/on.caddy');
+    const ctaPaths = CTAS.map((cta) => `${HIT_PATH}${cta}`).join(' ');
+    const block = (name: string): string => {
+      const open = on.indexOf(`@${name} {`);
+      if (open < 0) return '';
+      let depth = 0;
+      for (let i = on.indexOf('{', open); i < on.length; i += 1) {
+        if (on[i] === '{') depth += 1;
+        if (on[i] === '}') depth -= 1;
+        if (depth === 0) return on.slice(open, i + 1);
+      }
+      return '';
+    };
+    // Exact paths and one method, so a stray name, method or long path is never logged.
+    expect(block('cta')).toMatch(/^\s*method POST\s*$/m);
+    expect(block('cta')).toMatch(new RegExp(`^\\s*path ${ctaPaths}\\s*$`, 'm'));
+    expect(on).not.toMatch(/\/hit\/cta\/\*/);
+    expect(block('stray')).toMatch(/path \/hit\/\*/);
+    expect(on).toMatch(/respond @stray 404/);
+    expect(block('untracked')).toMatch(/not path \/ \/index\.html/);
+    expect(block('untracked')).toMatch(new RegExp(`method POST\\s+path ${ctaPaths}`));
   });
 
   it('REQ-403: the image and compose default to off, and one value drives the build and Caddy', () => {
@@ -164,11 +187,13 @@ describe('site analytics tally (REQ-403)', () => {
       'not json',
       '{"broken"',
       JSON.stringify({ logger: 'http.log.access.log0', ts: 'soon', request: {} }),
+      access(1e20, 'GET', '/', 200),
+      access(Number.NaN, 'GET', '/', 200),
       access(LATE, 'GET', '/', 200),
     ]);
-    expect(result.skipped).toBe(3);
+    expect(result.skipped).toBe(5);
     expect(render(result)).toMatch(/^day\s+views\s+nav-docs/);
     expect(render(result)).toMatch(/total\s+1\s/);
-    expect(render(result)).toMatch(/3 line\(s\) weren't access records/);
+    expect(render(result)).toMatch(/5 line\(s\) weren't access records/);
   });
 });
