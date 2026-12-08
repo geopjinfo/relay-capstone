@@ -1,5 +1,7 @@
 import type { ConnectionReader, RunState, SecretReader, UnitOfWork } from '@relay/db';
+import { mcpToolNames } from '@relay/contract';
 import {
+  AGENT_TOOL_STEP,
   connectionSecretRef,
   literalOrigin,
   materializeConnections,
@@ -25,6 +27,11 @@ export interface ConnectionResolver {
   materialize(run: RunState, planned: PlannedStep, signal?: AbortSignal): Promise<Materialized>;
   /** The target answered 401: make the tokens the step sent due (REQ-466 part three). */
   rejected(run: RunState, sent: readonly SentToken[]): Promise<void>;
+  /**
+   * Each named mcp connection's `read_only_tools` at the version the run pinned (REQ-470). A
+   * name with no pin, no stored version or another type is left out, so its tools all wait.
+   */
+  mcpReadOnly(run: RunState, names: readonly string[]): Promise<Record<string, string[]>>;
 }
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
@@ -61,8 +68,105 @@ export function createConnectionResolver(deps: {
   /** Access tokens for oauth2_client_credentials connections (REQ-466). */
   readonly tokens?: OAuth2Tokens;
 }): ConnectionResolver {
+  /**
+   * An agent's MCP call (REQ-470): the pinned version must be an enabled mcp connection whose
+   * allowlist holds the tool and whose origins allow its own url; then its url and credential go
+   * into the call's input, which only the executor sees.
+   */
+  async function materializeMcp(
+    run: RunState,
+    planned: PlannedStep,
+    target: unknown,
+  ): Promise<Materialized> {
+    const name =
+      typeof target === 'object' && target !== null && 'connection' in target
+        ? target.connection
+        : undefined;
+    const tool =
+      typeof target === 'object' && target !== null && 'tool' in target ? target.tool : undefined;
+    if (typeof name !== 'string' || typeof tool !== 'string')
+      return failed('connection_unusable', 'an MCP tool call names no connection or tool');
+    const version = run.connectionPins?.[name];
+    if (version === undefined)
+      return failed(
+        'connection_unusable',
+        `connection ${name} has no version pinned on this run; re-run it to pin one`,
+      );
+    const read = await deps.uow.transaction(async ({ secretReads, connectionReads }) => ({
+      ok: true,
+      key: await secretReads.key(run.workspaceId),
+      row: await connectionReads.version(run.workspaceId, name, version),
+    }));
+    const row = read.row;
+    if (row === null)
+      return failed(
+        'connection_unusable',
+        `connection ${name} version ${String(version)} is no longer stored`,
+      );
+    if (row.status === 'disabled')
+      return failed('connection_disabled', `connection ${name} is disabled`);
+    if (row.type !== 'mcp')
+      return failed(
+        'connection_unusable',
+        `connection ${name} is a ${row.type} connection, not mcp`,
+      );
+    if (!mcpToolNames(row.config['tools']).includes(tool))
+      return failed(
+        'connection_unusable',
+        `connection ${name} version ${String(version)} doesn't allow the tool ${tool}`,
+      );
+    const url = row.config['url'];
+    const origin = url === undefined ? null : requestOrigin(url);
+    if (url === undefined || origin === null || !row.allowedOrigins.includes(origin))
+      return failed(
+        'destination_blocked',
+        `connection ${name} version ${String(version)} doesn't allow its own server`,
+      );
+    if (read.key === null) return failed('connection_unusable', 'the workspace has no secrets key');
+    let dataKey: Buffer;
+    try {
+      dataKey = await deps.cipher.unwrap(run.workspaceId, read.key);
+    } catch (err) {
+      return failure(err);
+    }
+    try {
+      const secrets = parseCredentials(
+        deps.cipher.open(
+          dataKey,
+          connectionSecretRef(run.workspaceId, name, row.sealedVersion),
+          row.ciphertext,
+        ),
+      );
+      if (secrets === null)
+        return failed(
+          'secret_unavailable',
+          `connection ${name} holds credentials that don't parse`,
+        );
+      const authorization = secrets['token'];
+      return {
+        ok: true,
+        input: {
+          ...planned.input,
+          mcp: {
+            connection: name,
+            tool,
+            url,
+            ...(authorization === undefined ? {} : { authorization }),
+          },
+        },
+      };
+    } catch (err) {
+      return failure(err);
+    } finally {
+      dataKey.fill(0);
+    }
+  }
+
   return {
     async materialize(run, planned, signal = new AbortController().signal) {
+      const mcpTarget = planned.input['mcp'];
+      if (planned.nodeType === AGENT_TOOL_STEP && mcpTarget !== undefined)
+        return materializeMcp(run, planned, mcpTarget);
       const sites = nodeConnectionRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
       // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
@@ -202,6 +306,28 @@ export function createConnectionResolver(deps: {
       } finally {
         dataKey.fill(0);
       }
+    },
+
+    async mcpReadOnly(run, names) {
+      const pins = run.connectionPins ?? {};
+      const pinned = names.flatMap((name) => {
+        const version = pins[name];
+        return version === undefined ? [] : [[name, version] as const];
+      });
+      if (pinned.length === 0) return {};
+      const rows = await deps.uow.transaction(async ({ connectionReads }) => ({
+        ok: true,
+        rows: await Promise.all(
+          pinned.map(async ([name, version]) => ({
+            name,
+            row: await connectionReads.version(run.workspaceId, name, version),
+          })),
+        ),
+      }));
+      const out: Record<string, string[]> = {};
+      for (const { name, row } of rows.rows)
+        if (row?.type === 'mcp') out[name] = mcpToolNames(row.config['read_only_tools']);
+      return out;
     },
 
     async rejected(run, sent) {

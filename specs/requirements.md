@@ -2685,6 +2685,18 @@ Depends on REQ-470 part one. Decision D-1463.
 - A tool call sends its arguments and a `_meta` map (the step's key, so a server that dedupes can), and a result the tool marks `isError` comes back as a result, not an exception.
 - `POST /connections/{name}/check` on an mcp connection lists the server's tools at the connection's own url with its sealed token: `ok` when every allowlisted tool is listed, otherwise `failing` with `tools not listed: <names>`, `HTTP <status>` or the transport's code. A check at any other url is refused before anything is sent.
 
+### REQ-470 MCP client, part two (b): MCP tools on the agent step (v2 Must, G10, size M, GR)
+
+Depends on REQ-470 part two (a) and REQ-286. Decision D-1464.
+
+- With `RELAY_MCP_CLIENT` on, an agent tool may be `{description, input_schema, mcp: {connection, tool}, approval?}` instead of an HTTP `request`: a literal connection name and the server's tool name (1 to 128 letters, digits, `_`, `-` or `.`). A tool with both `mcp` and `request`, a templated or malformed name, or an unknown key is `invalid_param_type`. With the flag off an MCP tool is `invalid_param_type` naming the flag.
+- Publish reads each connection the tools name and refuses, as `invalid_connection_ref`, one that is missing or disabled, isn't type `mcp`, or whose `tools` allowlist lacks the tool.
+- A trigger pins every connection an agent's MCP tools name, like header references, and a run with an MCP tool needs the engine feature `mcp_tools`, which a worker declares only with `RELAY_MCP_CLIENT` and `RELAY_CONNECTIONS` on (the worker config refuses the first without the second). With the flag on, the api refuses to start while a live worker lacks the feature.
+- Whether a call waits is decided by the worker from the pinned version: a tool in its `read_only_tools` sends at once with no key; any other tool parks its row with no key and a pending approval at its own `step_seq`, whatever the definition's `approval` says and whatever the server's annotations claim. `approval: each_call` adds an approval even to a read-only tool. The approval message names the tool, the connection and the arguments that will be sent.
+- At dispatch the worker opens the pinned version and refuses before anything is sent: `connection_disabled` for a disabled connection; `connection_unusable` for no pin, a version no longer stored, another type, or a tool off that version's allowlist; `destination_blocked` when the version's origins don't hold its own server url. The url and token go into the executor's copy of the input only; no stored row, trace or log holds them.
+- The call lists the server's tools first and calls the tool only if it is still listed, so a tool the server removed or renamed fails closed as a permanent `upstream_invalid_response`. It goes through the SSRF guard with `HTTP_TIMEOUT_MS` and `UPSTREAM_MAX_RESPONSE_BYTES`, and sends the row's key `{run_id}:{step_seq}` in `_meta` as `relay/idempotency_key` when it has one.
+- The row's output is `{status: "tool_result", tool, http_status: null, body: {is_error, content, structured_content?}}`; a result the tool marks `isError` is a result the model sees, not a failed step. The next turn gets it quoted as outside data and cut at 8,000 characters, like an HTTP tool's.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

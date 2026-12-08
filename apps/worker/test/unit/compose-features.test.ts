@@ -45,6 +45,13 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');
   });
 
+  it('REQ-470: mcp_tools is declared only with the MCP caller and the connection resolver built', () => {
+    const base = { secrets: true, enforceLimits: false };
+    expect(declaredFeatures({ ...base, connections: true, mcp: true })).toContain('mcp_tools');
+    expect(declaredFeatures({ ...base, connections: true })).not.toContain('mcp_tools');
+    expect(declaredFeatures({ ...base, mcp: true })).not.toContain('mcp_tools');
+  });
+
   it('REQ-460: connection_refs is declared only with the connection resolver built', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toContain(
       'connection_refs',
