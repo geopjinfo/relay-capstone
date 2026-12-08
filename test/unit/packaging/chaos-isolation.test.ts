@@ -101,4 +101,28 @@ describe('REQ-491: chaos controller isolation', () => {
       .map(([name]) => name);
     expect(labelled).toEqual(['worker']);
   });
+
+  it('REQ-491: the gate is scoped to its own compose project and keeps its last kill on a volume', () => {
+    const demo = services(['compose.yaml', 'compose.demo.yaml']);
+    const gate = demo['chaos-gate'] ?? {};
+    const env = record(gate.environment);
+    // `config` resolves COMPOSE_PROJECT_NAME to the project, here the folder's name by default.
+    expect(env.CHAOS_GATE_PROJECT).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
+    expect(read('compose.demo.yaml')).toContain('CHAOS_GATE_PROJECT: ${COMPOSE_PROJECT_NAME}');
+    expect(env.CHAOS_GATE_STATE_FILE).toBe('/state/last-kill');
+    const state = list(gate.volumes)
+      .map(record)
+      .find((v) => v.target === '/state');
+    expect(state).toMatchObject({ type: 'volume', source: 'chaos-gate-state' });
+    // The state volume is the gate's own: no other service mounts it.
+    for (const [name, s] of Object.entries(demo)) {
+      if (name === 'chaos-gate') continue;
+      expect(
+        list(s.volumes)
+          .map(record)
+          .some((v) => v.source === 'chaos-gate-state'),
+        name,
+      ).toBe(false);
+    }
+  });
 });

@@ -144,7 +144,9 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect((await (await demo({ owner: null })).call(`/demo/runs/${RUN}/kill-worker`)).status).toBe(
       409,
     );
-    const outside = await demo({ answer: { status: 404, retryAfter: null } });
+    const outside = await demo({
+      answer: { status: 404, retryAfter: null, error: 'not_a_target' },
+    });
     const refused = await outside.call(`/demo/runs/${RUN}/kill-worker`);
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ error: { code: 'worker_not_killable' } });

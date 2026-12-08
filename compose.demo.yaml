@@ -120,8 +120,14 @@ services:
     environment:
       CHAOS_GATE_TOKEN: ${CHAOS_GATE_TOKEN:?set CHAOS_GATE_TOKEN for the demo profile}
       CHAOS_GATE_PORT: "8097"
+      # Only this stack's workers: another compose project on the same daemon is out of reach.
+      CHAOS_GATE_PROJECT: ${COMPOSE_PROJECT_NAME}
+      # On a volume, so a restarted gate still waits out the 30 s gap.
+      CHAOS_GATE_STATE_FILE: /state/last-kill
     # :ro stops nothing on a socket; the gate's two calls are the control.
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - chaos-gate-state:/state
     networks: [chaos]
 
   # The kill switch the demo page calls, and the email relay the workers send to. No socket and
@@ -157,3 +163,6 @@ services:
 networks:
   chaos:
     internal: true
+
+volumes:
+  chaos-gate-state:

@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DockerError, type DockerPort, type Target } from '../../src/docker.js';
-import { CHAOS_LABEL, createGate } from '../../src/gate.js';
+import { CHAOS_LABEL, createGate, type GateOptions, type KillClock } from '../../src/gate.js';
+import { fileKillClock } from '../../src/kill-clock.js';
 
 const TOKEN = 'g'.repeat(40);
 const WORKER = { id: `abc123def456${'0'.repeat(52)}`, name: 'relay-worker-1' };
@@ -14,8 +18,13 @@ afterEach(() => {
 });
 
 /** A gate on a free port over a fake Docker, with a clock the test moves. */
-async function gate(targets: Target[], over: Partial<DockerPort> = {}, restartAfterMs = 0) {
-  const calls: { listed: string[]; killed: string[]; started: string[] } = {
+async function gate(
+  targets: Target[],
+  over: Partial<DockerPort> = {},
+  restartAfterMs = 0,
+  extra: Pick<GateOptions, 'project' | 'killClock'> = {},
+) {
+  const calls: { listed: (string | readonly string[])[]; killed: string[]; started: string[] } = {
     listed: [],
     killed: [],
     started: [],
@@ -45,6 +54,7 @@ async function gate(targets: Target[], over: Partial<DockerPort> = {}, restartAf
     later: (fn, ms) => timers.push({ fn, ms }),
     now: () => clock.t,
     log: pino({ level: 'silent' }),
+    ...extra,
   });
   const server = createServer((req, res) => void handle(req, res));
   servers.push(server);
@@ -63,7 +73,7 @@ describe('REQ-491: chaos gate', () => {
     const res = await g.call('POST', '/kill/abc123def456');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ killed: 'relay-worker-1' });
-    expect(g.calls.listed).toEqual([CHAOS_LABEL]);
+    expect(g.calls.listed).toEqual([[CHAOS_LABEL]]);
     expect(g.calls.killed).toEqual([WORKER.id]);
   });
 
@@ -214,5 +224,70 @@ describe('REQ-491: chaos gate', () => {
     for (const target of ['..%2Fcontainers', 'ABC123DEF456', 'abc', 'postgres'])
       expect((await g.call('POST', `/kill/${target}`)).status, target).toBe(400);
     expect(g.calls.listed).toEqual([]);
+  });
+
+  it("REQ-491: with a project named, lists and kills only that compose project's labelled containers", async () => {
+    const g = await gate([WORKER], {}, 0, { project: 'relay-demo' });
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+    expect((await g.call('GET', '/targets')).status).toBe(200);
+    const asked = [CHAOS_LABEL, 'com.docker.compose.project=relay-demo'];
+    expect(g.calls.listed).toEqual([asked, asked]);
+  });
+
+  it('REQ-491: a restarted gate still waits out the gap from the kept kill time', async () => {
+    const kept: number[] = [];
+    const clock: KillClock = {
+      read: () => kept.at(-1) ?? null,
+      write: (at) => {
+        kept.push(at);
+      },
+    };
+    const first = await gate([WORKER], {}, 0, { killClock: clock });
+    expect((await first.call('POST', '/kill/abc123def456')).status).toBe(200);
+    expect(kept).toEqual([1_000_000]);
+    // A new gate, as after a restart, 10 s later on the same clock.
+    const second = await gate([WORKER], {}, 0, { killClock: clock });
+    second.clock.t = 1_010_000;
+    const res = await second.call('POST', '/kill/abc123def456');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('20');
+    expect(second.calls.killed).toEqual([]);
+    second.clock.t = 1_030_000;
+    expect((await second.call('POST', '/kill/abc123def456')).status).toBe(200);
+  });
+
+  it('REQ-491: a kept time from the future counts as now, and a time that cannot be kept kills nothing', async () => {
+    const ahead = await gate([WORKER], {}, 0, {
+      killClock: { read: () => 9_000_000_000, write: () => undefined },
+    });
+    ahead.clock.t = 1_030_000;
+    expect((await ahead.call('POST', '/kill/abc123def456')).status).toBe(200);
+    const stuck = await gate([WORKER], {}, 0, {
+      killClock: {
+        read: () => null,
+        write: () => {
+          throw new Error('read-only file system');
+        },
+      },
+    });
+    const res = await stuck.call('POST', '/kill/abc123def456');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'gate_state_unavailable' });
+    expect(stuck.calls.killed).toEqual([]);
+  });
+
+  it('REQ-491: the kill time file survives a new reader, and a missing or garbled file is handled', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chaos-gate-'));
+    try {
+      const path = join(dir, 'last-kill');
+      expect(fileKillClock(path).read()).toBeNull();
+      fileKillClock(path).write(1_234_567);
+      expect(fileKillClock(path).read()).toBe(1_234_567);
+      writeFileSync(path, 'not a time');
+      const before = Date.now();
+      expect(fileKillClock(path).read()).toBeGreaterThanOrEqual(before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
