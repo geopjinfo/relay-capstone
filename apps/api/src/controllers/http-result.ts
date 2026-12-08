@@ -13,6 +13,8 @@ export interface HttpResult<T> {
 export const SUCCESS_STATUS = {
   getEnvironment: 200,
   exportPromotion: 200,
+  previewPromotion: 200,
+  publishPromotion: 200,
   ready: 200,
   flags: 200,
   securityPosture: 200,

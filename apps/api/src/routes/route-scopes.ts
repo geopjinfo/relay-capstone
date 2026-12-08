@@ -106,6 +106,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/export': on('workflows:read', 'workflow'),
   'GET /environment': on('workflows:read'),
+  'POST /workflows/:workflowId/promotions/preview': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/promotions/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/schedule': on('workflows:read', 'workflow'),
   // Pausing changes when runs start, so it takes the publish action, as rollback does.
   'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),

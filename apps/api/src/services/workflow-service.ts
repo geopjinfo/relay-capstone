@@ -3,6 +3,7 @@ import {
   idempotencyLabel,
   isCheckedFirst,
   isSendNode,
+  REDACTED,
   stepIdempotency,
   type ErrorDetail,
   type IdempotencySupport,
@@ -179,6 +180,25 @@ export interface WorkflowService {
   ): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): Promise<ValidationView>;
+  /**
+   * Publishes a promoted definition (REQ-590): creates the workflow or replaces its draft, then
+   * runs the one publish path, all in one transaction. Refused as workflow_changed unless the
+   * serving version is still `expectedVersion` (null: no workflow yet). A webhook trigger keeps
+   * the stored secret unless `webhookSecret` is given; a new webhook workflow needs one.
+   */
+  promote(
+    definition: WorkflowDefinition,
+    opts: {
+      readonly expectedVersion: number | null;
+      readonly webhookSecret: string | null;
+      readonly log: Logger;
+      readonly source: AuditSource;
+      readonly actor: Actor | undefined;
+      readonly clientIp: string;
+      /** Recorded as promotion_published in the same transaction, after the publish. */
+      readonly audit: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<Result<PublishedWorkflow>>;
 }
 
 /** Each check starts a sandbox thread (about 60 ms, E-020), so one publish runs at most these. */
@@ -1013,6 +1033,97 @@ export function createWorkflowService(deps: {
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
         // Rollback isn't gated: an incident fix must not wait for a reviewer.
         return publishIn(repos, id, log, source, actor, clientIp, checks, false, version);
+      });
+    },
+
+    promote: async (definition, opts) => {
+      const refused = guardsRefused(definition);
+      if (refused !== undefined) return refused;
+      const masked = redactionRefused(definition);
+      if (masked !== undefined) return masked;
+      const id = definition.id;
+      const webhook = definition.trigger.type === 'webhook';
+      const checks = await optionsFor(definition);
+      // A promotion is never a Git deploy: a Relay-Git-Commit header must not get it past the guard.
+      const source: AuditSource = {
+        actorType: opts.source.actorType,
+        actorId: opts.source.actorId,
+        channel: opts.source.channel,
+        requestId: opts.source.requestId,
+        traceId: opts.source.traceId,
+      };
+      return uow.transaction(async (repos) => {
+        const stored = await repos.workflows.getForUpdate(id);
+        const serving = stored === null ? null : stored.publishedVersion;
+        if (serving !== opts.expectedVersion)
+          return fail(
+            'workflow_changed',
+            `Workflow ${id} serves ${serving === null ? 'nothing' : `version ${String(serving)}`} now, not what the preview showed; preview it again`,
+          );
+        if (
+          webhook &&
+          opts.webhookSecret === null &&
+          stored?.definition.trigger.secret === undefined
+        )
+          return fail(
+            'invalid_request',
+            `Workflow ${id} has no webhook secret here, so send webhook_secret`,
+            [
+              {
+                code: 'invalid_request',
+                path: 'body.webhook_secret',
+                message: 'required for a new webhook workflow',
+              },
+            ],
+          );
+        const trigger = !webhook
+          ? definition.trigger
+          : // REDACTED keeps the stored secret, as an edit read back from a GET does.
+            { ...definition.trigger, secret: opts.webhookSecret ?? REDACTED };
+        const next = { ...definition, trigger };
+        if (stored === null) {
+          const fresh = deps.defaultRedaction;
+          const res = await repos.workflows.create(
+            fresh === undefined || next.redaction !== undefined
+              ? next
+              : { ...next, redaction: { patterns: [...fresh.patterns] } },
+          );
+          if (res.kind === 'duplicate')
+            return fail(
+              'workflow_changed',
+              `Workflow ${id} was created meanwhile; preview it again`,
+            );
+          await recordAudit(repos.audit, source, {
+            ...target(res.workflow),
+            action: 'created',
+            summary: { after: { name: res.workflow.name, status: res.workflow.status } },
+          });
+        } else {
+          // Kept serving until publish below freezes the new version in this same transaction.
+          const updated = await updateDefinitionIn(repos, id, next, {
+            liveEdit: true,
+            log: opts.log,
+            source,
+            gitWorkflows: deps.gitWorkflows === true,
+          });
+          if (!updated.ok) return updated;
+        }
+        const published = await publishIn(
+          repos,
+          id,
+          opts.log,
+          source,
+          opts.actor,
+          opts.clientIp,
+          checks,
+        );
+        if (!published.ok) return published;
+        await recordAudit(repos.audit, source, {
+          ...target(published.value.workflow),
+          action: 'promotion_published',
+          summary: { ...opts.audit, new_version: published.value.workflow.publishedVersion },
+        });
+        return published;
       });
     },
   };

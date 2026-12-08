@@ -1114,6 +1114,8 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/versions/:version/rollback': 'workflows:write',
       'POST /workflows/:workflowId/versions/:version/export': 'workflows:read',
       'GET /environment': 'workflows:read',
+      'POST /workflows/:workflowId/promotions/preview': 'workflows:write',
+      'POST /workflows/:workflowId/promotions/publish': 'workflows:write',
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',

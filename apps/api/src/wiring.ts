@@ -37,6 +37,7 @@ import {
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
+  createWorkflowGitSourceRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
@@ -2252,7 +2253,24 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             promotionRoutes(
               createPromotionController(
-                createPromotionService({ uow, environment: w.environment ?? null }),
+                createPromotionService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                      gitSources: createWorkflowGitSourceRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                  environment: w.environment ?? null,
+                  workflows,
+                  workspaceId: DEFAULT_SCOPE.workspaceId,
+                  gitWorkflows,
+                  ...eventsDep,
+                }),
               ),
             ),
           ]
