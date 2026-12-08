@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Canvas } from '../../src/builder/canvas.js';
 import { buildGraph } from '../../src/builder/graph-model.js';
+import type { Group } from '../../src/builder/groups.js';
 import { workflowFor } from '../support/fixtures.js';
 import type * as Layout from '../../src/builder/layout.js';
 
@@ -24,7 +25,7 @@ vi.mock('../../src/builder/layout.js', async (original) => {
 describe('group folds and the layout (REQ-326 part five)', () => {
   it('REQ-326: a new groupOf with the same folds lays nothing out again', async () => {
     const graph = buildGraph(workflowFor('wf_support_triage').definition);
-    const groups = [{ id: 'g1', label: 'Intake', collapsed: true }];
+    const groups: readonly Group[] = [{ id: 'g1', label: 'Intake', collapsed: true }];
     const view = (groupOf: Record<string, string>, named = groups) => (
       <Canvas graph={graph} label="Builder canvas" mode="edit" groups={named} groupOf={groupOf} />
     );
