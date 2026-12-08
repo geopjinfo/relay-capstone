@@ -69,7 +69,7 @@ function memoryRepo(): RouteRepository & { rows: clients.RouteVersion[] } {
           ? latest(alias)
           : rows.find((r) => r.alias === alias && r.version === version),
       ),
-    add: (_ws, alias, steps, expectedVersion): Promise<AddOutcome> => {
+    add: (_ws, alias, steps, expectedVersion, _requires, cache): Promise<AddOutcome> => {
       const previous = latest(alias) ?? null;
       const current = previous?.version ?? 0;
       if (expectedVersion !== undefined && expectedVersion !== current)
@@ -83,6 +83,7 @@ function memoryRepo(): RouteRepository & { rows: clients.RouteVersion[] } {
         alias,
         version: current + 1,
         steps: [...steps],
+        ...(cache === true && steps.length > 0 ? { cache: true as const } : {}),
         retired: steps.length === 0,
         createdAt: '2026-12-07T23:00:00.000000Z',
       };
@@ -119,6 +120,20 @@ describe('workspace routes (REQ-415 part one)', () => {
       2, 1,
     ]);
     expect(await routes.list(workspace)).toHaveLength(1);
+  });
+
+  it('REQ-422: a save can opt the version in to the exact-match cache, and the schema takes only true', async () => {
+    const { routes } = service();
+    const saved = await routes.save(workspace, 'smart', {
+      steps: [step(connA, 'smart')],
+      cache: true,
+    });
+    expect(saved).toMatchObject({ route: { version: 1, cache: true } });
+    const plain = await routes.save(workspace, 'smart', { steps: [step(connA, 'smart')] });
+    expect('route' in plain ? plain.route : undefined).not.toHaveProperty('cache');
+    const steps = [step(connA, 'smart')];
+    expect(clients.RouteInput.safeParse({ steps, cache: true }).success).toBe(true);
+    expect(clients.RouteInput.safeParse({ steps, cache: false }).success).toBe(false);
   });
 
   it('REQ-415: each change comes with a step diff against the version it replaced', () => {

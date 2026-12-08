@@ -30,6 +30,8 @@ export interface RouteDraft {
   steps: StepDraft[];
   /** Carried through an edit unchanged, so saving a new version keeps the route's rule. */
   requires?: RouteRequires | undefined;
+  /** Repeat temperature-0 calls may come from the gateway's exact-match cache (REQ-422). */
+  cache?: boolean | undefined;
 }
 
 /** Which control of a step a problem is about, when it is about one. */
@@ -75,6 +77,7 @@ export function draftOf(route: RouteVersion | null): RouteDraft {
     name: route.alias,
     steps: steps.length === 0 ? [emptyStep()] : steps,
     ...(route.requires === undefined ? {} : { requires: route.requires }),
+    ...(route.cache === true ? { cache: true } : {}),
   };
 }
 
@@ -164,6 +167,7 @@ export function checkDraft(
     input: {
       steps,
       ...(draft.requires === undefined ? {} : { requires: draft.requires }),
+      ...(draft.cache === true ? { cache: true as const } : {}),
       expectedVersion: expectedVersion ?? 0,
     },
   };
@@ -275,6 +279,12 @@ export function describeRequires(
   const from = requiresText(before);
   const to = requiresText(after);
   return from === to ? null : `Data requirements: ${from} became ${to}.`;
+}
+
+/** The cache isn't in the step diff either, so turning it on or off gets its own line. */
+export function describeCache(before: boolean, after: boolean): string | null {
+  if (before === after) return null;
+  return after ? 'Cache: now answers repeat calls.' : 'Cache: turned off.';
 }
 
 /** Live routes first by name, then retired ones by name. */

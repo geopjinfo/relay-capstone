@@ -4580,6 +4580,14 @@ Part two, the hit rate (D-1775):
 - `GET /stats/ai-spend` and `GET /stats/ai-spend/breakdown` add `cache_hits` beside `calls` on the total and on every row (workflow, run, model, step, day), from the same snapshot, so a split's hits sum to the total's while it isn't cut.
 - The AI usage page shows a "Cache hits" tile, the count and its whole-percent share of the window's calls (rounded down, so 100% means every call), only when the window has at least one hit. The CSV is unchanged.
 
+Part three, per route (D-1776):
+
+- A workspace route version may set `cache: true` (`POST /ai/routes/{alias}` and the gateway's admin route both take it; `false` is refused, absent means off). Prism migration `route_cache` adds `workspace_routes.cache`, false for every version saved before it. A retirement never keeps it.
+- A call to a route name is answered from the exact-match cache only when the version that serves it set `cache: true` and the call meets every rule a non-route call does: `x-prism-cache: allow`, temperature 0, `PRISM_CACHE_TTL_SECONDS` above 0, not a stream, never `x-relay-call-phase: repair`. The key adds the route version, so a new version's steps never get an older version's answers, and a pinned version keeps its own. A hit names the version in `x-prism-route-version`. A stored answer is served only while its connection and model are still one of the version's usable steps, and only to the key that stored it.
+- A workspace model called by `connectionId/model` outside a route is never cached.
+- Relay sends `x-prism-cache: allow` on a routed `ai` step's first call too, when its workflow set `ai_cache`; both the workflow and the route have to opt in.
+- The route's audit row records `cache: true` when the version has it. The console's route editor has an "Answer repeat calls from the cache" checkbox, the route card says when a route caches, and a save that turns it on or off says so.
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).

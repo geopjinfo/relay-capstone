@@ -39810,6 +39810,8 @@ export interface paths {
           content: {
             'application/json': {
               alias: string;
+              /** @enum {boolean} */
+              cache?: true;
               /** Format: date-time */
               createdAt: string;
               requires?: {
@@ -40553,6 +40555,8 @@ export interface paths {
               alias: string;
               versions: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
@@ -41411,6 +41415,8 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
+            /** @enum {boolean} */
+            cache?: true;
             evidence?: {
               /** @description A run on this route at the version the change replaces */
               base_run: string;
@@ -41501,6 +41507,8 @@ export interface paths {
               previousVersion: number | null;
               route: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
@@ -42852,6 +42860,8 @@ export interface paths {
               previousVersion: number | null;
               route: {
                 alias: string;
+                /** @enum {boolean} */
+                cache?: true;
                 /** Format: date-time */
                 createdAt: string;
                 requires?: {
