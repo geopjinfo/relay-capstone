@@ -141,7 +141,7 @@ describe('groups through a conflict (REQ-326 part four)', () => {
         notes: [],
         knownNotes: new Set(),
         groups: [],
-        groupOf: {},
+        groupOf: { notify_support: '' },
         knownGroups: new Set(['g1']),
       },
       laid,
@@ -149,5 +149,6 @@ describe('groups through a conflict (REQ-326 part four)', () => {
     expect(ui.groups).toEqual([{ id: 'theirs', label: 'Billing' }]);
     expect(ui.nodes['route']?.group_id).toBe('theirs');
     expect(ui.nodes['classify']?.group_id).toBeUndefined();
+    expect(ui.nodes['notify_support']?.group_id).toBeUndefined();
   });
 });

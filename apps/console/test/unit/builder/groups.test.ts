@@ -70,18 +70,18 @@ describe('groups (REQ-326 part four)', () => {
 });
 
 describe('group membership (REQ-326 part four)', () => {
-  it('REQ-326: only live steps count, and groups left with none go', () => {
+  it('REQ-326: only live grouped steps count; a group keeps a deleted step for undo', () => {
     const live = new Set(['a']);
-    expect([...membersOf({ a: 'g', gone: 'h' }, live)]).toEqual([['g', ['a']]]);
+    expect([...membersOf({ a: 'g', gone: 'h', out: '' }, live)]).toEqual([['g', ['a']]]);
     expect(
       withMembers(
         [
           { id: 'g', label: 'kept' },
-          { id: 'h', label: 'empty' },
+          { id: 'h', label: 'deleted step only' },
+          { id: 'e', label: 'empty' },
         ],
-        { a: 'g', gone: 'h' },
-        live,
-      ),
-    ).toEqual([{ id: 'g', label: 'kept' }]);
+        { a: 'g', gone: 'h', out: '' },
+      ).map((g) => g.label),
+    ).toEqual(['kept', 'deleted step only']);
   });
 });

@@ -29,7 +29,8 @@ export function membersOf(
 ): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [step, group] of Object.entries(groupOf)) {
-    if (live !== undefined && !live.has(step)) continue;
+    // '' is a step ungrouped here (see uiFor).
+    if (group === '' || (live !== undefined && !live.has(step))) continue;
     out.set(group, [...(out.get(group) ?? []), step]);
   }
   return out;
@@ -98,13 +99,15 @@ export function newGroupId(taken: readonly Group[]): string {
   }
 }
 
-/** The groups that still have a live step; the rest go, so empty ones don't pile up. */
+/**
+ * The groups that still have a step, counting deleted ones so undo brings them back grouped;
+ * the rest go, so empty groups don't pile up.
+ */
 export function withMembers(
   groups: readonly Group[],
   groupOf: Readonly<Record<string, string>>,
-  live: ReadonlySet<string>,
 ): Group[] {
-  const members = membersOf(groupOf, live);
+  const members = membersOf(groupOf);
   return groups.filter((g) => (members.get(g.id)?.length ?? 0) > 0);
 }
 

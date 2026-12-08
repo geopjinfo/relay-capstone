@@ -269,11 +269,12 @@ export function BuilderEditor(props: {
   /** Applies new memberships and drops the groups they leave empty, saying which. */
   const regroup = (next: Readonly<Record<string, string>>, added?: Group): string => {
     const all = added === undefined ? groups : [...groups, added];
-    const kept = withMembers(all, next, liveIds);
+    const kept = withMembers(all, next);
     const emptied = all.filter((g) => !kept.includes(g)).map(groupName);
     setGroupOf(next);
     setGroups(kept);
-    return emptied.length === 0 ? '' : ` ${emptied.join(', ')} had no steps left and is gone.`;
+    if (emptied.length === 0) return '';
+    return ` ${emptied.join(', ')} had no steps left and ${emptied.length === 1 ? 'is' : 'are'} gone.`;
   };
   // The canvas's "go to a card", so the Notes list can show a note.
   const showCard = useRef<((id: string) => void) | null>(null);
@@ -1031,16 +1032,16 @@ export function BuilderEditor(props: {
                 Group
               </Button>
             )}
-            {props.layout != null && picked.some((step) => Object.hasOwn(groupOf, step)) && (
+            {props.layout != null && picked.some((step) => (groupOf[step] ?? '') !== '') && (
               <Button
                 variant="secondary"
                 className={SMALL}
                 onClick={() => {
-                  const gone = regroup(
-                    Object.fromEntries(
-                      Object.entries(groupOf).filter(([step]) => !picked.includes(step)),
-                    ),
-                  );
+                  // '' records "ungrouped here", so a conflict save can't take another tab's group.
+                  const gone = regroup({
+                    ...groupOf,
+                    ...Object.fromEntries(picked.map((step) => [step, ''])),
+                  });
                   setStatus(
                     `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
                   );
@@ -1068,7 +1069,7 @@ export function BuilderEditor(props: {
             const label = group === undefined ? 'the group' : groupName(group);
             setGroups((prev) => prev.filter((g) => g.id !== id));
             setGroupOf((prev) =>
-              Object.fromEntries(Object.entries(prev).filter(([, g]) => g !== id)),
+              Object.fromEntries(Object.entries(prev).map(([s, g]) => [s, g === id ? '' : g])),
             );
             setStatus(`Ungrouped ${label}. Its steps stay where they are.`);
           }}
