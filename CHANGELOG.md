@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Sub-workflows, part one (REQ-285, D-1650): with `RELAY_EXT_CATALOG` and the new production-only `RELAY_SUBWORKFLOWS` on, a workflow can hold a `call_workflow` step that names another workflow, an input and a timeout. The step parks on a `child_run` waitpoint that holds the request, and resumes with the child's result. It fails `child_run_failed`, `child_run_refused` or `child_run_timed_out` unless `on_failure: continue` covers it. Event deliveries no longer reach any waitpoint but an event one. Migration 0095 adds the waitpoint kind and request, and adds the child key and call depth to runs. Until part two adds the api's router that starts children, publish still refuses the node.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 
 - Admin → Organization, part one (REQ-449, D-1427): in production with `RELAY_WORKSPACE_PROJECTS` on, Admin shows the organization's name and id, and workspace owners and admins can rename it and set or clear the runtime defaults every workspace inherits (MFA policy included) at the organization level. The api still decides who is an organization admin, and its refusal shows as it came.

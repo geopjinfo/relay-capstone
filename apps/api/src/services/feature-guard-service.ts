@@ -28,6 +28,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   retry_policies: 'RELAY_RETRY_POLICIES',
   call_operation_step: 'RELAY_OPENAPI_IMPORT',
   mcp_tools: 'RELAY_MCP_CLIENT',
+  call_workflow_step: 'RELAY_SUBWORKFLOWS',
 };
 
 export interface FeatureRefusal {

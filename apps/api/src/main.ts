@@ -82,7 +82,12 @@ const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
 // REQ-494: without the import flag no worker runs call_operation, so publish must not accept it.
-const omitNodeTypes = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation'];
+// REQ-285: call_workflow stays out until the api's child-run router can start children (part two);
+// a run parked on one with nothing to start its child would only wait for its timeout.
+const omitNodeTypes = [
+  ...(flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation']),
+  'call_workflow',
+];
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
   omitNodeTypes,

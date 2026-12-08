@@ -84,6 +84,11 @@ export interface RunsTable {
   recovery_of: Defaulted<string | null>;
   recovery_failure_of: Defaulted<string | null>;
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
+  /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
+  parent_run_id: Defaulted<string | null>;
+  parent_step_seq: Defaulted<number | null>;
+  /** Calls from the top run down: 0 for a run nobody called, at most 3. */
+  call_depth: Defaulted<number>;
 }
 
 export interface StepsTable {
@@ -151,6 +156,10 @@ export interface WaitpointsTable {
   deadline_at: Timestamp;
   settled_at: Defaulted<Date | null>;
   created_at: CreatedAt;
+  /** `child_run` for a call_workflow step (REQ-285); event deliveries match `event` rows only. */
+  kind: Defaulted<'event' | 'child_run'>;
+  /** A child_run row's `{workflow_id, input}`; null on an event row. */
+  request: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface JobsTable {

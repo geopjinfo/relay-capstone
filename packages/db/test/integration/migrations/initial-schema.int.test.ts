@@ -126,6 +126,7 @@ describe('initial migration', () => {
       '0085_approval_reminders',
       '0087_ai_run_keys',
       '0088_approval_assignees',
+      '0095_subworkflows',
     ]);
   });
 

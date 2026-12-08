@@ -135,6 +135,7 @@ describe('catalog overlay', () => {
       'send_email',
       'agent',
       'call_operation',
+      'call_workflow',
     ]);
     expect(on.extension?.triggerTypes).toEqual([]);
     // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
@@ -175,6 +176,7 @@ describe('catalog overlay', () => {
       'wait_event',
       'send_email',
       'agent',
+      'call_workflow',
     ]);
     expect(loaded.extension?.has('call_operation')).toBe(false);
   });
