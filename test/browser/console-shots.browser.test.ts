@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
-import { SHOTS, shotFile, THEMES, type ShotId } from '../../apps/site/src/shots.js';
+import { SHOT_MAX_BYTES, SHOTS, shotFile, THEMES, type ShotId } from '../../apps/site/src/shots.js';
 import { spawnWorker } from '../harness/worker-process.js';
 import { adminSession } from './support/console-session.js';
 
@@ -41,6 +41,9 @@ const ANSWERS = [
   },
 ];
 const DESKTOP = { width: 1280, height: 800 };
+// The step timeline stretches to the page, so a narrower window keeps its text readable in the
+// landing page's half-width slot.
+const NARROW = { width: 880, height: 800 };
 const PHONE = { width: 430, height: 932 };
 const STEPS = ['classify', 'route', 'refund_gate', 'issue_refund', 'notify_customer'];
 const SCALE = 2;
@@ -245,7 +248,8 @@ async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<
         .first()
         .waitFor();
       await panel.getByText('Output matched the schema.').waitFor();
-      return shoot(page, panel);
+      // The decision card says it all: the first answer, why it failed, the repair that matched.
+      return shoot(page, panel.getByRole('region', { name: 'AI decision' }));
     }
     case 'run': {
       await page.goto(`${run}?step=4`);
@@ -272,7 +276,7 @@ async function capture(
     for (const id of which) {
       const context = await browser.newContext({
         // The approval card is the phone screen (REQ-363); the rest are the desktop console.
-        viewport: id === 'approval' ? PHONE : DESKTOP,
+        viewport: id === 'approval' ? PHONE : id === 'timeline' ? NARROW : DESKTOP,
         deviceScaleFactor: SCALE,
         colorScheme: theme,
         reducedMotion: 'reduce',
@@ -299,6 +303,21 @@ async function capture(
   return shots;
 }
 
+/**
+ * The best quality, from `start` down in steps of 5 to 50, whose file fits under the ceiling: a
+ * dense screen (the run page) needs a little less than the rest (D-1834).
+ */
+async function underCeiling(
+  encode: (quality: number) => { toBuffer(): Promise<Buffer> },
+  start: number,
+): Promise<Buffer> {
+  for (let quality = start; quality >= 50; quality -= 5) {
+    const out = await encode(quality).toBuffer();
+    if (out.length < SHOT_MAX_BYTES) return out;
+  }
+  throw new Error(`no quality down to 50 fits under ${String(SHOT_MAX_BYTES)} bytes`);
+}
+
 /** Writes both formats, and sets each image's width and height to its CSS size. */
 async function record(shots: ReadonlyMap<string, Buffer>): Promise<void> {
   mkdirSync(SHOTS_DIR, { recursive: true });
@@ -307,8 +326,8 @@ async function record(shots: ReadonlyMap<string, Buffer>): Promise<void> {
     for (const theme of THEMES) {
       const png = shots.get(`${id}-${theme}`);
       if (png === undefined) throw new Error(`no ${id} ${theme} shot`);
-      const avif = await sharp(png).avif({ quality: 55, effort: 6 }).toBuffer();
-      const webp = await sharp(png).webp({ quality: 80, effort: 6 }).toBuffer();
+      const avif = await underCeiling((quality) => sharp(png).avif({ quality, effort: 6 }), 55);
+      const webp = await underCeiling((quality) => sharp(png).webp({ quality, effort: 6 }), 80);
       writeFileSync(`${SHOTS_DIR}${shotFile(id, theme, 'avif')}`, avif);
       writeFileSync(`${SHOTS_DIR}${shotFile(id, theme, 'webp')}`, webp);
     }
@@ -318,6 +337,33 @@ async function record(shots: ReadonlyMap<string, Buffer>): Promise<void> {
     html = html.replace(sized, `$1"${String(width / SCALE)}"$2"${String(height / SCALE)}"`);
   }
   writeFileSync(SITE_HTML, html);
+}
+
+/**
+ * Shots whose size has moved from the one the landing page ships (D-1834): a layout change of
+ * more than a line or two means re-recording (`pnpm --filter @relay/site shots:record`). A few
+ * pixels of font hinting between machines is allowed.
+ */
+async function drift(shots: ReadonlyMap<string, Buffer>): Promise<string[]> {
+  const html = readFileSync(SITE_HTML, 'utf8');
+  const found: string[] = [];
+  for (const { id } of SHOTS) {
+    const tag = new RegExp(
+      `<img\\s+data-shot="${id}"[^>]*?\\swidth="(\\d+)"\\s+height="(\\d+)"`,
+    ).exec(html);
+    const { width, height } = await sharp(shots.get(`${id}-light`)).metadata();
+    const shipped = { width: Number(tag?.[1]), height: Number(tag?.[2]) };
+    const now = { width: width / SCALE, height: height / SCALE };
+    if (
+      Math.abs(now.width - shipped.width) > 8 ||
+      Math.abs(now.height - shipped.height) > Math.max(16, shipped.height * 0.04)
+    ) {
+      found.push(
+        `${id}: shipped ${String(shipped.width)}x${String(shipped.height)}, now ${String(now.width)}x${String(now.height)}`,
+      );
+    }
+  }
+  return found;
 }
 
 it('REQ-398: the landing screenshots come from the seeded console, in light and dark', async () => {
@@ -404,6 +450,8 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
       expect(sizes[0]?.width, id).toBeGreaterThan(300 * SCALE);
     }
     if (RECORD) await record(shots);
+    else
+      expect(await drift(shots), 'the landing screenshots are stale; re-record them').toEqual([]);
     if (OUT !== undefined && OUT !== '') {
       mkdirSync(OUT, { recursive: true });
       for (const [key, png] of shots) writeFileSync(`${OUT}/${key}.png`, png);
