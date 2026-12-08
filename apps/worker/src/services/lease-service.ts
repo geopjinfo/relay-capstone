@@ -165,7 +165,8 @@ export function createLeaseService(
     },
     async heartbeat(lease) {
       await uow.transaction(async (repos) => {
-        await repos.jobs.heartbeat(lease);
+        // Bounded by the interval: the next beat starts on time instead of after a stuck one.
+        await repos.jobs.heartbeat(lease, settings.heartbeatMs);
         return { ok: true };
       });
     },

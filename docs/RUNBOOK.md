@@ -64,7 +64,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 1. Which runs: `SELECT id, reclaim_count, status FROM runs WHERE reclaim_count > 0 ORDER BY reclaim_count DESC LIMIT 20;`
 2. Whether workers are restarting: `docker compose ps worker` and the container's restart count.
 3. Heartbeat health: worker logs for heartbeat errors; `pg_stat_activity` for long waits from `relay-worker:*`.
-4. Lease numbers: `WORKER_HEARTBEAT_MS` must be under half of `WORKER_LEASE_MS` (config refuses otherwise). Production defaults to a 10 s lease and 2.5 s heartbeat (D-1691); if leases lapse under live workers on slow hardware, set `WORKER_LEASE_MS=20000` and measure with `pnpm drill:takeover` (E-026) before going lower again.
+4. Lease numbers: `WORKER_HEARTBEAT_MS` must be under half of `WORKER_LEASE_MS` (config refuses otherwise). Production defaults to a 10 s lease and 2.5 s heartbeat (D-1691); if leases lapse under live workers on slow hardware, set `WORKER_LEASE_MS=20000` and measure with `pnpm drill:takeover` (E-026) before going lower again. A worker that stalls inside a transaction, rather than dying, keeps its job row locked until `DATABASE_IDLE_TX_TIMEOUT_MS` (15 s) ends the session, so its runs move after that, not after the lease.
 
 **Act.**
 - If the logs show `run released after a database failure`, then the database dropped connections or failed checkpoints and the worker handed those runs back (REQ-646). Go to "Postgres down" and the database's own logs; the runs resume without help.

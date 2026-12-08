@@ -219,6 +219,9 @@ function warningsSince(ids, since) {
   return counts;
 }
 
+// docker update ignores --cpus 0, so a cap is lifted by setting it to every CPU the host has.
+const hostCpus = () => docker('info', '--format', '{{.NCPU}}').trim();
+
 function cpusOf(target, cpus) {
   docker('update', '--cpus', cpus, target);
 }
@@ -291,9 +294,8 @@ async function arm(options, { leaseMs, heartbeatMs }, temp) {
       };
     } finally {
       if (starve) {
-        // Docker reads 0 as no limit.
-        for (const id of ids0) cpusOf(id, '0');
-        cpusOf(postgres, '0');
+        for (const id of ids0) cpusOf(id, hostCpus());
+        cpusOf(postgres, hostCpus());
       }
     }
   }

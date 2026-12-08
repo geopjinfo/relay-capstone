@@ -1314,7 +1314,7 @@ The senders are two production routes, present only with the extension catalog l
 | Setting | Value | Meaning |
 |---|---|---|
 | `WORKER_LEASE_MS` | 20000 graded ([D-025](../../DECISIONS.md)), 10000 production ([D-1691](../../DECISIONS.md)) | A claimed run is held for this long unless renewed |
-| `WORKER_HEARTBEAT_MS` | A quarter of the lease: 5000 graded, 2500 production | Renew interval. Three heartbeats can fail before the lease lapses |
+| `WORKER_HEARTBEAT_MS` | A quarter of the lease: 5000 graded, 2500 production | Renew interval, on a fixed cadence; each beat gives up after one interval (D-1692). Three beats that fail fast, or one that hangs, can fail before the lease lapses |
 | `WORKER_POLL_MS` | 500 | Idle poll interval for the claim query |
 | `HTTP_TIMEOUT_MS` | 5000 | Per call to the mock world |
 | `AI_TIMEOUT_MS` | 15000 | Per model call |

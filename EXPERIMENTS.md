@@ -382,20 +382,20 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 
 ## E-026 Lease length against takeover time and false reclaims (REQ-575)
 - **Question:** how much faster does a run move off a `kill -9`ed worker with a shorter lease, and does a shorter lease make live workers lose leases when they're starved?
-- **Setup:** main at `2eabe436` (worker and api images built from it), core compose stack (graded profile, lease numbers set per arm), 3 workers at `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=6`, poll 500 ms, mock world latency 3 s, `wf_expense_approval` (one email send per run). 4 vCPU, 15 GB cloud container, Docker 29.9, Postgres 16.16.
-- **Command:** `pnpm drill:takeover --arms 20000:5000,10000:2500,6000:1500,4000:1000 --trials 6 --pressure-runs 48 --worker-cpus 0.05 --postgres-cpus 0.25`, then a harsher pass `--arms 20000:5000,10000:2500,6000:1500 --trials 2 --pressure-runs 120 --worker-cpus 0.03 --postgres-cpus 0.15`. Each trial kills a worker with SIGKILL while it holds a `dispatching` send and times kill to the run's next claim. The pressure phase runs a batch with no kill, first unthrottled, then with every worker capped by `docker update --cpus` and Postgres capped too; any reclaim there is a live worker's run moving.
+- **Setup:** branch `feature/faster-takeover` (worker image built from it, with the fixed-cadence, bounded heartbeat of D-1692), core compose stack under the graded profile with the lease numbers set per arm (the profile changes only the defaults, not lease behaviour), 3 workers at `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=6`, poll 500 ms, mock world latency 3 s, `wf_expense_approval` (one email send per run). 4 vCPU, 15 GB cloud container, Docker 29.9, Postgres 16.16.
+- **Command:** `pnpm drill:takeover --arms 20000:5000,10000:2500,6000:1500 --trials 4 --pressure-runs 120 --worker-cpus 0.03 --postgres-cpus 0.15`. Each trial kills a worker with SIGKILL while it holds a `dispatching` send and times kill to the run's next claim, polling Postgres through `docker compose exec psql` (a few hundred ms per read, so times are coarse to that). The pressure phase runs 120 runs with no kill, first unthrottled, then with every worker capped to 3% of a CPU and Postgres to 15% by `docker update --cpus`; the caps are lifted afterwards by setting them back to the host's CPU count. Any reclaim there is a live worker's run moving; the drill splits reclaims into database-failure hand-backs (REQ-646, from the worker log) and leases that lapsed.
 - **Result:**
 
-  | Lease / heartbeat | Takeover p50 | Takeover max | Reclaims, no kill (idle + starved) | Job row updates per run |
-  |---|---|---|---|---|
-  | 20 s / 5 s | 19.4 to 19.7 s | 20.1 s | 0 + 1 (pass two: a database-failure hand-back) | 4.7 to 5.3 |
-  | 10 s / 2.5 s | 8.8 to 9.2 s | 9.8 s | 0 + 1 (pass one, cause not logged), 0 + 0 (pass two) | 5.7 to 6.3 |
-  | 6 s / 1.5 s | 5.2 to 5.9 s | 6.0 s | 0 + 0, 0 + 0 | 6.4 to 7.4 |
-  | 4 s / 1 s | 3.5 s | 4.1 s | 0 + 0 | 7.6 to 8.5 |
+  | Lease / heartbeat | Takeover p50 | Takeover max | Reclaims with no kill (unthrottled + starved) | Starved batch time | Job row updates per run | HOT ratio |
+  |---|---|---|---|---|---|---|
+  | 20 s / 5 s | 19.6 s | 19.9 s | 0 + 0 | 64.4 s | 4.8 to 5.5 | 0.60 |
+  | 10 s / 2.5 s | 9.6 s | 9.8 s | 0 + 0 | 65.5 s | 5.8 to 6.6 | 0.67 |
+  | 6 s / 1.5 s | 5.6 s | 5.8 s | 0 + 0 | 67.5 s | 6.8 to 7.9 | 0.72 |
 
-  `duplication_check.py` exited 0 after every arm. The HOT update ratio on `jobs` stayed 0.61 to 0.76. Takeover is the lease left at the kill plus at most 0.84 s (the next poll and claim). Under the harsher starvation the worker logs named the one reclaim at 20 s as `run released after a database failure` (a checkpoint hit the statement timeout, REQ-646), so it says nothing about lease length; no arm logged `lease lost`.
-- **What the numbers say:** takeover tracks the lease almost exactly, so halving the lease halves recovery after a crash. Down to 4 s, starving the workers to 3% of a CPU and Postgres to 15% didn't make a live worker lose a lease. The heartbeat's cost shows as about one more `jobs` update per run at 10 s, and HOT keeps it cheap. What the drill can't reproduce: long GC pauses, a host that sleeps, and database stalls near the 5 s statement timeout. A heartbeat that waits out a full statement timeout leaves 10 s leases with about 2.5 s of margin and 6 s leases with none.
-- **Decision:** production defaults to 10 s and 2.5 s (D-1691); graded keeps 20 s and 5 s (D-025). Raw output: the drill's JSON lines, kept outside the repository with the other run output.
+  `duplication_check.py` exited 0 after every arm. No worker logged `lease lost` or `heartbeat failed`. Takeover was the lease left at the kill plus at most 0.43 s.
+- **Earlier passes:** two passes on main's worker (before D-1692), also with a 4 s / 1 s arm (takeover p50 3.5 s), gave the same takeover times. Their CPU caps were never lifted (`docker update --cpus 0` changes nothing), so after each arm's starved phase Postgres stayed capped for the arms that followed. One starved reclaim at 20 s was logged as a database-failure hand-back, and one at 10 s had no cause logged; neither repeated in the pass above.
+- **What the numbers say:** takeover tracks the lease, so halving the lease halves recovery after a crash, for about one more `jobs` update per run that HOT keeps cheap. Heavy CPU starvation didn't make a live worker lose a lease at 6 s or above. What the drill can't reproduce: long GC pauses, a host that sleeps, database stalls near the statement timeout, and a worker that stalls instead of dying (D-1691).
+- **Decision:** production defaults to 10 s and 2.5 s (D-1691); graded keeps 20 s and 5 s (D-025). `compose.bench.yaml` runs the production profile, so benchmarks after this run at 10 s; E-024's were at 20 s. Raw output: the drill's JSON lines, kept outside the repository with the other run output.
 
 ## Planned
 

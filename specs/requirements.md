@@ -1515,10 +1515,11 @@ Part two, spend roll-ups (D-1351):
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
 ### REQ-575 Faster takeover after a crash (v2 Must, G5)
-Decision D-1691, measured in E-026.
+Decisions D-1691 and D-1692, measured in E-026.
 - With `WORKER_LEASE_MS` unset, the worker holds leases for 20 s under the graded profile and 10 s under production. An unset `WORKER_HEARTBEAT_MS` is a quarter of the lease in force. Either variable still overrides, and config refuses a heartbeat that isn't below half the lease in force.
 - `pnpm drill:takeover` runs on a core compose stack. For each lease and heartbeat pair it kills a worker with SIGKILL during a send and times the kill to the run's next claim, then runs batches with no kill, unthrottled and with the workers and Postgres CPU-capped, and reports reclaims split into database-failure hand-backs and leases that lapsed under a live worker, plus `jobs` updates per run and the HOT ratio. It ends with `duplication_check.py`.
-- E-026 records takeover time and reclaims for 20 s, 10 s, 6 s and 4 s leases before the production default changes; graded's numbers and its drills don't change.
+- Heartbeats start on a fixed cadence from the claim, a tick that finds a beat still queued or running skips, and each beat's transaction gives up after one interval (`statement_timeout` and `lock_timeout` set locally, D-1692), so one hung beat can't use up the lease.
+- E-026 records takeover time and reclaims for 20 s, 10 s and 6 s leases before the production default changes; graded's numbers and its drills don't change.
 
 ### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
 Decision D-1310. Follows the 2026-12-05 standards audit.

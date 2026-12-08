@@ -529,7 +529,6 @@ export class ConfigError extends Error {
   }
 }
 
-/** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 /**
  * The lease TTL and heartbeat in force (REQ-575, D-1691). Graded keeps D-025's 20 s and 5 s;
  * production takes over a dead worker's runs in about 10 s (E-026). Either variable overrides,
@@ -543,9 +542,10 @@ export function leaseNumbers(
   },
 ): { readonly leaseMs: number; readonly heartbeatMs: number } {
   const leaseMs = env.WORKER_LEASE_MS ?? (profile === 'graded' ? 20_000 : 10_000);
-  return { leaseMs, heartbeatMs: env.WORKER_HEARTBEAT_MS ?? Math.floor(leaseMs / 4) };
+  return { leaseMs, heartbeatMs: env.WORKER_HEARTBEAT_MS ?? Math.max(1, Math.floor(leaseMs / 4)) };
 }
 
+/** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadWorkerConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
   readFile?: (path: string) => string,
