@@ -665,6 +665,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   - A delay under half a second reads "under 1 s" instead of "0 s".
   - The publish estimate walks a long chained draft without recursion.
   - New tests: retrying Start blank, the start screen's flag load and failure, and all six overview tiles with motion cut.
+- Dropping a card in a large workflow no longer draws every card for a frame (D-1738): the builder canvas keeps each card's measured size when it rebuilds them from a new layout, so at 200 steps a drop adds no card outside the view and costs 70 to 80 ms instead of 70 to 170 ms. The 200-step frame test now pans from empty canvas and holds the release to one missed frame.
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
 - The published-proof check now reads every body limit the api sets, not only `routes/body-limits.ts`, so a route-level cap outside that file can't move the published 1 KiB to 32 MiB range unnoticed (REQ-484).
 - `pnpm lint` no longer runs out of memory on the hosted runner (D-1708): ESLint runs once per workspace, two at a time, instead of one process over the whole repo. The nightly gate clones full history, which the published-proof test (REQ-484) needs.

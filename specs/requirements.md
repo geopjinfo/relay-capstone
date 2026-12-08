@@ -2877,7 +2877,8 @@ Part three, the G7b exit checks (D-1737):
 
 - From blank in the Simple view: "Start blank" on `#/new`, then the expense approval and support triage seeds are rebuilt by keyboard alone (the step picker, settings fields, native selects moved by arrow keys, the data picker, the Ask AI composer's inputs and answers, a saved trigger sample, and the webhook trigger), published, and compared with the pack seeds step for step once step ids are renamed in walk order. The AI step is compared by what its schema allows (the same answer keys, choices, length cap and required list) and by its prompt fencing the same inputs, since the composer writes its own prompt.
 - On the canvas, under the console's own CSP (`default-src 'self'`, no `unsafe-inline`): dragging a card with the mouse, Tidy, and copying a step with Ctrl+C and pasting it with Ctrl+V add no CSP violation, page error or console error, with motion on.
-- With 200 steps, panning by mouse and zooming by wheel hold about 60 fps: the median frame gap is at most 17.5 ms and the average rate at least 55 fps, measured from `requestAnimationFrame`. Letting go of a pan, which redraws the cards now in view, stays within one 200 ms frame.
+- With 200 steps, panning by mouse and zooming by wheel hold about 60 fps: the median frame gap is at most 17.5 ms and the average rate at least 55 fps, measured from `requestAnimationFrame`. Letting go of a pan misses at most one frame (no gap over 34 ms) and selects nothing.
+- Dropping a dragged card among 200 steps adds no card outside the view to the page, and its longest frame stays within 200 ms, since the drop selects the step and draws its settings (D-1738).
 
 ### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
 Decision D-1483.
