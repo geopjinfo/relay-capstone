@@ -339,6 +339,13 @@ describe('REQ-486: deploy.sh', () => {
           FAKE_REV_WORKER: 'e'.repeat(40),
         }),
       ).toThrow(/pull a tag of one commit/);
+      expect(() =>
+        run(['up', '--tag', 'sha-abc123'], {
+          RELAY_VPS_ENV: envFile,
+          FAKE_REV: '',
+          FAKE_REV_WORKER: head,
+        }),
+      ).toThrow(/relay-trial-api:sha-abc123 carries no commit/);
     });
 
     it('REQ-486: --tag pulls the images of the commit it names, and refuses a tag Docker would not take', () => {

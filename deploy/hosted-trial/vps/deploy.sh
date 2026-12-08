@@ -177,6 +177,7 @@ case "${1:-}" in
       pull() {
         docker pull "$images-$1:$2" || die "couldn't pull $images-$1:$2; see RUNBOOK, hosted trial images"
       }
+      rev=
       if [ "$pinned" = false ]; then
         # `trial` names a commit through the api image; every image is then pulled by that commit,
         # so a tagging run cut short can't mix two commits here.
@@ -187,11 +188,13 @@ case "${1:-}" in
         tag=sha-$rev
       fi
       for app in "${APPS[@]}"; do pull "$app" "$tag"; done
-      first=
+      # Every image must carry one and the same commit (the one `trial` named, if it named one).
+      want=${rev:-}
       for app in "${APPS[@]}"; do
-        rev=$(revision "$images-$app:$tag")
-        [ -z "$first" ] && first=$rev
-        [ "$rev" = "$first" ] || die "$images-$app:$tag is from $rev, the api from $first; pull a tag of one commit"
+        got=$(revision "$images-$app:$tag")
+        [[ "$got" =~ ^[0-9a-f]{40}$ ]] || die "$images-$app:$tag carries no commit in its revision label"
+        [ -n "$want" ] || want=$got
+        [ "$got" = "$want" ] || die "$images-$app:$tag is from $got, not $want; pull a tag of one commit"
       done
       export RELAY_TRIAL_IMAGES=$images RELAY_TRIAL_TAG=$tag
       compose up -d --wait --remove-orphans --no-build
