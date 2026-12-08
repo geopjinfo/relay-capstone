@@ -176,6 +176,7 @@ export const SUCCESS_STATUS = {
   testWebhook: 202,
   listApprovalPolicies: 200,
   putApprovalPolicy: 200,
+  previewApprovalPolicy: 200,
   approvalVotes: 200,
   inboundEmail: 200,
   listRetryPolicies: 200,

@@ -552,6 +552,7 @@ export {
 export {
   createMembersRepository,
   type MembersRepository,
+  type MemberStatus,
 } from './repositories/members-repository.js';
 export {
   createHierarchyRepository,

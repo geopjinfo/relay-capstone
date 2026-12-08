@@ -3,6 +3,8 @@ import {
   ApprovalPolicy,
   ApprovalPolicyList,
   ApprovalPolicyParams,
+  ApprovalPreview,
+  ApprovalPreviewRequest,
   ApprovalVotes,
   ErrorBody,
   PutApprovalPolicyRequest,
@@ -10,6 +12,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { ApprovalPolicyController } from '../controllers/approval-policy-controller.js';
+import type { ApprovalPreviewController } from '../controllers/approval-preview-controller.js';
 import type { Actor } from '../lib/permissions.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
@@ -87,6 +90,32 @@ export function approvalPolicyRoutes(controller: ApprovalPolicyController): Rout
         },
       },
       async (req, reply) => sendResult(reply, await controller.votes(req.params.approvalId)),
+    );
+  };
+}
+
+/** Who a gate would ask if a run reached it now (REQ-439); writes nothing. */
+export function approvalPreviewRoutes(controller: ApprovalPreviewController): RouteRegistrar {
+  return (app) => {
+    app.post(
+      '/workflows/:workflowId/approval-policies/:nodeId/preview',
+      {
+        schema: {
+          tags: ['approvals'],
+          description:
+            "Who the gate's newest policy would ask, each with their role on the workflow and " +
+            'why anyone could not decide. A sample `input` resolves assignee_input_path. ' +
+            'Writes nothing.',
+          params: ApprovalPolicyParams,
+          body: ApprovalPreviewRequest,
+          response: { 200: ApprovalPreview, ...reads, 413: ErrorBody, 415: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.preview(req.params.workflowId, req.params.nodeId, req.body),
+        ),
     );
   };
 }
