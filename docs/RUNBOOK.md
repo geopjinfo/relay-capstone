@@ -1011,6 +1011,7 @@ The public demo (REQ-486, D-1454) is its own deployment: production profile, Moc
 3. List what visitors may start in `RELAY_DEMO_WORKFLOWS` (default `wf_support_triage,wf_expense_approval,wf_slow_fulfillment`). An id that isn't published is left out of `GET /demo/workflows`.
 4. Size the limits: `RELAY_DEMO_STARTS_PER_HOUR` (20 per visitor), `RELAY_DEMO_ACTIVE_RUNS` (50 queued or running demo runs in all; a run parked on an approval doesn't count), `RELAY_DEMO_VISITORS_PER_HOUR` (10 new visitors per address) and `RELAY_DEMO_VISITOR_HOURS` (24). The pool cap is the one that protects the workers; keep it under what they finish in a minute or two.
 5. Check it: `curl -s -X POST https://demo.example.com/demo/visitors` answers a token; `curl -s -H "Authorization: Bearer <token>" https://demo.example.com/demo/workflows` lists the workflows; the same token on `/runs` is a 401.
+6. Point people at `https://demo.example.com/console/#/try`, which needs no sign-in. To show "Try it" on the landing page, build the site image with `--build-arg RELAY_SITE_TRY_URL=https://demo.example.com/console/#/try`; without it the hero has no trial link.
 
 A visitor's starts and decisions are audited as the system with the request id, and each run is linked to its visitor in `demo_runs`. To see who is using it:
 

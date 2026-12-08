@@ -1,0 +1,256 @@
+import type { DemoWorkflow } from '@relay/contract';
+import { useEffect, useId, useState, useSyncExternalStore, type JSX } from 'react';
+import { ApiError, type ApiClient } from '../../api/api-fetch.js';
+import type { VisitorStore } from '../../api/demo-visitor-store.js';
+import { Button } from '../../components/button.js';
+import { ErrorBanner } from '../../components/error-banner.js';
+import { Loading } from '../../components/loading.js';
+import { StatusChip } from '../../components/status-chip.js';
+import {
+  useDecideDemoRun,
+  useDemoRun,
+  useDemoRuns,
+  useDemoWorkflows,
+  useJoinTrial,
+  useStartDemoRun,
+} from './use-trial.js';
+
+/** What each seeded workflow starts with, from the pack's sample payloads; editable before a start. */
+export const SAMPLE_INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
+  wf_expense_approval: {
+    amount_usd: 250,
+    employee_email: 'dev1@example.com',
+    description: 'Team offsite lunch',
+  },
+  wf_support_triage: {
+    order_id: 'ord_2002',
+    customer_email: 'arjun@example.com',
+    message:
+      'The bluetooth speaker stopped working after two days. I have tried resetting it. I want my money back please.',
+  },
+  wf_slow_fulfillment: { order_id: 'ord_2003', customer_email: 'lena@example.com' },
+};
+
+function sampleFor(workflowId: string): string {
+  return JSON.stringify(SAMPLE_INPUTS[workflowId] ?? {}, null, 2);
+}
+
+function parseInput(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+    return Object.fromEntries(Object.entries(value));
+  } catch {
+    return null;
+  }
+}
+
+/** A visitor's words for the limits the api answers with, instead of its codes. */
+function limitMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === 'rate_limited')
+    return 'You have reached the trial limit for now. Try again in an hour.';
+  if (error.code === 'queue_full') return 'The demo is busy right now. Try again in a minute.';
+  return null;
+}
+
+function StartForm(props: {
+  client: ApiClient;
+  workflow: DemoWorkflow;
+  onStarted: (runId: string) => void;
+}): JSX.Element {
+  const { client, workflow } = props;
+  const inputId = useId();
+  const [text, setText] = useState(() => sampleFor(workflow.workflow_id));
+  const input = parseInput(text);
+  const start = useStartDemoRun(client, workflow.workflow_id, props.onStarted);
+  const limited = limitMessage(start.error);
+  return (
+    <li className="flex flex-col gap-2 border-b border-border py-3">
+      <h3>{workflow.name}</h3>
+      {workflow.description !== null && <p className="text-fg-muted">{workflow.description}</p>}
+      <label htmlFor={inputId}>Input (JSON)</label>
+      <textarea
+        id={inputId}
+        className="min-h-24 font-mono text-sm"
+        value={text}
+        aria-invalid={input === null}
+        onChange={(e) => {
+          setText(e.target.value);
+        }}
+      />
+      {input === null && <p role="alert">The input must be a JSON object.</p>}
+      {limited !== null ? (
+        <p role="alert">{limited}</p>
+      ) : (
+        start.isError && <ErrorBanner error={start.error} />
+      )}
+      <div>
+        <Button
+          disabled={input === null || start.isPending}
+          onClick={() => {
+            if (input !== null) start.mutate(input);
+          }}
+        >
+          {start.isPending ? 'Starting…' : `Start ${workflow.name}`}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function RunPanel(props: { client: ApiClient; runId: string }): JSX.Element {
+  const { client, runId } = props;
+  const run = useDemoRun(client, runId);
+  const decide = useDecideDemoRun(client, runId);
+  if (run.isPending) return <Loading />;
+  if (run.isError) return <ErrorBanner error={run.error} onRetry={() => void run.refetch()} />;
+  const { data } = run;
+  return (
+    <section aria-label={`Run ${runId}`} className="flex flex-col gap-2">
+      <h2>
+        {data.workflow_name} <StatusChip status={data.status} labelled />
+      </h2>
+      <ol className="flex flex-col gap-1">
+        {data.steps.map((step) => (
+          <li key={step.step_seq}>
+            {step.step_seq}. {step.node_id} <StatusChip status={step.status} labelled />
+          </li>
+        ))}
+      </ol>
+      {data.status === 'waiting_approval' && (
+        <div className="flex gap-2">
+          <Button
+            disabled={decide.isPending}
+            onClick={() => {
+              decide.mutate('approve');
+            }}
+          >
+            Approve
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={decide.isPending}
+            onClick={() => {
+              decide.mutate('reject');
+            }}
+          >
+            Reject
+          </Button>
+        </div>
+      )}
+      {decide.isError && <ErrorBanner error={decide.error} />}
+      {data.error !== null && <p>{data.error.message}</p>}
+    </section>
+  );
+}
+
+function RunList(props: {
+  client: ApiClient;
+  selected: string | null;
+  onSelect: (runId: string) => void;
+}): JSX.Element {
+  const runs = useDemoRuns(props.client);
+  if (runs.isPending) return <Loading />;
+  if (runs.isError) return <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />;
+  if (runs.data.runs.length === 0) return <p>No runs yet. Start one above.</p>;
+  return (
+    <ul aria-label="Your runs" className="flex flex-col gap-1">
+      {runs.data.runs.map((r) => (
+        <li key={r.run_id}>
+          <button
+            type="button"
+            className="cursor-pointer bg-transparent text-left underline"
+            aria-current={props.selected === r.run_id ? 'true' : undefined}
+            onClick={() => {
+              props.onSelect(r.run_id);
+            }}
+          >
+            {r.workflow_id} · <span className="font-mono">{r.run_id}</span>
+          </button>{' '}
+          <StatusChip status={r.status} labelled />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Trial(props: { client: ApiClient }): JSX.Element {
+  const { client } = props;
+  const [selected, setSelected] = useState<string | null>(null);
+  const workflows = useDemoWorkflows(client);
+  return (
+    <div className="flex flex-col gap-6">
+      <section aria-label="Workflows you can start">
+        <h2>Start a run</h2>
+        {workflows.isPending ? (
+          <Loading />
+        ) : workflows.isError ? (
+          <ErrorBanner error={workflows.error} onRetry={() => void workflows.refetch()} />
+        ) : (
+          <ul>
+            {workflows.data.workflows.map((w) => (
+              <StartForm key={w.workflow_id} client={client} workflow={w} onStarted={setSelected} />
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Your runs list">
+        <h2>Your runs</h2>
+        <RunList client={client} selected={selected} onSelect={setSelected} />
+      </section>
+      {selected !== null && <RunPanel client={client} runId={selected} />}
+    </div>
+  );
+}
+
+/**
+ * The hosted trial's page (REQ-486 part two), `#/try`: outside the console's sign-in, it gets a
+ * visitor token from the open `/demo` api and shows only the runs this visitor started. Shown
+ * only where the server offers the trial; anywhere else the api answers 404 and the page says so.
+ */
+export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): JSX.Element {
+  const { client, visitors } = props;
+  const token = useSyncExternalStore(visitors.subscribe, visitors.get);
+  const join = useJoinTrial(client, visitors);
+  useEffect(() => {
+    document.title = 'Try Relay';
+  }, []);
+  const closed = join.error instanceof ApiError && join.error.status === 404;
+  return (
+    <main className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
+      <h1>Try Relay</h1>
+      <p>
+        Start one of the sample workflows, watch it run step by step, and approve or reject it when
+        it stops for a decision. Everything runs on sample data with a simulated AI, and you only
+        see the runs you started.
+      </p>
+      {closed ? (
+        <p role="alert">The trial isn&apos;t open on this server.</p>
+      ) : token === null ? (
+        <div className="flex flex-col gap-2">
+          {join.isError &&
+            (limitMessage(join.error) !== null ? (
+              <p role="alert">{limitMessage(join.error)}</p>
+            ) : (
+              <ErrorBanner error={join.error} />
+            ))}
+          <div>
+            <Button
+              disabled={join.isPending}
+              onClick={() => {
+                join.mutate();
+              }}
+            >
+              {join.isPending ? 'Starting…' : 'Start the trial'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Trial client={client} />
+      )}
+    </main>
+  );
+}
+
+export default TryPage;

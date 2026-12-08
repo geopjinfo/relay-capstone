@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DemoRunList, DemoWorkflowList, Run } from '@relay/contract';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApiClient } from '../../src/api/api-fetch.js';
+import { createVisitorStore } from '../../src/api/demo-visitor-store.js';
+import { createTokenStore } from '../../src/api/token-store.js';
+import { App } from '../../src/app/app.js';
+import { createQueryClient } from '../../src/app/query-client.js';
+import { axeViolations } from '../support/axe.js';
+import { apiError, fakeFetch, json, type Recorded, type Responder } from '../support/fake-api.js';
+import { runOf, stepOf } from '../support/fixtures.js';
+
+// REQ-486 part two: `#/try` is the hosted trial, outside the console's sign-in. It gets a visitor
+// token from the open /demo api and sends only that.
+const TOKEN = `rdv_${'A'.repeat(43)}`;
+const EXPIRES = '2099-01-01T00:00:00.000Z';
+const EXPENSE = 'wf_expense_approval';
+
+const WORKFLOWS: DemoWorkflowList = {
+  workflows: [
+    {
+      workflow_id: EXPENSE,
+      name: 'Expense approval',
+      description: 'Over $100 needs a finance approval.',
+    },
+  ],
+};
+
+function renderTry(routes: Record<string, Responder>, opts: { stored?: boolean } = {}) {
+  window.sessionStorage.clear();
+  if (opts.stored === true) {
+    window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
+    window.sessionStorage.setItem('relay.demo.visitor_expires', EXPIRES);
+  }
+  window.location.hash = '#/try';
+  const tokens = createTokenStore(window.sessionStorage);
+  const visitors = createVisitorStore(window.sessionStorage);
+  const fake = fakeFetch(routes);
+  const client = createApiClient({ fetch: fake.fetch, tokens });
+  const demo = { client: createApiClient({ fetch: fake.fetch, tokens: visitors }), visitors };
+  const view = render(
+    <App services={{ client, tokens, demo }} queryClient={createQueryClient()} />,
+  );
+  return { ...view, calls: fake.calls, visitors };
+}
+
+const visitorCreated: Responder = () =>
+  json(201, { visitor_id: 'dv_1', token: TOKEN, expires_at: EXPIRES });
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+});
+
+describe('#/try (hosted trial)', () => {
+  it('REQ-486: shows the trial without the token prompt, and joins with no credential', async () => {
+    const user = userEvent.setup();
+    const { calls, container } = renderTry({
+      'POST /demo/visitors': visitorCreated,
+      'GET /demo/workflows': () => json(200, WORKFLOWS),
+      'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Try Relay' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/api token/i)).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Start the trial' }));
+    expect(await screen.findByRole('button', { name: 'Start Expense approval' })).toBeEnabled();
+    const join = calls.find((c) => c.path === '/demo/visitors');
+    expect(join?.headers.get('authorization')).toBeNull();
+    const list = calls.find((c) => c.path === '/demo/workflows');
+    expect(list?.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+    // Only the demo api is called: no platform route, no session probe.
+    expect(calls.every((c: Recorded) => c.path.startsWith('/demo/'))).toBe(true);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-486: starts a run with the sample input, then approves it when it waits', async () => {
+    const user = userEvent.setup();
+    let status: Run['status'] = 'waiting_approval';
+    const run = (): Run =>
+      runOf(EXPENSE, {
+        run_id: 'run_t1',
+        status,
+        steps: [
+          stepOf({ step_seq: 1, node_id: 'is_large', type: 'condition' }),
+          stepOf({ step_seq: 2, node_id: 'finance_gate', type: 'approval', status: 'waiting' }),
+        ],
+      });
+    const { calls } = renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'POST /demo/runs': () => json(202, { run_id: 'run_t1', status: 'queued' }),
+        'GET /demo/runs': () =>
+          json(200, {
+            runs: [
+              {
+                run_id: 'run_t1',
+                workflow_id: EXPENSE,
+                status,
+                created_at: '2026-12-08T00:00:00.000Z',
+                finished_at: null,
+              },
+            ],
+          } satisfies DemoRunList),
+        'GET /demo/runs/run_t1': () => json(200, run()),
+        'POST /demo/runs/run_t1/approve': () => {
+          status = 'succeeded';
+          return json(200, {
+            id: 'apr_1',
+            run_id: 'run_t1',
+            workflow_id: EXPENSE,
+            node_id: 'finance_gate',
+            step_seq: 2,
+            message: 'Expense of $250',
+            status: 'approved',
+            decided_by: 'demo-approver',
+            decided_at: '2026-12-08T00:00:01.000Z',
+            created_at: '2026-12-08T00:00:00.000Z',
+            run_status: 'waiting_approval',
+          });
+        },
+      },
+      { stored: true },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Start Expense approval' }));
+    const start = calls.find((c) => c.method === 'POST' && c.path === '/demo/runs');
+    expect(JSON.parse(start?.body ?? '{}')).toEqual({
+      workflow_id: EXPENSE,
+      input: {
+        amount_usd: 250,
+        employee_email: 'dev1@example.com',
+        description: 'Team offsite lunch',
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/demo/runs/run_t1/approve')).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('REQ-486: refuses input that is not a JSON object before calling the api', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    const box = await screen.findByLabelText('Input (JSON)');
+    await user.clear(box);
+    await user.type(box, 'not json');
+    expect(screen.getByRole('alert')).toHaveTextContent('The input must be a JSON object.');
+    expect(screen.getByRole('button', { name: 'Start Expense approval' })).toBeDisabled();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('REQ-486: says so when the server has no trial, or the visitor is over a limit', async () => {
+    const user = userEvent.setup();
+    renderTry({ 'POST /demo/visitors': () => apiError(404, 'not_found', 'no route') });
+    await user.click(await screen.findByRole('button', { name: 'Start the trial' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "The trial isn't open on this server.",
+    );
+
+    cleanup();
+    renderTry({
+      'POST /demo/visitors': () =>
+        apiError(429, 'rate_limited', 'too many', { 'retry-after': '3600' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Start the trial' }));
+    expect(
+      await screen.findByText('You have reached the trial limit for now. Try again in an hour.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-486: an expired stored token reads as none, and a refused one is dropped', async () => {
+    window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
+    window.sessionStorage.setItem('relay.demo.visitor_expires', '2000-01-01T00:00:00.000Z');
+    expect(createVisitorStore(window.sessionStorage).get()).toBeNull();
+
+    const { visitors } = renderTry(
+      {
+        'GET /demo/workflows': () => apiError(401, 'unauthorized', 'gone'),
+        'GET /demo/runs': () => apiError(401, 'unauthorized', 'gone'),
+      },
+      { stored: true },
+    );
+    expect(await screen.findByRole('button', { name: 'Start the trial' })).toBeInTheDocument();
+    expect(visitors.get()).toBeNull();
+  });
+});

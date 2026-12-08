@@ -1,0 +1,48 @@
+import type { TokenStore } from './token-store.js';
+
+const TOKEN_KEY = 'relay.demo.visitor';
+const EXPIRES_KEY = 'relay.demo.visitor_expires';
+
+/**
+ * The hosted trial's visitor token (REQ-486), kept for this tab only and apart from the platform
+ * token, so a visitor tab never sends one where the other belongs. An expired token reads as none.
+ */
+export interface VisitorStore extends TokenStore {
+  setVisitor: (token: string, expiresAt: string) => void;
+}
+
+export function createVisitorStore(storage: Storage, now: () => number = Date.now): VisitorStore {
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of listeners) listener();
+  };
+  const clear = (): void => {
+    if (storage.getItem(TOKEN_KEY) === null) return;
+    storage.removeItem(TOKEN_KEY);
+    storage.removeItem(EXPIRES_KEY);
+    notify();
+  };
+  return {
+    get: () => {
+      const token = storage.getItem(TOKEN_KEY);
+      const expires = Date.parse(storage.getItem(EXPIRES_KEY) ?? '');
+      return token !== null && Number.isFinite(expires) && expires > now() ? token : null;
+    },
+    set: (token) => {
+      storage.setItem(TOKEN_KEY, token);
+      notify();
+    },
+    setVisitor: (token, expiresAt) => {
+      storage.setItem(EXPIRES_KEY, expiresAt);
+      storage.setItem(TOKEN_KEY, token);
+      notify();
+    },
+    clear,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
