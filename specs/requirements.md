@@ -3177,6 +3177,14 @@ Part seven (D-1710) fixes what the end-to-end drill found:
 - The demo overlay turns on `RELAY_RECOVERY` for the api, so Recover shows on the Try page.
 - The quiet-moment reset learns that an order was refunded from the mock world's ledger (`GET /admin/ledger`, a carried-out `order.refund` of a seeded order), which skips the demo latency, and checks every 3 s, reading only the entries after the last one it saw. While a demo run is live it checks with a plain read and doesn't ask for the lock. A visitor who starts the showcase a few seconds after another's refund sees the resetting notice instead of a 409.
 
+### REQ-509 Showcase mock worlds on the demo instance (v2 Must, G12)
+The public demo (REQ-486) runs all three showcases (REQ-507) against mock services, so a visitor can start each one, approve it as the demo approver, and see the result, and the chaos panel works on any of them. Demo overlay only; graded, the core compose and `pack/` are unchanged.
+
+Part one (D-1711), a scripted demo model:
+- With `RELAY_DEMO_MODEL_PORT` set, the chaos controller serves `POST /v1/chat/completions`. It answers an `ai` step of a showcase template (a `templates/*/manifest.json` with a `showcase` block) with the template's own sample answer, chosen by matching the resolved prompt to the step's prompt and the quoted `trigger.body` values to a sample's.
+- A prompt that matches no showcase step, matches no sample, or fits samples with different answers gets a 422, so the step fails. Nothing is guessed. The injection sample has no answer, so the input guard holds it.
+- Demo workers call it as `relay-demo-scripted`. Graded compose and the hosted deploy templates never name it.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.
