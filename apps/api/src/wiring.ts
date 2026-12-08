@@ -289,6 +289,9 @@ import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
+import { aiRouteRoutes } from './routes/ai-route-routes.js';
+import { createAiRouteController } from './controllers/ai-route-controller.js';
+import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
@@ -1052,6 +1055,20 @@ export function wireApi(w: Wiring): WiredApi {
                         (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
                         hooks,
                       ),
+                      logger: w.logger,
+                    }),
+                  ),
+                ),
+                aiRouteRoutes(
+                  createAiRouteController(
+                    createAiRouteService({
+                      gateway: w.aiGateway,
+                      uow: (workspaceId) =>
+                        createUnitOfWork(
+                          w.db,
+                          (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                          { ...hooks, workspaceId },
+                        ),
                       logger: w.logger,
                     }),
                   ),

@@ -76,6 +76,10 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   budget_not_nested: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
+  invalid_route_step: 400,
+  route_version_conflict: 409,
+  route_limit_reached: 409,
+  route_version_limit_reached: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -197,6 +201,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
     'Provider key rotation: the connection holds 50 keys, revoked ones included (REQ-412, production profile)',
+  invalid_route_step:
+    "AI route: a step names a connection this workspace doesn't have, a model outside its catalog, or a model without structured output; details name the step (REQ-415, production profile)",
+  route_version_conflict:
+    'AI route: the route changed since the version this edit was made from; details carry the latest version to reload (REQ-415, production profile)',
+  route_limit_reached:
+    'AI route: the workspace holds 100 route names, retired ones included (REQ-415, production profile)',
+  route_version_limit_reached:
+    'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

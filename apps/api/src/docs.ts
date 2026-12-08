@@ -145,6 +145,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     url === '/admin/features' ||
     url === '/ai/connections' ||
     url.startsWith('/ai/connections/') ||
+    url === '/ai/routes' ||
+    url.startsWith('/ai/routes/') ||
     url === '/organization' ||
     url === '/workspace' ||
     url.startsWith('/workspace/') ||

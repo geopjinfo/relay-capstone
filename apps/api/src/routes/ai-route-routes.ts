@@ -1,0 +1,113 @@
+import { ErrorBody } from '@relay/contract';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { RouteRegistrar } from '../app.js';
+import type { AiRouteController } from '../controllers/ai-route-controller.js';
+import { toErrorResult } from '../controllers/http-result.js';
+import {
+  RouteChange,
+  RouteHistory,
+  RouteInput,
+  RouteList,
+  RouteParams,
+  RouteRetire,
+} from '../lib/gateway-admin-client.js';
+import { auditSourceFor } from './audit-source.js';
+import { actorOf } from './auth-prehandler.js';
+import { sendResult } from './send-result.js';
+
+const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
+const lookupErrors = { ...errors, 404: ErrorBody };
+const changeErrors = { ...lookupErrors, 409: ErrorBody };
+
+/** The session's workspace, or the 403 already sent: routes belong to signed-in members. */
+function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
+  void reply.header('cache-control', 'no-store');
+  const actor = actorOf(req);
+  if (actor?.kind === 'session') return actor.workspaceId;
+  void sendResult(reply, toErrorResult({ code: 'forbidden', message: 'A session is required' }));
+  return undefined;
+}
+
+/** A workspace's named routes over its provider connections (REQ-415), proxied to the gateway. */
+export function aiRouteRoutes(controller: AiRouteController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/ai/routes',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "The latest version of each of the workspace's routes, retired ones included.",
+          response: { 200: RouteList, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const workspaceId = sessionWorkspace(req, reply);
+        if (workspaceId === undefined) return reply;
+        return sendResult(reply, await controller.list(workspaceId));
+      },
+    );
+
+    app.get(
+      '/ai/routes/:alias',
+      {
+        schema: {
+          tags: ['ai'],
+          description: 'Every version of one route, newest first.',
+          params: RouteParams,
+          response: { 200: RouteHistory, ...lookupErrors },
+        },
+      },
+      async (req, reply) => {
+        const workspaceId = sessionWorkspace(req, reply);
+        if (workspaceId === undefined) return reply;
+        return sendResult(reply, await controller.history(workspaceId, req.params.alias));
+      },
+    );
+
+    app.post(
+      '/ai/routes/:alias',
+      {
+        bodyLimit: 16_384,
+        schema: {
+          tags: ['ai'],
+          description:
+            'Save a new version of a route: 1 to 8 steps, each a connection and model with structured output, a timeout and a fallback toggle. Send the version you edited as expectedVersion; a newer one is a 409 naming it. Answers with a step diff against the version it replaced. An audit event.',
+          params: RouteParams,
+          body: RouteInput,
+          response: { 200: RouteChange, 413: ErrorBody, ...changeErrors },
+        },
+      },
+      async (req, reply) => {
+        const workspaceId = sessionWorkspace(req, reply);
+        if (workspaceId === undefined) return reply;
+        return sendResult(
+          reply,
+          await controller.save(workspaceId, req.params.alias, req.body, auditSourceFor(req)),
+        );
+      },
+    );
+
+    app.post(
+      '/ai/routes/:alias/retire',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            'Retire a route by adding an empty retired version; calls naming it are refused, pinned ones too. Saving it again brings it back. An audit event.',
+          params: RouteParams,
+          body: RouteRetire,
+          response: { 200: RouteChange, ...changeErrors },
+        },
+      },
+      async (req, reply) => {
+        const workspaceId = sessionWorkspace(req, reply);
+        if (workspaceId === undefined) return reply;
+        return sendResult(
+          reply,
+          await controller.retire(workspaceId, req.params.alias, req.body, auditSourceFor(req)),
+        );
+      },
+    );
+  };
+}
