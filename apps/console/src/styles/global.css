@@ -654,3 +654,32 @@
 :root[data-motion='reduced'] .chart-enter-fade {
   animation: none;
 }
+/*
+ * An integration mark's two files (REQ-511): the light one by default, the dark one where the
+ * dark theme is on, by the same rules tokens.css follows. A mark with one file shows it in both.
+ */
+@utility mark-dark {
+  display: none;
+
+  :where(:root[data-theme='dark']) & {
+    display: block;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-theme='light'])) & {
+      display: block;
+    }
+  }
+}
+
+@utility mark-light {
+  :where(:root[data-theme='dark']) & {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-theme='light'])) & {
+      display: none;
+    }
+  }
+}

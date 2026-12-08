@@ -3553,6 +3553,15 @@ Depends on part two. Decision D-1666.
 - An editor adds a document by title, an optional source and pasted text or a chosen text file (a chosen file replaces the text, and its name is the source when none is typed). The console refuses before any call a blank title or text, more than 1 MiB of UTF-8, a NUL, or a file that isn't UTF-8. The upload waits up to 135 s, since the api embeds before it stores; an embeddings failure says nothing was stored, and no answer at all says the document may still land and to check the list (which rereads either way) before adding it again.
 - Removing a document asks first. Removing a base asks for its name typed, then returns to Integrations and forgets what was cached for it. Every write rereads the audit log.
 
+### REQ-511 Integration marks, part one: the monogram (v2 Should, G10, size S)
+
+Depends on REQ-460 and REQ-493. Decision D-1790. Part two lets an editor give an imported integration its own SVG mark.
+
+- An integration's mark sits on a neutral badge: the surface colour, a border and a fixed square, so no vendor colour is changed or reused. The badge can show an integration's own files as `<img>` from the same origin, the light file by default and the dark one by the same rules as the dark tokens (forced dark, or a dark system unless forced light); a mark with one file shows it in both themes. Nothing has files until part two.
+- Without files the badge shows a Plex Mono monogram: the first letters of the name's first two words (`Google Sheets` is GS, `shopApi` is SA), else the first two letters of its one word (`Slack` is Sl).
+- Relay ships no vendor logo files, so first-party steps always show the monogram of their vendor: Slack, Google Sheets, Airtable, Notion, Email. A `call_operation` step shows the mark of the imported integration it names.
+- Marks show beside the step type on builder and read-only graph cards, before the name on Steps list rows and step picker rows, and on each Imported APIs row. A mark beside its name is hidden from assistive technology; a `call_operation` card, whose integration shows only as its mark, says `calls <integration>` in its accessible name. A mark standing alone is named.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
