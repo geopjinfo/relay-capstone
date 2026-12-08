@@ -42,6 +42,7 @@ const captureStubs = () => ({
   getContent: vi.fn(),
   route: vi.fn<GatewayAdmin['route']>(),
   mintRunKey: vi.fn<GatewayAdmin['mintRunKey']>(),
+  gatewayKey: vi.fn<GatewayAdmin['gatewayKey']>(),
 });
 
 const ENV = {
@@ -380,6 +381,7 @@ describe('route scopes', () => {
       RELAY_SPEND_ANOMALIES: 'true',
       RELAY_AI_INSIGHTS: 'true',
       RELAY_KNOWLEDGE_BASE: 'true',
+      RELAY_GATEWAY_KEYS: 'true',
       RELAY_RETRY_POLICIES: 'true',
       RELAY_PROMPT_REGISTRY: 'true',
       RELAY_APPROVAL_RECEIPTS: 'true',
@@ -1040,6 +1042,7 @@ describe('route scopes', () => {
       setCapture,
       getContent,
       route: vi.fn(),
+      gatewayKey: vi.fn(),
     };
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
@@ -1309,6 +1312,9 @@ describe('route scopes', () => {
       // REQ-501: route gates sit beside the routes they gate, sessions only.
       'GET /ai/route-gates': 'no_key',
       'PUT /ai/route-gates': 'no_key',
+      'GET /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys': 'no_key',
+      'POST /ai/gateway-keys/:keyId/revoke': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -1616,6 +1622,9 @@ describe('route scopes', () => {
         'PUT /ai/default-route',
         'GET /ai/route-gates',
         'PUT /ai/route-gates',
+        'GET /ai/gateway-keys',
+        'POST /ai/gateway-keys',
+        'POST /ai/gateway-keys/:keyId/revoke',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

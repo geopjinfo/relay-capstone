@@ -462,6 +462,14 @@ export {
   SpendAnomalyWebhookPayload,
 } from './ai-spend-anomalies.js';
 export {
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  GatewayKeyParams,
+  MAX_ACTIVE_GATEWAY_KEYS,
+  MintedGatewayKey,
+} from './gateway-keys.js';
+export {
   AiSpend,
   AiSpendBreakdown,
   AiSpendForecast,
