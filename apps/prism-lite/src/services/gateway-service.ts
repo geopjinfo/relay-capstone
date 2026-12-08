@@ -1146,7 +1146,7 @@ async function ended<T>(span: UpstreamSpan, call: Promise<T>): Promise<T> {
   try {
     return await call;
   } catch (err) {
-    span.end({ outcome: 'unavailable' });
+    span.end({ outcome: 'internal' });
     throw err;
   }
 }

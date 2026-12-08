@@ -104,6 +104,7 @@ export function otelTracer(): GatewayTracer {
         },
         parent,
       );
+      const kept = { end: true };
       try {
         return await context.with(trace.setSpan(parent, span), () =>
           fn({
@@ -113,13 +114,19 @@ export function otelTracer(): GatewayTracer {
               if (typeof status === 'number' && status >= 500)
                 span.setStatus({ code: SpanStatusCode.ERROR });
             },
+            discard: () => {
+              kept.end = false;
+            },
           }),
         );
       } catch (err) {
+        // The app's error handler answers a throw here with a 500.
+        span.setAttribute('http.response.status_code', 500);
         failed(span, err instanceof Error ? err.name : typeof err);
         throw err;
       } finally {
-        span.end();
+        // A span that is never ended is never handed to the exporter.
+        if (kept.end) span.end();
       }
     },
     upstream(attempt: UpstreamAttempt) {
@@ -140,7 +147,8 @@ export function otelTracer(): GatewayTracer {
       return {
         end(outcome: UpstreamOutcome) {
           span.setAttribute('prism.outcome', outcome.outcome);
-          if (outcome.status !== undefined)
+          // 0 is the client's own marker for no HTTP answer at all (a timeout, a refused target).
+          if (outcome.status !== undefined && outcome.status > 0)
             span.setAttribute('http.response.status_code', outcome.status);
           if (outcome.usage !== undefined) {
             span.setAttributes({

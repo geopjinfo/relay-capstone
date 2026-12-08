@@ -28,6 +28,24 @@ describe('prism-lite config', () => {
     expect(c.demoKey).toBeUndefined();
   });
 
+  it('REQ-425: tracing is off unless OTEL_ENABLED=true, and the endpoint must be a url', () => {
+    expect(loadPrismConfig(BASE).tracing).toEqual({
+      enabled: false,
+      endpoint: 'http://localhost:4318',
+    });
+    expect(
+      loadPrismConfig({
+        ...BASE,
+        OTEL_ENABLED: 'true',
+        OTEL_EXPORTER_OTLP_ENDPOINT: 'http://jaeger:4318',
+      }).tracing,
+    ).toEqual({ enabled: true, endpoint: 'http://jaeger:4318' });
+    expect(() => loadPrismConfig({ ...BASE, OTEL_EXPORTER_OTLP_ENDPOINT: 'jaeger' })).toThrow(
+      ConfigError,
+    );
+    expect(() => loadPrismConfig({ ...BASE, OTEL_ENABLED: 'yes' })).toThrow(ConfigError);
+  });
+
   it('REQ-410: the gateway refuses to start under RELAY_PROFILE=graded', () => {
     try {
       loadPrismConfig({ ...BASE, RELAY_PROFILE: 'graded' });

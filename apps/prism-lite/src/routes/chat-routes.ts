@@ -62,12 +62,8 @@ export function chatRoutes(
     // Only an id-shaped value goes on the span; anything else stays in the request log alone.
     const relayTrace = /^[A-Za-z0-9_-]{1,64}$/.exec(header('x-relay-trace-id') ?? '')?.[0];
     const traceparent = header('traceparent');
-    const tracestate = header('tracestate');
     return tracer.request(
-      {
-        ...(traceparent === undefined ? {} : { traceparent }),
-        ...(tracestate === undefined ? {} : { tracestate }),
-      },
+      traceparent === undefined ? {} : { traceparent },
       relayTrace === undefined ? {} : { 'relay.trace_id': relayTrace },
       async (span) => {
         const gone = new AbortController();
@@ -76,9 +72,14 @@ export function chatRoutes(
           if (!reply.raw.writableFinished) gone.abort();
         });
         const out = await chat.completions({ body: req.body, header, signal: gone.signal });
+        // Authentication is the gateway's first step, so a 401 is a caller with no key at all.
+        if (out.status === 401) span.discard();
         span.annotate(replyAttributes(out.status, out.headers));
-        if (out.stream === undefined)
+        if (out.stream === undefined) {
+          // A caller that left before an answer isn't the gateway's or the provider's failure.
+          if (gone.signal.aborted) span.annotate({ 'prism.client_closed': true });
           return reply.code(out.status).headers(out.headers).send(out.body);
+        }
         const body = new PassThrough();
         // A write after the client left is dropped, never thrown: the stream settles on the abort.
         body.on('error', () => undefined);
@@ -102,6 +103,10 @@ export function chatRoutes(
         } catch (err) {
           // The stream is already settled and logged; a 500 can't follow a 200 that went out.
           req.log.error({ err }, 'stream failed');
+          span.annotate({
+            'prism.stream_failed': true,
+            'error.type': err instanceof Error ? err.name : typeof err,
+          });
         } finally {
           body.end();
           if (gone.signal.aborted) span.annotate({ 'prism.client_closed': true });

@@ -41,9 +41,16 @@ async function shutdown(signal: string): Promise<void> {
   }
   draining = true;
   logger.info({ signal, drain_ms: config.http.drainMs }, 'draining');
+  // The trace flush is bounded at 2 s, inside compose's 10 s stop grace on top of the drain.
+  const flushThenExit = (code: number) => {
+    void tracing.shutdown().then((flush) => {
+      if (flush !== 'flushed') logger.warn({ flush }, 'trace flush incomplete');
+      process.exit(code);
+    });
+  };
   const deadline = setTimeout(() => {
     logger.error('drain deadline passed, exiting');
-    process.exit(1);
+    flushThenExit(1);
   }, config.http.drainMs);
   deadline.unref();
   try {
@@ -51,14 +58,13 @@ async function shutdown(signal: string): Promise<void> {
     await gateway.app.close();
     await gateway.stop();
     await pool.end();
-    const flush = await tracing.shutdown();
-    if (flush !== 'flushed') logger.warn({ flush }, 'trace flush incomplete');
   } catch (err) {
     logger.error({ err }, 'shutdown failed');
-    process.exit(1);
+    flushThenExit(1);
+    return;
   }
   logger.info('stopped');
-  process.exit(0);
+  flushThenExit(0);
 }
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, (s) => void shutdown(s));

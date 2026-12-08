@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { context, trace } from '@opentelemetry/api';
 import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -5,8 +7,10 @@ import { buildApp } from '../../src/app.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
 import { NO_TRACING, type GatewayTracer } from '../../src/domain/tracing.js';
 import { startTracing, type Tracing } from '../../src/observability/tracing.js';
-import { createGatewayService } from '../../src/services/gateway-service.js';
-import type { UpstreamResult } from '../../src/services/ports.js';
+import { createUpstreamClient } from '../../src/clients/upstream-client.js';
+import { createConnectionHealth } from '../../src/domain/connection-health.js';
+import { createGatewayService, type GatewayDeps } from '../../src/services/gateway-service.js';
+import type { StreamEvent, StreamingUpstream, UpstreamResult } from '../../src/services/ports.js';
 import { spanCollector, type FinishedSpan } from '../support/span-collector.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
 import {
@@ -58,6 +62,7 @@ function appWith(
   results: readonly UpstreamResult[],
   tracer: GatewayTracer,
   streams: readonly StreamScript[] = [],
+  more: Partial<GatewayDeps> = {},
 ) {
   const gateway = createGatewayService(
     {
@@ -78,6 +83,7 @@ function appWith(
       newId: () => 'res-1',
       now: () => 0,
       tracer,
+      ...more,
     },
   );
   const app = buildApp({
@@ -126,12 +132,17 @@ describe('gateway tracing (REQ-425)', () => {
     const res = await chat(app, {
       // Not sampled: the gateway still records its spans in the caller's trace.
       traceparent: `00-${TRACE}-${PARENT}-00`,
+      // Caller-chosen free text: it must not ride along on every exported span.
+      tracestate: 'vendor=ticket-4411-alice',
       'x-relay-trace-id': 'run-7f3a',
     });
     expect(res.statusCode).toBe(200);
 
     const server = only('POST /v1/chat/completions');
     expect(server.spanContext().traceId).toBe(TRACE);
+    // Sampled, whatever the caller's flag said.
+    expect(server.spanContext().traceFlags).toBe(1);
+    for (const span of collected.spans) expect(span.spanContext().traceState).toBeUndefined();
     expect(server.parentSpanContext?.spanId).toBe(PARENT);
     expect(server.attributes).toMatchObject({
       'http.route': '/v1/chat/completions',
@@ -193,11 +204,146 @@ describe('gateway tracing (REQ-425)', () => {
     });
     for (const span of [first, second])
       expect(span.parentSpanContext?.spanId).toBe(server.spanContext().spanId);
-    // The request span outlives the open: it closes only once the last event went out.
-    expect(server.endTime[0] * 1e9 + server.endTime[1]).toBeGreaterThanOrEqual(
-      second.endTime[0] * 1e9 + second.endTime[1],
-    );
     expect(JSON.stringify(collected.spans.map((s) => s.attributes))).not.toContain(ANSWER);
+  });
+
+  it('REQ-425: the request span stays open until the last stream event, past the attempt span', async () => {
+    const event = (data: Record<string, unknown>): StreamEvent => ({
+      raw: JSON.stringify(data),
+      data,
+    });
+    // The tail arrives 60 ms after the stream opened.
+    const slow: StreamingUpstream = {
+      stream: () =>
+        Promise.resolve({
+          kind: 'open',
+          first: event(delta('a')),
+          rest: (async function* () {
+            await new Promise((r) => setTimeout(r, 60));
+            yield event(usageChunk(1, 1));
+          })(),
+          cancel: () => undefined,
+        }),
+    };
+    const app = appWith([], tracing.tracer, [], { streamer: slow });
+    expect((await chat(app, {}, true)).statusCode).toBe(200);
+    const ms = (t: readonly [number, number]) => t[0] * 1_000 + t[1] / 1e6;
+    const server = only('POST /v1/chat/completions');
+    const attempt = only('chat alpha-small');
+    expect(ms(server.endTime) - ms(attempt.endTime)).toBeGreaterThanOrEqual(50);
+  });
+
+  it('REQ-425: a workspace route records connection attempts and every skipped step through the service', async () => {
+    const ws = '1f6c9a3e-0b5d-4e7a-9c2f-3d4e5f6a7b8c';
+    const open = '7d3f0a64-3f7b-4f2e-9a43-1c1d2e3f4a5b';
+    const live = '2a1b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    const gone = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';
+    const health = createConnectionHealth(
+      { trip: true, failures: 1, coolDownMs: 60_000, windowMs: 300_000 },
+      () => 0,
+    );
+    health.record(ws, open, 'failed', 10, false);
+    const steps = [open, gone, live].map((connectionId) => ({
+      connectionId,
+      model: 'vendor/smart',
+      timeoutMs: 5_000,
+      fallback: true,
+    }));
+    const app = appWith([], tracing.tracer, [], {
+      keys: fakeKeys({ [KEY]: { ...VKEY, workspaceId: ws, allowedModels: ['smart'] } }),
+      health,
+      routes: {
+        find: () =>
+          Promise.resolve({
+            alias: 'smart',
+            version: 3,
+            steps,
+            retired: false,
+            createdAt: '2026-12-08T10:00:00.000000Z',
+          }),
+      },
+      connections: {
+        resolve: (_ws, selector) => {
+          const id = selector.split('/')[0] ?? '';
+          return Promise.resolve(
+            id === gone
+              ? undefined
+              : {
+                  target: {
+                    provider: id,
+                    vendor: 'example',
+                    model: 'vendor/smart',
+                    price: { inputPerMillion: 1_000_000n, outputPerMillion: 1_000_000n },
+                  },
+                  structuredOutput: true,
+                  call: () => Promise.resolve(ok(ANSWER)),
+                },
+          );
+        },
+      },
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: `Bearer ${KEY}` },
+      payload: { model: 'smart', messages: [{ role: 'user', content: PROMPT }] },
+    });
+    expect(res.statusCode).toBe(200);
+    const server = only('POST /v1/chat/completions');
+    expect(server.attributes).toMatchObject({ 'prism.route_version': '3' });
+    expect(
+      server.events.map((e) => [e.attributes?.['prism.target'], e.attributes?.['prism.reason']]),
+    ).toEqual([
+      [gone, 'unavailable'],
+      [open, 'circuit_open'],
+    ]);
+    expect(only('chat vendor/smart').attributes).toMatchObject({
+      'gen_ai.provider.name': 'example',
+      'prism.connection_id': live,
+      'prism.route_step': 2,
+      'prism.attempt': 1,
+      'prism.outcome': 'ok',
+    });
+  });
+
+  it('REQ-425: with tracing on, no traceparent or trace id goes out to a model provider', async () => {
+    let seen: IncomingHttpHeaders = {};
+    const provider = createServer((req, res) => {
+      seen = req.headers;
+      req.resume();
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            choices: [{ index: 0, message: { role: 'assistant', content: 'x' } }],
+            usage: { prompt_tokens: 1, completion_tokens: 1 },
+          }),
+        );
+      });
+    });
+    provider.listen(0, '127.0.0.1');
+    await once(provider, 'listening');
+    const address = provider.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const { port } = address;
+    try {
+      const upstream = createUpstreamClient({
+        baseUrls: { alpha: `http://127.0.0.1:${String(port)}/v1`, beta: 'http://127.0.0.1:1/v1' },
+        apiKey: 'mock-key',
+        maxResponseBytes: 65_536,
+      });
+      const app = appWith([], tracing.tracer, [], { upstream });
+      const res = await chat(app, {
+        traceparent: `00-${TRACE}-${PARENT}-01`,
+        'x-relay-trace-id': 'run-7f3a',
+      });
+      expect(res.statusCode).toBe(200);
+      expect(only('chat alpha-small').spanContext().traceId).toBe(TRACE);
+      for (const name of ['traceparent', 'tracestate', 'x-relay-trace-id', 'baggage'])
+        expect(seen[name]).toBeUndefined();
+    } finally {
+      provider.close();
+    }
   });
 
   it('REQ-425: no span carries prompt or answer text, the key, or a relay id that is not id-shaped', async () => {
@@ -222,12 +368,25 @@ describe('gateway tracing (REQ-425)', () => {
     expect(only('chat alpha-small').spanContext().traceId).toBe(server.spanContext().traceId);
   });
 
-  it('REQ-425: a refused call still ends its span with the status and no upstream span', async () => {
+  it('REQ-425: a caller without a valid key exports no span, whatever traceparent it sent', async () => {
     const app = appWith([], tracing.tracer);
-    const res = await chat(app, { authorization: 'Bearer pk_nobody_0123456789abcdef0123456789ab' });
+    const res = await chat(app, {
+      authorization: 'Bearer pk_nobody_0123456789abcdef0123456789ab',
+      traceparent: `00-${TRACE}-${PARENT}-01`,
+    });
     expect(res.statusCode).toBe(401);
-    expect(only('POST /v1/chat/completions').attributes['http.response.status_code']).toBe(401);
-    expect(collected.spans).toHaveLength(1);
+    expect(collected.spans).toHaveLength(0);
+  });
+
+  it('REQ-425: a refused keyed call keeps its span with the status and no upstream span', async () => {
+    const app = appWith([failed('rejected', 400)], tracing.tracer);
+    const res = await chat(app);
+    expect(res.statusCode).toBe(422);
+    expect(only('POST /v1/chat/completions').attributes['http.response.status_code']).toBe(422);
+    expect(only('chat alpha-small').attributes).toMatchObject({
+      'prism.outcome': 'rejected',
+      'http.response.status_code': 400,
+    });
   });
 
   it('REQ-425: a connection attempt names the provider and connection, a skipped step is an event', async () => {

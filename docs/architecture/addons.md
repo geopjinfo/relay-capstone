@@ -207,7 +207,7 @@ NL editing (diffs against an existing workflow, Stretch), streaming compile outp
 
 **Goal.** An optional OpenAI-compatible gateway that Relay's `ai` steps can call instead of a provider directly, adding virtual keys, model aliases with failover, budgets and rate limits enforced correctly under concurrency, and cost metering. It's last in D-011 and first to be cut, because it adds learning but no grade.
 
-**Built** in `apps/prism-lite` ([D-235](../../DECISIONS.md) to D-237). Location, storage, error codes and the cost of an expired hold, which this section left open, are decided there. What follows is the design with those answers filled in; the SQL George reads is `src/repositories/meter-repository.ts`. Not built: Prism-lite's own OTel spans (REQ-126's Jaeger check), and Relay doesn't send `X-Relay-Trace-Id` yet (SAD 13.1.1), so `trace_id` is empty on calls from Relay.
+**Built** in `apps/prism-lite` ([D-235](../../DECISIONS.md) to D-237). Location, storage, error codes and the cost of an expired hold, which this section left open, are decided there. What follows is the design with those answers filled in; the SQL George reads is `src/repositories/meter-repository.ts`. Prism-lite traces its own calls with `OTEL_ENABLED=true` (REQ-425, D-1784), and Relay sends `X-Relay-Trace-Id` with `RELAY_AI_GATEWAY` on (REQ-419, SAD 13.1.1); without it `trace_id` is empty on calls from Relay.
 
 ### Architecture
 
