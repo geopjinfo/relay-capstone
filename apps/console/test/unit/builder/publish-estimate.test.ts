@@ -74,6 +74,16 @@ describe('publish estimate (REQ-373)', () => {
     expect(e).toMatchObject({ steps: 2, loops: false, overCap: true });
   });
 
+  it('REQ-373: a delay with a missing or negative length adds nothing and is not read as templated', () => {
+    const e = estimatePublish(
+      flow([
+        { id: 'none', type: 'delay', params: {}, next: 'back' },
+        { id: 'back', type: 'delay', params: { seconds: -5 }, next: null },
+      ]),
+    );
+    expect(e).toMatchObject({ steps: 2, delaySeconds: 0, delayUnknown: false });
+  });
+
   it('REQ-373: a templated delay is unknown, a missing target ends the path, and an empty draft is zero', () => {
     const e = estimatePublish(
       flow([

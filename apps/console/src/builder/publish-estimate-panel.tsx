@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useId, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { AI_CALLS_PER_STEP, estimatePublish, formatSpan } from './publish-estimate.js';
 
@@ -12,6 +12,7 @@ const count = (n: number, one: string, many: string): string =>
  */
 export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.Element {
   const { limits } = props.definition;
+  const headingId = useId();
   const e = estimatePublish(props.definition);
   const steps = e.loops
     ? `Up to ${String(limits.max_steps)}, the step cap: a loop can repeat until the run stops there.`
@@ -27,7 +28,9 @@ export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.
   const approvals =
     e.approvals === 0
       ? 'None.'
-      : `${String(e.approvals)} on the longest path, each waiting for a person.`;
+      : e.loops
+        ? `${count(e.approvals, 'approval', 'approvals')} a pass, each waiting for a person; a loop repeats them.`
+        : `Up to ${count(e.approvals, 'approval', 'approvals')}, each waiting for a person.`;
   const fixed = e.delaySeconds > 0 ? formatSpan(e.delaySeconds) : null;
   const delays =
     fixed === null && !e.delayUnknown
@@ -49,8 +52,8 @@ export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.
       : [count(limits.max_ai_tokens, 'AI token', 'AI tokens')]),
   ].join(', ');
   return (
-    <section aria-labelledby="publish-estimate" className="grid gap-1 text-sm">
-      <h3 id="publish-estimate" className="m-0 text-sm">
+    <section aria-labelledby={headingId} className="grid gap-1 text-sm">
+      <h3 id={headingId} className="m-0 text-sm">
         The most one run can take
       </h3>
       <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">

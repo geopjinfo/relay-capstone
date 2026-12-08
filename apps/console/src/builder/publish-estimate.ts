@@ -25,10 +25,14 @@ export interface PathEstimate {
   readonly delayUnknown: boolean;
 }
 
-/** A delay's fixed length in seconds, or null when it is a template or missing. */
+/**
+ * A delay's fixed length in seconds, or null when it is a template. A missing or bad value adds
+ * nothing: validation blocks publish on it, so it never reaches a run.
+ */
 function delayOf(node: NodeDef): number | null {
   const seconds: unknown = node.params?.['seconds'];
-  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  if (typeof seconds === 'string') return null;
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 }
 
 interface Totals {
@@ -94,7 +98,7 @@ export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
     loops,
     overCap: !loops && totals.steps > cap,
     aiSteps: totals.ai,
-    // Round a loop the count depends on how often it turns, so no single number is honest.
+    // Around a loop the count depends on how often it turns, so no single number is honest.
     aiCalls: loops && totals.ai > 0 ? null : totals.ai * AI_CALLS_PER_STEP,
     approvals: totals.approvals,
     delaySeconds: totals.delay,
