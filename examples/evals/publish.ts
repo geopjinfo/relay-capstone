@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { publishRun } from './publish-run.js';
 
-// `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <n> <report> <report> <report>`
+// `pnpm eval:publish --suite trustdesk|nl --release <tag> --cost-usd <n> <report> <report> <report>`
 // (REQ-550). Exit 0 written, 2 refused.
 
 const root = new URL('../../', import.meta.url);
