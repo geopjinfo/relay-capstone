@@ -1031,6 +1031,14 @@ export function wireApi(w: Wiring): WiredApi {
       profileFromEnv: false,
     },
     cache: createMemoryCache(),
+    ...(draftReview
+      ? {}
+      : {
+          inactive: {
+            publish_requires_review:
+              'publish_requires_review needs RELAY_DRAFT_REVIEW on this api; without it no one can ask for a review',
+          },
+        }),
     uow: createUnitOfWork(
       w.db,
       (ex) => ({

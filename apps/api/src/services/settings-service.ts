@@ -101,6 +101,11 @@ export function createSettingsService(deps: {
   readonly windowSeconds: number;
   readonly limits: LimitsFacts;
   readonly cache: Cache<Promise<SettingRows>>;
+  /**
+   * Settings whose feature is off in this process, with why: turning one on would look like a
+   * control while doing nothing, so only clearing it or 0 is accepted (REQ-591).
+   */
+  readonly inactive?: Readonly<Partial<Record<RuntimeSettingKey, string>>>;
   readonly uow: UnitOfWork<{
     settings: SettingsRepository;
     audit: Pick<AuditRepository, 'append'>;
@@ -314,6 +319,9 @@ export function createSettingsService(deps: {
     if (after !== null && !def.schema.safeParse(after).success) {
       return fail('invalid_request', 'Value is outside the allowed range');
     }
+    const offBecause = deps.inactive?.[key];
+    if (offBecause !== undefined && after !== null && after !== 0)
+      return fail('invalid_request', offBecause);
     let orgId: string | undefined;
     if (level === 'org') {
       orgId = c.actor.kind === 'session' ? await settings.orgAdminOf(c.actor.userId) : undefined;

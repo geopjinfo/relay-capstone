@@ -22,7 +22,7 @@ export interface ReviewView extends WorkflowReview {
   readonly current: boolean;
 }
 
-/** Who is acting: a review decision needs a signed-in person, so keys only request. */
+/** Who is acting: asking and deciding both need a signed-in person. */
 export interface Reviewer {
   readonly id: string;
   readonly person: boolean;
@@ -87,8 +87,11 @@ export function createWorkflowReviewService(deps: {
       });
     },
 
-    request: (workflowId, who, source) =>
-      uow.transaction(async ({ workflows, workflowReviews, audit }) => {
+    async request(workflowId, who, source) {
+      // A key's id isn't its owner's, so a key asking would let its owner approve their own draft.
+      if (!who.person)
+        return fail('forbidden', 'A review is asked for by a signed-in member, not a key or token');
+      return uow.transaction(async ({ workflows, workflowReviews, audit }) => {
         const wf = await workflows.getForUpdate(workflowId);
         if (wf === null) return notFound(workflowId);
         const sha = definitionSha256(wf.definition);
@@ -118,7 +121,8 @@ export function createWorkflowReviewService(deps: {
           }),
         );
         return ok({ review: view(out.review, sha), created: true });
-      }),
+      });
+    },
 
     async decide(workflowId, reviewId, verdict, note, who, source) {
       if (!who.person)

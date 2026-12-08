@@ -134,7 +134,15 @@ describe('draft review with publish_requires_review on (production, RELAY_DRAFT_
     const refused = await c.publish();
     expect(refused.statusCode, refused.body).toBe(409);
     expect(errorOf(refused.body).code).toBe('review_required');
+    // The Git commit header is an unverified drift guard, so it doesn't skip the review either.
+    const viaGit = await c.call('POST', `/workflows/${WF}/publish`, {
+      ...AUTH,
+      'relay-git-commit': 'a'.repeat(40),
+    });
+    expect(errorOf(viaGit.body).code).toBe('review_required');
 
+    // A key or the demo token asking would let its owner approve their own draft.
+    expect((await c.request(AUTH)).statusCode).toBe(403);
     const asked = await c.request(author.headers);
     expect(asked.statusCode, asked.body).toBe(201);
     const review = parse(asked.body);
@@ -198,6 +206,16 @@ describe('draft review with publish_requires_review on (production, RELAY_DRAFT_
       ['withdrawn', false],
     ]);
     expect(reviews[1]?.note).toBe('superseded by a newer draft');
+    const superseded = await h.db
+      .selectFrom('audit_events')
+      .select('summary')
+      .where('target_id', '=', WF)
+      .where('action', '=', 'review_withdrawn')
+      .execute();
+    expect(superseded.map((a) => a.summary)).toContainEqual({
+      review_id: review.id,
+      superseded_by: reviews[0]?.id,
+    });
   });
 
   it('REQ-591: changes can be requested with a note, and only the requester withdraws', async () => {
@@ -226,6 +244,19 @@ describe('draft review with publish_requires_review on (production, RELAY_DRAFT_
     expect((await c.decide(second.id, 'withdraw', author.headers)).statusCode).toBe(409);
     const unknown = await c.decide('rev_missing', 'approve', reviewer.headers);
     expect(unknown.statusCode).toBe(404);
+    const audits = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'summary'])
+      .where('target_id', '=', WF)
+      .where('action', 'in', ['review_changes_requested', 'review_withdrawn'])
+      .orderBy('id')
+      .execute();
+    expect(audits.map((a) => [a.action, a.summary])).toEqual(
+      expect.arrayContaining([
+        ['review_changes_requested', expect.objectContaining({ review_id: first.id })],
+        ['review_withdrawn', { review_id: second.id }],
+      ]),
+    );
   });
 
   it('REQ-591: a viewer may read reviews but not ask; an approver role may not decide', async () => {
@@ -244,6 +275,8 @@ describe('draft review with publish_requires_review on (production, RELAY_DRAFT_
   it('REQ-591: rollback is not held for review, so an incident fix never waits', async () => {
     const h = api();
     const c = client(h);
+    await c.edit(651);
+    expect(errorOf((await c.publish()).body).code).toBe('review_required');
     const back = await c.call('POST', `/workflows/${WF}/versions/1/rollback`, AUTH);
     expect(back.statusCode, back.body).toBe(200);
   });
@@ -260,6 +293,37 @@ describe('draft review with publish_requires_review off', () => {
     const author = await member(h, 'editor');
     expect((await c.request(author.headers)).statusCode).toBe(201);
     expect((await c.list()).requires_review).toBe(false);
+
+    // Turned on as a workspace setting, it applies to the next publish without a restart.
+    const admin = await member(h, 'admin');
+    const on = await c.call('PUT', '/settings/runtime/publish_requires_review', admin.headers, {
+      version: 0,
+      value: 1,
+    });
+    expect(on.statusCode, on.body).toBe(200);
+    expect((await c.list()).requires_review).toBe(true);
+    await c.edit(642);
+    expect(errorOf((await c.publish()).body).code).toBe('review_required');
+  });
+});
+
+describe('publish_requires_review without RELAY_DRAFT_REVIEW', () => {
+  it('REQ-591: the setting cannot be turned on while nobody could ask for a review', async () => {
+    const h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+    try {
+      await h.seed();
+      const admin = await member(h, 'admin');
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: '/settings/runtime/publish_requires_review',
+        headers: { ...admin.headers, ...JSON_TYPE },
+        payload: JSON.stringify({ version: 0, value: 1 }),
+      });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(errorOf(res.body).message).toContain('RELAY_DRAFT_REVIEW');
+    } finally {
+      await h.close();
+    }
   });
 });
 

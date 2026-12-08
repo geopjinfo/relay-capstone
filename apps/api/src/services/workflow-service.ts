@@ -609,10 +609,9 @@ export function createWorkflowService(deps: {
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
     }
-    // A Git deploy was reviewed in its pull request (D-GIT), so only console and api publishes ask.
+    // Git deploys ask too: Relay-Git-Commit is an unverified drift guard, not proof of a review.
     if (
       reviewNeeded &&
-      source.gitCommit === undefined &&
       !(await repos.workflowReviews.approvedFor(id, definitionSha256(wf.definition)))
     ) {
       return fail(

@@ -44,7 +44,7 @@ export const ReviewParams = z.strictObject({
 });
 export type ReviewParams = z.infer<typeof ReviewParams>;
 
-/** A reviewer's verdict; a note is required to ask for changes, so the author knows what. */
+/** A reviewer's verdict, with an optional note for the author. */
 export const ReviewDecisionRequest = z
   .strictObject({
     note: z.string().trim().min(1).max(REVIEW_NOTE_MAX).optional(),
