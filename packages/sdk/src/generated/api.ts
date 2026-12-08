@@ -118244,6 +118244,8 @@ export interface paths {
           idPrefix?: string;
           /** @description Rows per page, 1 to 200; default 50 */
           limit?: string;
+          /** @description Only running runs with a step waiting to retry after a failed attempt (REQ-369) */
+          retrying?: 'true';
           /** @description Only runs in one of these statuses, comma-separated (REQ-225) */
           status?: string;
           /** @description Only runs started this way */
@@ -118279,6 +118281,18 @@ export interface paths {
                   node_id?: string;
                 } | null;
                 finished_at: string | null;
+                /** @description The step waiting to retry, while the run is running and one is; else null (REQ-369) */
+                retry: {
+                  /** @description Attempts of this step that have failed so far */
+                  failed_attempts: number;
+                  /**
+                   * Format: date-time
+                   * @description When the next attempt may start
+                   */
+                  next_attempt_at: string;
+                  node_id: string;
+                  step_seq: number;
+                } | null;
                 run_id: string;
                 started_at: string | null;
                 /** @enum {string} */

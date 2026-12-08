@@ -480,6 +480,8 @@ export interface RunListParams {
   idPrefix?: string | null;
   /** Production only (REQ-372): leave out runs someone acknowledged. */
   unacknowledged?: boolean;
+  /** Production only (REQ-369): running runs with a step waiting to retry. */
+  retrying?: boolean;
 }
 
 export async function listRuns(
@@ -497,6 +499,7 @@ export async function listRuns(
     if (value !== null) query.set(key, value);
   }
   if (params.unacknowledged === true) query.set('unacknowledged', 'true');
+  if (params.retrying === true) query.set('retrying', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (

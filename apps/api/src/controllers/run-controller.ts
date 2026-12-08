@@ -2,6 +2,7 @@ import type {
   ErrorBody,
   Run,
   RunAcknowledgement,
+  ProductionRunList,
   RunList,
   RunOverview,
   RunVersion,
@@ -16,7 +17,7 @@ export interface RunController {
   get(runId: string, summary?: boolean): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
   getStep(runId: string, stepSeq: number): Promise<HttpResult<Step | ErrorBody>>;
   version(runId: string): Promise<HttpResult<RunVersion | ErrorBody>>;
-  list(req: RunListRequest): Promise<HttpResult<RunList | ErrorBody>>;
+  list(req: RunListRequest): Promise<HttpResult<RunList | ProductionRunList | ErrorBody>>;
   acknowledge(
     runId: string,
     source: AuditSource,

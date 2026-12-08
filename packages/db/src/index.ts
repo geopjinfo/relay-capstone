@@ -310,6 +310,7 @@ export {
   type RunState,
   type RunStatus,
   type RunSummary,
+  type OpenRetry,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
