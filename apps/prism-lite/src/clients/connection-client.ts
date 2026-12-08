@@ -73,7 +73,13 @@ export function createConnectionClient(options: {
     const mapped = toMessagesRequest(req.body, req.target.model);
     // Refused before any call, so no provider sees half a request and nothing is charged.
     if (!mapped.ok)
-      return { kind: 'failed', failure: 'rejected', status: 400, message: mapped.reason };
+      return {
+        kind: 'failed',
+        failure: 'rejected',
+        status: 400,
+        message: mapped.reason,
+        local: true,
+      };
     try {
       const response = await request(
         {

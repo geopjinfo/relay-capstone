@@ -70,6 +70,30 @@ export const ProviderKeyList = z.strictObject({
 });
 export type ProviderKeyList = z.infer<typeof ProviderKeyList>;
 
+const Rate = z.number().min(0).max(1);
+const Ms = z.int().min(0);
+/** One connection's breaker and its last calls, as the gateway saw them (REQ-421). */
+export const ProviderConnectionHealth = z.strictObject({
+  connectionId: z.uuid(),
+  state: z.enum(['closed', 'open', 'half_open']),
+  consecutiveFailures: z.int().min(0),
+  retryInMs: Ms.nullable(),
+  window: z.strictObject({
+    calls: z.int().min(0),
+    failures: z.int().min(0),
+    errorRate: Rate.nullable(),
+    p50Ms: Ms.nullable(),
+    p95Ms: Ms.nullable(),
+  }),
+});
+export type ProviderConnectionHealth = z.infer<typeof ProviderConnectionHealth>;
+export const ProviderConnectionHealthList = z.strictObject({
+  breaker: z.boolean(),
+  windowMs: z.int().positive(),
+  connections: z.array(ProviderConnectionHealth).max(10_000),
+});
+export type ProviderConnectionHealthList = z.infer<typeof ProviderConnectionHealthList>;
+
 const ModelPrice = z.strictObject({
   inputPerMillion: z.int().positive().max(1_000_000_000),
   outputPerMillion: z.int().positive().max(1_000_000_000),

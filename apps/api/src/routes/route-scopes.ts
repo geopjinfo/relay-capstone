@@ -93,6 +93,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/comments/:threadId/resolve': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/comments/:threadId/reopen': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/test-cases': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/test-cases/:name': on('workflows:write', 'workflow'),
+  // Simulates with fakes only, like /sandbox/simulate.
+  'POST /workflows/:workflowId/test-cases/run': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
@@ -106,6 +111,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/export': on('workflows:read', 'workflow'),
   'GET /environment': on('workflows:read'),
+  'POST /workflows/:workflowId/promotions/preview': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/promotions/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/schedule': on('workflows:read', 'workflow'),
   // Pausing changes when runs start, so it takes the publish action, as rollback does.
   'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),
@@ -256,6 +263,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /security/acceptances/:acceptanceId/revoke': on('settings:manage'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
+  'GET /ai/connections/health': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
   'POST /ai/connections': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/test': on('provider_connections:manage'),

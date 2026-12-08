@@ -109,8 +109,9 @@ const BROWSER_PROJECT: TestProjectInlineConfiguration = {
   },
 };
 
-// The real-API duplicate drill (REQ-483) calls Stripe test mode with a sandbox key, so it runs
-// only by hand with `--mode drills` (`pnpm drill:real-api`), never in `pnpm test`, CI or graded.
+// The real-API and vendor duplicate drills (REQ-483, REQ-592) call real vendors with sandbox
+// keys, so they run only by hand with `--mode drills` (`pnpm drill:real-api`,
+// `pnpm drill:vendors`), never in `pnpm test`, CI or graded.
 export const DRILL_TESTS = 'test/drills/**/*.drill.ts';
 const DRILL_PROJECT: TestProjectInlineConfiguration = {
   extends: true,

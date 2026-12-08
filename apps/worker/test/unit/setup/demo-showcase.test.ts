@@ -1,68 +1,103 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog, loadSeedWorkflows, validateDefinition } from '@relay/engine';
-import { DEMO_SHOWCASE_SEEDS } from '../../../src/setup/demo-showcase.js';
+import {
+  DEMO_GITHUB_URL,
+  SHOWCASE_SEED_IDS,
+  showcaseSeeds,
+} from '../../../src/setup/demo-showcase.js';
 
-const readJson = (path: string): unknown =>
-  JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const catalog = loadCatalog(readJson('../../../../../pack/data/node_catalog.json'));
-const [demo] = loadSeedWorkflows(DEMO_SHOWCASE_SEEDS);
-const template = readJson('../../../../../templates/wf_refund_once/manifest.json');
-type Node = Readonly<Record<string, unknown> & { id: string; type: string }>;
-const templateNodes: readonly Node[] =
-  typeof template === 'object' &&
-  template !== null &&
-  'definition' in template &&
-  typeof template.definition === 'object' &&
-  template.definition !== null &&
-  'nodes' in template.definition &&
-  Array.isArray(template.definition.nodes)
-    ? Array.from<Node>(template.definition.nodes)
-    : [];
+const TEMPLATES = new URL('../../../../../templates/', import.meta.url);
+const readJson = (url: URL): unknown => JSON.parse(readFileSync(url, 'utf8'));
+const catalog = loadCatalog(readJson(new URL('../pack/data/node_catalog.json', TEMPLATES)));
 
-describe('trial refund showcase (REQ-585, D-1609)', () => {
-  it('REQ-585: the demo refund copy passes publish validation with no AI step and no webhook secret', () => {
-    if (demo === undefined) throw new Error('no demo seed');
-    const result = validateDefinition(demo, catalog);
-    expect(result.ok).toBe(true);
-    expect(demo.nodes.map((n) => n.type)).not.toContain('ai');
-    expect(demo.limits.max_ai_tokens).toBe(0);
-    expect(demo.trigger).toEqual({ type: 'manual' });
-    expect(demo.name).toBe('Refund once (demo, rule-based check)');
-  });
+const githubToDemo = (text: string): string =>
+  text.replaceAll('https://api.github.com/', `${DEMO_GITHUB_URL}/`);
 
-  it('REQ-585: it keeps the template steps after the policy check, so the story is the same refund', () => {
-    if (demo === undefined) throw new Error('no demo seed');
-    const after = templateNodes.filter((n) => n.id !== 'check_policy');
-    expect(templateNodes.map((n) => n.id)).toContain('check_policy');
-    expect(demo.nodes.map((n) => ({ id: n.id, type: n.type }))).toEqual(
-      after.map((n) => ({ id: n.id, type: n.type })),
-    );
-    const edges = (n: Readonly<Record<string, unknown>>) => ({
-      next: n['next'],
-      on_true: n['on_true'],
-      on_false: n['on_false'],
-    });
-    for (const t of after) {
-      const d = demo.nodes.find((n) => n.id === t.id);
-      expect(d && edges(d)).toEqual(edges(t));
-      // Params that never read the AI check's answer are the template's, word for word.
-      if (!JSON.stringify(t['params']).includes('check_policy')) {
-        expect(d?.params).toEqual(t['params']);
-      }
+function at(v: unknown, ...path: string[]): unknown {
+  let cur = v;
+  for (const key of path) {
+    if (typeof cur !== 'object' || cur === null) return undefined;
+    cur = Reflect.get(cur, key);
+  }
+  return cur;
+}
+
+describe('trial showcase seeds (REQ-509, D-1712)', () => {
+  it('REQ-509: seeds the refund and triage showcases as their templates define them, with a fresh secret', () => {
+    let n = 0;
+    const seeds = showcaseSeeds(TEMPLATES, () => `whsec_test_${String(++n)}`);
+    expect(seeds.workflows.map((w) => at(w, 'id'))).toEqual([...SHOWCASE_SEED_IDS]);
+    for (const [i, id] of SHOWCASE_SEED_IDS.entries()) {
+      const template = at(readJson(new URL(`${id}/manifest.json`, TEMPLATES)), 'definition');
+      const seed = seeds.workflows[i];
+      // Everything but the redacted secret and the GitHub host is the template's, word for word.
+      expect({ ...Object(seed), trigger: undefined }).toEqual({
+        ...Object(JSON.parse(githubToDemo(JSON.stringify(template)))),
+        trigger: undefined,
+      });
+      expect(at(seed, 'trigger', 'type')).toBe(at(template, 'trigger', 'type'));
+      expect(at(template, 'trigger', 'secret')).toBe('[Redacted]');
+      expect(at(seed, 'trigger', 'secret')).toBe(`whsec_test_${String(i + 1)}`);
     }
   });
 
-  it('REQ-585: the rule in place of the AI check is a 30-day window on the delivery age', () => {
-    if (demo === undefined) throw new Error('no demo seed');
-    expect(demo.entry).toBe('in_policy');
-    const rule = demo.nodes.find((n) => n.id === 'in_policy');
-    expect(rule?.params).toEqual({
-      left: '{{trigger.body.days_since_delivery}}',
-      op: 'less_than',
-      right: '31',
-    });
-    // Every node that read the AI check's answer is rewritten not to.
-    expect(JSON.stringify(demo)).not.toContain('check_policy');
+  it('REQ-509: each seed passes publish validation with the guard and secrets on, and the triage one needs the guard', () => {
+    const seeds = loadSeedWorkflows(showcaseSeeds(TEMPLATES));
+    for (const seed of seeds) {
+      expect(validateDefinition(seed, catalog, { aiInputGuard: true, secrets: true }).ok).toBe(
+        true,
+      );
+    }
+    const byId = (id: string) => {
+      const seed = seeds.find((s) => s.id === id);
+      if (seed === undefined) throw new Error(`no ${id} seed`);
+      return seed;
+    };
+    expect(validateDefinition(byId('wf_triage_guarded'), catalog, { secrets: true }).ok).toBe(
+      false,
+    );
+  });
+
+  it('REQ-509: the incident showcase calls the demo GitHub, with its token still from the secrets store', () => {
+    const incident = showcaseSeeds(TEMPLATES).workflows.find(
+      (w) => at(w, 'id') === 'wf_incident_rollback',
+    );
+    const nodes = at(incident, 'nodes');
+    const open = Array.isArray(nodes)
+      ? Array.from<unknown>(nodes).find((n) => at(n, 'id') === 'open_revert')
+      : undefined;
+    expect(DEMO_GITHUB_URL).toBe('http://mock-github:9213');
+    expect(at(open, 'params', 'url')).toBe(`${DEMO_GITHUB_URL}/repos/example-org/shop/pulls`);
+    expect(at(open, 'params', 'headers', 'Authorization')).toEqual({ $secret: 'GITHUB_TOKEN' });
+    expect(JSON.stringify(incident)).not.toContain('api.github.com');
+  });
+
+  it('REQ-509: the default secret is random and never the redacted placeholder', () => {
+    const one = showcaseSeeds(TEMPLATES).workflows.map((w) => at(w, 'trigger', 'secret'));
+    const two = showcaseSeeds(TEMPLATES).workflows.map((w) => at(w, 'trigger', 'secret'));
+    for (const s of [...one, ...two]) expect(String(s)).toMatch(/^whsec_[A-Za-z0-9_-]{32}$/);
+    expect(one).not.toEqual(two);
+  });
+  it('REQ-509: a missing, broken or definition-less manifest stops migrate and names the showcase', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'showcase-'));
+    try {
+      const base = pathToFileURL(`${dir}/`);
+      expect(() => showcaseSeeds(base)).toThrow(
+        'template wf_refund_once: cannot read its manifest.json',
+      );
+      for (const id of SHOWCASE_SEED_IDS) mkdirSync(join(dir, id));
+      writeFileSync(join(dir, 'wf_refund_once', 'manifest.json'), '{not json');
+      expect(() => showcaseSeeds(base)).toThrow(
+        'template wf_refund_once: cannot read its manifest.json',
+      );
+      writeFileSync(join(dir, 'wf_refund_once', 'manifest.json'), '{"id":"wf_refund_once"}');
+      expect(() => showcaseSeeds(base)).toThrow('template wf_refund_once has no definition');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

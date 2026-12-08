@@ -10,7 +10,7 @@ import {
   type CompileResult,
 } from '@relay/nl-compiler';
 import { nlPromptSha256 } from '../evals/nl.js';
-import { providerConfig, recordingModels, routingFrom } from './endpoint.js';
+import { providerConfig, reasoningFrom, recordingModels, routingFrom } from './endpoint.js';
 import {
   readAdversarialSuite,
   readScoredSuite,
@@ -79,7 +79,7 @@ try {
 // config the requests went out with, so a published run shows the pin they really carried.
 let config: OpenAiCompatibleConfig;
 try {
-  config = providerConfig(baseUrl, apiKey, routingFrom(process.env));
+  config = providerConfig(baseUrl, apiKey, routingFrom(process.env), reasoningFrom(process.env));
 } catch (err) {
   if (!(err instanceof SuiteError)) throw err;
   process.stderr.write(`eval:nl: ${err.message}\n`);
@@ -116,6 +116,7 @@ const result = {
   models_returned: models(),
   base_url: baseUrl,
   routing: config.routing ?? null,
+  reasoning_effort: config.reasoningEffort ?? null,
   prompt_version: promptVersion(prompt),
   prompt_sha256: nlPromptSha256(catalog, prompt),
   suite_sha256: suiteSha256,

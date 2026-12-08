@@ -187,6 +187,7 @@ const LIB_IO = ban(
 const GATEWAY_SCHEMAS = [
   'ProviderConnection',
   'ProviderConnectionEnabled',
+  'ProviderConnectionHealthList',
   'ProviderConnectionInput',
   'ProviderConnectionList',
   'ProviderConnectionParams',

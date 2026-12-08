@@ -33,8 +33,8 @@ const history: VersionList = {
   published_version: 2,
   draft_changed: false,
   versions: [
-    { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: true },
-    { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: false },
+    { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: true, git: null },
+    { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: false, git: null },
   ],
   next_before: null,
 };
@@ -50,6 +50,7 @@ const detail = (version: number, definition: RedactedDefinition): VersionDetail 
   version,
   created_at: '2026-11-29T10:00:00.000Z',
   serving: version === 2,
+  git: null,
   workflow_id: WF,
   definition,
 });

@@ -7,6 +7,7 @@ import { migrateAndSeed } from '../../../src/setup/migrate-and-seed.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 const PACK_DATA = new URL('../../../../../pack/data/', import.meta.url);
+const TEMPLATES = new URL('../../../../../templates/', import.meta.url);
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .filter((f) => f.endsWith('.sql'))
   .map((f) => f.replace(/\.sql$/, ''))
@@ -81,7 +82,7 @@ describe('migrate and seed', () => {
     }
   });
 
-  it('REQ-585: with the showcase on, the rule-based refund copy is published next to the pack seeds', async () => {
+  it('REQ-509: with the showcase on, the showcase templates are published next to the pack seeds', async () => {
     const fresh = await createTestDatabase({ empty: true });
     try {
       const seedOnce = () =>
@@ -90,20 +91,28 @@ describe('migrate and seed', () => {
           packDataDir: PACK_DATA,
           log: () => undefined,
           showcase: true,
+          templatesDir: TEMPLATES,
         });
       const first = await seedOnce();
-      expect([...first.inserted].sort()).toEqual([...SEEDS, 'wf_refund_once_demo'].sort());
-      const row = await fresh.pool.query<{ name: string; status: string }>(
-        'SELECT name, status FROM workflows WHERE id = $1',
-        ['wf_refund_once_demo'],
+      expect([...first.inserted].sort()).toEqual(
+        [...SEEDS, 'wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded'].sort(),
       );
-      // Named for what it is: a rule decides, not a model.
-      expect(row.rows).toEqual([
-        { name: 'Refund once (demo, rule-based check)', status: 'published' },
+      const rows = await fresh.pool.query<{ id: string; status: string; secret: string }>(
+        `SELECT id, status, definition->'trigger'->>'secret' AS secret FROM workflows
+          WHERE id IN ('wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded') ORDER BY id`,
+      );
+      expect(rows.rows.map((r) => [r.id, r.status])).toEqual([
+        ['wf_incident_rollback', 'published'],
+        ['wf_refund_once', 'published'],
+        ['wf_triage_guarded', 'published'],
       ]);
+      // A fresh random secret, never the template's redacted placeholder.
+      for (const r of rows.rows) expect(r.secret).toMatch(/^whsec_/);
       const again = await seedOnce();
       expect(again.inserted).toEqual([]);
-      expect(again.existing).toContain('wf_refund_once_demo');
+      expect(again.existing).toEqual(
+        expect.arrayContaining(['wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded']),
+      );
     } finally {
       await fresh.drop();
     }

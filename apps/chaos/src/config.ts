@@ -74,18 +74,33 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // The scripted demo model (REQ-509): the port the demo workers' AI_BASE_URL names, 0 for none.
+  // It answers the showcase templates' ai steps from their samples, read from this folder.
+  RELAY_DEMO_MODEL_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_TEMPLATES_DIR: z.string().min(1).default('/relay/templates'),
+  // The mock GitHub (REQ-509 part three): the port the incident showcase's seeded URL names, 0
+  // for none. It answers only a request carrying `Bearer <RELAY_DEMO_GITHUB_TOKEN>`, the value
+  // the demo stores as the template's GITHUB_TOKEN secret.
+  RELAY_DEMO_GITHUB_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_GITHUB_TOKEN: token.optional(),
 });
 
 // One leaked token must not open both doors: the gate's token reaches Docker directly.
 const CONTROLLER_ENV = CONTROLLER_ENV_SCHEMA.refine(
   (e) => e.RELAY_CHAOS_TOKEN !== e.CHAOS_GATE_TOKEN,
   { error: 'must differ from RELAY_CHAOS_TOKEN', path: ['CHAOS_GATE_TOKEN'] },
-);
+).refine((e) => e.RELAY_DEMO_GITHUB_PORT === 0 || e.RELAY_DEMO_GITHUB_TOKEN !== undefined, {
+  error: 'required with RELAY_DEMO_GITHUB_PORT',
+  path: ['RELAY_DEMO_GITHUB_TOKEN'],
+});
 
 export function loadGateConfig(env: Env = process.env) {
   return parse(GATE_ENV, withFiles(env, ['CHAOS_GATE_TOKEN']));
 }
 
 export function loadControllerConfig(env: Env = process.env) {
-  return parse(CONTROLLER_ENV, withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN']));
+  return parse(
+    CONTROLLER_ENV,
+    withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN', 'RELAY_DEMO_GITHUB_TOKEN']),
+  );
 }

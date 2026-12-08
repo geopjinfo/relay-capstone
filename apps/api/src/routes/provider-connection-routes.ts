@@ -7,6 +7,7 @@ import type { ConnectionRequest, GatewayAdmin } from '../adapters/gateway-admin-
 import {
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,
@@ -80,6 +81,20 @@ export function providerConnectionRoutes(
         },
       },
       async (req, reply) => proxy(req, reply, { operation: 'list' }, ProviderConnectionList),
+    );
+
+    app.get(
+      '/ai/connections/health',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "Each provider connection's breaker state and its last 5 minutes of calls, as the gateway saw them.",
+          response: { 200: ProviderConnectionHealthList, ...errors },
+        },
+      },
+      async (req, reply) =>
+        proxy(req, reply, { operation: 'health' }, ProviderConnectionHealthList),
     );
 
     app.post(
