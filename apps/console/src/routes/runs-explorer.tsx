@@ -34,6 +34,8 @@ import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { retryLabel, retryOf } from '../app/run-retry.js';
+import { useView } from '../app/view.js';
+import { explainRunError } from '../copy/errors.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -52,6 +54,7 @@ function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
   const label = retry === null ? null : retryLabel(retry, props.now);
+  const simple = useView() === 'simple';
   return (
     <tr
       role="row"
@@ -73,9 +76,13 @@ function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
         <span className="grid justify-items-start gap-0.5">
           <LiveStatusChip status={run.status} labelled />
           {updated && <span className="text-xs text-fg-muted">updated</span>}
-          {run.error !== null && (
-            <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
-          )}
+          {run.error !== null &&
+            (simple ? (
+              // The Simple view (REQ-359) reads the error's plain title; the code is Developer.
+              <span className="text-xs text-fg-muted">{explainRunError(run.error.code).title}</span>
+            ) : (
+              <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
+            ))}
           {retry !== null && label !== null && (
             <span className="text-xs text-fg-muted">
               {`Retrying ${retry.node_id}: ${label.attempt} `}
