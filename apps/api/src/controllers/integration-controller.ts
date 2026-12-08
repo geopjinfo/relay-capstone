@@ -3,7 +3,9 @@ import type {
   Integration,
   IntegrationDiff,
   IntegrationList,
+  IntegrationMark,
   IntegrationOperation,
+  PutIntegrationMarkRequest,
   PutIntegrationRequest,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
@@ -24,7 +26,19 @@ export interface IntegrationController {
   get(name: string): Res<Integration>;
   operation(name: string, operationId: string, version?: number): Res<IntegrationOperation>;
   diff(name: string, from?: number, to?: number): Res<IntegrationDiff>;
+  setMark(name: string, body: PutIntegrationMarkRequest, source: AuditSource): Res<IntegrationMark>;
+  removeMark(name: string, source: AuditSource): Res<null>;
+  /** The SVG text itself; `v` is the hash the console's URL carries. */
+  markFile(name: string, theme: 'light' | 'dark', v: string | undefined): Res<string>;
 }
+
+// A stored mark went through the allowlist; the sandbox CSP and nosniff are a second wall for a
+// file opened on its own rather than in an <img>.
+const MARK_HEADERS = {
+  'content-type': 'image/svg+xml; charset=utf-8',
+  'content-security-policy': "default-src 'none'; sandbox",
+  'x-content-type-options': 'nosniff',
+} as const;
 
 export function createIntegrationController(service: IntegrationService): IntegrationController {
   return {
@@ -78,6 +92,30 @@ export function createIntegrationController(service: IntegrationService): Integr
       const res = await service.diff(name, from, to);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.diffIntegrationVersions, body: res.value };
+    },
+    async setMark(name, body, source) {
+      const res = await service.setMark(name, body, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.setIntegrationMark, body: res.value };
+    },
+    async removeMark(name, source) {
+      const res = await service.removeMark(name, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.removeIntegrationMark, body: null };
+    },
+    async markFile(name, theme, v) {
+      const res = await service.markFile(name, theme);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.getIntegrationMark,
+        body: res.value.svg,
+        headers: {
+          ...MARK_HEADERS,
+          // A URL naming the current hash names these bytes for good; any other asks again.
+          'cache-control':
+            v === res.value.sha256 ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+        },
+      };
     },
   };
 }

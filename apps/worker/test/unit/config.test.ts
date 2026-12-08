@@ -5,6 +5,7 @@ import {
   loadWorkerConfig,
   MIGRATE_ENV_SCHEMA,
   loadMigrateConfig,
+  loadShowcaseConfig,
   WORKER_ENV_SCHEMA,
 } from '../../src/config.js';
 
@@ -27,7 +28,13 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
-    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
+    expect(c.lease).toEqual({
+      owner: 'w1',
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+      beatTimeoutMs: 5_000,
+      maxReclaims: 10,
+    });
     expect(c.runner).toEqual({
       pollMs: 500,
       concurrency: 1,
@@ -51,6 +58,36 @@ describe('worker config', () => {
     });
     expect(c.lease.maxReclaims).toBe(10);
     expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-575: production takes over in about 10 s while graded keeps the D-025 20 s lease', () => {
+    const lease = (env: Record<string, string>) => loadWorkerConfig({ ...BASE, ...env }).lease;
+    expect(lease({ RELAY_PROFILE: 'graded' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+    });
+    expect(lease({ RELAY_PROFILE: 'production' })).toMatchObject({
+      leaseMs: 10_000,
+      heartbeatMs: 2_500,
+    });
+    // Either number overrides; a heartbeat left unset follows the lease it's given.
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '6000' })).toMatchObject({
+      leaseMs: 6_000,
+      heartbeatMs: 1_500,
+    });
+    expect(lease({ RELAY_PROFILE: 'graded', WORKER_HEARTBEAT_MS: '2000' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 2_000,
+    });
+    // A beat waits at most one interval, and never longer than the pool's statement timeout.
+    expect(lease({ RELAY_PROFILE: 'production' }).beatTimeoutMs).toBe(2_500);
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '60000' }).beatTimeoutMs).toBe(
+      5_000,
+    );
+    // The check runs on the numbers in force, defaults included.
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', WORKER_HEARTBEAT_MS: '5000' }).variables,
+    ).toEqual(['WORKER_HEARTBEAT_MS']);
   });
 
   it('REQ-645: accepts bounded jitter and a batch up to worker concurrency', () => {
@@ -241,7 +278,11 @@ describe('worker config', () => {
   it('REQ-067: the migrate step reads only DATABASE_URL', () => {
     // Under graded, the URL is all that changes what migrate does: it always seeds.
     const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
-    expect(loadMigrateConfig(url)).toEqual({ databaseUrl: url.DATABASE_URL, seed: true });
+    expect(loadMigrateConfig(url)).toEqual({
+      databaseUrl: url.DATABASE_URL,
+      seed: true,
+      showcase: false,
+    });
     expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).seed).toBe(true);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
   });
@@ -286,6 +327,61 @@ describe('worker config', () => {
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }).seed,
     ).toBe(true);
     expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(/RELAY_SEED_DEMO/);
+  });
+
+  it('REQ-585: the trial refund showcase is seeded only with RELAY_SEED_DEMO=true, under any profile', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: '' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'graded' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).showcase).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
+    ).toMatchObject({ seed: true, showcase: false });
+  });
+
+  it('REQ-486: where the showcase GitHub calls go is read apart from the migrate env, with the demo alias by default', () => {
+    expect(loadShowcaseConfig({})).toEqual({ githubUrl: 'http://mock-github:9213' });
+    expect(loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: '' })).toEqual({
+      githubUrl: 'http://mock-github:9213',
+    });
+    expect(
+      loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: 'http://relay-trial-chaos-x1y2:9213/' }),
+    ).toEqual({ githubUrl: 'http://relay-trial-chaos-x1y2:9213' });
+    for (const bad of [
+      'ftp://h:1',
+      'not a url',
+      'http://h:9213/repos',
+      'http://h:9213?x=1',
+      'http://u:p@h:9213',
+      'http://:p@h:9213',
+    ])
+      expect(() => loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: bad }), bad).toThrow(
+        /RELAY_DEMO_GITHUB_URL/,
+      );
+    // Not one of the migrate step's own variables (REQ-276): graded and production never read it.
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).not.toContain('RELAY_DEMO_GITHUB_URL');
+  });
+
+  it('REQ-509: the showcases need RELAY_SEED_DEMO=showcase, which only the chaos demo sets, and it seeds the pack too', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    const production = { ...url, RELAY_PROFILE: 'production' };
+    expect(loadMigrateConfig({ ...production, RELAY_SEED_DEMO: 'true' })).toMatchObject({
+      seed: true,
+      showcase: false,
+    });
+    expect(loadMigrateConfig({ ...production, RELAY_SEED_DEMO: 'showcase' })).toMatchObject({
+      seed: true,
+      showcase: true,
+    });
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'showcase' })).toMatchObject({
+      seed: true,
+      showcase: true,
+    });
+    expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(
+      /RELAY_SEED_DEMO: true, false or showcase/,
+    );
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {
@@ -402,6 +498,24 @@ describe('worker config', () => {
       RELAY_SSRF_GUARD: 'false',
     });
     expect(off.ssrf.enabled).toBe(false);
+  });
+
+  it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.notifyEmailUrl).toBeNull();
+    expect(loadWorkerConfig({ ...BASE, NOTIFY_EMAIL_URL: '' }).mockWorld.notifyEmailUrl).toBeNull();
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://Chaos:9211',
+    });
+    expect(prod.mockWorld.notifyEmailUrl).toBe('http://Chaos:9211');
+    expect(prod.ssrf.allow).toEqual(['chaos:9211', 'mock-world:9210']);
+    for (const bad of ['not a url', 'http://chaos:9211/']) {
+      expect(errorFor({ ...BASE, NOTIFY_EMAIL_URL: bad }).variables, bad).toEqual([
+        'NOTIFY_EMAIL_URL',
+      ]);
+    }
   });
 
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
@@ -769,11 +883,49 @@ describe('worker OTLP export config (REQ-274)', () => {
       OTEL_EXPORTER_OTLP_TIMEOUT: '3000',
     });
     expect(c.otel.export).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: { authorization: 'Bearer k_throwaway' },
       timeoutMs: 3_000,
       sampler: 'parentbased_always_on',
       samplerArg: null,
     });
+  });
+
+  it('REQ-474: a preset sets the endpoint and auth header tracing uses', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_OTLP_PRESET: 'honeycomb',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_REGION: 'eu',
+    });
+    expect(c.otel.enabled).toBe(false);
+    expect(c.otel.endpoint).toBe('https://api.eu1.honeycomb.io');
+    expect(c.otel.export).toMatchObject({
+      preset: 'honeycomb',
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+    });
+  });
+
+  it('REQ-474: a half-set preset stops the boot, naming the variable and never quoting the key', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_OTLP_PRESET: 'grafana',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_INSTANCE: '42',
+    });
+    expect(err.variables).toEqual(['RELAY_OTLP_PRESET_ENDPOINT']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadWorkerConfig({ ...BASE }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadWorkerConfig({ ...BASE, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({ ...BASE, SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway' });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
   });
 
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
@@ -898,5 +1050,84 @@ describe('email approval links (REQ-464)', () => {
       'https://relay.example.com/?a=1',
     ])
       expect(errorFor({ ...READY, RELAY_PUBLIC_URL: url }).variables).toEqual(['RELAY_PUBLIC_URL']);
+  });
+});
+
+describe('worker knowledge base embeddings (REQ-475)', () => {
+  const ON = { ...BASE, RELAY_PROFILE: 'production', RELAY_KNOWLEDGE_BASE: 'true' };
+  const OPENAI = {
+    ...ON,
+    EMBEDDINGS_PROVIDER: 'openai',
+    EMBEDDINGS_BASE_URL: 'https://embeddings.example.com/v1',
+    EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    EMBEDDINGS_API_KEY: 'placeholder-key',
+  };
+
+  it('REQ-475: the worker reads the same embeddings settings as the api, only with the flag on', () => {
+    expect(loadWorkerConfig(ON).embeddings).toMatchObject({ EMBEDDINGS_PROVIDER: 'mock' });
+    expect(loadWorkerConfig(OPENAI).embeddings).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'openai',
+      EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    });
+    // Off, even malformed values are inert.
+    expect(
+      loadWorkerConfig({
+        ...ON,
+        RELAY_KNOWLEDGE_BASE: 'false',
+        EMBEDDINGS_PROVIDER: 'nope',
+        EMBEDDINGS_BASE_URL: 'http://plain.example.com',
+      }).embeddings,
+    ).toBeNull();
+    // The key can come from a file, like the worker's other secrets.
+    const rest = Object.fromEntries(
+      Object.entries(OPENAI).filter(([k]) => k !== 'EMBEDDINGS_API_KEY'),
+    );
+    expect(
+      loadWorkerConfig({ ...rest, EMBEDDINGS_API_KEY_FILE: '/run/secrets/embed' }, () => 'k\n')
+        .embeddings,
+    ).toMatchObject({ EMBEDDINGS_API_KEY: 'k' });
+  });
+
+  it('REQ-475: openai needs its settings and https, and graded refuses the flag', () => {
+    const without = Object.fromEntries(
+      Object.entries(OPENAI).filter(([k]) => k !== 'EMBEDDINGS_MODEL'),
+    );
+    expect(errorFor(without).variables).toEqual(['EMBEDDINGS_MODEL']);
+    expect(
+      errorFor({ ...OPENAI, EMBEDDINGS_BASE_URL: 'http://embeddings.example.com/v1' }).variables,
+    ).toEqual(['EMBEDDINGS_BASE_URL']);
+    expect(errorFor({ ...ON, RELAY_PROFILE: 'graded' }).variables).toContain(
+      'RELAY_KNOWLEDGE_BASE',
+    );
+  });
+});
+
+describe('REQ-377: GenAI message capture on spans', () => {
+  const CAPTURE = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  it('REQ-377: capture is off by default and on only with tracing on under production', () => {
+    expect(loadWorkerConfig(BASE).otel.captureAiContent).toBe(false);
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        OTEL_ENABLED: 'true',
+        [CAPTURE]: 'true',
+      }).otel.captureAiContent,
+    ).toBe(true);
+  });
+
+  it('REQ-377: capture is refused with tracing off or under graded, naming the variable', () => {
+    expect(errorFor({ ...BASE, RELAY_PROFILE: 'production', [CAPTURE]: 'true' }).variables).toEqual(
+      [CAPTURE],
+    );
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'graded', OTEL_ENABLED: 'true', [CAPTURE]: 'true' })
+        .variables,
+    ).toEqual([CAPTURE]);
+    // No profile set is graded.
+    expect(errorFor({ ...BASE, OTEL_ENABLED: 'true', [CAPTURE]: 'true' }).variables).toEqual([
+      CAPTURE,
+    ]);
+    expect(errorFor({ ...BASE, [CAPTURE]: 'yes' }).variables).toEqual([CAPTURE]);
   });
 });

@@ -96,6 +96,22 @@ describe('chat controller', () => {
     },
   );
 
+  it('REQ-422: reads x-prism-cache-scope, and marks a malformed one so the call is not cached', async () => {
+    const { seen, controller } = capture();
+    const scoped = (scope?: string) =>
+      controller.completions({
+        body: BODY,
+        header: headers({
+          'x-prism-cache': 'allow',
+          ...(scope === undefined ? {} : { 'x-prism-cache-scope': scope }),
+        }),
+      });
+    await scoped('ws_a');
+    await scoped('ws a; drop');
+    await scoped();
+    expect(seen.map((r) => r.cacheScope)).toEqual(['ws_a', null, undefined]);
+  });
+
   it('REQ-126: bounds the correlation headers and drops a malformed traceparent', async () => {
     const { seen, controller } = capture();
     await controller.completions({

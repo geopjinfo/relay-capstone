@@ -6,7 +6,9 @@ import { Loading } from '../components/loading.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { BuilderEditor } from './builder-editor.js';
+import { useBuilderLayout } from './use-builder-layout.js';
 import { CategoryContext } from './categories.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 /**
  * The builder (REQ-315, REQ-316): the workflow's current definition on the canvas, cards movable
@@ -16,6 +18,7 @@ import { CategoryContext } from './categories.js';
 export function BuilderPage(props: { workflowId: string }): JSX.Element {
   const { workflowId } = props;
   const workflow = useWorkflow(workflowId);
+  const layout = useBuilderLayout(workflowId);
   // Same query the editor's picker reads, so this adds no request.
   const catalog = useCatalog();
   const categoryOf = useMemo(() => {
@@ -25,21 +28,31 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
   }, [catalog.data]);
   return (
     <section aria-labelledby="builder-title" className="grid gap-3">
-      <h1 id="builder-title" className="m-0">
+      <h1 id="builder-title" tabIndex={-1} className="m-0">
         Builder: {workflow.data?.name ?? workflowId}
       </h1>
+      {/* Only beside a canvas: a tip about moving steps means nothing on a load error. */}
+      {workflow.data !== undefined && layout !== 'loading' && (
+        <ContextualHint
+          screen="builder"
+          heading={() => document.getElementById('builder-title')}
+          // The tip is about moving steps, which a viewer can't save.
+          hiddenFor={['viewer']}
+        />
+      )}
       <p className="m-0 text-sm">
         <a href={hrefFor({ name: 'workflow', workflowId })}>Back to the workflow</a>
       </p>
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.data !== undefined && (
+      {workflow.data !== undefined && layout !== 'loading' && (
         // The first read seeds the edits; a background refetch must not throw them away.
         <CategoryContext value={categoryOf}>
           <BuilderEditor
             key={workflowId}
             workflowId={workflowId}
             definition={workflow.data.definition}
+            layout={layout}
           />
         </CategoryContext>
       )}

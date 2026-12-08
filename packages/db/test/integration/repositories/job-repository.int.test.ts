@@ -1,4 +1,4 @@
-import { LeaseLostError, MAX_DELAY_SECONDS, type Lease } from '@relay/engine';
+import { DatabaseFailureError, LeaseLostError, MAX_DELAY_SECONDS, type Lease } from '@relay/engine';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -276,6 +276,32 @@ describe('job repository', () => {
     await expect(inTx((r) => r.jobs.heartbeat({ ...first, leaseVersion: 7 }))).rejects.toEqual(
       new LeaseLostError(runId, 7),
     );
+  });
+
+  it('REQ-575: a bounded heartbeat gives up behind a held row lock instead of using up the lease', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease('w1', 10_000);
+    const holder = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [runId]);
+      const started = Date.now();
+      const err: unknown = await inTx((r) => r.jobs.heartbeat(lease, 300)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(DatabaseFailureError);
+      expect(String(err)).toMatch(/canceling statement due to (lock|statement) timeout/);
+      // Well under the pool's 5 s statement timeout, the bound a beat had before.
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+    // The bound is local to the beat's transaction; the next one renews as usual.
+    await inTx((r) => r.jobs.heartbeat(lease, 300));
+    expect((await readJob(db.pool, runId)).leaseLive).toBe(true);
+    const { rows } = await pool.query<{ t: string }>(
+      "SELECT current_setting('statement_timeout') AS t",
+    );
+    expect(rows[0]?.t).toBe('5s');
   });
 
   it('REQ-270: a lease_version reused by another owner, as after a failover that lost commits, fences out the old holder', async () => {

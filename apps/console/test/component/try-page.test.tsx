@@ -2,7 +2,14 @@
 import '../support/dom.js';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { DemoRunList, DemoWorkflowList, Run } from '@relay/contract';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+  TemplateManifest,
+  type DemoRunList,
+  type DemoWorkflowList,
+  type Run,
+} from '@relay/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../src/api/api-fetch.js';
 import { createVisitorStore } from '../../src/api/demo-visitor-store.js';
@@ -13,6 +20,7 @@ import {
   RUN_POLL_MS,
 } from '../../src/hooks/polling.js';
 import { trialPoll } from '../../src/routes/try/use-trial.js';
+import { SHOWCASE_SAMPLES } from '../../src/routes/try/try-page.js';
 import { createTokenStore } from '../../src/api/token-store.js';
 import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
@@ -58,6 +66,15 @@ function renderTry(
     <App services={{ client, tokens, demo }} queryClient={createQueryClient()} />,
   );
   return { ...view, calls: fake.calls, visitors };
+}
+
+// Under jsdom import.meta.url isn't a file URL, so find the repo from the working directory.
+function templateManifest(id: string): TemplateManifest {
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    const file = join(dir, 'templates', id, 'manifest.json');
+    if (existsSync(file)) return TemplateManifest.parse(JSON.parse(readFileSync(file, 'utf8')));
+    if (dirname(dir) === dir) throw new Error(`templates/${id} not found`);
+  }
 }
 
 const visitorCreated: Responder = () =>
@@ -155,6 +172,110 @@ describe('#/try (hosted trial)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     });
+  });
+
+  it('REQ-509: a showcase says its AI is scripted, and starts with the picked template sample', async () => {
+    const user = userEvent.setup();
+    const TRIAGE = 'wf_triage_guarded';
+    const { calls, container } = renderTry(
+      {
+        'GET /demo/workflows': () =>
+          json(200, {
+            workflows: [
+              {
+                workflow_id: TRIAGE,
+                name: 'Support triage with injection defence',
+                description: null,
+              },
+            ],
+          } satisfies DemoWorkflowList),
+        'POST /demo/runs': () => json(202, { run_id: 'run_r1', status: 'queued' }),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    expect(await screen.findByText(/scripted demo model/)).toBeInTheDocument();
+    const input = screen.getByLabelText('Input (JSON)');
+    expect(input).toHaveValue(JSON.stringify(SHOWCASE_SAMPLES[TRIAGE]?.[0]?.input, null, 2));
+    await user.selectOptions(screen.getByLabelText('Sample'), 'Try an injection');
+    await user.click(
+      screen.getByRole('button', { name: 'Start Support triage with injection defence' }),
+    );
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/demo/runs')).toBe(true);
+    });
+    const start = calls.find((c) => c.method === 'POST' && c.path === '/demo/runs');
+    expect(JSON.parse(start?.body ?? '{}')).toEqual({
+      workflow_id: TRIAGE,
+      input: SHOWCASE_SAMPLES[TRIAGE]?.find((x) => x.name === 'Try an injection')?.input,
+    });
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-509: an edited input shows as your own, and a sample can be picked again', async () => {
+    const user = userEvent.setup();
+    const TRIAGE = 'wf_triage_guarded';
+    renderTry(
+      {
+        'GET /demo/workflows': () =>
+          json(200, {
+            workflows: [
+              {
+                workflow_id: TRIAGE,
+                name: 'Support triage with injection defence',
+                description: null,
+              },
+            ],
+          } satisfies DemoWorkflowList),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    const picker = await screen.findByLabelText('Sample');
+    const input = screen.getByLabelText('Input (JSON)');
+    const injection = JSON.stringify(
+      SHOWCASE_SAMPLES[TRIAGE]?.find((x) => x.name === 'Try an injection')?.input,
+      null,
+      2,
+    );
+    await user.selectOptions(picker, 'Try an injection');
+    expect(picker).toHaveDisplayValue('Try an injection');
+    await user.type(input, ' ');
+    expect(picker).toHaveDisplayValue('Your own input');
+    await user.selectOptions(picker, 'Try an injection');
+    expect(input).toHaveValue(injection);
+    expect(screen.queryByRole('option', { name: 'Your own input' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-509: a workflow that is not a showcase gets no scripted-model note or sample list', async () => {
+    renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    await screen.findByRole('button', { name: 'Start Expense approval' });
+    expect(screen.queryByText(/scripted demo model/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Sample')).not.toBeInTheDocument();
+  });
+
+  it("REQ-509: the showcase samples on the page are the templates' own sample inputs", () => {
+    expect(Object.keys(SHOWCASE_SAMPLES)).toEqual([
+      'wf_refund_once',
+      'wf_triage_guarded',
+      'wf_incident_rollback',
+    ]);
+    for (const [id, samples] of Object.entries(SHOWCASE_SAMPLES)) {
+      // One per distinct input, in the template's order; a gate-only variant is the visitor's call.
+      const fromTemplate: { name: string; input: unknown }[] = [];
+      for (const s of templateManifest(id).samples) {
+        const input = s.fixtures.trigger?.body;
+        const seen = fromTemplate.some((t) => JSON.stringify(t.input) === JSON.stringify(input));
+        if (!seen) fromTemplate.push({ name: s.name, input });
+      }
+      expect(samples).toEqual(fromTemplate);
+    }
   });
 
   it('REQ-486: refuses input that is not a JSON object before calling the api', async () => {

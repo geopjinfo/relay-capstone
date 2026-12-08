@@ -1,4 +1,5 @@
 import type { AiBudget, AiBudgetKeyQuery, AiBudgetScope, AiBudgetUpdate } from '@relay/contract';
+import type { DataControls } from '../api/ai-settings.js';
 
 /** The api's cap on one budget, $1,000,000,000, as AI_BUDGET_MAX_MICROS in the contract. */
 const BUDGET_MAX_MICROS = 1_000_000_000_000_000n;
@@ -150,4 +151,59 @@ export function checkConnectionDraft(draft: {
 /** The api's key rule: 8 to 4096 printable ASCII characters, no spaces. */
 export function validApiKey(key: string): boolean {
   return /^[!-~]{8,4096}$/.test(key);
+}
+
+/** The parts of a connection's health a card shows (REQ-421). */
+interface HealthView {
+  readonly state: 'closed' | 'open' | 'half_open';
+  readonly consecutiveFailures: number;
+  readonly retryInMs: number | null;
+  readonly window: {
+    readonly calls: number;
+    readonly failures: number;
+    readonly errorRate: number | null;
+    readonly p95Ms: number | null;
+  };
+}
+
+const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+
+function percentText(rate: number): string {
+  const percent = Math.round(rate * 100);
+  return percent === 0 && rate > 0 ? '<1%' : `${String(percent)}%`;
+}
+
+/** One line on a connection's card: the breaker first, then the last 5 minutes. */
+export function connectionHealthText(health: HealthView | undefined, breaker: boolean): string {
+  if (health === undefined) return 'No calls since the gateway started';
+  if (health.state === 'open') {
+    const after = `after ${plural(health.consecutiveFailures, 'failure', 'failures')} in a row`;
+    // The cool-down can end between the gateway's answer and this render.
+    if (health.retryInMs === null || health.retryInMs <= 0)
+      return `Skipped ${after}; the next call will try it again`;
+    const seconds = Math.ceil(health.retryInMs / 1_000);
+    return `Skipped for ${plural(seconds, 'second', 'seconds')} ${after}`;
+  }
+  if (health.state === 'half_open') return "Trying one call to see if it's back";
+  const { calls, failures, errorRate, p95Ms } = health.window;
+  const recent =
+    calls === 0
+      ? 'No calls in the last 5 minutes'
+      : `${plural(calls, 'call', 'calls')}, ${String(failures)} failed (${percentText(errorRate ?? 0)})${p95Ms === null ? '' : `, p95 ${String(p95Ms)} ms`}`;
+  return !breaker && health.consecutiveFailures > 0
+    ? `${recent}. ${plural(health.consecutiveFailures, 'failure', 'failures')} in a row; the breaker is off`
+    : recent;
+}
+
+const REGION_TEXT = { eu: 'EU', us: 'US', global: 'Global' } as const;
+
+/** The data line on a connection's card (REQ-420), in the operator's words, never a guess. */
+export function dataControlsText(controls: DataControls | undefined): string {
+  if (controls === undefined) return 'Not reported by the gateway';
+  const parts = [
+    controls.region === null ? 'Region not stated' : `${REGION_TEXT[controls.region]} region`,
+    controls.zeroRetention ? 'no data retention' : 'may keep data',
+  ];
+  if (controls.dataCollection === 'deny') parts.push('no data collection');
+  return parts.join(', ');
 }

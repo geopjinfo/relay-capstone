@@ -23,6 +23,8 @@ export interface ChildRunResult {
   /** `refused` when no child could be started, such as a missing or unpublished workflow. */
   readonly status: 'succeeded' | 'failed' | 'cancelled' | 'refused';
   readonly output: unknown;
+  /** The child's output was past the size cap, so `output` is null. */
+  readonly output_truncated?: boolean;
   readonly error: { readonly code: string; readonly message: string } | null;
 }
 
@@ -110,6 +112,7 @@ export function resumeCallWorkflow(step: PlannedStep, outcome: WaitpointOutcome)
     run_id: child.run_id,
     status: child.status,
     output: child.status === 'succeeded' ? child.output : null,
+    ...(child.output_truncated === true ? { output_truncated: true } : {}),
     error: child.error,
   };
   if (child.status === 'succeeded' || step.input['on_failure'] === 'continue') {

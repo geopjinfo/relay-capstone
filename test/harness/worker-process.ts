@@ -7,6 +7,8 @@ export type LogLine = Readonly<Record<string, unknown>>;
 export interface WorkerProcess {
   readonly pid: number;
   readonly lines: readonly LogLine[];
+  /** Every stderr line, in order. */
+  readonly stderr: readonly string[];
   /** Resolves with the first log line, past or future, that matches. */
   waitFor(match: (line: LogLine) => boolean, timeoutMs?: number): Promise<LogLine>;
   /** SIGKILL, the crash the kill -9 drill needs: no drain, no release, no exit hook. */
@@ -15,6 +17,8 @@ export interface WorkerProcess {
   stop(): Promise<number | null>;
   /** Waits for the process to end on its own, with the signal that ended it, if any. */
   ended(): Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>;
+  /** Resolves once both pipes have closed, so `lines` and `stderr` hold everything it wrote. */
+  drained(): Promise<void>;
 }
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -75,6 +79,11 @@ export function spawnWorker(
     [...lines.slice(-10).map((l) => JSON.stringify(l)), ...errText.slice(-10)].join('\n');
   // 'close' comes after the last stdout line, so a waiter still open then can never match.
   let closed = false;
+  const drained = new Promise<void>((resolve) => {
+    child.once('close', () => {
+      resolve();
+    });
+  });
   child.once('close', (code, signal) => {
     closed = true;
     for (const w of waiters) {
@@ -96,6 +105,7 @@ export function spawnWorker(
   return {
     pid,
     lines,
+    stderr: errText,
     waitFor: (match, timeoutMs = 20_000) => {
       const seen = lines.find(match);
       if (seen !== undefined) return Promise.resolve(seen);
@@ -134,6 +144,7 @@ export function spawnWorker(
       return exited;
     },
     ended: () => exit,
+    drained: () => drained,
   };
 }
 

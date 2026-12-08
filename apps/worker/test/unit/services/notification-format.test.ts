@@ -48,6 +48,86 @@ describe('notification text', () => {
     );
   });
 
+  it('REQ-598: a spend anomaly says what, which day, against what usual, and why, as plain text', () => {
+    const anomaly = (data: Record<string, unknown>) => ({
+      type: 'ai.spend_anomaly',
+      timestamp: '2026-12-08T00:10:00.000Z',
+      data: {
+        subject_kind: 'workflow',
+        subject: 'wf_pay',
+        day: '2026-12-07',
+        metric: 'daily_spend',
+        value_micros: '60004999',
+        median_micros: '20000000',
+        driver: 'more_runs',
+        ...data,
+      },
+    });
+    expect(notificationText(anomaly({}))).toBe(
+      'AI spend anomaly: AI spend of workflow wf_pay on 2026-12-07 was $60.00 against a usual $20.00, mostly from more runs than usual.',
+    );
+    expect(
+      notificationText(
+        anomaly({
+          subject_kind: 'model',
+          subject: 'openai/gpt-6-luna',
+          metric: 'cost_per_run',
+          driver: 'pricier_model',
+          value_micros: '5000',
+        }),
+      ),
+    ).toBe(
+      'AI spend anomaly: AI cost per run of model openai_gpt-6-luna on 2026-12-07 was $0.01 against a usual $20.00, mostly from a pricier model.',
+    );
+    // Markup, a bad day or amount and an unknown driver never reach the channel as given.
+    expect(
+      notificationText(
+        anomaly({ subject: '<!channel>', day: '<b>', value_micros: '1e9', driver: 'unclear' }),
+      ),
+    ).toBe(
+      'AI spend anomaly: AI spend of workflow __channel_ on an unknown day was an unknown amount against a usual $20.00.',
+    );
+    expect(JSON.parse(renderBody('slack', anomaly({})))).toEqual({
+      text: 'AI spend anomaly: AI spend of workflow wf_pay on 2026-12-07 was $60.00 against a usual $20.00, mostly from more runs than usual.',
+    });
+  });
+
+  it('REQ-599: a weekly digest says the week, its spend, the change and how many suggestions wait', () => {
+    const digest = (data: Record<string, unknown>) => ({
+      type: 'ai.spend_digest',
+      timestamp: '2026-12-07T00:01:00.000Z',
+      data: {
+        from: '2026-11-30',
+        to: '2026-12-06',
+        week_micros: '12345678',
+        prior_week_micros: '10000000',
+        change_pct: 23,
+        suggestions: [{ kind: 'review_anomalies' }, { kind: 'cap_repair_calls' }],
+        ...data,
+      },
+    });
+    expect(notificationText(digest({}))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35 (+23% on the week before). 2 suggestions to review.',
+    );
+    expect(notificationText(digest({ change_pct: -40, suggestions: [{}] }))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35 (-40% on the week before). 1 suggestion to review.',
+    );
+    expect(notificationText(digest({ change_pct: null, suggestions: [] }))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35. No suggestions.',
+    );
+    // Nothing from the body but days and digits reaches the channel.
+    expect(
+      notificationText(
+        digest({ from: '<!channel>', week_micros: 'evil.example.com', change_pct: '5 <b>' }),
+      ),
+    ).toBe(
+      'AI spend for an unknown day to 2026-12-06: an unknown amount. 2 suggestions to review.',
+    );
+    expect(JSON.parse(renderBody('slack', digest({ suggestions: [] })))).toEqual({
+      text: 'AI spend for 2026-11-30 to 2026-12-06: $12.35 (+23% on the week before). No suggestions.',
+    });
+  });
+
   it('REQ-440: standard endpoints get the stored body unchanged', () => {
     const payload = event({ to_status: 'failed' });
     expect(renderBody('standard', payload)).toBe(JSON.stringify(payload));

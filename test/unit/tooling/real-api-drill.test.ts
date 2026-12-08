@@ -191,7 +191,7 @@ describe('real-API drill stays out of the suites and CI (REQ-483)', () => {
     for (const globs of Object.values(LEVELS))
       for (const glob of globs) expect(glob.endsWith('.drill.ts')).toBe(false);
     expect(read('package.json')).toContain(
-      '"drill:real-api": "vitest run --mode drills --project root:drills"',
+      '"drill:real-api": "vitest run --mode drills --project root:drills test/drills/real-api.drill.ts"',
     );
   });
 

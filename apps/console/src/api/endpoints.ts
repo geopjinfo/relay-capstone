@@ -1,10 +1,17 @@
 import type {
+  AiHealth,
+  StepRetries,
+  ApprovalReceiptChain,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
   CompileRefusalResponse,
   DescribedDraftResponse,
   WorkflowUi,
+  WorkflowUiResponse,
   CatalogResponse,
   ApiKey,
   ApiKeyList,
@@ -27,6 +34,10 @@ import type {
   SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
+  TestCase,
+  TestCaseList,
+  TestCaseRunResponse,
+  TestCaseWrite,
   Schedule,
   SimulateRequest,
   SimulationEvent,
@@ -56,6 +67,7 @@ import type {
   RerunRequest,
   RerunResponse,
   Run,
+  RunAcknowledgement,
   RunList,
   RunOverview,
   Stats,
@@ -70,6 +82,7 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  RunVersion,
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
@@ -181,6 +194,20 @@ export async function getWorkflowVersion(
   ).body;
 }
 
+/** Each ai step's outcomes over the workflow's newest runs (REQ-376, production profile). */
+export async function getAiHealth(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<AiHealth> {
+  return (
+    await client.request<AiHealth>(
+      `/workflows/${seg(workflowId)}/ai-health`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
 /** The structural changes from one version, or the draft, to another (REQ-221). */
 export async function getWorkflowDiff(
   client: ApiClient,
@@ -213,7 +240,7 @@ export async function validateWorkflow(
   ).body;
 }
 
-/** Creates a workflow as a draft (REQ-030); the builder makes a source's undo handler this way. */
+/** Creates a workflow as a draft; nothing is published (REQ-030, REQ-519). The builder makes a source's undo handler this way. */
 export async function createWorkflow(
   client: ApiClient,
   definition: WorkflowDefinition,
@@ -231,6 +258,35 @@ export async function updateWorkflow(
     await client.request<Workflow>(`/workflows/${seg(workflowId)}`, {
       method: 'PUT',
       body: definition,
+    })
+  ).body;
+}
+
+/** The workflow with its builder layout and the layout's revision (REQ-313); production only. */
+export async function getBuilderView(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<BuilderView> {
+  return (
+    await client.request<BuilderView>(`/workflows/${seg(workflowId)}/builder`, {
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** Replaces the builder layout at `revision`; a stale one is 409 `revision_conflict`. */
+export async function saveBuilderUi(
+  client: ApiClient,
+  workflowId: string,
+  ui: WorkflowUi,
+  revision: number,
+): Promise<WorkflowUiResponse> {
+  return (
+    await client.request<WorkflowUiResponse>(`/workflows/${seg(workflowId)}/builder/ui`, {
+      method: 'PUT',
+      body: { ui },
+      ifMatch: revision,
     })
   ).body;
 }
@@ -441,6 +497,10 @@ export interface RunListParams {
   trigger?: string | null;
   createdFrom?: string | null;
   idPrefix?: string | null;
+  /** Production only (REQ-372): leave out runs someone acknowledged. */
+  unacknowledged?: boolean;
+  /** Production only (REQ-369): running runs with a step waiting to retry. */
+  retrying?: boolean;
 }
 
 export async function listRuns(
@@ -457,6 +517,8 @@ export async function listRuns(
     const value = params[key] ?? null;
     if (value !== null) query.set(key, value);
   }
+  if (params.unacknowledged === true) query.set('unacknowledged', 'true');
+  if (params.retrying === true) query.set('retrying', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -466,6 +528,31 @@ export async function listRuns(
 
 export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
   return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
+
+/** The version a run executes and the one serving now (REQ-374, production profile). */
+export async function getRunVersion(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunVersion> {
+  return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
+    .body;
+}
+
+/** A step's retry policy and each attempt's class and wait (REQ-386, production profile). */
+export async function getStepRetries(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<StepRetries> {
+  return (
+    await client.request<StepRetries>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}/retries`,
+      signal ? { signal } : {},
+    )
+  ).body;
 }
 
 export async function listPendingApprovals(
@@ -513,19 +600,36 @@ export type Decision = 'approve' | 'reject';
 /**
  * Without a comment, no body: v1's decision routes take none (NoBody). A comment is sent as
  * `{comment}`, which only the production profile accepts (REQ-214); only a signed-in session
- * sends one, and sessions exist only under production.
+ * sends one, and sessions exist only under production. The context hash goes back only when the
+ * api served one (REQ-383), so graded and a flag that's off never see the header.
  */
 export async function decideApproval(
   client: ApiClient,
   approvalId: string,
   decision: Decision,
   comment?: string,
+  contextSha256?: string,
 ): Promise<DecisionResponse> {
   return (
     await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
       method: 'POST',
       ...(comment === undefined ? {} : { body: { comment } }),
+      ...(contextSha256 === undefined ? {} : { contextSha256 }),
     })
+  ).body;
+}
+
+/** A run's approval receipt chain, oldest first (REQ-383, production with the flag). */
+export async function getApprovalReceipts(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalReceiptChain> {
+  return (
+    await client.request<ApprovalReceiptChain>(
+      `/runs/${seg(runId)}/approval-receipts`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 
@@ -605,6 +709,16 @@ export async function cancelRun(
   runId: string,
 ): Promise<ApiResponse<CancelResponse>> {
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
+}
+
+/** Marks a finished run as seen, so it leaves the attention list (REQ-372, production only). */
+export async function acknowledgeRun(
+  client: ApiClient,
+  runId: string,
+): Promise<RunAcknowledgement> {
+  return (
+    await client.request<RunAcknowledgement>(`/runs/${seg(runId)}/acknowledge`, { method: 'POST' })
+  ).body;
 }
 
 /**
@@ -717,6 +831,60 @@ export async function deletePin(
   await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
     method: 'DELETE',
   });
+}
+
+/** A workflow's saved test cases, by name (REQ-337); production only. */
+export async function listTestCases(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<TestCaseList> {
+  return (
+    await client.request<TestCaseList>(
+      `/workflows/${seg(workflowId)}/test-cases`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function putTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+  body: TestCaseWrite,
+): Promise<TestCase> {
+  return (
+    await client.request<TestCase>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+      method: 'PUT',
+      body,
+    })
+  ).body;
+}
+
+export async function deleteTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+    method: 'DELETE',
+  });
+}
+
+// The api simulates up to 20 cases one after another, so one call can outlast the usual 10 s.
+export const TEST_RUN_TIMEOUT_MS = 60_000;
+
+/** Simulates every saved case against the stored definition; nothing is sent or stored. */
+export async function runTestCases(
+  client: ApiClient,
+  workflowId: string,
+): Promise<TestCaseRunResponse> {
+  return (
+    await client.request<TestCaseRunResponse>(`/workflows/${seg(workflowId)}/test-cases/run`, {
+      method: 'POST',
+      timeoutMs: TEST_RUN_TIMEOUT_MS,
+    })
+  ).body;
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
@@ -1049,4 +1217,19 @@ export async function removeProjectGrant(
     method: 'DELETE',
     cookieOnly: true,
   });
+}
+
+/** The example workflows loaded in this workspace (REQ-346, production with the flag). */
+export async function listExamples(client: ApiClient, signal?: AbortSignal): Promise<ExampleList> {
+  return (await client.request<ExampleList>('/examples', signal ? { signal } : {})).body;
+}
+
+/** Loads the showcase templates as example drafts; a second call adds nothing (REQ-346). */
+export async function loadExamples(client: ApiClient): Promise<ExampleLoadResponse> {
+  return (await client.request<ExampleLoadResponse>('/examples', { method: 'POST' })).body;
+}
+
+/** Removes every example still untouched; the rest come back with a reason (REQ-346). */
+export async function removeExamples(client: ApiClient): Promise<ExampleRemoveResponse> {
+  return (await client.request<ExampleRemoveResponse>('/examples', { method: 'DELETE' })).body;
 }

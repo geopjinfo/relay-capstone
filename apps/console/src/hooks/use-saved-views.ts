@@ -47,6 +47,8 @@ export function useSavedViews(key: string): {
   views: SavedView[];
   save: (view: SavedView) => void;
   remove: (name: string) => void;
+  /** Puts the view named `name` at `index`, clamped to the list (REQ-358). */
+  move: (name: string, index: number) => void;
 } {
   const [views, setViews] = useState(() => read(key));
   const save = useCallback(
@@ -69,5 +71,21 @@ export function useSavedViews(key: string): {
     },
     [key],
   );
-  return { views, save, remove };
+  const move = useCallback(
+    (name: string, index: number) => {
+      setViews((current) => {
+        const from = current.findIndex((v) => v.name === name);
+        const moved = current[from];
+        if (moved === undefined) return current;
+        const to = Math.max(0, Math.min(index, current.length - 1));
+        if (to === from) return current;
+        const rest = current.filter((v) => v.name !== name);
+        const next = [...rest.slice(0, to), moved, ...rest.slice(to)];
+        write(key, next);
+        return next;
+      });
+    },
+    [key],
+  );
+  return { views, save, remove, move };
 }

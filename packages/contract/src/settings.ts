@@ -8,6 +8,7 @@ export const RuntimeSettingKey = z.enum([
   'session_idle_minutes',
   'session_absolute_hours',
   'require_totp_for_admins',
+  'publish_requires_review',
 ]);
 export type RuntimeSettingKey = z.infer<typeof RuntimeSettingKey>;
 
@@ -71,6 +72,15 @@ export const RUNTIME_SETTINGS = {
     { min: 0, max: 1 },
     'security',
     false,
+  ),
+  // 1: publish needs an approved draft review by someone other than its requester (REQ-591).
+  publish_requires_review: numericSetting(
+    'publish_requires_review',
+    'RELAY_PUBLISH_REQUIRES_REVIEW',
+    0,
+    { min: 0, max: 1 },
+    'security',
+    true,
   ),
 } as const;
 

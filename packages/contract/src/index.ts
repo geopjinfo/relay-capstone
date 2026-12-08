@@ -152,6 +152,7 @@ export {
   VersionListQuery,
   VersionParams,
   VersionRef,
+  VersionGit,
   VersionSummary,
   WorkflowDiff,
 } from './versions.js';
@@ -166,10 +167,16 @@ export {
   RunError,
   RunList,
   RunListQuery,
+  ProductionRunListQuery,
+  ProductionRunList,
+  ProductionRunSummary,
+  RunRetry,
+  RunAcknowledgement,
   RunOverview,
   RunParams,
   RunQuery,
   RunResponse,
+  RunVersion,
   RerunPreview,
   RerunRequest,
   RerunResponse,
@@ -205,6 +212,10 @@ export {
 } from './bulk-actions.js';
 export {
   Approval,
+  ApprovalContextHeaders,
+  ApprovalReceipt,
+  ApprovalReceiptChain,
+  ContextSha256,
   ApprovalList,
   ApprovalListQuery,
   ApprovalListResponse,
@@ -310,12 +321,46 @@ export {
   RetryPolicyParams,
 } from './retry-policies.js';
 export {
+  Prompt,
+  PROMPT_MAX_BYTES,
+  PROMPT_NAME_PATTERN,
+  PromptHistory,
+  PromptList,
+  PromptParams,
+  SavePromptRequest,
+} from './prompts.js';
+export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
   GitSource,
   GitSourceResponse,
   PutGitSourceRequest,
 } from './git-sources.js';
+export {
+  PutSecretBindingsRequest,
+  SECRET_BINDINGS_MAX,
+  SecretBindingList,
+  SecretBindingParams,
+  Tenant,
+  TENANT_PATTERN,
+  TenantSecretBindings,
+} from './secret-bindings.js';
+export {
+  REVIEW_COMMENTS_MAX,
+  REVIEW_LIST_MAX,
+  REVIEW_NOTE_MAX,
+  ReviewComment,
+  ReviewCommentList,
+  ReviewCommentRequest,
+  ReviewDecisionRequest,
+  ReviewParams,
+  WORKFLOW_REVIEW_STATUSES,
+  WorkflowReview,
+  WorkflowReviewList,
+} from './workflow-reviews.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -345,8 +390,10 @@ export {
   SystemHealth,
   HealthStatus,
   HealthInstance,
+  HealthTelemetry,
   KEK_SOURCES,
 } from './health.js';
+export { CLIENT_ERROR_SOURCES, ClientErrorReport } from './client-errors.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -379,6 +426,9 @@ export {
   EvalRunList,
   EvalRunListQuery,
   EvalRunParams,
+  EvalRunCompareQuery,
+  EvalCaseChange,
+  EvalRunComparison,
   EvalRunStart,
   EvalRunState,
   EvalRunSummary,
@@ -394,6 +444,40 @@ export {
   EvalScheduleSave,
 } from './eval-suites.js';
 export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export {
+  AiRouteGate,
+  AiRouteGates,
+  AiRouteGatesWrite,
+  ROUTE_GATE_LIMIT,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from './ai-route-gates.js';
+export {
+  AI_INSIGHT_DIGEST_ID_PATTERN,
+  AiInsightDigest,
+  AiInsightDigestList,
+  AiInsights,
+  AiInsightsQuery,
+  SpendDigestWebhookPayload,
+} from './ai-insights.js';
+export {
+  AiSpendAnomalies,
+  AiSpendAnomaliesQuery,
+  AiSpendAnomaly,
+  AiSpendAnomalyAcknowledged,
+  AiSpendAnomalyParams,
+  SPEND_ANOMALY_ID_PATTERN,
+  SpendAnomalyDriver,
+  SpendAnomalyWebhookPayload,
+} from './ai-spend-anomalies.js';
+export {
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  GatewayKeyParams,
+  MAX_ACTIVE_GATEWAY_KEYS,
+  MintedGatewayKey,
+} from './gateway-keys.js';
 export {
   AiSpend,
   AiSpendBreakdown,
@@ -414,7 +498,12 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
-export { SimulateRequest, SimulationEvent } from './sandbox.js';
+export {
+  SIMULATION_END_STATUSES,
+  SimulateRequest,
+  SimulationEvent,
+  TestCaseExpect,
+} from './sandbox.js';
 export {
   BuilderDraft,
   BuilderDraftRequest,
@@ -434,6 +523,7 @@ export {
   BuilderPresence,
   BuilderViewer,
 } from './builder-presence.js';
+export { IntakeHoldReleased, IntakeHoldRequest, IntakeHoldState } from './intake-hold.js';
 export {
   CaptureBody,
   CaptureParams,
@@ -463,6 +553,11 @@ export {
   WEBHOOK_DELIVERY_ID_PATTERN,
   WEBHOOK_DELIVERY_STATES,
   WEBHOOK_EVENT_TYPES,
+  RUN_EVENT_TYPES,
+  RunEventType,
+  SPEND_ANOMALY_EVENT_TYPE,
+  AI_DRIFT_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
@@ -513,6 +608,14 @@ export {
   SettingsRollback,
 } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export {
+  EXAMPLE_TEMPLATES,
+  ExampleKeptReason,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
+  ExampleWorkflow,
+} from './examples.js';
 export { TemplateManifest } from './template-manifest.js';
 export {
   TemplateDetail,
@@ -535,6 +638,7 @@ export {
   RecoveryConflict,
   RecoveryImpact,
   RecoveryPreview,
+  type RunLinks,
 } from './recovery.js';
 export {
   HierarchyNameWrite,
@@ -596,6 +700,10 @@ export {
   INTEGRATION_METHODS,
   INTEGRATION_SPEC_MAX_CHARS,
   PutIntegrationRequest,
+  IntegrationMark,
+  IntegrationMarkQuery,
+  INTEGRATION_MARK_MAX_BYTES,
+  PutIntegrationMarkRequest,
   SkippedOperation,
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
@@ -704,6 +812,17 @@ export {
   type RiskTouch,
 } from './workflow-risk.js';
 export {
+  AI_HEALTH_DEFAULT_DAYS,
+  AI_HEALTH_MAX_DAYS,
+  AI_HEALTH_RUN_CAP,
+  AiDriftWebhookPayload,
+  AiHealth,
+  AiHealthDrift,
+  AiHealthEnum,
+  AiHealthNode,
+  AiHealthQuery,
+} from './ai-health.js';
+export {
   COMMENT_BODY_MAX,
   COMMENT_ID,
   StepComment,
@@ -713,3 +832,58 @@ export {
   StepThreadList,
   StepThreadParams,
 } from './comments.js';
+export {
+  narrate,
+  narrationText,
+  plainText,
+  stepSentence,
+  type NarratedBranch,
+  type NarratedStep,
+  type Narration,
+  type StepNames,
+} from './narrate.js';
+export {
+  KbDocument,
+  KbDocumentList,
+  KbDocumentParams,
+  KbDocumentUpload,
+  KNOWLEDGE_BASE_LIMITS,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  KnowledgeBaseList,
+  KnowledgeBaseName,
+  KnowledgeBaseParams,
+} from './knowledge-bases.js';
+export {
+  ENVIRONMENTS,
+  Environment,
+  EnvironmentResponse,
+  isLaterEnvironment,
+  PROMOTION_FORMAT,
+  PromotedDefinition,
+  PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
+} from './promotions.js';
+export {
+  MAX_TEST_CASE_BYTES,
+  MAX_TEST_CASES,
+  TestCase,
+  TestCaseFile,
+  TestCaseList,
+  TestCaseName,
+  TestCaseParams,
+  TestCaseResult,
+  TestCaseRunResponse,
+  TestCaseWrite,
+} from './test-cases.js';
+export {
+  RETRY_OUTCOMES,
+  RETRY_REASONS,
+  StepRetries,
+  StepRetryAttempt,
+  StepRetryPolicy,
+  type RetryOutcome,
+  type RetryReason,
+} from './step-retries.js';

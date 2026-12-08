@@ -88,7 +88,8 @@
 }
 
 .graph-edge-taken .react-flow__edge-path {
-  stroke: var(--fg);
+  /* The accent, so the path a run took stands apart from the ways it could have gone (REQ-354). */
+  stroke: var(--accent);
   stroke-width: 2.5;
   /* Taken reads solid, even round a loop. */
   stroke-dasharray: none;
@@ -246,5 +247,171 @@
   }
 }
 :root[data-motion='reduced'] .react-flow__node.describe-arrive {
+  animation: none;
+}
+
+/* A note reads as paper beside the steps, not as one of them (REQ-326 part four). */
+.graph-note {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+}
+
+/* A frame sits behind its cards and lets the pointer through to the canvas around them. */
+.graph-canvas .react-flow__node-frame {
+  pointer-events: none !important;
+}
+
+.graph-group {
+  border-color: var(--border-strong);
+  color: var(--fg-muted);
+}
+
+/*
+ * Run playback (REQ-354). The edge into the latest step plots itself in four steps. A waiting approval pulses a halo three times (the loop cap, WCAG
+ * 2.2.2) and then keeps a still ring. The motion preference cuts both, leaving the colours.
+ */
+.graph-edge-latest .react-flow__edge-path {
+  animation: edge-trace-a calc(var(--dur-watch) * 2) steps(4, end) 1 both;
+}
+
+.graph-edge-trace-b .react-flow__edge-path {
+  animation-name: edge-trace-b;
+}
+
+@keyframes edge-trace-a {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes edge-trace-b {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.graph-card[data-halo='true'] {
+  box-shadow: 0 0 0 3px var(--status-waiting-approval-dot);
+}
+
+.graph-card[data-halo='true']::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 3px var(--status-waiting-approval-dot);
+  pointer-events: none;
+  opacity: 0;
+  animation: approval-halo calc(var(--dur-watch) * 4) var(--ease) 3 both;
+}
+
+@keyframes approval-halo {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .graph-edge-latest .react-flow__edge-path,
+  :root:not([data-motion='full']) .graph-card[data-halo='true']::after {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduced'] .graph-edge-latest .react-flow__edge-path,
+:root[data-motion='reduced'] .graph-card[data-halo='true']::after {
+  animation: none;
+}
+
+/*
+ * After an edit moves the cards (an insert, a delete, Tidy, a fold, an undo), they glide to
+ * their new places instead of jumping (REQ-355). React Flow draws the links at the end places at
+ * once, so they wait out the glide and fade back. Parity classes restart that when edits come
+ * quickly. A card under the pointer never glides.
+ */
+.graph-canvas.canvas-settle .react-flow__node:not(.dragging) {
+  transition: transform var(--dur-base) var(--ease);
+}
+.graph-canvas.canvas-settle-a .react-flow__edges {
+  animation: links-return-a var(--dur-fast) var(--ease) var(--dur-base) 1 both;
+}
+.graph-canvas.canvas-settle-b .react-flow__edges {
+  animation: links-return-b var(--dur-fast) var(--ease) var(--dur-base) 1 both;
+}
+@keyframes links-return-a {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes links-return-b {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A step the edit added fades in where it lands. */
+.react-flow__node.canvas-arrive {
+  animation: canvas-arrive var(--dur-base) var(--ease) 1 both;
+}
+@keyframes canvas-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * A link the edit added draws itself from its source once the glide is over, in four steps. Only
+ * forward links with a "+" do: back links and stubs keep their dashes, and links into or out of a
+ * folded branch only fade back.
+ */
+.graph-edge-arrive {
+  stroke-dasharray: 1;
+  animation: edge-arrive var(--dur-watch) steps(4, end) var(--dur-base) 1 both;
+}
+@keyframes edge-arrive {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .graph-canvas.canvas-settle .react-flow__node {
+    transition: none;
+  }
+  :root:not([data-motion='full']) .graph-canvas.canvas-settle .react-flow__edges,
+  :root:not([data-motion='full']) .react-flow__node.canvas-arrive,
+  :root:not([data-motion='full']) .graph-edge-arrive {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .graph-canvas.canvas-settle .react-flow__node {
+  transition: none;
+}
+:root[data-motion='reduced'] .graph-canvas.canvas-settle .react-flow__edges,
+:root[data-motion='reduced'] .react-flow__node.canvas-arrive,
+:root[data-motion='reduced'] .graph-edge-arrive {
   animation: none;
 }

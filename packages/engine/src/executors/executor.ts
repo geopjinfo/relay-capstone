@@ -30,7 +30,12 @@ export interface ExecutionContext {
    * node the snapshot's `ai_routes` names; never stored, logged or traced.
    */
   readonly aiRoute?: AiRoute;
-  /** The run's workspace: where a call_operation step reads its pinned operation (REQ-494). */
+  /** The snapshot set `ai_cache`: an `ai` step's first call may be answered from the cache (REQ-422). */
+  readonly aiCache?: boolean;
+  /**
+   * The run's workspace: where a call_operation step reads its pinned operation (REQ-494) and a
+   * retrieve step its knowledge base (REQ-475).
+   */
   readonly workspaceId?: string;
 }
 

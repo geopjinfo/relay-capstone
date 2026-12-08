@@ -8,10 +8,14 @@ import {
 } from '@relay/db';
 import type { Lease } from '@relay/engine';
 
+/** What this stand-in can park on, so a run that needs a sub-workflow step is claimable (REQ-285). */
+const CLAIM_FEATURES = ['call_workflow_step'];
+
 /**
  * Worker-side states for api tests, written the way the worker's checkpoints write them, so
  * the api is tested against real rows without running a worker.
  */
+
 export function worker(db: Kysely<Database>) {
   const uow = createUnitOfWork(db, createRepositories);
   const checkpoint = (lease: Lease, fn: (r: Repositories) => Promise<void>) =>
@@ -39,7 +43,7 @@ export function worker(db: Kysely<Database>) {
         .execute();
       const claimed = await uow.transaction(async (r) => ({
         ok: true,
-        claim: await r.jobs.claimNext('test-worker', 30_000),
+        claim: await r.jobs.claimNext('test-worker', 30_000, CLAIM_FEATURES),
       }));
       const lease = claimed.claim?.lease;
       if (lease?.runId !== runId) {
@@ -147,6 +151,54 @@ export function worker(db: Kysely<Database>) {
         });
         await r.runs.advance(lease, { countStep: true, currentNodeId: 'send' });
         await r.jobs.release(lease, ms);
+      }),
+
+    /** A call_workflow park (REQ-285): `waiting`, a pending child_run waitpoint, job at its deadline. */
+    callWorkflow: (lease: Lease, workflowId: string, input: object, ms = 60_000) =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, {
+          stepSeq: 1,
+          nodeId: 'call',
+          nodeType: 'call_workflow',
+          status: 'waiting',
+          attempt: 1,
+          resumeAfterMs: ms,
+        });
+        await r.waitpoints.insertPending(lease, {
+          id: `wpt_${lease.runId}`,
+          nodeId: 'call',
+          stepSeq: 1,
+          event: 'relay:child_run',
+          key: workflowId,
+          timeoutMs: ms,
+          child: { workflowId, input },
+        });
+        await r.runs.advance(lease, { countStep: true, currentNodeId: 'call' });
+        await r.jobs.release(lease, ms);
+      }),
+
+    /** A run's one step and its end, as the worker's last checkpoint writes them. */
+    end: (lease: Lease, status: 'succeeded' | 'failed', output: unknown = { ok: true }) =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, {
+          stepSeq: 1,
+          nodeId: 'only',
+          nodeType: 'notify',
+          status,
+          attempt: 1,
+          ...(status === 'succeeded'
+            ? { output }
+            : { error: { code: 'upstream_http', message: '500 from the vendor' } }),
+        });
+        await r.runs.advance(lease, {
+          countStep: true,
+          currentNodeId: 'only',
+          status,
+          ...(status === 'failed'
+            ? { error: { code: 'upstream_http', message: '500 from the vendor', node_id: 'only' } }
+            : {}),
+        });
+        await r.jobs.finish(lease);
       }),
   };
 }

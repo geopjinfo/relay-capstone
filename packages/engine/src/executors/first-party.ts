@@ -13,6 +13,8 @@ export const FIRST_PARTY_ORIGINS = Object.freeze({
   notion_create_page: 'https://api.notion.com',
   notion_query_pages: 'https://api.notion.com',
   notion_update_page: 'https://api.notion.com',
+  sheets_find_rows: 'https://sheets.googleapis.com',
+  sheets_update_row: 'https://sheets.googleapis.com',
 } as const);
 export type FirstPartyNodeType = keyof typeof FIRST_PARTY_ORIGINS;
 

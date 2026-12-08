@@ -17,6 +17,8 @@ const ALL = [
   'RELAY_EVENT_STREAM',
   'RELAY_OIDC_LOGIN',
   'RELAY_AI_GATEWAY',
+  'RELAY_KNOWLEDGE_BASE',
+  'RELAY_EXT_CATALOG',
 ] as const;
 
 function flags(on: readonly string[], profile: 'production' | 'graded' = 'production') {
@@ -60,6 +62,7 @@ it('REQ-476: a signed-in session finds Integrations in the main nav and the page
     'Outbound webhooks',
     'Secrets',
     'Connections',
+    'Knowledge bases',
     'API keys',
     'Live run updates',
     'Single sign-on',
@@ -94,7 +97,7 @@ it.each(ADMIN_LINKS)(
   },
 );
 
-it.each(['Connections', 'Live run updates', 'Single sign-on', 'AI gateway'])(
+it.each(['Connections', 'Knowledge bases', 'Live run updates', 'Single sign-on', 'AI gateway'])(
   'REQ-476: %s has no console page, so its card carries only the docs link',
   async (name) => {
     renderSignedIn({ hash: '#/integrations', routes: { 'GET /ops/flags': flags(ALL) } });

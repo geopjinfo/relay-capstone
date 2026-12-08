@@ -12,7 +12,7 @@ import type { StoredTemplate, TemplateStore } from '../lib/template-store.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 import type { SandboxService } from './sandbox-service.js';
-import type { WorkflowService, WorkflowView } from './workflow-service.js';
+import type { AfterCreate, WorkflowService, WorkflowView } from './workflow-service.js';
 
 /** How many `_n` suffixes instantiate tries before it gives up on a taken id. */
 const MAX_SUFFIX = 50;
@@ -33,6 +33,7 @@ export interface TemplateService {
     req: TemplateInstantiateRequest,
     log: Logger,
     source: AuditSource,
+    afterCreate?: AfterCreate,
   ): Promise<Result<InstantiatedView>>;
 }
 
@@ -200,7 +201,7 @@ export function createTemplateService(deps: {
         return fail('not_found', `Template ${id} has no sample named ${sample}`);
       return deps.sandbox.simulate({ ...chosen.fixtures, definition: t.manifest.definition }, log);
     },
-    async instantiate(id, req, log, source) {
+    async instantiate(id, req, log, source, afterCreate) {
       const t = find(id);
       if (t === undefined) return notFound(id);
       const built = buildDraft(t, req, newSecret);
@@ -213,6 +214,7 @@ export function createTemplateService(deps: {
           { ...built.value.definition, id: wid },
           log,
           source,
+          afterCreate,
         );
         if (created.ok)
           return ok({ workflow: created.value, webhookSecret: built.value.webhookSecret });

@@ -5,7 +5,7 @@ import { createPool, createRepositories, type Database } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
-// REQ-264 (D-1695, D-1696, E-027): a worker on the keyed claim walks past every due job of a full
+// REQ-264 (D-1695, D-1696, E-029): a worker on the keyed claim walks past every due job of a full
 // key to reach other work, so 5,000 due jobs behind five full keys must stay inside the REQ-263
 // budget, at limit 1 and at the largest limit. 5,000 is the depth that budget was set at (E-012).
 // SAD section 2 budget: 10 ms.

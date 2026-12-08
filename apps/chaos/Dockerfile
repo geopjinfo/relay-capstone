@@ -26,6 +26,8 @@ WORKDIR /relay/apps/chaos
 COPY --from=build /out/apps/chaos ./
 # Apache-2.0 4(a) and 4(d): the image carries Relay's licence, NOTICE and the dependencies' notices.
 COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
+# The scripted demo model answers from the showcase templates' samples (REQ-509).
+COPY --from=build /src/templates /relay/templates
 USER node
 EXPOSE 8096
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=3 \

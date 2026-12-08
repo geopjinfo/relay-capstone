@@ -1,0 +1,93 @@
+name: release
+
+# Release images (REQ-271): only a version tag pushes them; pull requests never run this, so it
+# costs nothing per change. Each image goes to GHCR with an SBOM and max-mode build provenance
+# attached by BuildKit, a keyless cosign signature on its digest and a GitHub build attestation.
+# A manual run only builds, to check a release before tagging, so it never moves a published tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Per event too, so a manual build from a tag ref never cancels that tag's pushing run.
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      # Keyless signing and attestations take an OIDC token from the runner.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, worker, prism-lite]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/relay-${{ matrix.app }}
+      PUSH: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # Full history, so the tag's commit can be checked against main.
+          fetch-depth: 0
+      - name: Release tag is a SemVer version on main
+        if: env.PUSH == 'true'
+        # A Docker tag can't hold SemVer build metadata (+...), and a release ships only merged code.
+        run: |
+          [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            echo "::error::${GITHUB_REF_NAME} is not vMAJOR.MINOR.PATCH[-pre]"; exit 1; }
+          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main || {
+            echo "::error::${GITHUB_REF_NAME} points at a commit that is not on main"; exit 1; }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: tags
+        run: |
+          short="${GITHUB_SHA::12}"
+          tags="${IMAGE}:sha-${short}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then tags="${tags},${IMAGE}:${GITHUB_REF_NAME}"; fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          sbom: true
+          provenance: mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.PUSH == 'true'
+      - name: Sign the digest
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        # Signs the digest, never a tag, so a moved tag can't borrow the signature.
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUSH == 'true'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          # The storage record needs an org-level permission this personal repo doesn't have.
+          create-storage-record: false

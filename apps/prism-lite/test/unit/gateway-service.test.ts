@@ -7,7 +7,7 @@ import {
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
-import type { Upstream } from '../../src/services/ports.js';
+import type { Upstream } from '../../src/domain/ports.js';
 import {
   failed,
   fakeCache,
@@ -429,6 +429,37 @@ describe('gateway: exact-match cache (REQ-280)', () => {
       completionTokens: 5,
       idempotencyKey: 'run-2:3',
     });
+  });
+
+  it('REQ-422: a repair-phase call is never answered from the exact cache, nor stored in it', async () => {
+    const up = scriptedUpstream([ok(), ok()]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    await gateway.chat(
+      request({ cacheAllowed: true, idempotencyKey: 'run-1:3', callPhase: 'first' }),
+    );
+    expect(cache.puts).toHaveLength(1);
+    const repair = await gateway.chat(
+      request({ cacheAllowed: true, idempotencyKey: 'run-2:3', callPhase: 'repair' }),
+    );
+    expect(repair.headers['x-prism-cache']).toBe('miss');
+    expect(up.calls).toHaveLength(2);
+    expect(cache.puts).toHaveLength(1);
+  });
+
+  it('REQ-422: a cache scope keeps a shared key apart per tenant, and a malformed one turns the cache off', async () => {
+    const up = scriptedUpstream([ok(), ok(), ok(), ok()]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    const as = (cacheScope: string | null, idempotencyKey: string) =>
+      gateway.chat(request({ cacheAllowed: true, cacheScope, idempotencyKey }));
+    expect((await as('ws_a', 'run-1:1')).headers['x-prism-cache']).toBe('miss');
+    expect((await as('ws_b', 'run-2:1')).headers['x-prism-cache']).toBe('miss');
+    expect((await as('ws_a', 'run-3:1')).headers['x-prism-cache']).toBe('hit');
+    expect(cache.puts).toHaveLength(2);
+    await as(null, 'run-4:1');
+    expect(up.calls).toHaveLength(3);
+    expect(cache.puts).toHaveLength(2);
   });
 
   it('REQ-280: no cache without the caller opting in, above temperature 0, with the TTL at 0, or for a different prompt', async () => {

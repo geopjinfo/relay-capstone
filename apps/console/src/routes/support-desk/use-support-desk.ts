@@ -129,7 +129,13 @@ export function useReplyDecision(id: string, runId: string) {
     mutationFn: async (action: Decision) => {
       const current = stillCurrent(queryClient, mutationKey);
       try {
-        const result = await decideApproval(client, id, action);
+        const result = await decideApproval(
+          client,
+          id,
+          action,
+          undefined,
+          approval.data?.context_sha256,
+        );
         if (!current()) return result;
         // A poll started by a remount could still answer "pending" over the decision.
         await queryClient.cancelQueries({ queryKey: key });

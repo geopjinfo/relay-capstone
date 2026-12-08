@@ -21,7 +21,12 @@ import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useAiSpend, useAiSpendBreakdown } from '../hooks/use-ai-spend.js';
 import { SpendForecast } from './ai-forecast-panel.js';
-import { costLedgerEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
+import { SpendAnomalies } from './spend-anomaly-panel.js';
+import {
+  costLedgerEnabled,
+  spendAnomaliesEnabled,
+  useBootFlagsQuery,
+} from '../hooks/use-profile.js';
 
 /** `#/ai/usage?range=`: the window, kept as text so an unknown value falls back, not 404s. */
 export interface AiUsageSearch {
@@ -375,6 +380,7 @@ export function AiUsagePage(props: {
       ) : costLedgerEnabled(flags.data) ? (
         <>
           <SpendForecast />
+          {spendAnomaliesEnabled(flags.data) && <SpendAnomalies />}
           <AiUsage
             key={range}
             range={range}

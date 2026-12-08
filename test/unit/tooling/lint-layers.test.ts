@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 10;
+const BASELINE_CEILING = 0;
 
 interface BaselineEntry {
   readonly file: string;
@@ -82,6 +82,23 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/trustdesk/src/data/x.ts', "import type { Desk } from '../services/ports.js';"],
     ['apps/prism-lite/src/domain/x.ts', "import type { Clock } from '../services/ports.js';"],
     ['apps/trustdesk/src/domain/x.ts', "import { x } from '../controllers/reply.js';"],
+    [
+      'apps/api/src/services/x.ts',
+      "import { createGatewayAdmin } from '../adapters/gateway-admin-client.js';",
+    ],
+    [
+      'apps/api/src/routes/x.ts',
+      "import { createMemoryCache } from '../adapters/memory-cache.js';",
+    ],
+    [
+      'apps/api/src/controllers/x.ts',
+      "import { runEventCodec } from '../adapters/run-event-codec.js';",
+    ],
+    ['apps/api/src/lib/x.ts', "import { exchange, RouteInput } from '@relay/clients';"],
+    [
+      'apps/api/src/lib/x.ts',
+      "export { createGatewayAdmin } from '../adapters/gateway-admin-client.js';",
+    ],
   ])('REQ-650: %s rejects %s', async (file, code) => {
     expect(await importErrors(file, code)).not.toEqual([]);
   });
@@ -93,6 +110,12 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/api/src/lib/x.ts', "import type { FastifyRequest } from 'fastify';"],
     ['apps/api/src/lib/x.ts', "import { sign, signingKey, totpAad } from '@relay/clients';"],
     ['apps/api/src/lib/x.ts', "import type { KekSealer } from '@relay/clients';"],
+    ['apps/api/src/lib/x.ts', "export { RouteInput, ProviderKeyList } from '@relay/clients';"],
+    [
+      'apps/api/src/services/x.ts',
+      "import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';",
+    ],
+    ['apps/api/src/services/x.ts', "import { RouteInput } from '../lib/gateway-schemas.js';"],
     ['apps/api/src/lib/x.ts', "import { redact } from './redact.js';"],
     ['apps/api/src/services/x.ts', "import { redact } from '../lib/redact.js';"],
     [
@@ -108,6 +131,10 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     [
       'apps/trustdesk/src/main.ts',
       "import { createDeskRepository } from './repositories/desk.js';",
+    ],
+    [
+      'apps/api/src/routes/x.ts',
+      "import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';",
     ],
   ])('REQ-650: %s allows %s', async (file, code) => {
     expect(await importErrors(file, code)).toEqual([]);

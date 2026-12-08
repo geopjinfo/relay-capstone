@@ -259,6 +259,24 @@ describe('builder checks and publish', () => {
     });
   });
 
+  it('REQ-373: the publish dialog estimates the most one run can take, before anything is sent', async () => {
+    const { user, calls } = await openBuilder(() => json(200, CLEAN));
+    await user.click(await screen.findByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    const estimate = within(dialog).getByRole('region', { name: 'The most one run can take' });
+    const rows = Object.fromEntries(
+      within(estimate)
+        .getAllByRole('term')
+        .map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]),
+    );
+    expect(rows['AI calls']).toBe('Up to 2 calls: 1 AI step, each with one repair.');
+    expect(rows['Approvals']).toBe('Up to 1 approval, each waiting for a person.');
+    expect(rows['Delays']).toBe('None.');
+    expect(rows['Steps']).toBe('Up to 5 (the cap is 50).');
+    expect(rows['Caps']).toBe('50 steps, 5 min to finish, 10,000 AI tokens.');
+    expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
+  });
+
   it('REQ-323: the publish dialog refuses while errors stand and lists them', async () => {
     const { user, calls } = await openBuilder(() => json(200, ACTION_ERROR));
     await within(issues()).findByText('1 to fix before publishing.');

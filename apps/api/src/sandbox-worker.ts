@@ -1,4 +1,4 @@
-import { Worker } from 'node:worker_threads';
+import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { ErrorBody, type SimulateRequest } from '@relay/contract';
 import type {
   Catalog,
@@ -15,7 +15,55 @@ import {
   type SimulationEnd,
   type SimulationEvent,
 } from '@relay/sandbox';
+import { z } from 'zod';
 import { fail, ok, type Result, type ServiceFailure } from './services/result.js';
+
+/** One ai step's model call, as the simulation thread asks the api for it (REQ-338). */
+export const LiveCall = z.strictObject({
+  id: z.int().min(1),
+  nodeId: z.string().min(1).max(200),
+  messages: z
+    .array(
+      z.strictObject({
+        role: z.enum(['system', 'user', 'assistant']),
+        content: z.string(),
+      }),
+    )
+    .min(1),
+  maxTokens: z.int().min(1),
+  temperature: z.number().min(0).max(2),
+});
+export type LiveCall = z.infer<typeof LiveCall>;
+
+/** What the api answers a live call with; the thread turns it into the engine's result. */
+export const LiveAnswer = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('answer'),
+    text: z.string(),
+    model: z.string(),
+    finishReason: z.string(),
+    usage: z.strictObject({ prompt: z.int().min(0), completion: z.int().min(0) }),
+  }),
+  z.strictObject({
+    kind: z.literal('failed'),
+    code: z.enum(['upstream_http', 'upstream_network']),
+    transient: z.boolean(),
+    status: z.int().optional(),
+    message: z.string(),
+  }),
+  z.strictObject({
+    kind: z.literal('refused'),
+    code: z.enum(['ai_run_key_missing', 'invalid_request', 'ai_budget_exceeded']),
+    message: z.string(),
+  }),
+]);
+export type LiveAnswer = z.infer<typeof LiveAnswer>;
+
+/** The real model for a simulation's ai steps, answered on the api's own thread (REQ-338). */
+export interface LiveBridge {
+  readonly maxCalls: number;
+  complete(call: LiveCall): Promise<LiveAnswer>;
+}
 
 interface SimulationJob {
   readonly input: SimulateRequest;
@@ -26,6 +74,10 @@ interface SimulationJob {
   readonly triggers: ReadonlyMap<TriggerType, TriggerSpec>;
   /** RELAY_EXT_CATALOG lists `code`: the thread loads the extension and runs code steps (REQ-497). */
   readonly code: boolean;
+  /** Extension node types the api's flags leave out, such as call_workflow (REQ-285). */
+  readonly omitNodeTypes: readonly string[];
+  /** The thread's end of the live model channel, for a live simulation only (REQ-338). */
+  readonly live: { readonly port: MessagePort; readonly maxCalls: number } | null;
 }
 
 interface RejectedRequest {
@@ -46,6 +98,8 @@ export async function runSimulationWorker(
   stepCeiling: number,
   onError: (err: unknown) => void,
   code = false,
+  omitNodeTypes: readonly string[] = [],
+  live: LiveBridge | null = null,
 ): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
   const events: SimulationEvent[] = [];
@@ -53,6 +107,51 @@ export async function runSimulationWorker(
   let clock = 0;
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The thread has no network and no env: its model calls cross here, and the cap is kept here
+  // too, so a thread that miscounts still can't spend more.
+  const channel = live === null ? null : new MessageChannel();
+  if (channel !== null && live !== null) {
+    let calls = 0;
+    let malformedLogged = false;
+    channel.port1.on('message', (raw: unknown) => {
+      const parsed = LiveCall.safeParse(raw);
+      if (!parsed.success) {
+        // Answered all the same, so the step fails now instead of waiting out its deadline.
+        const id = z.object({ id: z.int() }).safeParse(raw);
+        if (id.success) {
+          channel.port1.postMessage({
+            id: id.data.id,
+            answer: { kind: 'refused', code: 'invalid_request', message: 'malformed live call' },
+          });
+        }
+        if (!malformedLogged)
+          onError(new Error('the simulation thread sent a malformed live call'));
+        malformedLogged = true;
+        return;
+      }
+      const call = parsed.data;
+      calls += 1;
+      const answer: Promise<LiveAnswer> =
+        calls > live.maxCalls
+          ? Promise.resolve({
+              kind: 'refused',
+              code: 'ai_budget_exceeded',
+              message: `the simulation has used its ${String(live.maxCalls)} live model calls`,
+            })
+          : live.complete(call).catch((err: unknown) => {
+              onError(err);
+              return {
+                kind: 'failed',
+                code: 'upstream_network',
+                transient: true,
+                message: 'the AI gateway could not be reached',
+              };
+            });
+      void answer.then((a) => {
+        channel.port1.postMessage({ id: call.id, answer: a });
+      });
+    });
+  }
 
   try {
     const workerData: SimulationJob = {
@@ -63,6 +162,9 @@ export async function runSimulationWorker(
       nodes: new Map(catalog.nodeTypes.map((type) => [type, catalog.node(type)])),
       triggers: new Map(catalog.triggerTypes.map((type) => [type, catalog.trigger(type)])),
       code,
+      omitNodeTypes,
+      live:
+        channel === null || live === null ? null : { port: channel.port2, maxCalls: live.maxCalls },
     };
     // Dev and Vitest execute source. The deployed API and its worker both run compiled JS.
     const source = import.meta.url.endsWith('.ts');
@@ -70,6 +172,7 @@ export async function runSimulationWorker(
       new URL(source ? './sandbox-worker-entry.ts' : './sandbox-worker-entry.js', import.meta.url),
       {
         workerData,
+        transferList: channel === null ? [] : [channel.port2],
         env: {},
         // A runaway answer kills only this thread, never the API's heap.
         resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16 },
@@ -127,6 +230,7 @@ export async function runSimulationWorker(
   } finally {
     clearTimeout(timer);
     worker?.removeAllListeners('message');
+    channel?.port1.close();
     await worker?.terminate();
   }
 

@@ -27,7 +27,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   max_steps_exceeded: {
     title: 'The run reached its step cap and stopped.',
     safe: 'Steps that ran are recorded. No further step ran.',
-    next: 'Look for a loop that never ends, or raise the cap in the workflow if the work is real.',
+    next: 'Look for steps that keep repeating. If the work really needs more steps, raise the most steps a run may take in the workflow.',
     action: 'workflow',
   },
   max_reclaims_exceeded: {
@@ -220,10 +220,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     action: 'workflow',
   },
   invalid_params: {
-    title: "The values for an imported operation didn't match what its spec allows.",
+    title:
+      "The values for an imported operation or a knowledge base search didn't fit what the step allows.",
     safe: 'Nothing was sent.',
     next: 'Fix the values in the workflow, or in the data that fills them, then re-run.',
     action: 'step',
+  },
+  knowledge_base_unavailable: {
+    title:
+      'The knowledge base this step searches is missing, or was filled with another embedding model.',
+    safe: 'Nothing was sent.',
+    next: 'Make the base again or upload its documents under the current model, then re-run.',
+    action: 'workflow',
   },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',
@@ -303,4 +311,12 @@ const UNKNOWN: ErrorEntry = {
 /** The entry for a run's error code; an unknown code gets a plain fallback. */
 export function explainRunError(code: string): ErrorEntry {
   return RUN_ERRORS[code] ?? UNKNOWN;
+}
+
+/**
+ * The step cap in plain words, beside its title (G7f walkthrough, #786): people read "step cap"
+ * as jargon, so the hero says how many steps ran and what that usually means.
+ */
+export function stepCapPlain(maxSteps: number): string {
+  return `This run stopped after ${String(maxSteps)} steps, the most this workflow allows. It may be stuck in a loop.`;
 }

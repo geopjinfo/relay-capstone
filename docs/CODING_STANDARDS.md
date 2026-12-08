@@ -231,11 +231,11 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 
 | From | May import | Never |
 |---|---|---|
-| `routes/` | `controllers/`, `packages/contract`, fastify | services, repositories, `packages/db`, `packages/clients` |
-| `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
-| `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/`, `packages/contract` (types, and shared constants such as `CREDENTIAL_HEADER`, D-201) | fastify, pg, kysely, undici, `packages/clients` concrete classes |
+| `routes/` | `controllers/`, `packages/contract`, fastify | services, repositories, `packages/db`, `packages/clients`; `adapters/` by value (D-1720) |
+| `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients`; `adapters/` by value (D-1720) |
+| `services/` | repository interfaces from `packages/db` (`import type`), `adapters/` interfaces (`import type`, D-1720), `packages/engine`, engine ports, `lib/`, `packages/contract` (types, and shared constants such as `CREDENTIAL_HEADER`, D-201) | fastify, pg, kysely, undici, `packages/clients` concrete classes |
 | `runner/` (the worker's controller role; any app's `runner/`) | `services/` interfaces (`import type`), `packages/engine`, `observability/` | `packages/db` (values and types), `packages/clients`, pg, kysely, undici, fastify; services by value; the composition root (`compose.ts`, `worker.ts`, `main.ts`) (D-191) |
-| `lib/` (any layered app) | `packages/contract`, `packages/engine`, other `lib/` files, `observability/`, types from `packages/db` and fastify | any layer folder (routes, controllers, runner, services, repositories, clients, data), `packages/db`, fastify, pg, kysely, undici by value, and `packages/clients` except its pure crypto exports (`sign`, `signingKey`, `totpAad`, `KeyUnavailableError`) (REQ-650, D-1314) |
+| `lib/` (any layered app) | `packages/contract`, `packages/engine`, other `lib/` files, `observability/`, types from `packages/db` and fastify | any layer folder (routes, controllers, runner, services, repositories, clients, data), `packages/db`, fastify, pg, kysely, undici by value, and `packages/clients` except its pure crypto exports (`sign`, `signingKey`, `totpAad`, `KeyUnavailableError`) and the AI gateway's zod wire schemas (D-1720) (REQ-650, D-1314) |
 | Any layer of a layered app | layers below it and the domain | a layer above it, types included; a port lives in the domain (`ports/`) with the layer that owns it (REQ-650) |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
 | `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |

@@ -36,10 +36,15 @@ export function routeOf(
       return { name: 'workflow', workflowId: params['workflowId'] ?? '' };
     case '/workflows/$workflowId/builder':
       return { name: 'builder', workflowId: params['workflowId'] ?? '' };
+    case '/workflows/$workflowId/tests':
+      return { name: 'workflow_tests', workflowId: params['workflowId'] ?? '' };
     case '/runs':
       return { name: 'runs', workflowId: text(search['workflowId']) ?? null };
     case '/runs/$runId':
       return { name: 'run', runId: params['runId'] ?? '' };
+    case '/getting-started/sample-run':
+      if (signedIn) return { name: 'sample_run' };
+      break;
     case '/showcases/support':
       return { name: 'support_desk' };
     case '/approvals':
@@ -82,6 +87,9 @@ export function routeOf(
           to: version(search['to']),
         };
       break;
+    case '/knowledge/$base':
+      if (signedIn) return { name: 'knowledge_base', base: params['base'] ?? '' };
+      break;
     case '/templates':
       if (signedIn) return { name: 'templates' };
       break;
@@ -90,6 +98,9 @@ export function routeOf(
       break;
     case '/describe':
       if (signedIn) return { name: 'describe' };
+      break;
+    case '/new':
+      if (signedIn) return { name: 'new_workflow' };
       break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };

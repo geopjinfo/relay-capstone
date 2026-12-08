@@ -120,6 +120,7 @@ it('REQ-445: export lists every runtime setting, null where the workspace inheri
       session_idle_minutes: null,
       session_absolute_hours: null,
       require_totp_for_admins: null,
+      publish_requires_review: null,
     },
   });
 });

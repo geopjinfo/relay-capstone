@@ -13,7 +13,7 @@ import { SecretsUnavailableError } from '@relay/engine';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type { GatewayAdmin, RunKeyAnswer } from '../../../src/lib/gateway-admin-client.js';
+import type { GatewayAdmin, RunKeyAnswer } from '../../../src/adapters/gateway-admin-client.js';
 import {
   createAiRunKeyService,
   type RunKeyRepositories,

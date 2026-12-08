@@ -189,6 +189,7 @@ describe('feature guard for limits (REQ-234)', () => {
       ['notion_page_step', PRESENCE_FRESH_SECONDS],
       ['airtable_find_update_steps', PRESENCE_FRESH_SECONDS],
       ['notion_query_update_steps', PRESENCE_FRESH_SECONDS],
+      ['sheets_find_update_steps', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'code_step', flag: 'RELAY_EXT_CATALOG' },
@@ -202,6 +203,7 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'notion_page_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'airtable_find_update_steps', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'notion_query_update_steps', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'sheets_find_update_steps', flag: 'RELAY_EXT_CATALOG' },
     ]);
   });
 
@@ -305,5 +307,48 @@ describe('feature guard for routed ai steps (REQ-416)', () => {
     expect(p.asked).toEqual([['ai_routes', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'ai_routes', flag: 'RELAY_PROVIDER_CONNECTIONS' }]);
     expect(describeRefusals(refusals)).toContain('worker-direct');
+  });
+});
+
+describe('feature guard for the exact-match cache (REQ-422)', () => {
+  it('REQ-422: RELAY_AI_CACHE on while a live worker lacks ai_cache is refused, naming it', async () => {
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_AI_CACHE',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'ai cache',
+      },
+    ];
+    const p = presence([{ owner: 'worker-direct', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['ai_cache', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ai_cache', flag: 'RELAY_AI_CACHE' }]);
+    expect(describeRefusals(refusals)).toContain('worker-direct');
+  });
+});
+
+describe('retrieve_step guard (REQ-475)', () => {
+  const flag = (name: 'RELAY_KNOWLEDGE_BASE' | 'RELAY_EXT_CATALOG'): ResolvedFlag => ({
+    name,
+    value: true,
+    source: 'env',
+    graded: 'forced_off',
+    description: name,
+  });
+
+  it('REQ-475: knowledge bases alone (uploads only) ask nothing of the workers; with the extension catalog they need retrieve_step', async () => {
+    const alone = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    expect(await featureRefusals([flag('RELAY_KNOWLEDGE_BASE')], alone)).toEqual([]);
+    expect(alone.asked).toEqual([]);
+    const both = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const refusals = await featureRefusals(
+      [flag('RELAY_KNOWLEDGE_BASE'), flag('RELAY_EXT_CATALOG')],
+      both,
+    );
+    expect(refusals).toContainEqual(
+      expect.objectContaining({ feature: 'retrieve_step', flag: 'RELAY_KNOWLEDGE_BASE' }),
+    );
   });
 });

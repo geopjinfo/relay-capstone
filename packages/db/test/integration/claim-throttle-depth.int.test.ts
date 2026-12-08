@@ -5,11 +5,11 @@ import { createPool, createRepositories, type Database } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
-// REQ-266 (D-1698, E-028): a worker on the keyed claim walks past every held job of a full
+// REQ-266 (D-1698, E-030): a worker on the keyed claim walks past every held job of a full
 // throttle window to reach other work, while thousands of other windows are open. The map of open
 // windows is built once per claim and looked up in place per walked job; a nested map copied its
 // inner object per job and took over a second here. The bound guards that regression with room
-// for a loaded machine; E-028 has the measured times (22 to 31 ms).
+// for a loaded machine; E-030 has the measured times (22 to 31 ms).
 const HELD = 10_000;
 const OPEN_WINDOWS = 10_000;
 const REGRESSION_BOUND_MS = 150;

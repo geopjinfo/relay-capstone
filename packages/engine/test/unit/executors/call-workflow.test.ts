@@ -157,6 +157,23 @@ describe('call_workflow node', () => {
     });
   });
 
+  it("REQ-285: a child's output past the router's cap arrives null and the step says it was cut", () => {
+    const res = resumeCallWorkflow(
+      planned(),
+      received({
+        run_id: 'run_c',
+        status: 'succeeded',
+        output: null,
+        output_truncated: true,
+        error: null,
+      }),
+    );
+    expect(res).toMatchObject({
+      kind: 'succeeded',
+      output: { run_id: 'run_c', status: 'succeeded', output: null, output_truncated: true },
+    });
+  });
+
   it('REQ-285: a failed, cancelled or refused child fails the step unless on_failure is continue', () => {
     const failed = received({
       run_id: 'run_c',

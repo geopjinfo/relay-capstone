@@ -120,7 +120,7 @@ describe('run overlay on cards (REQ-517)', () => {
 
   it('REQ-517: playback shows steps not reached yet as queued, a retry as running', async () => {
     const { canvas, panel, user } = await openBuilder(REJECTED);
-    const previous = within(panel).getByRole('button', { name: 'Previous' });
+    const previous = within(panel).getByRole('button', { name: 'Previous event' });
     await user.click(previous);
     await user.click(previous);
     await user.click(previous);
@@ -129,6 +129,27 @@ describe('run overlay on cards (REQ-517)', () => {
     expect(pillOf(canvas, 'classify')).toBe('Running');
     expect(pillOf(canvas, 'route')).toBe('Queued');
     expect(pillOf(canvas, 'notify_support')).toBe('Queued');
+  });
+
+  it('REQ-416: a routed AI step says which route a real run would call', async () => {
+    const routed = [
+      stepEvent(1, 'classify', 'ai', 0, {
+        route: 'fast',
+        output: { category: 'complaint', priority: 'low', summary: 's' },
+      }),
+      ...NOTIFIED.slice(1),
+    ];
+    const { canvas, user } = await openBuilder(routed);
+    await select(user, card(canvas, 'classify'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(
+      within(run).getByText(
+        'A real run would call the fast route here. This simulation answered the step itself.',
+      ),
+    ).toBeInTheDocument();
+    await select(user, card(canvas, 'route'));
+    const other = await screen.findByRole('region', { name: 'This test run' });
+    expect(within(other).queryByText(/would call the .* route/)).toBeNull();
   });
 
   it('REQ-517: the inspector has a "This test run" card in would-words for the selected step', async () => {

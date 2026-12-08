@@ -4,7 +4,7 @@ import {
   type CacheRepository,
 } from '../../src/repositories/cache-repository.js';
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
-import type { CachedReply } from '../../src/services/ports.js';
+import type { CachedReply } from '../../src/domain/ports.js';
 import { createPrismDb, type PrismDb } from '../support/prism-db.js';
 
 let db: PrismDb;

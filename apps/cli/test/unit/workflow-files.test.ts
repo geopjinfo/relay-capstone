@@ -61,6 +61,8 @@ const notFound = json({ error: { code: 'not_found', message: 'Workflow wf_cli no
 /** A server that serves version 2 of wf_cli, plus whatever `extra` adds or replaces. */
 function server(extra: Record<string, (call: Call) => Response> = {}) {
   return fakeApi({
+    // No test case routes, as an api before REQ-337 or the graded profile answers.
+    'GET /workflows/wf_cli/test-cases': notFound,
     'GET /workflows/wf_cli': json(workflow('published')),
     'GET /workflows/wf_cli/versions': json(versions(2)),
     'GET /workflows/wf_cli/versions/2': json({
@@ -326,6 +328,22 @@ describe('relay CLI workflow files', () => {
     expect((await run(['diff', file(served)], draftOnly.fetch)).out).toEqual([
       'comparing with the draft of wf_cli (nothing serves)',
       '~ name: "Old" -> "CLI"',
+    ]);
+  });
+
+  it('REQ-378: a pulled file is the dry run of a push: diff shows no change until it is edited, then deploy publishes it', async () => {
+    const cwd = tmp();
+    const api = server();
+    expect((await run(['pull', 'wf_cli'], api.fetch, { cwd })).code).toBe(EXIT.ok);
+    const path = join(cwd, 'relay', 'workflows', 'wf_cli.json');
+    expect((await run(['diff', path, '--exit-code'], api.fetch)).code).toBe(EXIT.ok);
+    writeFileSync(path, JSON.stringify({ ...served, name: 'Edited' }));
+    expect((await run(['diff', path, '--exit-code'], api.fetch)).code).toBe(EXIT.changed);
+    expect(writes(api.calls)).toEqual([]);
+    expect((await run(['deploy', path], api.fetch, { cwd })).code).toBe(EXIT.ok);
+    expect(writes(api.calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      'PUT /workflows/wf_cli',
+      'POST /workflows/wf_cli/publish',
     ]);
   });
 
