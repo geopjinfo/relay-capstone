@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TemplateManifest } from '@relay/contract';
 import { fileURLToPath } from 'node:url';
+import { TemplateManifest } from '@relay/contract';
 import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
 import { cardOf, templateCards, withTemplates } from '../../plugins/template-cards.js';

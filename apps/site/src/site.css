@@ -870,9 +870,10 @@ code {
 }
 
 .template-card summary {
-  display: flex;
-  align-items: center;
+  /* Padding, not flex: a flex summary loses its disclosure triangle. 44 px tall to tap. */
   min-height: 2.75rem;
+  padding: 0.625rem 0;
+  box-sizing: border-box;
   cursor: pointer;
 }
 
