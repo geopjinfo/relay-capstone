@@ -9,6 +9,8 @@ import {
   inOrder,
   LIVE_ANNOUNCEMENT,
   PLAY_INTERVAL_MS,
+  stepsThrough,
+  type PlaybackStep,
 } from './playback.js';
 
 type Mode =
@@ -17,21 +19,26 @@ type Mode =
       readonly kind: 'replay';
       readonly at: number;
       readonly playing: boolean;
-      /** The step the status line names, and when it last changed while playing. */
-      readonly spoken: number;
+      /**
+       * The status line's text and when it last changed while playing. The text is kept, not the
+       * step, so a poll that only raises "of N" doesn't make the line speak again.
+       */
+      readonly spoken: string;
       readonly spokenAt: number;
     };
 
 /** A replay that stands still at step n, the status line naming it. */
-const still = (at: number): Mode => ({
+const still = (ordered: readonly PlaybackStep[], at: number): Mode => ({
   kind: 'replay',
   at,
   playing: false,
-  spoken: at,
+  spoken: announceStep(ordered, at),
   spokenAt: 0,
 });
 
-const CONTROL = 'min-h-6 min-w-6';
+// Unavailable controls stay focusable (aria-disabled), so they need their own muted look.
+const CONTROL =
+  'min-h-6 min-w-6 aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent';
 
 /**
  * The run page's graph with a playback toolbar (REQ-354 part one): Live follows the run as it
@@ -45,12 +52,15 @@ export function RunPlayback(props: {
   const ordered = useMemo(() => inOrder(props.run.steps), [props.run.steps]);
   const total = ordered.length;
   const [mode, setMode] = useState<Mode>({ kind: 'live' });
+  // What the user is typing in the step field, kept only while the replay is still at `at`, so
+  // a half-typed or empty field doesn't snap back mid-edit.
+  const [draft, setDraft] = useState<{ readonly text: string; readonly at: number } | null>(null);
   // Replay never points past the run, even if a poll somehow returns fewer steps.
   const at = mode.kind === 'live' ? total : Math.min(mode.at, total);
   const playing = mode.kind === 'replay' && mode.playing;
 
   const shown = useMemo(
-    () => ({ definition: props.run.definition, steps: ordered.slice(0, at) }),
+    () => ({ definition: props.run.definition, steps: stepsThrough(ordered, at) }),
     [props.run.definition, ordered, at],
   );
   const current = mode.kind === 'live' ? props.selectedStep : (ordered[at - 1]?.step_seq ?? null);
@@ -58,30 +68,34 @@ export function RunPlayback(props: {
   useEffect(() => {
     if (!playing) return undefined;
     const timer = setTimeout(() => {
+      const now = Date.now();
       setMode((m) => {
         if (m.kind !== 'replay') return m;
         const next = Math.min(m.at + 1, total);
-        if (next >= total) return still(next);
+        if (next >= total) return still(ordered, next);
         // While playing the line keeps up at most every ANNOUNCE_GAP_MS.
-        const now = Date.now();
         const speak = now - m.spokenAt >= ANNOUNCE_GAP_MS;
         return {
           ...m,
           at: next,
-          ...(speak ? { spoken: next, spokenAt: now } : {}),
+          ...(speak ? { spoken: announceStep(ordered, next), spokenAt: now } : {}),
         };
       });
     }, PLAY_INTERVAL_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [playing, at, total]);
+  }, [playing, at, total, ordered]);
 
-  const announcement =
-    mode.kind === 'live' ? LIVE_ANNOUNCEMENT : announceStep(ordered, Math.min(mode.spoken, total));
+  const announcement = mode.kind === 'live' ? LIVE_ANNOUNCEMENT : mode.spoken;
 
   const go = (n: number): void => {
-    setMode(still(clampStep(n, total, at)));
+    setMode(still(ordered, clampStep(n, total, at)));
+  };
+  // Leaving the field (or Enter) settles a typed number outside the run onto the nearest step.
+  const commitDraft = (): void => {
+    if (draft?.at === at && draft.text !== '') go(Number(draft.text));
+    setDraft(null);
   };
   const atFirst = at <= 1;
   const atLast = at >= total;
@@ -129,15 +143,21 @@ export function RunPlayback(props: {
           className={CONTROL}
           onClick={() => {
             if (playing) {
-              setMode(still(at));
+              setMode(still(ordered, at));
               return;
             }
             // Play from the start when there is nothing left to play.
             const from = mode.kind === 'live' || atLast ? 1 : at;
             setMode(
               from < total
-                ? { kind: 'replay', at: from, playing: true, spoken: from, spokenAt: Date.now() }
-                : still(from),
+                ? {
+                    kind: 'replay',
+                    at: from,
+                    playing: true,
+                    spoken: announceStep(ordered, from),
+                    spokenAt: Date.now(),
+                  }
+                : still(ordered, from),
             );
           }}
         >
@@ -159,9 +179,21 @@ export function RunPlayback(props: {
             type="number"
             min={1}
             max={total}
-            value={at}
+            value={draft?.at === at ? draft.text : String(at)}
             onChange={(e) => {
-              go(e.target.valueAsNumber);
+              const text = e.target.value;
+              const n = e.target.valueAsNumber;
+              // Only a whole step in range moves the replay; anything else waits for more typing.
+              if (Number.isInteger(n) && n >= 1 && n <= total) {
+                setMode(still(ordered, n));
+                setDraft({ text, at: n });
+              } else {
+                setDraft({ text, at });
+              }
+            }}
+            onBlur={commitDraft}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitDraft();
             }}
             className={`${CONTROL} w-16 rounded-control border px-1 font-sans text-sm`}
           />

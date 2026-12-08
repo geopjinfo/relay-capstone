@@ -109,9 +109,21 @@ describe('run playback', () => {
     await user.keyboard('2');
     expect(stepField()).toHaveValue(2);
     expect(status()).toHaveTextContent('Step 2 of 4: is_shipped, condition, succeeded');
-    fireEvent.change(stepField(), { target: { value: '99' } });
+    // Clearing the field before typing doesn't snap back to the old step.
+    await user.clear(stepField());
+    expect(stepField()).toHaveValue(null);
+    await user.keyboard('3');
+    expect(stepField()).toHaveValue(3);
+    await user.clear(stepField());
+    await user.keyboard('99');
+    expect(stepField()).toHaveValue(99);
+    await user.keyboard('{Enter}');
     expect(stepField()).toHaveValue(4);
     expect(control('Next step')).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(stepField());
+    await user.keyboard('0');
+    await user.tab();
+    expect(stepField()).toHaveValue(1);
   });
 
   it('REQ-354: Play moves a step every 700 ms, stops at the last, and speaks at most every 2 s', () => {
@@ -159,6 +171,97 @@ describe('run playback', () => {
     expect(control('Live')).toHaveAttribute('aria-pressed', 'true');
     expect(stepField()).toHaveValue(4);
     expect(status()).toHaveTextContent('Live: showing the whole run');
+  });
+
+  it('REQ-354: after 2 s of play the status line catches up with the step shown', () => {
+    vi.useFakeTimers();
+    const many = [
+      ...STEPS,
+      stepOf({ step_seq: 5, node_id: 'is_shipped', type: 'condition', output: { result: false } }),
+      stepOf({ step_seq: 6, node_id: 'hold', type: 'delay' }),
+    ];
+    render(<RunPlayback run={runWith(many)} selectedStep={null} stepHref={href} />);
+    fireEvent.click(control('Play'));
+    tick(700);
+    tick(700);
+    expect(stepField()).toHaveValue(3);
+    expect(status()).toHaveTextContent('Step 1 of 6');
+    tick(700);
+    // 2.1 s since the line last spoke, so it names step 4 now.
+    expect(stepField()).toHaveValue(4);
+    expect(status()).toHaveTextContent('Step 4 of 6: check_order, http_request, failed');
+  });
+
+  it('REQ-354: Next, Previous, First and the step field each end play', () => {
+    vi.useFakeTimers();
+    render(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    for (const press of [
+      () => {
+        fireEvent.click(control('Next step'));
+      },
+      () => {
+        fireEvent.click(control('Previous step'));
+      },
+      () => {
+        fireEvent.click(control('First step'));
+      },
+      () => {
+        fireEvent.change(stepField(), { target: { value: '3' } });
+      },
+    ]) {
+      fireEvent.click(control('First step'));
+      fireEvent.click(control('Play'));
+      tick(700);
+      expect(control('Pause')).toBeInTheDocument();
+      act(press);
+      expect(control('Play')).toBeInTheDocument();
+      const held = Number(screen.getByRole<HTMLInputElement>('spinbutton').value);
+      tick(3_000);
+      expect(stepField()).toHaveValue(held);
+    }
+  });
+
+  it('REQ-354: in replay the Steps so far list marks step N current, not the step in the address', async () => {
+    const user = userEvent.setup();
+    render(<RunPlayback run={runWith(STEPS)} selectedStep={4} stepHref={href} />);
+    await user.click(control('Previous step'));
+    await user.click(control('Previous step'));
+    const list = screen.getByRole('list', { name: 'Steps so far' });
+    expect(within(list).getByRole('link', { name: 'Step 2' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    expect(within(list).getByRole('link', { name: 'Step 1' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('REQ-354: a poll that adds steps during replay does not make the status line speak again', async () => {
+    const user = userEvent.setup();
+    const first = STEPS.slice(0, 3);
+    const { rerender } = render(
+      <RunPlayback run={runWith(first)} selectedStep={null} stepHref={href} />,
+    );
+    await user.click(control('Previous step'));
+    expect(status()).toHaveTextContent('Step 2 of 3: is_shipped, condition, succeeded');
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    expect(status()).toHaveTextContent('Step 2 of 3: is_shipped, condition, succeeded');
+  });
+
+  it('REQ-354: Live keeps following the run as polls add steps', () => {
+    const { rerender, container } = render(
+      <RunPlayback run={runWith(STEPS.slice(0, 2))} selectedStep={null} stepHref={href} />,
+    );
+    expect(stepField()).toHaveValue(2);
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    expect(stepField()).toHaveValue(4);
+    expect(listed()).toHaveLength(4);
+    expect(card(container, 'check_order')).toHaveAttribute('data-status', 'failed');
+  });
+
+  it('REQ-354: unavailable controls look muted while staying focusable', () => {
+    render(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    fireEvent.click(control('First step'));
+    expect(control('First step')).not.toBeDisabled();
+    expect(control('First step').className).toMatch(/\baria-disabled:text-fg-subtle\b/);
   });
 
   it('REQ-354: in replay new steps raise the bound and keep the position; Live follows them', () => {
