@@ -3763,7 +3763,7 @@ Part two, the api (D-1616):
 - A mint writes one `audit_events` row in the session's workspace, area `platform`, action `ai_gateway_key_minted`, target `ai_gateway_key` and the key id, with the label, routes, rate and budget; a revoke writes `ai_gateway_key_revoked` with the label. Neither holds the key, and no log line does.
 - A change the gateway made whose audit row then failed answers 500 and logs `gateway key change unaudited` with the key id; a mint or revoke whose answer was lost logs `gateway key change outcome unknown`, for an operator to check against the list.
 
-Part three, the console: Admin's AI section shows the list, a mint form with the one-time key and a copy button, and revoke after a confirmation (REQ-438).
+Part three, the console (D-1617): Admin > AI providers and budgets has a Gateway keys section, shown only with `RELAY_PROVIDER_CONNECTIONS` and `RELAY_GATEWAY_KEYS` on and only for admins and owners; otherwise it names the flag or the role and calls nothing under `/ai/gateway-keys`. It lists each key's label, routes, rate limit, this month's spend against its budget, creation time and revocation time. The mint form takes a label, routes one per line, requests per minute (default 60) and a monthly budget in dollars, and refuses a field the api would refuse before sending. The minted key shows once with a copy button until Done; it is held only in the page's state, never in the query or mutation cache. Revoke asks for confirmation first (REQ-438).
 
 ### REQ-438 AI providers, routes and budgets screens (v2 Must, G8, size M)
 

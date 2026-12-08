@@ -104,4 +104,5 @@ export const queryKeys = {
   aiRoutes: () => ['ai', 'routes'] as const,
   aiRoute: (alias: string) => ['ai', 'routes', alias] as const,
   aiModels: (connectionId: string) => ['ai', 'connections', connectionId, 'models'] as const,
+  aiGatewayKeys: () => ['ai', 'gateway-keys'] as const,
 };
