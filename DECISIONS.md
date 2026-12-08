@@ -3762,3 +3762,9 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
   - pins past the cap;
   - a draft that changes between the read and publish.
   - Publish never blocks on the import tables. A partly templated `body` isn't checked at all; checking the literal parts alone would need a schema that ignores the templated ones.
+
+## D-1518 SQL sign-off for publish's pinned-operation read
+- **Date:** 2026-12-08
+- **Decision:** a separate reviewer read the one new statement, `IntegrationRepository.operationChecks`, and signed it off, under the delegated SQL sign-off. It is a plain SELECT of `method`, `params_check` and `output_check` from `integration_operations` on the api role. It matches all four primary key columns with equality, so it is a point lookup, and it takes no locks.
+- **Why:** the project rules want every SQL change read by hand before merge. The statement filters on the workspace, and the restrictive row policy from 0064 holds it there as well. The api role's table SELECT grant already covers the columns.
+- **Trade-off:** none in the SQL. The checks it returns share one compiled-check cache across publishes. Under concurrent publishes of many large operations, an entry can be evicted between the pre-transaction compile and validation, and then recompiles inside the transaction. The verdict is the same; the cost is latency only. This is a follow-up.
