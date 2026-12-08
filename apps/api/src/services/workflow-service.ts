@@ -1116,6 +1116,8 @@ export function createWorkflowService(deps: {
           opts.actor,
           opts.clientIp,
           checks,
+          // A promotion is the approver's decision; it doesn't wait for a draft review (D-1701).
+          false,
         );
         if (!published.ok) return published;
         await recordAudit(repos.audit, source, {
