@@ -1359,7 +1359,7 @@ With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events
 
 ### Retention benchmark
 
-`pnpm bench:retention` (REQ-589) starts its own Postgres container on a free local port, so it needs Docker but no stack. Per size it seeds, purges and removes the container, also on an error or Ctrl-C. The default 1M and 5M steps take about 15 minutes; `--steps 20000` is a quick check. Run nothing else meanwhile, since CPU skews the latency numbers. Add `--out file.json` (written after each size) and record the run next to E-027. If a busy workspace's purge falls behind, raise `RELAY_PURGE_BATCH` or lower `RELAY_PURGE_EVERY_SECONDS` first. Old finished runs piling up is the sign: one pass deletes at most 20 batches.
+`pnpm bench:retention` (REQ-589) starts its own Postgres container on a free local port, so it needs Docker but no stack. Per size it seeds, purges and removes the container, also on an error or Ctrl-C. The default 1M and 5M steps take about 15 minutes; `--steps 20000` is a quick check. Run nothing else meanwhile, since CPU skews the latency numbers. Add `--out file.json` (written after each size) and record the run next to E-028. If a busy workspace's purge falls behind, raise `RELAY_PURGE_BATCH` or lower `RELAY_PURGE_EVERY_SECONDS` first. Old finished runs piling up is the sign: one pass deletes at most 20 batches.
 
 ## Queue admission
 
