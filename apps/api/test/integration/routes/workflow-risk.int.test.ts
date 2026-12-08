@@ -41,6 +41,11 @@ describe('workflow risk (production)', () => {
       ['ai_spend', null, 1, []],
     ]);
     expect(await riskOf(h, '/workflows/wf_support_triage/risk?version=1')).toEqual(r);
+    // The stored draft, as a live-edit publish dialog asks for it.
+    expect(await riskOf(h, '/workflows/wf_support_triage/risk?draft=true')).toEqual({
+      ...r,
+      version: null,
+    });
   });
 
   it('REQ-601: an AI budget for the workspace or the workflow removes the spend item', async () => {
@@ -84,6 +89,7 @@ describe('workflow risk (production)', () => {
       ['/workflows/wf_support_triage/risk?version=99', 404],
       ['/workflows/wf_support_triage/risk?version=0', 400],
       ['/workflows/wf_support_triage/risk?version=x', 400],
+      ['/workflows/wf_support_triage/risk?version=1&draft=true', 400],
     ] as const) {
       const res = await h.app.inject({ method: 'GET', url: path, headers: AUTH });
       expect(res.statusCode, path).toBe(status);
@@ -91,10 +97,19 @@ describe('workflow risk (production)', () => {
   });
 
   it('REQ-601: the security page lists every published workflow, highest score first', async () => {
-    const res = await h.app.inject({ method: 'GET', url: '/security/posture', headers: AUTH });
-    expect(res.statusCode, res.body).toBe(200);
-    const { workflow_risks: risks } = SecurityPostureResponse.parse(JSON.parse(res.body));
-    expect(risks).toEqual([
+    const risks = async () => {
+      const res = await h.app.inject({ method: 'GET', url: '/security/posture', headers: AUTH });
+      expect(res.statusCode, res.body).toBe(200);
+      return SecurityPostureResponse.parse(JSON.parse(res.body)).workflow_risks;
+    };
+    await sql`INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+              VALUES (${DEFAULT_WORKSPACE_ID}, 'workspace', '', 1000000)`.execute(h.db);
+    try {
+      expect((await risks()).find((r) => r.workflow_id === 'wf_support_triage')?.score).toBe(4);
+    } finally {
+      await sql`DELETE FROM ai_budgets WHERE scope = 'workspace'`.execute(h.db);
+    }
+    expect(await risks()).toEqual([
       { workflow_id: 'wf_slow_fulfillment', version: 1, level: 'medium', score: 5 },
       { workflow_id: 'wf_support_triage', version: 1, level: 'medium', score: 5 },
       { workflow_id: 'wf_runaway', version: 1, level: 'low', score: 2 },

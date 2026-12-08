@@ -26,7 +26,10 @@ export function toWireRisk(workflowId: string, version: number | null, r: RiskVi
 export function createWorkflowRiskController(service: WorkflowRiskService): WorkflowRiskController {
   return {
     async risk(workflowId, query) {
-      const res = await service.risk(workflowId, query.version);
+      const res = await service.risk(workflowId, {
+        ...(query.version === undefined ? {} : { version: query.version }),
+        draft: query.draft ?? false,
+      });
       if (!res.ok) return toErrorResult(res.error);
       const v = res.value;
       return { status: SUCCESS_STATUS.workflowRisk, body: toWireRisk(v.workflowId, v.version, v) };

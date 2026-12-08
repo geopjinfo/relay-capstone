@@ -127424,6 +127424,8 @@ export interface paths {
     get: {
       parameters: {
         query?: {
+          /** @description Score the stored draft, such as a live-edit draft before it is published */
+          draft?: 'true' | 'false';
           /** @description A published version; the serving version, else the draft, when left out */
           version?: string;
         };
@@ -127462,7 +127464,7 @@ export interface paths {
                   | 'ai_spend';
               }[];
               score: number;
-              /** @description The version read; null for an unpublished draft */
+              /** @description The version read; null when the draft was read */
               version: number | null;
               workflow_id: string;
             };

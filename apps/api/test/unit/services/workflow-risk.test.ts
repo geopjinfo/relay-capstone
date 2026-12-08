@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { parseDefinition, type WorkflowDefinition } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { riskOf, type RiskContext } from '../../../src/services/workflow-risk.js';
+import { budgetedFor } from '../../../src/services/workflow-risk-service.js';
 
 const root = new URL('../../../../../', import.meta.url);
 const json = (path: string): unknown => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
@@ -45,12 +46,17 @@ const base = {
   limits: { max_steps: 20 },
   trigger: { type: 'manual' },
 };
-const pay = (id: string, next?: string, more: Record<string, unknown> = {}) => ({
+const pay = (id: string, next?: string) => ({
   id,
   type: 'order_action',
   params: { action: 'refund', order_id: 'o1' },
   ...(next === undefined ? {} : { next }),
-  ...more,
+});
+const gate = (id: string, next: string) => ({
+  id,
+  type: 'approval',
+  params: { message: 'ok?' },
+  next,
 });
 
 describe('workflow risk rubric (REQ-601)', () => {
@@ -71,7 +77,7 @@ describe('workflow risk rubric (REQ-601)', () => {
       incident_alert_triage: 'high 8',
       invoice_approval: 'high 7',
       lead_qualification: 'high 8',
-      refund_risk_check: 'high 7',
+      refund_risk_check: 'medium 4',
       stripe_dispute_review: 'low 1',
       wf_expense_approval: 'low 1',
       wf_runaway: 'low 2',
@@ -187,5 +193,77 @@ describe('workflow risk rubric (REQ-601)', () => {
     });
     expect(riskOf(def, NONE).reasons.map((r) => r.nodeId)).toEqual(['pay']);
     expect(riskOf(def, NONE)).toEqual(riskOf(def, NONE));
+  });
+  it('REQ-601: an approval on each branch covers the step, as publish reads it; a second money step after one approval does not', () => {
+    const twoGates = definition({
+      ...base,
+      entry: 'check',
+      nodes: [
+        {
+          id: 'check',
+          type: 'condition',
+          params: { left: '{{trigger.body.big}}', op: 'equals', right: 'yes' },
+          on_true: 'gate_a',
+          on_false: 'gate_b',
+        },
+        gate('gate_a', 'pay'),
+        gate('gate_b', 'pay'),
+        pay('pay'),
+      ],
+    });
+    expect(riskOf(twoGates, NONE)).toMatchObject({ level: 'low', score: 1 });
+    const spent = definition({
+      ...base,
+      entry: 'gate',
+      nodes: [gate('gate', 'first'), pay('first', 'second'), pay('second')],
+    });
+    const r = riskOf(spent, NONE);
+    expect(r.reasons.map((x) => [x.nodeId, x.guards])).toEqual([
+      ['first', ['approval', 'idempotency']],
+      ['second', ['idempotency']],
+    ]);
+    expect(r.level).toBe('high');
+  });
+
+  it('REQ-601: send_email is a message, a step with no method is a write, a read call_operation is a read, and an agent is never guard-credited', () => {
+    const one = (node: Record<string, unknown>, guards?: Record<string, string>) =>
+      riskOf(
+        definition({
+          ...base,
+          entry: 'x',
+          ...(guards === undefined ? {} : { guards }),
+          nodes: [{ id: 'x', ...node }],
+        }),
+        { declared: new Map(), budgeted: true },
+      ).reasons.map((r) => [r.touch, r.points]);
+    expect(
+      one({ type: 'send_email', params: { to: 'a@example.com', subject: 's', body: 'b' } }),
+    ).toEqual([['message', 1]]);
+    expect(one({ type: 'http_request', params: { url: 'https://example.com/x' } })).toEqual([
+      ['data_write', 3],
+    ]);
+    expect(one({ type: 'call_operation', params: { method: 'GET' } })).toEqual([
+      ['external_http', 1],
+    ]);
+    expect(one({ type: 'agent', params: {} }, { ai_input: 'block' })).toEqual([
+      ['ai_untrusted', 2],
+    ]);
+  });
+
+  it('REQ-601: a budget covers a workflow when it is workspace-wide, its own, or a run cap for every workflow', () => {
+    const b = (scope: 'workspace' | 'workflow' | 'run', workflowId: string) => ({
+      scope,
+      workflowId,
+      limitMicros: '1',
+      updatedAt: new Date(0),
+      updatedBy: null,
+      spentMicros: null,
+    });
+    expect(budgetedFor([b('workspace', '')], 'wf_a')).toBe(true);
+    expect(budgetedFor([b('workflow', 'wf_a')], 'wf_a')).toBe(true);
+    expect(budgetedFor([b('run', '')], 'wf_a')).toBe(true);
+    expect(budgetedFor([b('run', 'wf_a')], 'wf_a')).toBe(true);
+    expect(budgetedFor([b('workflow', 'wf_b'), b('run', 'wf_b')], 'wf_a')).toBe(false);
+    expect(budgetedFor([], 'wf_a')).toBe(false);
   });
 });

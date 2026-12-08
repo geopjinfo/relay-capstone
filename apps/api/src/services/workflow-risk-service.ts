@@ -11,12 +11,16 @@ export interface WorkflowRiskRepositories {
 
 export interface WorkflowRiskView extends RiskView {
   readonly workflowId: string;
-  /** Null when the draft was read: the workflow has never been published. */
+  /** Null when the draft was read: asked for, or the workflow serves no version. */
   readonly version: number | null;
 }
 
 export interface WorkflowRiskService {
-  risk(workflowId: string, version: number | undefined): Promise<Result<WorkflowRiskView>>;
+  /** `version` undefined and `draft` false: the serving version, else the draft. */
+  risk(
+    workflowId: string,
+    pick: { readonly version?: number; readonly draft: boolean },
+  ): Promise<Result<WorkflowRiskView>>;
 }
 
 /** A budget covers a workflow when it is workspace-wide, its own, or a run cap for every workflow. */
@@ -36,12 +40,12 @@ export function createWorkflowRiskService(deps: {
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
 }): WorkflowRiskService {
   return {
-    async risk(workflowId, version) {
+    async risk(workflowId, pick) {
       const declared = (await deps.declarations?.()) ?? new Map<string, IdempotencySupport>();
       return deps.uow.transaction(async ({ workflows, budgets }) => {
         const wf = await workflows.get(workflowId);
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
-        const wanted = version ?? wf.publishedVersion;
+        const wanted = pick.draft ? null : (pick.version ?? wf.publishedVersion);
         let definition = wf.definition;
         if (wanted !== null) {
           const v = await workflows.getVersion(workflowId, wanted);

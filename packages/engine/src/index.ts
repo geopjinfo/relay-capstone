@@ -87,7 +87,6 @@ export {
 export {
   approvalWitness,
   buildGraph,
-  dominators,
   type ApprovalWarningCode,
   type DefinitionGraph,
 } from './validate/graph.js';

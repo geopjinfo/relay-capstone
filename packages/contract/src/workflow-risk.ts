@@ -64,16 +64,25 @@ export type RiskReason = z.infer<typeof RiskReason>;
 
 export const WorkflowRisk = z.object({
   workflow_id: z.string(),
-  version: z.int().min(1).nullable().describe('The version read; null for an unpublished draft'),
+  version: z.int().min(1).nullable().describe('The version read; null when the draft was read'),
   level: z.enum(RISK_LEVELS),
   score: z.int().min(0),
   reasons: z.array(RiskReason).describe('In step order, workflow-wide items last'),
 });
 export type WorkflowRisk = z.infer<typeof WorkflowRisk>;
 
-export const WorkflowRiskQuery = z.strictObject({
-  version: QueryInt.pipe(z.int().min(1))
-    .optional()
-    .describe('A published version; the serving version, else the draft, when left out'),
-});
+export const WorkflowRiskQuery = z
+  .strictObject({
+    version: QueryInt.pipe(z.int().min(1))
+      .optional()
+      .describe('A published version; the serving version, else the draft, when left out'),
+    draft: z
+      .enum(['true', 'false'])
+      .transform((v) => v === 'true')
+      .optional()
+      .describe('Score the stored draft, such as a live-edit draft before it is published'),
+  })
+  .refine((q) => !(q.draft === true && q.version !== undefined), {
+    error: 'version and draft=true name different definitions; send one',
+  });
 export type WorkflowRiskQuery = z.infer<typeof WorkflowRiskQuery>;

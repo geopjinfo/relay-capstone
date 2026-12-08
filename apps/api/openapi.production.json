@@ -72941,6 +72941,13 @@
             "description": "A published version; the serving version, else the draft, when left out"
           },
           {
+            "schema": { "type": "string", "enum": ["true", "false"] },
+            "in": "query",
+            "name": "draft",
+            "required": false,
+            "description": "Score the stored draft, such as a live-edit draft before it is published"
+          },
+          {
             "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
             "in": "path",
             "name": "workflowId",
@@ -72962,7 +72969,7 @@
                         { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
                         { "type": "null" }
                       ],
-                      "description": "The version read; null for an unpublished draft"
+                      "description": "The version read; null when the draft was read"
                     },
                     "level": { "type": "string", "enum": ["low", "medium", "high"] },
                     "score": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },

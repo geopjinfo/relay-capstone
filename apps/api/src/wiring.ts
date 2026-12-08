@@ -1213,6 +1213,18 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const production = flags.profile === 'production';
+  // A failed connections read leaves every badge unknown, so a risk score can only go up (REQ-601).
+  const riskDeclarations =
+    declarations === undefined
+      ? undefined
+      : async () => {
+          try {
+            return await declarations();
+          } catch (err) {
+            w.logger.warn({ err }, 'connection declarations unreadable for risk scores');
+            return new Map<string, IdempotencySupport>();
+          }
+        };
   const requireTotpForAdmins = async () =>
     (await settings.runtime('require_totp_for_admins')).value === 1;
   const lifetimesFor = settings.sessionLimits;
@@ -1497,7 +1509,7 @@ export function wireApi(w: Wiring): WiredApi {
                   }),
                   hooks,
                 ),
-                ...(declarations === undefined ? {} : { declarations }),
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
               }),
             ),
           ),
@@ -1520,7 +1532,7 @@ export function wireApi(w: Wiring): WiredApi {
                   hooks,
                 ),
                 catalog: w.catalog,
-                ...(declarations === undefined ? {} : { declarations }),
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
                 // With the off switch off, config refuses to start without the token.
                 demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
                 apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
