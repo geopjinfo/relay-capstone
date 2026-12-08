@@ -474,6 +474,19 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
     expect(downArgs('/o.yaml').slice(-3)).toEqual(['down', '-v', '--remove-orphans']);
   });
 
+  it('REQ-563: an extra compose file from RELAY_EVAL_COMPOSE_EXTRA goes after the override, and an empty one is left out', () => {
+    expect(upArgs('/o.yaml', false, '/egress.yaml').slice(3, 9)).toEqual([
+      '-f',
+      'compose.yaml',
+      '-f',
+      '/o.yaml',
+      '-f',
+      '/egress.yaml',
+    ]);
+    expect(downArgs('/o.yaml', '/egress.yaml')).toContain('/egress.yaml');
+    expect(upArgs('/o.yaml', false, '')).toEqual(upArgs('/o.yaml', false));
+  });
+
   it('REQ-563: seeding stores the TrustDesk token, creates and publishes the workflow, and a refusal names only the status', async () => {
     const calls: string[] = [];
     const ok: typeof fetch = (input, init) => {

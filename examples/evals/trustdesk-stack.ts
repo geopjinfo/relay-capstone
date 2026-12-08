@@ -53,7 +53,11 @@ ${mock ? '' : DIRECT_AI}`;
 export const OVERRIDE_YAML = overrideYaml();
 
 /** Every compose call for this stack, from the repo root. */
-export function composeArgs(overridePath: string, rest: readonly string[]): string[] {
+export function composeArgs(
+  overridePath: string,
+  rest: readonly string[],
+  extraFile?: string,
+): string[] {
   return [
     'compose',
     '-p',
@@ -62,25 +66,22 @@ export function composeArgs(overridePath: string, rest: readonly string[]): stri
     'compose.yaml',
     '-f',
     overridePath,
+    ...(extraFile === undefined || extraFile === '' ? [] : ['-f', extraFile]),
     '--profile',
     'addons',
     ...rest,
   ];
 }
 
-export const upArgs = (overridePath: string, build: boolean): string[] =>
-  composeArgs(overridePath, [
-    'up',
-    '-d',
-    build ? '--build' : '--no-build',
-    '--wait',
-    'api',
-    'worker',
-    'trustdesk',
-  ]);
+export const upArgs = (overridePath: string, build: boolean, extraFile?: string): string[] =>
+  composeArgs(
+    overridePath,
+    ['up', '-d', build ? '--build' : '--no-build', '--wait', 'api', 'worker', 'trustdesk'],
+    extraFile,
+  );
 
-export const downArgs = (overridePath: string): string[] =>
-  composeArgs(overridePath, ['down', '-v', '--remove-orphans']);
+export const downArgs = (overridePath: string, extraFile?: string): string[] =>
+  composeArgs(overridePath, ['down', '-v', '--remove-orphans'], extraFile);
 
 export interface SeedTarget {
   readonly apiUrl: string;
@@ -156,14 +157,16 @@ if (isMain) {
     process.exit(2);
   }
   const override = join(dir, 'trustdesk-stack.override.yaml');
+  // A host whose egress needs a proxy and CA in the containers adds them here, outside the repo.
+  const extra = process.env.RELAY_EVAL_COMPOSE_EXTRA;
   writeFileSync(override, overrideYaml(mock));
   const docker = (args: readonly string[]) =>
     execFileSync('docker', [...args], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
   try {
     // A stack left by --keep-stack would answer 409 on the workflow, so every run starts empty.
-    docker(downArgs(override));
+    docker(downArgs(override, extra));
     if (verb === 'up') {
-      docker(upArgs(override, build));
+      docker(upArgs(override, build, extra));
       await seed({
         apiUrl: STACK_ENDPOINTS.RELAY_API_URL,
         token: process.env.RELAY_DEMO_TOKEN ?? '',
