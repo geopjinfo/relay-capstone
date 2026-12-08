@@ -65,6 +65,7 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  RunVersion,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -355,15 +356,18 @@ export async function listRuns(
   ).body;
 }
 
-/** A run read: the production profile adds the version it executes (REQ-374). */
-export type RunRead = Run & { readonly workflow_version?: number };
+export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
+  return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
 
-export async function getRun(
+/** The version a run executes and the one serving now (REQ-374, production profile). */
+export async function getRunVersion(
   client: ApiClient,
   runId: string,
   signal?: AbortSignal,
-): Promise<RunRead> {
-  return (await client.request<RunRead>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+): Promise<RunVersion> {
+  return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
+    .body;
 }
 
 export async function listPendingApprovals(

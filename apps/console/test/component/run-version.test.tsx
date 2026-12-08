@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { VersionList, WorkflowDiff } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { json, type Recorded } from '../support/fake-api.js';
@@ -28,9 +28,12 @@ const diff = (from: number | 'draft', to: number | 'draft'): WorkflowDiff => ({
   changes: [{ path: ['limits', 'timeout_seconds'], kind: 'added', after: 120 }],
 });
 
-const run = (version?: number) => ({
-  ...runOf(WF, { status: 'succeeded' }),
-  ...(version === undefined ? {} : { workflow_version: version }),
+const run = () => runOf(WF, { status: 'succeeded' });
+const versionOf = (ran: number | null, current: number | null) => ({
+  run_id: 'run_1',
+  workflow_id: WF,
+  workflow_version: ran,
+  current_version: current,
 });
 
 const paths = (calls: Recorded[]) => calls.map((c) => `${c.method} ${c.path}`);
@@ -40,8 +43,8 @@ describe('run version (REQ-374)', () => {
     renderSignedIn({
       hash: '#/runs/run_1',
       routes: {
-        'GET /runs/run_1': () => json(200, run(1)),
-        [`GET ${VERSIONS}`]: () => json(200, history(2)),
+        'GET /runs/run_1': () => json(200, run()),
+        'GET /runs/run_1/version': () => json(200, versionOf(1, 2)),
       },
     });
     await pageHeading('Run run_1');
@@ -54,8 +57,8 @@ describe('run version (REQ-374)', () => {
     renderSignedIn({
       hash: '#/runs/run_1',
       routes: {
-        'GET /runs/run_1': () => json(200, run(2)),
-        [`GET ${VERSIONS}`]: () => json(200, history(2)),
+        'GET /runs/run_1': () => json(200, run()),
+        'GET /runs/run_1/version': () => json(200, versionOf(2, 2)),
       },
     });
     await pageHeading('Run run_1');
@@ -63,15 +66,33 @@ describe('run version (REQ-374)', () => {
     expect(screen.queryByRole('link', { name: /^current v/ })).toBeNull();
   });
 
-  it('REQ-374: a run without a version shows no note and reads no history', async () => {
+  it('REQ-374: a run without a version, or a deployment without the route, shows no note', async () => {
     const { calls } = renderSignedIn({
       hash: '#/runs/run_1',
-      routes: { 'GET /runs/run_1': () => json(200, run()) },
+      routes: {
+        'GET /runs/run_1': () => json(200, run()),
+        'GET /runs/run_1/version': () => json(200, versionOf(null, 2)),
+      },
     });
     await pageHeading('Run run_1');
     await screen.findByRole('link', { name: run().workflow_name });
+    await waitFor(() => {
+      expect(paths(calls)).toContain('GET /runs/run_1/version');
+    });
     expect(screen.queryByText(/^Ran on v/)).toBeNull();
     expect(paths(calls)).not.toContain(`GET ${VERSIONS}`);
+  });
+
+  it('REQ-374: a run on a workflow back in draft names its version with no link', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () => json(200, run()),
+        'GET /runs/run_1/version': () => json(200, versionOf(3, null)),
+      },
+    });
+    expect(await screen.findByText('Ran on v3')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^current v/ })).toBeNull();
   });
 
   it('REQ-374: the comparison link opens the workflow page on those two versions', async () => {

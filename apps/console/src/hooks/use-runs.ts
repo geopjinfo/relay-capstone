@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { Run, RunList, RunSummary, Stats } from '@relay/contract';
+import type { Run, RunList, RunSummary, RunVersion, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { getRun, getStats, listRuns, type RunListParams, type RunRead } from '../api/endpoints.js';
+import { getRun, getRunVersion, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
@@ -30,7 +30,7 @@ function allFinished(list: RunList | undefined): boolean {
   return list !== undefined && list.runs.length > 0 && list.runs.every((r) => isTerminal(r.status));
 }
 
-export function useRun(runId: string): UseQueryResult<RunRead> {
+export function useRun(runId: string): UseQueryResult<Run> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
@@ -154,6 +154,17 @@ export function useRunCounts(from: string | null): UseQueryResult<Stats> {
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
+    retry: false,
+  });
+}
+
+/** The version a run executes and the one serving now (REQ-374); read once per run page. */
+export function useRunVersion(runId: string): UseQueryResult<RunVersion> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.runVersion(runId),
+    queryFn: ({ signal }) => getRunVersion(client, runId, signal),
+    staleTime: Infinity,
     retry: false,
   });
 }

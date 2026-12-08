@@ -1774,7 +1774,7 @@ Decision D-1486.
 
 ### REQ-374 Run to version link (v2 Should, G7, size S)
 Decisions D-1680 (api), D-1681 (console).
-- Production profile: `GET /runs/{id}` (full and `steps=summary`) carries `workflow_version`, the version the run executes as recorded when it was triggered (re-runs keep theirs). A later publish doesn't change it. A run from before versions has no such field rather than a guessed one. The graded profile's run shape, and `apps/api/openapi.json`, are unchanged.
+- Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
 - Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)

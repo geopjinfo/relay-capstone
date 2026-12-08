@@ -294,6 +294,26 @@ export type RunOverview = z.infer<typeof RunOverview>;
 export type StepParams = z.infer<typeof StepParams>;
 export type Step = z.infer<typeof Step>;
 export type Run = z.infer<typeof Run>;
+/**
+ * `GET /runs/{runId}/version` (REQ-374, production profile): the version a run executes and the
+ * one its workflow serves now, so a reader can compare them. Its own route, since the run shape
+ * is v1's and strict clients parse it.
+ */
+export const RunVersion = z.strictObject({
+  run_id: z.string(),
+  workflow_id: z.string(),
+  workflow_version: z
+    .int()
+    .positive()
+    .nullable()
+    .describe('The version this run executes; null for runs from before versions'),
+  current_version: z
+    .int()
+    .positive()
+    .nullable()
+    .describe('The version the workflow serves now; null while it is a draft'),
+});
+export type RunVersion = z.infer<typeof RunVersion>;
 export type RunListQuery = z.infer<typeof RunListQuery>;
 export type RunSummary = z.infer<typeof RunSummary>;
 export type RunList = z.infer<typeof RunList>;

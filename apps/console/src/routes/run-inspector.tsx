@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type JSX } from 'react';
 import type { Run } from '@relay/contract';
-import type { RunRead } from '../api/endpoints.js';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
@@ -22,8 +21,7 @@ import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
-import { useRun } from '../hooks/use-runs.js';
-import { useVersions } from '../hooks/use-workflow-console.js';
+import { useRun, useRunVersion } from '../hooks/use-runs.js';
 import { useAiUsageNav } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
@@ -83,20 +81,25 @@ function RunAiCost(props: { run: Run }): JSX.Element | null {
 
 /**
  * "Ran on v7 (current v9)" (REQ-374): the version a run executes, and a link to the workflow's
- * comparison when another version serves now. The current one comes from the version history.
+ * comparison when another version serves now. Nothing while it loads, fails or has no version.
  */
-function RunVersion(props: { workflowId: string; version: number }): JSX.Element {
-  const { workflowId, version } = props;
-  const history = useVersions(workflowId);
-  const current = history.data?.pages[0]?.published_version ?? null;
-  const compare = `${hrefFor({ name: 'workflow', workflowId })}?${new URLSearchParams({
-    from: String(version),
-    to: String(current),
-  }).toString()}`;
+function RunVersionNote(props: { runId: string }): JSX.Element | null {
+  const read = useRunVersion(props.runId);
+  const v = read.data;
+  if (v === undefined || v.workflow_version === null) return null;
+  const ran = v.workflow_version;
+  const current = v.current_version;
+  const compare =
+    current === null
+      ? null
+      : `${hrefFor({ name: 'workflow', workflowId: v.workflow_id })}?${new URLSearchParams({
+          from: String(ran),
+          to: String(current),
+        }).toString()}`;
   return (
     <span className="text-sm">
-      Ran on v{version}
-      {current !== null && current !== version && (
+      Ran on v{ran}
+      {compare !== null && current !== ran && (
         <>
           {' '}
           (<a href={compare}>current v{current}</a>)
@@ -107,7 +110,7 @@ function RunVersion(props: { workflowId: string; version: number }): JSX.Element
 }
 
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
-function Summary(props: { run: RunRead; now: number }): JSX.Element {
+function Summary(props: { run: Run; now: number }): JSX.Element {
   const { run, now } = props;
   const simple = useView() === 'simple';
   return (
@@ -121,9 +124,7 @@ function Summary(props: { run: RunRead; now: number }): JSX.Element {
             re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
           </span>
         )}
-        {run.workflow_version !== undefined && (
-          <RunVersion workflowId={run.workflow_id} version={run.workflow_version} />
-        )}
+        <RunVersionNote runId={run.run_id} />
       </p>
       <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <div className="flex gap-2">
