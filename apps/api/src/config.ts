@@ -18,7 +18,7 @@ import {
   type KekConfigResult,
   type LocalKeks,
   OTLP_ENV_SHAPE,
-  otlpExportConfig,
+  otelTarget,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -272,8 +272,8 @@ export const API_ENV_SCHEMA = z
       .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
       .optional(),
     OTEL_ENABLED: bool.default(false),
-    OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
-    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
+    // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
@@ -911,8 +911,7 @@ export function loadApiConfig(
         : null,
     otel: {
       enabled: e.OTEL_ENABLED,
-      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
-      export: otlpExportConfig(e),
+      ...otelTarget(e),
     },
   });
 }

@@ -1375,6 +1375,26 @@ OTEL_TRACES_SAMPLER_ARG=0.1                          # keep one trace in ten
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod
 ```
 
+For Datadog, Grafana Cloud or Honeycomb, a preset builds the endpoint and auth header from one key instead (REQ-474, D-1770). Leave `OTEL_EXPORTER_OTLP_ENDPOINT` unset with a preset:
+
+```sh
+OTEL_ENABLED=true
+RELAY_OTLP_PRESET=honeycomb            # or datadog, grafana
+RELAY_OTLP_PRESET_KEY=<ingest key>     # Datadog API key, Honeycomb ingest key, Grafana access policy token
+RELAY_OTLP_PRESET_REGION=eu            # Datadog: its site (datadoghq.eu, us3.datadoghq.com, ...); Honeycomb: us or eu
+# Grafana Cloud only, from the stack's OpenTelemetry tile:
+# RELAY_OTLP_PRESET_ENDPOINT=https://otlp-gateway-prod-eu-west-2.grafana.net/otlp
+# RELAY_OTLP_PRESET_INSTANCE=123456
+```
+
+| Preset | Endpoint | Header |
+|---|---|---|
+| `datadog` | `https://otlp.<site>` (agentless intake) | `dd-api-key` |
+| `honeycomb` | `https://api.honeycomb.io` or `https://api.eu1.honeycomb.io` | `x-honeycomb-team` |
+| `grafana` | `RELAY_OTLP_PRESET_ENDPOINT` | `Authorization: Basic base64(instance:token)` |
+
+Extra `OTEL_EXPORTER_OTLP_HEADERS` still go out (a Honeycomb Classic `x-honeycomb-dataset`), but one that repeats the preset's own header is refused, as is a preset variable it doesn't read. Keep `RELAY_OTLP_PRESET_KEY` in the secret store too.
+
 Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the deployment uses, not in compose files. It is never logged, and a malformed value stops the process at start naming the variable without quoting it. A sampler arg with a sampler that isn't a ratio one is refused too, and these checks run even with tracing off, so remove stray `OTEL_*` lines rather than leaving them half set.
 
 What a trace holds: the api request span, `run.trigger`, each claim's `worker.claim` (linked to the trigger, not parented), one `step.attempt` per attempt, `ai.complete`, outbound HTTP calls (origin only; each sends its `traceparent`) and, since REQ-274, one client span per database statement inside any of those, named like `SELECT runs` or `COMMIT`. No span holds SQL text, a parameter, a payload or an error message; a failed statement shows its SQLSTATE (for example `40001` or `55P03`). The worker's idle polls make no spans.

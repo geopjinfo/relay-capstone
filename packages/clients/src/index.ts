@@ -97,14 +97,17 @@ export {
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
 export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';
 export {
+  DEFAULT_OTLP_ENDPOINT,
   OTEL_SAMPLERS,
   OTLP_ENV_SHAPE,
+  otelTarget,
   otlpExportConfig,
   otlpIssues,
   type OtelSampler,
   type OtlpEnv,
   type OtlpExport,
 } from './telemetry/otlp-env.js';
+export { DATADOG_SITES, OTLP_PRESETS, type OtlpPreset } from './telemetry/otlp-presets.js';
 export {
   ProviderAllowlist,
   ProviderConnection,

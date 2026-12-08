@@ -1985,6 +1985,17 @@ Depends on REQ-211 and REQ-436. Decision D-1492. Production only, with `RELAY_OI
 - `RELAY_OIDC_GROUP_ROLES` maps 1 to 100 group names or ids to `admin`, `editor`, `approver` or `viewer` (never `owner`), read from `RELAY_OIDC_GROUPS_CLAIM` (default `groups`, string members only). At each sign-in an existing member's role becomes the highest role their groups map to, audited as `members` `role_set` with `via: oidc_groups`. The change is written last, after every check that can refuse the sign-in, under the workspace membership lock and only as an update of a non-owner membership; the TOTP-for-admins check uses the role the sign-in will leave. No mapped group leaves the role unchanged; an owner is never changed; a user with no membership is never added. With `okta` the authorization request adds the `groups` scope. It is refused with `google`.
 - Without a preset, sign-in is unchanged.
 
+### REQ-474 Observability export presets, part one: OTLP presets (v2 Could, G5, size S)
+
+Depends on REQ-274. Decision D-1770. Off by default: nothing is exported unless `OTEL_ENABLED=true`.
+
+- `RELAY_OTLP_PRESET` is `datadog`, `grafana` or `honeycomb`, read by the api and the worker. It builds the trace export's endpoint and auth header from `RELAY_OTLP_PRESET_KEY`, so the operator doesn't hand-write them in `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
+- `datadog` exports to Datadog's agentless OTLP intake `https://otlp.<site>` with `dd-api-key`, the site from `RELAY_OTLP_PRESET_REGION` (a DD_SITE value: `datadoghq.com` by default, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com`).
+- `honeycomb` exports to `https://api.honeycomb.io` (region `us`, the default) or `https://api.eu1.honeycomb.io` (`eu`) with `x-honeycomb-team`.
+- `grafana` exports to the stack's OTLP gateway from `RELAY_OTLP_PRESET_ENDPOINT` (https, a `*.grafana.net` host, no credentials, query or fragment) with `Authorization: Basic base64(instance:token)`, the instance id from `RELAY_OTLP_PRESET_INSTANCE`.
+- Every rule is checked at start, tracing on or off, an empty value counting as unset. The process stops naming the variable, never quoting the key, when: a preset lacks a variable it needs, sets one it doesn't read, or has a bad region, endpoint, instance id or key (1 to 512 printable ASCII, no space or comma); a preset variable is set without `RELAY_OTLP_PRESET`; `OTEL_EXPORTER_OTLP_ENDPOINT` is set alongside a preset; `OTEL_EXPORTER_OTLP_HEADERS` sets the preset's own header.
+- Other `OTEL_EXPORTER_OTLP_HEADERS` (a Honeycomb Classic dataset, say), the timeout, sampler and resource attributes apply as before. Without a preset, export is unchanged.
+
 ### REQ-442 Limits, api part (v2 Should, G9, size S)
 
 Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.
