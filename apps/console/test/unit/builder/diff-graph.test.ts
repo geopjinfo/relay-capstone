@@ -131,6 +131,15 @@ describe('version diff graph (REQ-325)', () => {
     const to = def([{ id: 'a', type: 'notify', params: {}, next: null }]);
     expect(diffGraph(from, to).counts).toMatchObject({ removed: 1, edgesRemoved: 1 });
     expect(marks(from, to)).toMatchObject({ g: 'removed', end: 'removed', stop: 'removed' });
+    // The ghost's pills name it by its own id; a now ends too, with an unmarked pill.
+    const pills = diffGraph(from, to).graph.nodes.filter(
+      (n) => n.data.kind === 'end' || n.data.kind === 'stop',
+    );
+    expect(pills.map((n) => [n.data.after, n.data.diff ?? null])).toEqual([
+      ['a', null],
+      ['g', 'removed'],
+      ['g', 'removed'],
+    ]);
   });
 
   it('REQ-325: a removed loop is drawn in a loop lane and named as one', () => {

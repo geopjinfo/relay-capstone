@@ -201,12 +201,15 @@ export function diffGraph(
     const mark = ghostPills.has(n.id) ? 'removed' : marks.get(n.id);
     const ghost = n.id.startsWith(GHOST);
     const goesTo = n.data.goesTo.replaceAll(GHOST, '');
-    if (mark === undefined && !ghost && goesTo === n.data.goesTo) return n;
+    const after = n.data.after?.replaceAll(GHOST, '');
+    if (mark === undefined && !ghost && goesTo === n.data.goesTo && after === n.data.after)
+      return n;
     return {
       ...n,
       data: {
         ...n.data,
         goesTo,
+        ...(after === undefined ? {} : { after }),
         ...(ghost ? { label: n.id.slice(GHOST.length) } : {}),
         ...(mark === undefined ? {} : { diff: mark }),
       },
