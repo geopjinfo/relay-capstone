@@ -742,6 +742,19 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'RELAY_AI_CACHE', message: 'needs RELAY_AI_GATEWAY=true' }]
       : []),
+    // Wording calls the default route with the run key, which the secrets store seals (REQ-599).
+    ...(profile.ok && flagOn(profile.flags, 'RELAY_AI_INSIGHTS_WORDING')
+      ? (
+          [
+            'RELAY_AI_INSIGHTS',
+            'RELAY_AI_GATEWAY',
+            'RELAY_PROVIDER_CONNECTIONS',
+            'RELAY_SECRETS',
+          ] as const
+        )
+          .filter((needed) => !flagOn(profile.flags, needed))
+          .map((needed) => ({ path: 'RELAY_AI_INSIGHTS_WORDING', message: `needs ${needed}=true` }))
+      : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&

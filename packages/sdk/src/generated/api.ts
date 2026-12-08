@@ -32231,11 +32231,13 @@ export interface paths {
                   }
               )[];
               summary: {
+                /** @description The route that worded it, with source model */
+                route?: string;
                 /**
-                 * @description Written from the facts above by a fixed template
+                 * @description template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts
                  * @enum {string}
                  */
-                source: 'template';
+                source: 'template' | 'model';
                 text: string;
               };
               /**
@@ -33174,11 +33176,13 @@ export interface paths {
                       }
                   )[];
                   summary: {
+                    /** @description The route that worded it, with source model */
+                    route?: string;
                     /**
-                     * @description Written from the facts above by a fixed template
+                     * @description template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts
                      * @enum {string}
                      */
-                    source: 'template';
+                    source: 'template' | 'model';
                     text: string;
                   };
                   /**

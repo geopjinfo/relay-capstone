@@ -7,6 +7,7 @@ import type {
   WebhookDeriveRepository,
 } from '@relay/db';
 import { computeInsights } from '../../../src/lib/ai-insights.js';
+import type { InsightWorder } from '../../../src/lib/insight-wording.js';
 import type { AiInsightService } from '../../../src/services/ai-insight-service.js';
 import {
   createInsightDigestSweeper,
@@ -33,7 +34,7 @@ describe('digestMonday', () => {
 });
 
 describe('insight digest job', () => {
-  function harness(now: Date) {
+  function harness(now: Date, worder?: InsightWorder) {
     const asked: string[] = [];
     const checked: string[] = [];
     const digests: AiInsightDigestRepository = {
@@ -86,6 +87,7 @@ describe('insight digest job', () => {
       notify: true,
       log: pino({ level: 'silent' }),
       now: () => now,
+      ...(worder === undefined ? {} : { worder }),
     });
     return { sweeper, asked, checked };
   }
@@ -103,5 +105,11 @@ describe('insight digest job', () => {
     const later = harness(new Date('2026-12-13T23:59:59Z'));
     await later.sweeper.sweep();
     expect(later.checked).toEqual(['2026-11-30']);
+  });
+
+  it('REQ-599: a worder that throws still leaves the week its template digest', async () => {
+    const throwing: InsightWorder = { word: () => Promise.reject(new Error('kms down')) };
+    const made = await harness(new Date('2026-12-07T00:01:00Z'), throwing).sweeper.sweep();
+    expect(made?.insights.summary.source).toBe('template');
   });
 });
