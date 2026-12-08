@@ -152,6 +152,7 @@ export function fillDays(breakdown: Pick<Breakdown, 'from' | 'to' | 'days'>): Da
         completion_tokens: 0,
         cost_micros: '0',
         unpriced_calls: 0,
+        cache_hits: 0,
       },
     );
   }
@@ -163,4 +164,11 @@ export function barPercent(part: string, max: string): number {
   const whole = BigInt(max);
   if (whole === 0n) return 0;
   return Number((BigInt(part) * 1000n) / whole) / 10;
+}
+
+/** Whole percent, never 100 until every call hit, so a near miss doesn't read as all cached. */
+export function hitRate(hits: number, calls: number): string {
+  if (calls <= 0) return '0%';
+  const pct = Math.floor((hits * 100) / calls);
+  return `${String(pct)}%`;
 }

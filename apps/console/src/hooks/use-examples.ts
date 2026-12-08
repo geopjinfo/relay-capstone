@@ -34,10 +34,13 @@ export function useLoadExamples(loaded: (result: ExampleLoadResponse) => void) {
   const refresh = useRefreshLists();
   return useMutation({
     gcTime: 0,
+    // The summary names what loaded from the examples list, so the list refreshes first.
     mutationFn: async (): Promise<void> => {
-      loaded(await loadExamples(client));
+      const result = await loadExamples(client);
+      await refresh();
+      loaded(result);
     },
-    onSettled: refresh,
+    onError: refresh,
   });
 }
 

@@ -361,6 +361,8 @@ export interface LiveModel {
   complete(nodeId: string, request: AiRequest, signal: AbortSignal): Promise<AiResponse>;
   /** Model calls one simulation may make, repairs and retries included. */
   readonly maxCalls: number;
+  /** Calls answered without reaching the model, which the cap doesn't count (D-1853). */
+  readonly unsentCalls?: () => number;
 }
 
 /** Thrown by a LiveModel when the call can't be made at all; the step fails with its code. */
@@ -395,13 +397,14 @@ function liveAiExecutor(live: LiveModel): NodeExecutor {
   return {
     type: 'ai',
     async execute(step, context) {
-      if (calls + CALLS_PER_STEP > live.maxCalls) {
+      const used = calls - (live.unsentCalls?.() ?? 0);
+      if (used + CALLS_PER_STEP > live.maxCalls) {
         return {
           kind: 'failed',
           class: 'permanent',
           error: {
             code: 'ai_budget_exceeded',
-            message: `the simulation has used ${String(calls)} of its ${String(live.maxCalls)} live model calls`,
+            message: `the simulation has used ${String(used)} of its ${String(live.maxCalls)} live model calls`,
           },
         };
       }

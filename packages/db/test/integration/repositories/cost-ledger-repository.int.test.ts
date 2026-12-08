@@ -121,6 +121,19 @@ describe('cost ledger repository', () => {
     ]);
   });
 
+  it('REQ-422: a cache hit is booked with cache_hit true; every other call false', async () => {
+    const lease = await claimedRun();
+    await record(lease, [call({ callNo: 1, cacheHit: true }), call({ callNo: 2 })]);
+    const res = await db.pool.query<{ call_no: number; cache_hit: boolean }>(
+      'SELECT call_no, cache_hit FROM ai_cost_ledger WHERE run_id = $1 ORDER BY call_no',
+      [lease.runId],
+    );
+    expect(res.rows).toEqual([
+      { call_no: 1, cache_hit: true },
+      { call_no: 2, cache_hit: false },
+    ]);
+  });
+
   it('REQ-281: rounds a fraction of a micro-dollar up, never down', async () => {
     const lease = await claimedRun();
     // One token at $0.50 a million is half a micro-dollar.

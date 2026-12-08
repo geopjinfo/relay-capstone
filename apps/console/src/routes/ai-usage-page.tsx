@@ -6,6 +6,7 @@ import {
   barPercent,
   cutLists,
   fillDays,
+  hitRate,
   parseUsageRange,
   shareOf,
   SPEND_LIST_MAX,
@@ -22,7 +23,9 @@ import { Time } from '../components/time.js';
 import { useAiSpend, useAiSpendBreakdown } from '../hooks/use-ai-spend.js';
 import { SpendForecast } from './ai-forecast-panel.js';
 import { SpendAnomalies } from './spend-anomaly-panel.js';
+import { SpendInsights } from './ai-insights-panel.js';
 import {
+  aiInsightsEnabled,
   costLedgerEnabled,
   spendAnomaliesEnabled,
   useBootFlagsQuery,
@@ -102,6 +105,11 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
           {count(total.prompt_tokens)} / {count(total.completion_tokens)}
         </Tile>
         <Tile label="Unpriced calls">{count(total.unpriced_calls)}</Tile>
+        {total.cache_hits > 0 && (
+          <Tile label="Cache hits">
+            {count(total.cache_hits)} ({hitRate(total.cache_hits, total.calls)})
+          </Tile>
+        )}
       </dl>
       {total.unpriced_calls > 0 && (
         <p className="m-0 text-sm text-fg-muted">
@@ -379,6 +387,7 @@ export function AiUsagePage(props: {
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : costLedgerEnabled(flags.data) ? (
         <>
+          {aiInsightsEnabled(flags.data) ? <SpendInsights /> : null}
           <SpendForecast />
           {spendAnomaliesEnabled(flags.data) && <SpendAnomalies />}
           <AiUsage

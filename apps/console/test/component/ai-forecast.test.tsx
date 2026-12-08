@@ -90,6 +90,7 @@ const zero = {
   completion_tokens: 0,
   cost_micros: '0',
   unpriced_calls: 0,
+  cache_hits: 0,
 };
 const noSpend: AiSpend = {
   from: '2026-10-21T10:00:00.000Z',

@@ -58,6 +58,10 @@ export const API_ERROR_CODES = [
   'sample_limit_reached',
   'comment_limit_reached',
   'test_case_limit_reached',
+  'template_exists',
+  'template_limit_reached',
+  'template_preview_stale',
+  'template_needs_sample',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
@@ -193,6 +197,11 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'promotion_refused',
   // The context header is read only with RELAY_APPROVAL_RECEIPTS, a production flag (REQ-383).
   'approval_context_mismatch',
+  // Workspace templates are production-only (REQ-345), so graded routes never send these.
+  'template_exists',
+  'template_limit_reached',
+  'template_preview_stale',
+  'template_needs_sample',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

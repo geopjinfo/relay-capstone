@@ -1,11 +1,51 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as contract from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 
 const repoDir = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (path: string): string => readFileSync(join(repoDir, path), 'utf8');
+
+/**
+ * Every `bodyLimit:` the api sets, in bytes. A limit may be a number, a const declared anywhere in
+ * apps/api/src, or a @relay/contract export (an object's field too), combined with `*` and `+`.
+ * Anything else throws, so a new limit can't hide from the published range.
+ */
+function apiBodyLimits(): { file: string; bytes: number }[] {
+  const files = readdirSync(join(repoDir, 'apps/api/src'), { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => ({ file: `apps/api/src/${f}`, text: read(`apps/api/src/${f}`) }));
+  const consts = new Map<string, string>();
+  for (const { text } of files)
+    for (const m of text.matchAll(/^(?:export )?const ([A-Z][A-Z0-9_]*) = ([^;\n]+);/gm))
+      consts.set(m[1] ?? '', (m[2] ?? '').trim());
+  const factor = (term: string, depth: number): number => {
+    if (/^[\d_]+$/.test(term)) return Number(term.replace(/_/g, ''));
+    const local = consts.get(term);
+    if (local !== undefined && depth < 5) return evaluate(local, depth + 1);
+    const [name = '', key] = term.split('.');
+    const value: unknown =
+      key === undefined
+        ? Reflect.get(contract, name)
+        : Reflect.get(Object(Reflect.get(contract, name)), key);
+    if (typeof value !== 'number') throw new Error(`can't resolve body limit term "${term}"`);
+    return value;
+  };
+  const evaluate = (expr: string, depth: number): number =>
+    expr
+      .split('+')
+      .map((sum) => sum.split('*').reduce((a, t) => a * factor(t.trim(), depth), 1))
+      .reduce((a, b) => a + b, 0);
+  return files.flatMap(({ file, text }) =>
+    [...text.matchAll(/bodyLimit:\s*([^,}\n]+)/g)].map((m) => ({
+      file,
+      bytes: evaluate((m[1] ?? '').trim(), 0),
+    })),
+  );
+}
 const REPO = 'https://github.com/geopjinfo/relay-capstone';
 
 interface Result {
@@ -306,14 +346,12 @@ describe('published proof (REQ-484)', () => {
       expect(options, route).toBeDefined();
       expect(options, route).not.toMatch(/bodyLimit/);
     }
-    // The largest route-level cap is the one the "set by" note names.
-    const caps = [...read('apps/api/src/routes/body-limits.ts').matchAll(/= ([\d_ *]+);/g)].map(
-      (m) => (m[1] ?? '').split('*').reduce((a, b) => a * Number(b.trim().replace(/_/g, '')), 1),
-    );
-    const largest = Math.max(...caps) / 1_048_576;
-    expect(proof.limits.find((l) => l.id === 'request-body')?.set_by).toContain(
-      `to ${String(largest)} MiB`,
-    );
+    // The smallest and largest caps set anywhere in the api are the range the "set by" note names.
+    const caps = apiBodyLimits().map((c) => c.bytes);
+    expect(caps.length).toBeGreaterThan(10);
+    const setBy = proof.limits.find((l) => l.id === 'request-body')?.set_by;
+    expect(setBy).toContain(`from ${String(Math.min(...caps) / 1_024)} KiB`);
+    expect(setBy).toContain(`to ${String(Math.max(...caps) / 1_048_576)} MiB`);
 
     const setting = (key: string): number =>
       num(

@@ -73,6 +73,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /examples': on('workflows:write'),
   // Removal deletes workflows, so it asks for what publish asks for.
   'DELETE /examples': on('workflows:publish'),
+  // Up to 5 simulations a call, so it is held to the save's scope, not a reader's.
+  'POST /workflows/:workflowId/template-preview': on('workflows:write', 'workflow'),
+  'GET /workspace-templates': on('workflows:read'),
+  'POST /workspace-templates': on('workflows:write'),
+  'GET /workspace-templates/:templateId': on('workflows:read'),
+  'DELETE /workspace-templates/:templateId': on('workflows:write'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
