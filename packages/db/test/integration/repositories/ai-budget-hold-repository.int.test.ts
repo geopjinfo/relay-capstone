@@ -27,6 +27,8 @@ beforeAll(async () => {
       applicationName: 'relay-worker:test',
       statementTimeoutMs: 5_000,
       idleInTransactionTimeoutMs: 15_000,
+      // 50 holds queue on one advisory lock, so the last waits well past the 2 s default for a client.
+      connectionTimeoutMs: 10_000,
     },
     { onIdleClientError: () => undefined },
   );

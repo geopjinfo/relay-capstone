@@ -9,8 +9,8 @@ import { startTlsProvider, type TlsProvider } from '../support/tls-provider.js';
 
 // REQ-427 part three, D-1648: the REQ-123 and REQ-124 races, on a workspace's run key calling a
 // route through a provider connection, through the real gateway process and its HTTP route. The
-// provider answers slowly, so every hold is still open when the last call asks; refused calls
-// must reach no provider.
+// provider holds its answers until every call was either refused or reached it, so no settle can
+// free room mid-race; refused calls must reach no provider.
 
 const ADMIN_TOKEN = `prism-admin-${randomBytes(24).toString('hex')}`;
 const PROVIDER_KEY = `sk-race-${randomBytes(20).toString('hex')}`;
@@ -19,7 +19,7 @@ const MODEL = 'chat-model';
 const CALLS = 50;
 const MAX_TOKENS = 10;
 // $1 a million tokens either way, so a hold in micro-dollars is its token count: the provider
-// prompt reserve for one 2-byte message (16 + 2 + 16) plus max_tokens (D-1525).
+// prompt reserve for one 2-byte message (16 + 2 + 16) plus max_tokens (D-910).
 const HOLD = 16 + 2 + 16 + MAX_TOKENS;
 // The provider's answer reports 12 + 4 tokens.
 const CHARGE = 16;
@@ -65,7 +65,7 @@ async function routedGateway(
   const gateway = await spawnGateway({
     RELAY_PROFILE: 'production',
     NODE_ENV: 'production',
-    // info, the lowest level that still writes the listening line the child waits for.
+    // info: anything quieter drops the listening line the child waits for.
     LOG_LEVEL: 'info',
     PRISM_DATABASE_URL: loginUrl,
     PRISM_ADMIN_TOKEN: ADMIN_TOKEN,
@@ -119,24 +119,38 @@ async function routedGateway(
   return { gateway, runKey: key };
 }
 
-/** `CALLS` routed calls at once with the run key; the status and Retry-After of each. */
+/**
+ * `CALLS` routed calls at once with the run key; the status and Retry-After of each. The provider
+ * answers none until every call is accounted for, refused or received, so the race is decided
+ * with every admitted hold still open.
+ */
 async function burst(gateway: GatewayChild, runKey: string) {
   const sentBefore = provider.prompts.length;
-  const answers = await Promise.all(
-    Array.from({ length: CALLS }, async () => {
-      const res = await fetch(`${gateway.url}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${runKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: ROUTE,
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: MAX_TOKENS,
-        }),
-      });
-      await res.arrayBuffer();
-      return { status: res.status, retryAfter: res.headers.get('retry-after') };
-    }),
-  );
+  const release = provider.holdAnswers();
+  let refused = 0;
+  const calls = Array.from({ length: CALLS }, async () => {
+    const res = await fetch(`${gateway.url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${runKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: ROUTE,
+        messages: [{ role: 'user', content: 'hi' }],
+        max_tokens: MAX_TOKENS,
+      }),
+    });
+    if (res.status !== 200) refused += 1;
+    await res.arrayBuffer();
+    return { status: res.status, retryAfter: res.headers.get('retry-after') };
+  });
+  const deadline = Date.now() + 30_000;
+  try {
+    while (refused + provider.prompts.length - sentBefore < CALLS && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  } finally {
+    release();
+  }
+  const answers = await Promise.all(calls);
   return { answers, providerCalls: provider.prompts.length - sentBefore };
 }
 
@@ -147,16 +161,14 @@ const statuses = (answers: readonly { readonly status: number }[]) =>
   }, {});
 
 it('REQ-427: 50 parallel routed calls never spend past the run key budget', async () => {
-  provider.delayMs = 1_500;
   // Room for exactly 7 holds, and one micro short of an eighth.
   const budgetMicros = 8 * HOLD - 1;
   const { gateway, runKey } = await routedGateway('ws_race_budget', {
     rpm: 100_000,
     budgetMicros,
   });
-  const { answers, providerCalls } = await burst(gateway, runKey);
   // The login allows 10 connections across gateways, so this one goes before the next starts.
-  await gateway.stop();
+  const { answers, providerCalls } = await burst(gateway, runKey).finally(() => gateway.stop());
   expect(statuses(answers)).toEqual({ '200': 7, '402': 43 });
   expect(providerCalls).toBe(7);
   // Every hold settled to the provider's own count; nothing stays reserved.
@@ -167,14 +179,13 @@ it('REQ-427: 50 parallel routed calls never spend past the run key budget', asyn
 }, 90_000);
 
 it('REQ-427: 50 parallel routed calls never pass the run key RPM', async () => {
-  provider.delayMs = 500;
-  await awayFromMinuteEdge();
   const { gateway, runKey } = await routedGateway('ws_race_rpm', {
     rpm: 10,
     budgetMicros: 100_000_000,
   });
-  const { answers, providerCalls } = await burst(gateway, runKey);
-  await gateway.stop();
+  // Right before the burst, so a slow setup can't push it across a minute.
+  await awayFromMinuteEdge();
+  const { answers, providerCalls } = await burst(gateway, runKey).finally(() => gateway.stop());
   expect(statuses(answers)).toEqual({ '200': 10, '429': 40 });
   expect(providerCalls).toBe(10);
   for (const a of answers.filter((x) => x.status === 429)) {
