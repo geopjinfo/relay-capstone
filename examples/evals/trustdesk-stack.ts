@@ -21,6 +21,7 @@ const DIRECT_AI = `      AI_PROVIDER: direct
       AI_MODEL: \${RELAY_EVAL_AI_MODEL:?set by pnpm eval:real}
       AI_API_KEY: \${RELAY_EVAL_AI_KEY:?set by pnpm eval:real}
       AI_REASONING_EFFORT: \${RELAY_EVAL_AI_REASONING:-}
+      AI_PROVIDER_ROUTING: \${RELAY_EVAL_AI_ROUTING:-}
 `;
 
 /**

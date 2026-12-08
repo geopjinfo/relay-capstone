@@ -1,7 +1,14 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { providerConfig, reasoningFrom } from '../../../examples/nl-eval/endpoint.js';
-import { CANDIDATE_MODEL, MOCK_MODEL, PINNED_MODEL } from '../../../examples/evals/pinned-model.js';
+import {
+  CANDIDATE_MODEL,
+  D9_PIN,
+  MOCK_MODEL,
+  OPENROUTER_CANDIDATE_MODEL,
+  OPENROUTER_PINNED_MODEL,
+  PINNED_MODEL,
+} from '../../../examples/evals/pinned-model.js';
 import { runReal, type RealRunDeps, type StepCommand } from '../../../examples/evals/real-run.js';
 import { SuiteError } from '../../../examples/nl-eval/suites.js';
 import {
@@ -67,12 +74,19 @@ function harness(
 }
 
 describe('pnpm eval:real', () => {
-  it('REQ-563: without OPENAI_API_KEY it skips cleanly: exit 0, no step run, nothing written', async () => {
-    for (const env of [{}, { OPENAI_API_KEY: '' }, { OPENAI_API_KEY: '   ' }]) {
+  it('REQ-563: without OPENROUTER_API_KEY or OPENAI_API_KEY it skips cleanly: exit 0, no step run, nothing written', async () => {
+    for (const env of [
+      {},
+      { OPENAI_API_KEY: '' },
+      { OPENAI_API_KEY: '   ' },
+      { OPENROUTER_API_KEY: ' ', OPENAI_API_KEY: '' },
+    ]) {
       const h = harness(env);
       const result = await runReal([], h.deps);
       expect(result.code).toBe(0);
-      expect(result.stdout).toMatch(/^eval:real skipped: OPENAI_API_KEY is not set/);
+      expect(result.stdout).toMatch(
+        /^eval:real skipped: neither OPENROUTER_API_KEY nor OPENAI_API_KEY is set/,
+      );
       expect(h.ran).toEqual([]);
       expect(h.files.size).toBe(0);
       expect(h.dirs).toEqual([]);
@@ -84,7 +98,7 @@ describe('pnpm eval:real', () => {
       OPENAI_API_KEY: KEY,
       AI_API_KEY: 'stale',
       AI_MAX_TOKENS: '10',
-      OPENROUTER_API_KEY: 'other-vendor',
+      ANTHROPIC_API_KEY: 'other-vendor',
       RELAY_DEMO_TOKEN: 'demo',
       PATH: '/bin',
     });
@@ -125,7 +139,7 @@ describe('pnpm eval:real', () => {
     for (const step of [nl, routing]) {
       for (const name of [
         'OPENAI_API_KEY',
-        'OPENROUTER_API_KEY',
+        'ANTHROPIC_API_KEY',
         'RELAY_DEMO_TOKEN',
         'AI_MAX_TOKENS',
       ])
@@ -308,6 +322,7 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
       RELAY_EVAL_AI_MODEL: PINNED_MODEL.model,
       RELAY_EVAL_AI_KEY: KEY,
       RELAY_EVAL_AI_REASONING: '',
+      RELAY_EVAL_AI_ROUTING: '',
     });
     const evals = byPhase(h.ran, 'eval');
     expect(evals.map((s) => s.report)).toEqual(
@@ -666,5 +681,128 @@ describe('pnpm eval:real, the E-010 and E-011 re-runs and the mock dry run (REQ-
     expect(h.ran.length).toBeGreaterThan(0);
     for (const step of h.ran) expect(Object.values(step.env)).not.toContain(KEY);
     expect(h.ran[1]?.env['NO_PROXY']).toContain('127.0.0.1');
+  });
+});
+
+describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => {
+  const OR_KEY = 'test-openrouter-key-not-real-9876543210';
+  const PIN_JSON = JSON.stringify(D9_PIN);
+
+  it('REQ-563: with OPENROUTER_API_KEY every model step goes to OpenRouter on the canonical slug with the D9 pin', async () => {
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY, PATH: '/bin' },
+      {
+        report: (s) =>
+          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini-2025-04-14']),
+      },
+    );
+    const result = await runReal(['--no-build'], h.deps);
+    expect(result.code).toBe(0);
+    const nl = h.ran.find((s) => s.name === 'nl');
+    expect(nl?.env).toMatchObject({
+      AI_BASE_URL: 'https://openrouter.ai/api/v1',
+      AI_MODEL: 'openai/gpt-4.1-mini',
+      AI_API_KEY: OR_KEY,
+      AI_PROVIDER_ROUTING: PIN_JSON,
+      AI_REASONING_EFFORT: '',
+    });
+    const up = h.ran.find((s) => s.phase === 'setup');
+    expect(up?.env).toMatchObject({
+      RELAY_EVAL_AI_BASE_URL: 'https://openrouter.ai/api/v1',
+      RELAY_EVAL_AI_MODEL: 'openai/gpt-4.1-mini',
+      RELAY_EVAL_AI_KEY: OR_KEY,
+      RELAY_EVAL_AI_ROUTING: PIN_JSON,
+    });
+    expect(D9_PIN).toEqual({ only: ['openai'], allow_fallbacks: false, data_collection: 'deny' });
+    // The pin is OpenRouter's field; nothing else may carry it (the worker refuses it elsewhere).
+    expect(OPENROUTER_PINNED_MODEL.routing).toBe(D9_PIN);
+    expect(PINNED_MODEL.routing).toBeUndefined();
+    expect(result.stdout).toContain('(pinned, via openrouter)');
+  });
+
+  it('REQ-563: OpenRouter wins when both keys are set, and neither key reaches a step by its own name', async () => {
+    const OA_KEY = 'test-openai-key-also-set-000000000';
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY, OPENAI_API_KEY: OA_KEY },
+      {
+        report: (s) =>
+          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini']),
+      },
+    );
+    expect((await runReal(['--no-build'], h.deps)).code).toBe(0);
+    for (const step of h.ran) {
+      expect(step.env).not.toHaveProperty('OPENROUTER_API_KEY');
+      expect(step.env).not.toHaveProperty('OPENAI_API_KEY');
+      expect(Object.values(step.env)).not.toContain(OA_KEY);
+    }
+    expect(h.ran.find((s) => s.name === 'nl')?.env['AI_API_KEY']).toBe(OR_KEY);
+  });
+
+  it('REQ-563: the summary records the provider and pin, and the publish line exports the same routing', async () => {
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY },
+      {
+        report: (s) =>
+          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini']),
+      },
+    );
+    const result = await runReal(['--no-build'], h.deps);
+    const summary = h.files.get(join(OUT, 'summary.json')) ?? '';
+    expect(summary).not.toContain(OR_KEY);
+    expect(JSON.parse(summary)).toMatchObject({
+      pin: {
+        name: 'pinned',
+        provider: 'openrouter',
+        model: 'openai/gpt-4.1-mini',
+        base_url: 'https://openrouter.ai/api/v1',
+        routing: D9_PIN,
+        temperature: 0,
+      },
+    });
+    // eval:publish reads AI_PROVIDER_ROUTING and refuses reports that ran on another pin.
+    expect(result.stdout).toContain(
+      `to publish: AI_MODEL=openai/gpt-4.1-mini AI_BASE_URL=https://openrouter.ai/api/v1 AI_PROVIDER_ROUTING='${PIN_JSON}' pnpm eval:publish --suite nl`,
+    );
+  });
+
+  it('REQ-563: --candidate on OpenRouter runs openai/gpt-6-luna with reasoning off and accepts its dated snapshot name', async () => {
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY },
+      { report: () => nlReport(['openai/gpt-6-luna-20260922']) },
+    );
+    const result = await runReal(['--candidate', '--only', 'nl', '--repeats', '1'], h.deps);
+    expect(result.code).toBe(0);
+    expect(h.ran[0]?.env).toMatchObject({
+      AI_MODEL: 'openai/gpt-6-luna',
+      AI_REASONING_EFFORT: 'none',
+      AI_PROVIDER_ROUTING: PIN_JSON,
+    });
+    expect(OPENROUTER_CANDIDATE_MODEL.reasoningEffort).toBe(CANDIDATE_MODEL.reasoningEffort);
+    expect(result.stdout).not.toContain('to publish');
+  });
+
+  it('REQ-563: an answer from another model through OpenRouter fails the run', async () => {
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY },
+      { report: () => nlReport(['openai/gpt-4.1']) },
+    );
+    const result = await runReal(['--only', 'nl', '--repeats', '1'], h.deps);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('not the pinned openai/gpt-4.1-mini');
+  });
+
+  it('REQ-563: the stack passes the pin to the worker only off the mock, and the mock ignores an OpenRouter key', async () => {
+    expect(OVERRIDE_YAML).toContain('AI_PROVIDER_ROUTING: ${RELAY_EVAL_AI_ROUTING:-}');
+    expect(overrideYaml(true)).not.toContain('RELAY_EVAL_AI_ROUTING');
+    const h = harness(
+      { OPENROUTER_API_KEY: OR_KEY },
+      { report: (s) => (s.name === 'routing' ? '{"overall":{}}' : nlReport([MOCK_MODEL.model])) },
+    );
+    expect((await runReal(['--mock', '--no-build'], h.deps)).code).toBe(0);
+    for (const step of h.ran) expect(Object.values(step.env)).not.toContain(OR_KEY);
+    expect(h.ran.find((s) => s.name === 'nl')?.env).toMatchObject({
+      AI_MODEL: 'alpha-small',
+      AI_PROVIDER_ROUTING: '',
+    });
   });
 });

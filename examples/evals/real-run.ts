@@ -1,11 +1,11 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { answeredBy } from './run-file.js';
-import { CANDIDATE_MODEL, MOCK_MODEL, PINNED_MODEL, type ModelPin } from './pinned-model.js';
+import { MOCK_MODEL, pinFor, routingEnv, type ModelPin } from './pinned-model.js';
 import { STACK_ENDPOINTS } from './trustdesk-stack.js';
 
-// `pnpm eval:real` (REQ-563 parts two and three, D-1780, D-1781, D-1777): every real-model eval in
-// one command, on the pinned model, when OPENAI_API_KEY is set; without it, a clean skip that calls
-// nothing. `nl-pack` and `triage` are the E-010 and E-011 re-runs; `--mock` dry-runs every step on
+// `pnpm eval:real` (REQ-563 parts two to five, D-1780, D-1781, D-1777, D-1778): every real-model
+// eval in one command, on the pinned model, through OpenRouter when OPENROUTER_API_KEY is set or
+// straight at OpenAI when only OPENAI_API_KEY is; without either, a clean skip that calls nothing. `nl-pack` and `triage` are the E-010 and E-011 re-runs; `--mock` dry-runs every step on
 // the pack's mock model.
 
 export const STEP_NAMES = ['nl', 'nl-pack', 'trustdesk', 'triage', 'routing'] as const;
@@ -79,7 +79,8 @@ const USAGE =
 export const DEFAULT_REPEATS = 3;
 
 interface Options {
-  readonly pin: ModelPin;
+  /** Which model; the key in the environment decides who serves it. */
+  readonly model: 'pinned' | 'candidate' | 'mock';
   /** A dry run on the pack's mock model: no key, and the scores mean nothing (D-1777). */
   readonly mock: boolean;
   readonly only: readonly StepName[];
@@ -94,8 +95,7 @@ interface Options {
 const isStep = (s: string): s is StepName => STEP_NAMES.some((n) => n === s);
 
 function parseArgs(argv: readonly string[]): Options | string {
-  let pin = PINNED_MODEL;
-  let mock = false;
+  let model: Options['model'] = 'pinned';
   let only: readonly StepName[] = STEP_NAMES;
   let outDir: string | null = null;
   let repeats = DEFAULT_REPEATS;
@@ -105,9 +105,8 @@ function parseArgs(argv: readonly string[]): Options | string {
     const arg = argv[i];
     if (arg === '--') continue;
     if (arg === '--candidate' || arg === '--mock') {
-      if (pin !== PINNED_MODEL) return '--candidate and --mock are one or the other';
-      pin = arg === '--mock' ? MOCK_MODEL : CANDIDATE_MODEL;
-      mock = arg === '--mock';
+      if (model !== 'pinned') return '--candidate and --mock are one or the other';
+      model = arg === '--mock' ? 'mock' : 'candidate';
     } else if (arg === '--no-build') build = false;
     else if (arg === '--keep-stack') keepStack = true;
     else if (arg === '--only' || arg === '--out-dir' || arg === '--repeats') {
@@ -127,7 +126,7 @@ function parseArgs(argv: readonly string[]): Options | string {
       }
     } else return `unknown argument ${String(arg)}`;
   }
-  return { pin, mock, only, outDir, repeats, build, keepStack };
+  return { model, mock: model === 'mock', only, outDir, repeats, build, keepStack };
 }
 
 const inside = (root: string, path: string): boolean => {
@@ -190,8 +189,8 @@ export function stepCommands(
         AI_BASE_URL: pin.baseUrl,
         AI_MODEL: pin.model,
         AI_API_KEY: key,
-        // Called directly at the vendor, so no OpenRouter pin, and reasoning only as pinned.
-        AI_PROVIDER_ROUTING: '',
+        // OpenRouter's D9 pin only when the call goes there, and reasoning only as pinned.
+        AI_PROVIDER_ROUTING: routingEnv(pin),
         AI_REASONING_EFFORT: pin.reasoningEffort ?? '',
         // The mock is on loopback, so a shell's proxy must not catch it.
         ...(mock ? { NO_PROXY: loopback } : {}),
@@ -213,6 +212,7 @@ export function stepCommands(
     RELAY_EVAL_AI_MODEL: pin.model,
     RELAY_EVAL_AI_KEY: key,
     RELAY_EVAL_AI_REASONING: pin.reasoningEffort ?? '',
+    RELAY_EVAL_AI_ROUTING: routingEnv(pin),
   };
   const stackStep = (phase: 'setup' | 'teardown'): StepCommand => ({
     name: 'stack',
@@ -403,16 +403,24 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
   const opts = parseArgs(argv);
   if (typeof opts === 'string')
     return { code: 2, stdout: '', stderr: `eval:real: ${opts}\n${USAGE}\n` };
-  // The mock takes any bearer; a fixed one keeps a real key out of a dry run's children.
-  const key = opts.mock ? 'mock-key' : (deps.env['OPENAI_API_KEY'] ?? '').trim();
+  // OpenRouter's key wins when both are set (D-1778). The mock takes any bearer; a fixed one keeps
+  // a real key out of a dry run's children.
+  const openRouterKey = (deps.env['OPENROUTER_API_KEY'] ?? '').trim();
+  const viaOpenRouter = openRouterKey !== '';
+  const key = opts.mock
+    ? 'mock-key'
+    : viaOpenRouter
+      ? openRouterKey
+      : (deps.env['OPENAI_API_KEY'] ?? '').trim();
   if (key === '') {
     return {
       code: 0,
       stdout:
-        'eval:real skipped: OPENAI_API_KEY is not set, so no model was called and nothing was written.\n',
+        'eval:real skipped: neither OPENROUTER_API_KEY nor OPENAI_API_KEY is set, so no model was called and nothing was written.\n',
       stderr: '',
     };
   }
+  const pin = opts.model === 'mock' ? MOCK_MODEL : pinFor(opts.model, viaOpenRouter);
   const outDir = opts.outDir === null ? deps.tempDir() : resolve(deps.cwd, opts.outDir);
   // Run output never goes in the repo, where a stray `git add` could publish it.
   if (inside(deps.realPath(resolve(deps.root)), deps.realPath(outDir))) {
@@ -430,7 +438,7 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
     build: opts.build,
     mock: opts.mock,
   };
-  const every = stepCommands(opts.pin, key, outDir, deps.env, stack, opts.repeats);
+  const every = stepCommands(pin, key, outDir, deps.env, stack, opts.repeats);
   const chosen = every.filter((s) => s.name !== 'stack' && opts.only.includes(s.name));
   const needsStack = chosen.some((s) => s.stack);
   const teardown =
@@ -456,12 +464,10 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
       const code = skip ? null : await deps.run(step);
       if (step.phase === 'setup' && code !== 0) stackUp = false;
       const text = step.report === null ? undefined : deps.readFile(step.report);
-      results.push(judge(step, code, text, opts.pin, [key, stack.token], opts.mock));
+      results.push(judge(step, code, text, pin, [key, stack.token], opts.mock));
       // Taken down straight after the last step on the stack, before the offline steps.
       if (teardown !== null && setupRan && isLastOnStack(steps, step)) {
-        results.push(
-          judge(teardown, await deps.run(teardown), undefined, opts.pin, [key, stack.token]),
-        );
+        results.push(judge(teardown, await deps.run(teardown), undefined, pin, [key, stack.token]));
         deps.armTeardown(null);
         setupRan = false;
       }
@@ -480,10 +486,12 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
     commit: deps.git(['rev-parse', 'HEAD']) ?? 'unknown',
     dirty,
     pin: {
-      name: opts.pin.name,
-      model: opts.pin.model,
-      base_url: opts.pin.baseUrl,
-      reasoning_effort: opts.pin.reasoningEffort ?? null,
+      name: pin.name,
+      provider: pin.provider,
+      model: pin.model,
+      base_url: pin.baseUrl,
+      routing: pin.routing ?? null,
+      reasoning_effort: pin.reasoningEffort ?? null,
       temperature: 0,
     },
     steps: results,
@@ -501,20 +509,20 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
   return {
     code: failed ? 1 : 0,
     stdout: [
-      `eval:real on ${opts.pin.model} (${opts.pin.name}) at ${summary.commit}${dirty === false ? '' : dirty === null ? ' (git status unknown)' : ' with uncommitted changes'}`,
+      `eval:real on ${pin.model} (${pin.name}, via ${pin.provider}) at ${summary.commit}${dirty === false ? '' : dirty === null ? ' (git status unknown)' : ' with uncommitted changes'}`,
       ...lines,
       ...(opts.mock
         ? ['dry run on the mock model: the plumbing ran, the scores are not results']
         : []),
       `reports in ${outDir}; summary ${summaryPath}`,
       // eval:publish doesn't record reasoning_effort, so only the pinned run is offered (D-590).
-      ...(failed || opts.pin.name !== 'pinned' || opts.repeats !== 3
+      ...(failed || pin.name !== 'pinned' || opts.repeats !== 3
         ? []
         : (['nl', 'trustdesk'] as const)
             .filter((suite) => opts.only.includes(suite))
             .map(
               (suite) =>
-                `to publish: AI_MODEL=${opts.pin.model} AI_BASE_URL=${opts.pin.baseUrl} AI_PROVIDER_ROUTING= pnpm eval:publish --suite ${suite} --release <tag> --cost-usd <spend> ${steps
+                `to publish: AI_MODEL=${pin.model} AI_BASE_URL=${pin.baseUrl} AI_PROVIDER_ROUTING=${pin.routing === undefined ? '' : `'${routingEnv(pin)}'`} pnpm eval:publish --suite ${suite} --release <tag> --cost-usd <spend> ${steps
                   .filter((s) => s.name === suite && s.phase === 'eval')
                   .map((s) => s.report ?? '')
                   .join(' ')}`,
