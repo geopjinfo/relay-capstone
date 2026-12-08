@@ -259,4 +259,39 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     const r = await health(off, 'wf_support_triage');
     expect(r.nodes.every((n) => n.drift === null)).toBe(true);
   });
+
+  it('REQ-376: rolls each day of the window up once, by day, and judges from the rollups', async () => {
+    const days = await prod.tdb.pool.query<{ ago: number }>(
+      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago FROM ai_health_daily_days ORDER BY day`,
+    );
+    // Yesterday and the 7 days before, nothing older and not today.
+    expect(days.rows.map((r) => r.ago)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    const classify = await prod.tdb.pool.query<{ ago: number; steps: number; troubled: number }>(
+      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago, steps, troubled FROM ai_health_daily
+       WHERE workflow_id = 'wf_support_triage' AND node_id = 'classify' ORDER BY day`,
+    );
+    expect(classify.rows).toEqual([
+      { ago: 4, steps: 50, troubled: 5 },
+      { ago: 1, steps: 20, troubled: 6 },
+    ]);
+    const old = await prod.tdb.pool.query(
+      `SELECT 1 FROM ai_health_daily WHERE node_id = 'old_trouble' AND day < now()::date - 8`,
+    );
+    expect(old.rows).toEqual([]);
+
+    // Judging yesterday again reads the rollup, not the steps: a later step doesn't change it.
+    await aiRun(prod, 'wf_expense_approval', 'mild', midday(1), { steps: 20, invalid: 20 });
+    await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
+    const sweeper = prod.aiDrift;
+    if (sweeper === undefined) throw new Error('the drift sweep is not wired');
+    expect(await sweeper.sweep()).toEqual([]);
+    // Dropping the day's rollup too (the runbook's recount) counts the steps afresh.
+    await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
+    await prod.tdb.pool.query(
+      `DELETE FROM ai_health_daily WHERE day = (now() AT TIME ZONE 'UTC')::date - 1;
+       DELETE FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
+    );
+    const again = await sweeper.sweep();
+    expect(again.map((f) => [f.nodeId, f.steps, f.troubled])).toEqual([['mild', 40, 23]]);
+  });
 });

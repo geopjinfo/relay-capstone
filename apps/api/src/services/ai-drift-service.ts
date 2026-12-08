@@ -66,7 +66,8 @@ export interface AiDriftSweeper {
 
 /**
  * The daily drift job (REQ-376 part two, D-1812). Every `everyMs` it judges the last whole UTC
- * day once: it counts each ai node's ended steps that day and the 7 days before, applies the rule,
+ * day once: it rolls up each day of the window not rolled yet (one day's runs per transaction),
+ * sums each ai node's ended steps that day and the 7 days before, applies the rule,
  * and records the flags, their deliveries and the day's mark in one transaction. The mark's key
  * and the flags' unique key mean several apis sweeping at once record and send each flag once.
  */
@@ -76,11 +77,23 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
   async function sweep(): Promise<readonly AiDrift[]> {
     const at = now();
     const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+    const pending = await opts.uow.transaction(async ({ aiDrift }) => ({
+      ok: true,
+      value: (await aiDrift.judged(day)) ? null : await aiDrift.unrolledDays(day, BASELINE_DAYS),
+    }));
+    if (pending.value === null) return [];
+    // One transaction per day, so a first sweep over a long history stays within the timeout;
+    // after that, each pass rolls only the day it judges (D-1886).
+    for (const d of pending.value) {
+      await opts.uow.transaction(async ({ aiDrift }) => {
+        await aiDrift.rollUp(d);
+        return { ok: true, value: null };
+      });
+    }
     const read = await opts.uow.transaction(async ({ aiDrift }) => ({
       ok: true,
-      value: (await aiDrift.judged(day)) ? null : await aiDrift.nodeDays(day, BASELINE_DAYS),
+      value: await aiDrift.nodeDays(day, BASELINE_DAYS),
     }));
-    if (read.value === null) return [];
     const flags = driftingNodes(read.value);
     const res = await opts.uow.transaction(async ({ aiDrift, webhookDerive }) => {
       // The mark counts the flags the rule raised that pass, recorded now or before.

@@ -4,6 +4,9 @@ import { REPAIRED } from './ai-health-repository.js';
 import { toSafeInt } from './lease-guard.js';
 import type { WorkspaceScope } from './tenancy.js';
 
+/** Rollups are kept a week past the 8 days a judgement reads, then deleted. */
+const KEEP_DAYS = 14;
+
 /** One ai node's ended steps on the judged day and the 7 days before (REQ-376 part two). */
 export interface AiNodeDays {
   readonly workflowId: string;
@@ -29,9 +32,16 @@ export interface AiDrift extends NewAiDrift {
 export interface AiDriftRepository {
   /** Whether a sweep has already judged this UTC day for the workspace. */
   judged(day: string): Promise<boolean>;
+  /** The days in [day - baselineDays, day] not rolled up yet, oldest first. */
+  unrolledDays(day: string, baselineDays: number): Promise<readonly string[]>;
   /**
-   * Every workflow and ai node with an ended step on a run created on `day` or the `baselineDays`
-   * days before it, counted per side, by UTC day.
+   * Counts each workflow and ai node's ended steps on runs created on one ended UTC day, marks
+   * the day rolled, and drops rollups past the kept window. A day already rolled adds nothing.
+   */
+  rollUp(day: string): Promise<void>;
+  /**
+   * Every workflow and ai node with a rolled-up step on `day` or the `baselineDays` days before
+   * it, summed per side.
    */
   nodeDays(day: string, baselineDays: number): Promise<readonly AiNodeDays[]>;
   /** Marks the day judged; false when another sweep got there first. */
@@ -82,11 +92,43 @@ export function createAiDriftRepository(
       return rows.rows.length > 0;
     },
 
+    async unrolledDays(day, baselineDays) {
+      const rows = await sql<{ day: string }>`
+        SELECT to_char(d::date::timestamp, 'YYYY-MM-DD') AS day
+        FROM generate_series(${day}::date - ${baselineDays}::int, ${day}::date, interval '1 day') d
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ai_health_daily_days m WHERE m.workspace_id = ${ws} AND m.day = d::date)
+        ORDER BY d`.execute(db);
+      return rows.rows.map((r) => r.day);
+    },
+
+    async rollUp(day) {
+      // One day of runs only, by UTC created_at, so each pass reads one day of steps (D-1886).
+      // A step that ends after its day is rolled isn't counted later.
+      await sql`
+        INSERT INTO ai_health_daily (workspace_id, day, workflow_id, node_id, steps, troubled)
+        SELECT ${ws}, ${day}::date, r.workflow_id, s.node_id, count(*),
+               count(*) FILTER (WHERE
+                 (s.status = 'failed' AND s.error ->> 'code' = 'ai_output_invalid')
+                 OR (s.status = 'succeeded' AND ${REPAIRED}))
+        FROM runs r
+        JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
+        WHERE r.workspace_id = ${ws}
+          AND r.created_at >= (${day}::date)::timestamp AT TIME ZONE 'UTC'
+          AND r.created_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
+          AND s.node_type = 'ai' AND s.status IN ('succeeded', 'failed')
+        GROUP BY r.workflow_id, s.node_id
+        ON CONFLICT DO NOTHING`.execute(db);
+      await sql`
+        INSERT INTO ai_health_daily_days (workspace_id, day) VALUES (${ws}, ${day}::date)
+        ON CONFLICT DO NOTHING`.execute(db);
+      await sql`
+        DELETE FROM ai_health_daily
+        WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
+    },
+
     async nodeDays(day, baselineDays) {
-      // Read-only. It runs under the api's query timeouts like any read; on a very large steps
-      // table the join can scan it whole and time out, and the day goes unjudged (D-1812).
       await sql`SET LOCAL transaction_read_only = on`.execute(db);
-      // Days are UTC: a run belongs to the day its created_at falls on.
       const rows = await sql<{
         workflow_id: string;
         node_id: string;
@@ -95,25 +137,15 @@ export function createAiDriftRepository(
         baseline_steps: string;
         baseline_troubled: string;
       }>`
-        WITH d AS (
-          SELECT (${day}::date)::timestamp AT TIME ZONE 'UTC' AS start,
-                 (${day}::date + 1)::timestamp AT TIME ZONE 'UTC' AS stop,
-                 (${day}::date - ${baselineDays}::int)::timestamp AT TIME ZONE 'UTC' AS since),
-        e AS (
-          SELECT r.workflow_id, s.node_id, r.created_at >= d.start AS judged_day,
-                 (s.status = 'failed' AND s.error ->> 'code' = 'ai_output_invalid')
-                   OR (s.status = 'succeeded' AND ${REPAIRED}) AS troubled
-          FROM d
-          JOIN runs r ON r.created_at >= d.since AND r.created_at < d.stop
-          JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
-          WHERE r.workspace_id = ${ws}
-            AND s.node_type = 'ai' AND s.status IN ('succeeded', 'failed'))
         SELECT workflow_id, node_id,
-               count(*) FILTER (WHERE judged_day) AS steps,
-               count(*) FILTER (WHERE judged_day AND troubled) AS troubled,
-               count(*) FILTER (WHERE NOT judged_day) AS baseline_steps,
-               count(*) FILTER (WHERE NOT judged_day AND troubled) AS baseline_troubled
-        FROM e GROUP BY workflow_id, node_id
+               coalesce(sum(steps) FILTER (WHERE day = ${day}::date), 0) AS steps,
+               coalesce(sum(troubled) FILTER (WHERE day = ${day}::date), 0) AS troubled,
+               coalesce(sum(steps) FILTER (WHERE day < ${day}::date), 0) AS baseline_steps,
+               coalesce(sum(troubled) FILTER (WHERE day < ${day}::date), 0) AS baseline_troubled
+        FROM ai_health_daily
+        WHERE workspace_id = ${ws}
+          AND day BETWEEN ${day}::date - ${baselineDays}::int AND ${day}::date
+        GROUP BY workflow_id, node_id
         ORDER BY workflow_id, node_id`.execute(db);
       return rows.rows.map((r) => ({
         workflowId: r.workflow_id,

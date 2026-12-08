@@ -96,6 +96,8 @@ const TENANT_TABLES = [
   // AI step drift flags and judged days (REQ-376): the api's sweep writes both.
   'ai_health_drifts',
   'ai_health_drift_days',
+  'ai_health_daily',
+  'ai_health_daily_days',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -641,6 +643,14 @@ beforeAll(async () => {
     `INSERT INTO ai_health_drift_days (workspace_id, day, flags)
      VALUES ('ws_default', '2026-12-01', 1), ('ws_other', '2026-12-01', 1)`,
   );
+  // A rolled-up day and one node's rollup in each workspace (#778).
+  await db.pool.query(
+    `INSERT INTO ai_health_daily_days (workspace_id, day)
+     VALUES ('ws_default', '2026-12-01'), ('ws_other', '2026-12-01');
+     INSERT INTO ai_health_daily (workspace_id, day, workflow_id, node_id, steps, troubled)
+     VALUES ('ws_default', '2026-12-01', 'wf_home', 'pick', 20, 6),
+            ('ws_other', '2026-12-01', 'wf_other', 'pick', 20, 6)`,
+  );
   // A knowledge base with one document and chunk in each workspace (REQ-475).
   await db.pool.query(
     `INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
@@ -1064,6 +1074,22 @@ it('REQ-598: the API database role deletes only rollups past the kept window', a
     );
     // Only the day older than 35 days goes; today's and the 35th day's rows stay.
     expect(gone.rows).toEqual([{ day: '36' }]);
+  });
+});
+
+it('REQ-376: the API database role deletes only drift rollups past the kept window', async () => {
+  await asApi('ws_default', async (c) => {
+    await c.query(
+      `INSERT INTO ai_health_daily (workspace_id, day, workflow_id, node_id, steps, troubled)
+       SELECT 'ws_default', (now() AT TIME ZONE 'UTC')::date - d, 'wf_keep', 'pick', 1, 0
+       FROM unnest(ARRAY[0, 14, 15]) AS d`,
+    );
+    const gone = await c.query<{ day: string }>(
+      `DELETE FROM ai_health_daily WHERE workflow_id = 'wf_keep'
+       RETURNING ((now() AT TIME ZONE 'UTC')::date - day)::text AS day`,
+    );
+    // Only the day older than 14 days goes; today's and the 14th day's rows stay.
+    expect(gone.rows).toEqual([{ day: '15' }]);
   });
 });
 
