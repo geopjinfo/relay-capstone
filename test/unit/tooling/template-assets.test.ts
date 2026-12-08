@@ -264,6 +264,29 @@ describe('template assets', () => {
     expect(TemplateManifest.safeParse(withHeader({ $secret: 'A', extra: 1 })).success).toBe(false);
   });
 
+  it('REQ-507: the guarded triage simulates with the input guard on and is refused with it off', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const found = readTemplates().find((t) => t.manifest.id === 'wf_triage_guarded');
+    if (found === undefined) throw new Error('wf_triage_guarded is missing');
+    const { manifest: triage } = found;
+    const [sample] = triage.samples;
+    const request = { ...sample?.fixtures, definition: triage.definition };
+    const on = await simulateRequest(loadCatalog(raw), request, {
+      validation: validationFor(triage),
+      stepCeiling: DEFAULT_STEP_CEILING,
+    });
+    expect(on.ok).toBe(true);
+    const off = await simulateRequest(loadCatalog(raw), request, {
+      validation: {},
+      stepCeiling: DEFAULT_STEP_CEILING,
+    });
+    expect(off.ok ? null : off.refusal.code).toBe('invalid_guards');
+    // Exactly what the definition needs, so the API doesn't hide it for a flag it doesn't use.
+    expect(triage.requires).toEqual(['RELAY_AI_INPUT_GUARD']);
+  });
+
   it('REQ-507: a guards block needs RELAY_AI_INPUT_GUARD in requires', () => {
     const guarded = {
       ...manifest,

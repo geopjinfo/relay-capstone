@@ -27,7 +27,6 @@ export interface InstantiatedView {
 export interface TemplateService {
   list(query: TemplateListQuery): readonly StoredTemplate[];
   get(id: string): Result<StoredTemplate>;
-  /** The flags a deployment must turn on before this template simulates or publishes (REQ-507). */
   simulate(id: string, sample: string, log: Logger): ReturnType<SandboxService['simulate']>;
   instantiate(
     id: string,
