@@ -348,7 +348,13 @@ export function workerExecutors(
   };
   return {
     http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    notify: notifyExecutor({
+      client,
+      mockWorldUrl: config.mockWorld.baseUrl,
+      ...(config.mockWorld.notifyEmailUrl === null
+        ? {}
+        : { emailUrl: config.mockWorld.notifyEmailUrl }),
+    }),
     order_action: orderActionExecutor({
       client: withOrderActionCredential(client, {
         token: config.mockWorld.orderActionToken,

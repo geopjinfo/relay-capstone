@@ -101,6 +101,12 @@ export const WORKER_ENV_SCHEMA = z
     MOCK_WORLD_URL: url
       .refine((v) => !v.endsWith('/'), 'must not end with /')
       .default('http://localhost:9210'),
+    // REQ-585: email notifications to another host than the mock world, so a demo can take email
+    // down alone. Unset sends them to MOCK_WORLD_URL, as before.
+    NOTIFY_EMAIL_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      url.refine((v) => !v.endsWith('/'), 'must not end with /').optional(),
+    ),
     // REQ-545: sent as a bearer token on order_action calls only, so the mock world (TrustDesk's
     // refund review tool) can tell the gated node from any other step. Unset sends none.
     ORDER_ACTION_TOKEN: z.preprocess(
@@ -446,6 +452,8 @@ export interface WorkerConfig {
     readonly baseUrl: string;
     /** ORDER_ACTION_TOKEN (REQ-545), or null. Never logged. */
     readonly orderActionToken: string | null;
+    /** NOTIFY_EMAIL_URL (REQ-585): where email notifications go; null sends them to baseUrl. */
+    readonly notifyEmailUrl: string | null;
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
   };
@@ -728,6 +736,7 @@ export function loadWorkerConfig(
     mockWorld: {
       baseUrl: e.MOCK_WORLD_URL,
       orderActionToken: e.ORDER_ACTION_TOKEN ?? null,
+      notifyEmailUrl: e.NOTIFY_EMAIL_URL ?? null,
       timeoutMs: e.HTTP_TIMEOUT_MS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
@@ -765,6 +774,7 @@ export function loadWorkerConfig(
         e.MOCK_WORLD_URL,
         e.WORKER_LOOPBACK_TARGET !== undefined,
         e.RELAY_SSRF_ALLOWLIST,
+        e.NOTIFY_EMAIL_URL,
       ),
     },
     secrets: keks?.ok === true ? keks.keks : null,
@@ -815,9 +825,12 @@ export function ssrfAllowlist(
   mockWorldUrl: string,
   forwarder: boolean,
   extra: readonly string[],
+  notifyEmailUrl?: string,
 ): readonly string[] {
   const keyOf = (u: URL): string => allowKey(u.hostname, u.port, u.protocol);
   const entries = [keyOf(new URL(mockWorldUrl))];
+  // The email host stands in for the mock world's email route, so it is trusted the same way.
+  if (notifyEmailUrl !== undefined) entries.push(keyOf(new URL(notifyEmailUrl)));
   // An entry for port 80 parses to an empty port, which allowKey fills back in.
   for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
   if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
