@@ -184,7 +184,7 @@ function plainProperties(properties: Readonly<Record<string, unknown>>): Record<
  * Lists the pages of a data source whose properties equal `match` (REQ-473 part four, D-1660). A
  * read: no step key, retried like any read. Notion narrows a full page with a filter, and every
  * page it returns is checked here for an exact match too, so a looser filter can only make the
- * list shorter; `truncated` says when more than a page matched.
+ * list shorter; `truncated` says when Notion has more than that page.
  */
 export function notionQueryPagesExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -254,7 +254,7 @@ export function notionQueryPagesExecutor(deps: { client: SideEffectClient }): No
 /**
  * Sets properties on one page (REQ-473 part four, D-1660), with the same shorthand as
  * notion_create_page. A side effect with the step key, but setting the same values twice leaves
- * the same page, so a timeout or 5xx is retried like any send, unlike the create step.
+ * the same page, so a timeout, a 5xx or a 409 edit collision is retried, unlike the create step.
  */
 export function notionUpdatePageExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {

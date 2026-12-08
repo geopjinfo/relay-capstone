@@ -78,7 +78,8 @@ class Client implements SideEffectClient {
     );
     this.atSend.push(row.rows[0]);
     const open = await db.pool.query<{ status: string }>(
-      "SELECT status FROM steps WHERE status = 'dispatching'",
+      // Only the run now executing: earlier tests' runs have ended.
+      "SELECT s.status FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.status = 'dispatching' AND r.status = 'running'",
     );
     this.dispatchingAtSend.push(open.rows.length);
     const fail = this.fail;
