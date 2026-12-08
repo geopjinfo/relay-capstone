@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type UserConfig } from 'vite';
 import { analytics, siteAnalytics } from './plugins/analytics.js';
 import { seo, siteUrl } from './plugins/seo.js';
@@ -13,7 +14,17 @@ export const siteConfig: UserConfig = {
   // Fonts and tokens come from the console's stylesheets, so the two never drift (D-580).
   server: { fs: { allow: ['..', '../../node_modules'] } },
   // No data: URIs: default-src 'self' blocks them, so every asset ships as its own file.
-  build: { assetsInlineLimit: 0, cssCodeSplit: false },
+  // Two pages: the landing page and the proof page its claims link to (REQ-594).
+  build: {
+    assetsInlineLimit: 0,
+    cssCodeSplit: false,
+    rolldownOptions: {
+      input: {
+        index: fileURLToPath(new URL('index.html', import.meta.url)),
+        proof: fileURLToPath(new URL('proof.html', import.meta.url)),
+      },
+    },
+  },
 };
 
 export default defineConfig(siteConfig);

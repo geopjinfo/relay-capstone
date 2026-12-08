@@ -714,7 +714,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
 - It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
 - A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
-- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for every security claim (D-730).
 
 Depends on REQ-208. Decision D-730.
 
@@ -2097,6 +2097,23 @@ Depends on REQ-275, REQ-483 and REQ-393. Decision D-1592.
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-594 A proof page for every claim (v2 Must, G14, size S)
+
+Extends REQ-484. Decisions D-1732 and D-1733. Builds on REQ-592's drills and REQ-492's threat model.
+
+- `apps/site/src/claims.json` lists every claim on the landing page and in the README, and the proofs it rests on. A proof is one of three things: a set of tests named by the REQ ids whose traceability rows list them, a result in `measured.json` (REQ-484), or a record or document such as the verification report or the threat model.
+- The landing page marks each claim with `data-claim` and links it to `/proof.html#claim-<id>`. The README marks each one with `<!-- claim: <id> -->` and links it to `docs/proof.md#claim-<id>`.
+- The proof page (`apps/site/proof.html`, built beside the landing page) and `docs/proof.md` are generated from the same list. Each proof shows the test or drill, the command to repeat it, the last result, the commit and the date. Security claims cite `docs/architecture/threat-model.md` (D-730).
+- `pnpm proof:update` runs the test files behind every tests proof and records each one's pass count, today's date and HEAD. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
+- The claims lint (`test/unit/tooling/claims.test.ts`, every PR) fails any of these:
+  - a claim marked on the page or in the README with no entry, or an entry not marked or not linked;
+  - a claim with no proof, or with no proof that has a recorded result;
+  - a claim whose every result is older than the last release in CHANGELOG.md;
+  - a tests proof whose last run wasn't a full pass, or whose REQ has no done traceability row;
+  - a security claim without the threat model;
+  - a recorded commit missing from history or dated after its result;
+  - a proof page or `docs/proof.md` that drifted from the list.
 
 ### REQ-620 Workflow usage contract (v2 Should, G2)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).

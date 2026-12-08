@@ -29,16 +29,18 @@
 
 # Relay
 
-Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
+<!-- claim: readme-intro -->
+Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces. [Proof](docs/proof.md#claim-readme-intro)
 
 It's a pnpm TypeScript monorepo: `apps/api` (Fastify), `apps/worker`, `apps/console` (React), `packages/engine`, `packages/db`, `packages/contract` and `packages/clients`, on Postgres 16. The provided pack (contract, seeds, mock world, mock LLM, smoke test) is in [pack/](pack/), unedited.
 
+<!-- claim: readme-stats -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-dark.svg">
   <img alt="0 duplicate effects after a live kill -9 drill, 28 of 28 pack smoke checks, 53 of 53 Must Have requirements with a test, 87 s from a fresh clone to a green smoke test" src="docs/assets/stats-light.svg" width="100%">
 </picture>
 
-The numbers come from the [verification report](docs/verification-report.md), recorded on core compose for the `v1.0-graded` tag.
+The numbers come from the [verification report](docs/verification-report.md), recorded on core compose for the `v1.0-graded` tag. [Proof](docs/proof.md#claim-readme-stats)
 
 ## What it does
 
@@ -398,7 +400,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 ## Published proof
 
-The numbers the [landing page](apps/site/index.html) publishes, each with the date, commit and command it came from. `apps/site/src/measured.json` is the list, and `test/unit/tooling/published-proof.test.ts` fails when this table, the page or a limit in the code drifts from it.
+The numbers the [landing page](apps/site/index.html) publishes, each with the date, commit and command it came from. Every other claim on the landing page and in this README links its proof entry in [docs/proof.md](docs/proof.md), which the site also serves as its proof page. `apps/site/src/measured.json` is the list, and `test/unit/tooling/published-proof.test.ts` fails when this table, the page or a limit in the code drifts from it.
 
 | What | Result | Date | Commit | Command | Record |
 |---|---|---|---|---|---|

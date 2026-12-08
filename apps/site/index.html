@@ -46,6 +46,9 @@
           <rect class="trace-end" x="32.5" y="12.5" width="7" height="7" />
         </svg>
         <h1 id="promise">Every run finishes, and you can show how.</h1>
+        <p class="claim-proof-line">
+          <a class="claim-proof" data-claim="promise" href="/proof.html#claim-promise">Proof</a>
+        </p>
         <p class="lead">
           For operations teams who want AI to do real work without losing control of it.
         </p>
@@ -258,6 +261,7 @@
               </picture>
               <figcaption>The run timeline</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="finishes" href="/proof.html#claim-finishes">Proof</a>
           </li>
           <li class="proof-item" id="proof-once">
             <h3>Without repeating a step</h3>
@@ -291,6 +295,7 @@
               </picture>
               <figcaption>The step inspector</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="once" href="/proof.html#claim-once">Proof</a>
           </li>
           <li class="proof-item" id="proof-decide">
             <h3>You decide</h3>
@@ -323,6 +328,7 @@
               </picture>
               <figcaption>The approval card</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="decide" href="/proof.html#claim-decide">Proof</a>
           </li>
           <li class="proof-item" id="proof-ai">
             <h3>The AI stays in bounds</h3>
@@ -356,6 +362,9 @@
               </picture>
               <figcaption>The AI step</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="ai-bounds" href="/proof.html#claim-ai-bounds"
+              >Proof</a
+            >
           </li>
           <li class="proof-item" id="proof-show">
             <h3>You can show how</h3>
@@ -388,6 +397,7 @@
               </picture>
               <figcaption>The run page</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="show-how" href="/proof.html#claim-show-how">Proof</a>
           </li>
         </ol>
       </section>
@@ -650,6 +660,9 @@
               </div>
               <figcaption>The builder canvas</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="how-build" href="/proof.html#claim-how-build"
+              >Proof</a
+            >
           </li>
           <li class="how-step" id="how-test">
             <h3><span class="mono">2</span> Test</h3>
@@ -674,6 +687,7 @@
               </div>
               <figcaption>The simulator</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="how-test" href="/proof.html#claim-how-test">Proof</a>
           </li>
           <li class="how-step" id="how-run">
             <h3><span class="mono">3</span> Run with approvals</h3>
@@ -699,6 +713,9 @@
               </div>
               <figcaption>The approval card on a phone</figcaption>
             </figure>
+            <a class="claim-proof" data-claim="how-approve" href="/proof.html#claim-how-approve"
+              >Proof</a
+            >
           </li>
         </ol>
       </section>
@@ -722,6 +739,9 @@
                 When a run fails, the page says what happened, what is safe and what to do next.
               </li>
             </ul>
+            <a class="claim-proof" data-claim="audience-ops" href="/proof.html#claim-audience-ops"
+              >Proof</a
+            >
           </div>
           <div class="audience" id="for-developers">
             <h3>For developers</h3>
@@ -740,6 +760,9 @@
                 Postgres is the only thing it needs: the queue, the locks and every run live there.
               </li>
             </ul>
+            <a class="claim-proof" data-claim="audience-dev" href="/proof.html#claim-audience-dev"
+              >Proof</a
+            >
           </div>
         </div>
       </section>
@@ -754,6 +777,9 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How the audit log works</a
             >
+            <a class="claim-proof" data-claim="trust-audit" href="/proof.html#claim-trust-audit"
+              >Proof</a
+            >
           </li>
           <li id="trust-roles">
             Owners, admins, editors, approvers and viewers each get only their rights, checked on
@@ -761,6 +787,9 @@
             <a
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How roles are checked</a
+            >
+            <a class="claim-proof" data-claim="trust-roles" href="/proof.html#claim-trust-roles"
+              >Proof</a
             >
           </li>
           <li id="trust-secrets">
@@ -770,6 +799,9 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How secrets are stored</a
             >
+            <a class="claim-proof" data-claim="trust-secrets" href="/proof.html#claim-trust-secrets"
+              >Proof</a
+            >
           </li>
           <li id="trust-ssrf">
             Outbound calls go through a guard that refuses private, loopback and cloud metadata
@@ -778,15 +810,30 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How the SSRF guard works</a
             >
+            <a class="claim-proof" data-claim="trust-ssrf" href="/proof.html#claim-trust-ssrf"
+              >Proof</a
+            >
           </li>
           <li id="trust-self-hosted">
             You host it: Relay runs with Docker Compose on your own servers.
             <a href="https://github.com/geopjinfo/relay-capstone#setup">Setup</a>
+            <a
+              class="claim-proof"
+              data-claim="trust-self-hosted"
+              href="/proof.html#claim-trust-self-hosted"
+              >Proof</a
+            >
           </li>
           <li id="trust-postgres">
             Your data stays in your Postgres: runs, approvals, traces and the audit log, with no
             other store.
             <a href="https://github.com/geopjinfo/relay-capstone#architecture">Architecture</a>
+            <a
+              class="claim-proof"
+              data-claim="trust-postgres"
+              href="/proof.html#claim-trust-postgres"
+              >Proof</a
+            >
           </li>
         </ul>
         <p class="note-muted">
@@ -809,6 +856,7 @@
             mid-send goes again with the same step key, so a service that honours the key acted on
             it at most once.
           </p>
+          <a class="claim-proof" data-claim="faq-crash" href="/proof.html#claim-faq-crash">Proof</a>
         </div>
         <div class="faq-item" id="faq-ai">
           <h3>Can the AI go off script?</h3>
@@ -818,6 +866,7 @@
             rather than acting on it. Text that arrives in a webhook can't add an option or skip an
             approval step.
           </p>
+          <a class="claim-proof" data-claim="faq-ai" href="/proof.html#claim-faq-ai">Proof</a>
         </div>
         <div class="faq-item" id="faq-data">
           <h3>Who sees my data?</h3>
@@ -826,6 +875,7 @@
             Postgres. It sends data only to the services your steps call and to the AI provider you
             configure.
           </p>
+          <a class="claim-proof" data-claim="faq-data" href="/proof.html#claim-faq-data">Proof</a>
         </div>
         <div class="faq-item" id="faq-self-host">
           <h3>How do you host it yourself?</h3>
@@ -835,6 +885,9 @@
             the worker and the console with a mock AI provider, so nothing leaves your machine. The
             README's Setup section has each command.
           </p>
+          <a class="claim-proof" data-claim="faq-self-host" href="/proof.html#claim-faq-self-host"
+            >Proof</a
+          >
         </div>
       </section>
     </main>

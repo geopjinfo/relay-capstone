@@ -347,4 +347,4 @@ The v2 cases below are planned: each names the REQ whose test will prove it, and
 - A row moves from planned to built in the PR that builds its REQ, with the test that proves it.
 - Each gate exit re-reads sections 4 to 6 against the merged code; the verification report lists the date of the last review.
 - A v2 row is **Planned** until its REQ merges. The PR that merges it changes the row to **Built**, names the test, and fills in the proof column of its abuse case. `test/unit/tooling/threat-model.test.ts` fails a v2 row without a REQ or a stated accepted risk.
-- The landing page's trust section links here now. When the proof page lands (REQ-594), it lists this page as the evidence for the security claims (D-730).
+- The landing page's trust section links here, and the proof page (REQ-594, `docs/proof.md`) lists this page as the evidence for every security claim (D-730).
