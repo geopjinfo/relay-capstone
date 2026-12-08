@@ -5605,3 +5605,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1870 Diff tables keep field names whole
+- **Date:** 2026-12-08
+- **Decision:** `JsonDiff` (the repair diff, attempt comparison and publish dialog), the AI decision card's choices table and the audit before-and-after table set `overflow-wrap: break-word` (`break-words`) on the table. The value cells keep `break-all`. A real-Chromium test renders `JsonDiff` with the built stylesheet inside a 360 px `wrap-anywhere` main, and checks that every header cell's text sits on one line and the table stays within the panel.
+- **Why:** the app shell's main sets `wrap-anywhere` so that long ids never push a page sideways. In a table, `anywhere` also shrinks each cell's minimum width to one character, so automatic layout gave the long values the room and squeezed the Field column until "Field" and "category" broke mid-word. `break-word` breaks only text that would overflow, and leaves the minimum width at the longest word. A jsdom test has no layout, so the check runs in Chromium.
+- **Trade-off:** a field path longer than the panel still breaks. That is rare, since paths stop three levels deep.
+

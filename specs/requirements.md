@@ -1887,6 +1887,7 @@ Decision D-1629.
 - Choices: each top-level output field whose schema has an `enum`, with the value picked and the values it could pick from. A step with no output or no enum fields has none.
 - Way taken: the first later condition step that reads this step's output (its params name `nodes.<id>.output`), with its result and where it went, read from the snapshot; otherwise the step that ran next, or that nothing ran after it. The search stops at the next run of the same node, so a loop never borrows a later pass.
 - Repair diff: when a repair call ran, call 1's output against call 2's, one row per field, as the attempt comparison shows it (REQ-245). One surrounding ```json fence is unwrapped first, as the engine does; text that isn't JSON compares as one value.
+- Field names in the repair diff, the choices table and the audit before-and-after stay whole on one line in a narrow panel; long values wrap inside their cells instead (D-1870).
 - Final JSON and the step's tokens. Model text is shown escaped, never as HTML (REQ-040). A prompt can't hold a stored secret, since publish refuses a `$secret` reference outside a sending step's allowed params (D-311).
 
 ### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
