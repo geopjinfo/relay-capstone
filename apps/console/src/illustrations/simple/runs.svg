@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
+  <title>A path from a start point to a finish flag</title>
+  <g id="ink" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="20" cy="76" r="5"/>
+    <path d="M25 76 C56 76 52 48 80 48 S112 28 132 28"/>
+    <path d="M132 28 V10"/>
+  </g>
+  <g id="accent" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M132 10 H150 L145 16 L150 22 H132" fill="currentColor"/>
+  </g>
+</svg>

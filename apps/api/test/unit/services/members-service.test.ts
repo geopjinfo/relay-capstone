@@ -56,6 +56,7 @@ it.each([
         member,
         memberByEmail: vi.fn(),
         ownerCount: vi.fn(),
+        withoutTotp: vi.fn(),
         changeRole: vi.fn(),
         add: vi.fn(),
         inviteForEmail,

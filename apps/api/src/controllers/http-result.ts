@@ -13,6 +13,7 @@ export interface HttpResult<T> {
 export const SUCCESS_STATUS = {
   ready: 200,
   flags: 200,
+  securityPosture: 200,
   health: 200,
   listWorkflows: 200,
   getWorkflow: 200,
@@ -94,6 +95,8 @@ export const SUCCESS_STATUS = {
   exportAudit: 200,
   listDecisions: 200,
   exportDecisions: 200,
+  approvalSla: 200,
+  approvalStats: 200,
   simulate: 200,
   listTemplates: 200,
   getTemplate: 200,

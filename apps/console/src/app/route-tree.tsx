@@ -488,6 +488,26 @@ const templateUseRoute = createRoute({
   },
 });
 
+const DescribeStartPage = lazy(async () => {
+  const module = await import('../routes/describe-start-page.js');
+  return { default: module.DescribeStartPage };
+});
+
+/** `#/describe`: start a workflow from plain English (REQ-328), a signed-in session only. */
+const describeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'describe',
+  component: function DescribeRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <DescribeStartPage />
+      </Suspense>
+    );
+  },
+});
+
 export interface IntegrationsSearch {
   connection?: string | undefined;
   consent?: string | undefined;
@@ -727,6 +747,7 @@ export const routeTree = rootRoute.addChildren([
   integrationChangesRoute,
   templatesRoute,
   templateUseRoute,
+  describeRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

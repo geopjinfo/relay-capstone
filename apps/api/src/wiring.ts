@@ -38,6 +38,7 @@ import {
   createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
+  createApprovalSlaRepository,
   createPostgresEventBus,
   setWorkspace,
   DEFAULT_SCOPE,
@@ -313,8 +314,14 @@ import { createAiRouteController } from './controllers/ai-route-controller.js';
 import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { approvalSlaRoutes } from './routes/approval-sla-routes.js';
+import { createApprovalSlaController } from './controllers/approval-sla-controller.js';
+import { createApprovalSlaService } from './services/approval-sla-service.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
+import { securityPostureRoutes } from './routes/security-posture-routes.js';
+import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import { createSecurityPostureService } from './services/security-posture-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1448,8 +1455,10 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {
       ...publishFlags,
+      aiInputGuard: false,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
@@ -1565,6 +1574,46 @@ export function wireApi(w: Wiring): WiredApi {
                 workspaceId: DEFAULT_SCOPE.workspaceId,
                 pageKey: toApprovalPageKey,
                 exportMax: DECISION_LOG_EXPORT_MAX,
+              }),
+            ),
+          ),
+          // Approval timing (REQ-489): deadlines only with policies, as decisions use them.
+          approvalSlaRoutes(
+            createApprovalSlaController(
+              createApprovalSlaService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ sla: createApprovalSlaRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                policies: approvalUow !== undefined,
+              }),
+            ),
+          ),
+          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+          securityPostureRoutes(
+            createSecurityPostureController(
+              createSecurityPostureService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    members: createMembersRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                catalog: w.catalog,
+                // With the off switch off, config refuses to start without the token.
+                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+                ssoMfaUnchecked:
+                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+                totpRequired: requireTotpForAdmins,
               }),
             ),
           ),

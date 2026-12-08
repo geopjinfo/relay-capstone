@@ -47,6 +47,22 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
+export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'NL_COMPILER_ENABLED' && value)
+  );
+}
+
+/** A step credential can be a stored secret reference only with `RELAY_SECRETS` on (REQ-223). */
+export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SECRETS' && value)
+  );
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (

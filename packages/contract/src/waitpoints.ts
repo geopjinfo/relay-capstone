@@ -16,7 +16,7 @@ export const MAX_WAIT_EVENT_DELIVERIES = 100;
 export const WAITPOINT_STATUSES = ['pending', 'received', 'timed_out', 'closed'] as const;
 export const WaitpointStatus = z.enum(WAITPOINT_STATUSES);
 
-const WaitEventPayload = JsonObject.refine(
+export const WaitEventPayload = JsonObject.refine(
   (v) => jsonBytesUpTo(v, WAIT_EVENT_PAYLOAD_MAX_BYTES) <= WAIT_EVENT_PAYLOAD_MAX_BYTES,
   { error: `payload is at most ${String(WAIT_EVENT_PAYLOAD_MAX_BYTES)} bytes of JSON` },
 ).describe('Becomes the wait_event step output payload');

@@ -348,7 +348,7 @@ describe('ai executor step link (REQ-419)', () => {
     await aiExecutor({ provider, ...config }).execute(aiStep(), { ...ctx, traceId: 'trace-abc' });
     expect(provider.calls).toHaveLength(2);
     for (const request of provider.calls) {
-      // The same {run_id}:{step_seq} for the repair (D-004); the gateway never dedupes on it.
+      // The same {run_id}:{step_seq} for the repair (D-004); the phase tells the two apart.
       expect(request.stepKey).toBe('run_1:1');
       expect(request.traceId).toBe('trace-abc');
     }
@@ -359,6 +359,18 @@ describe('ai executor step link (REQ-419)', () => {
     await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
     expect(provider.calls[0]?.stepKey).toBe('run_1:1');
     expect(provider.calls[0] !== undefined && 'traceId' in provider.calls[0]).toBe(false);
+  });
+});
+
+describe('ai executor call phase (REQ-570)', () => {
+  it('REQ-570: the first call says first and the one repair says repair, under the same step key', async () => {
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
+    expect(result.kind).toBe('succeeded');
+    expect(provider.calls.map((c) => [c.stepKey, c.callPhase])).toEqual([
+      ['run_1:1', 'first'],
+      ['run_1:1', 'repair'],
+    ]);
   });
 });
 

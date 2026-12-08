@@ -112,6 +112,132 @@ main {
   font-size: 0.875rem;
 }
 
+/*
+ * The live run demo (REQ-392): a recorded run on the workflow graph. Without the script every node
+ * is drawn finished; the script sets each node's data-state as the run plays.
+ */
+.demo {
+  padding: 2rem 0;
+}
+
+.demo h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+}
+
+.demo-dag {
+  margin: 1rem 0;
+}
+
+.demo-dag svg {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+}
+
+.demo-dag figcaption {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+.dag-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+
+.dag-node rect {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  rx: 2px;
+}
+
+.dag-node text {
+  fill: var(--fg);
+  font-family: 'IBM Plex Mono Variable', ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.dag-node text.kind {
+  fill: var(--fg-muted);
+  font-family: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.dag-node[data-state='idle'] rect {
+  stroke: var(--border);
+}
+
+.dag-node[data-state='idle'] text,
+.dag-node[data-state='skipped'] text {
+  fill: var(--fg-muted);
+}
+
+.dag-node[data-state='running'] rect {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.dag-node[data-state='waiting'] rect {
+  fill: var(--warning-subtle);
+  stroke: var(--warning-solid);
+  stroke-width: 3;
+}
+
+.dag-node[data-state='done'] rect {
+  fill: var(--success-subtle);
+  stroke: var(--success-solid);
+}
+
+.dag-node[data-state='skipped'] rect {
+  stroke-dasharray: 4 3;
+}
+
+.demo-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.demo-controls button {
+  font: inherit;
+  cursor: pointer;
+  background: var(--surface);
+}
+
+.demo-controls button.primary {
+  background: var(--primary);
+}
+
+.demo-controls button[aria-disabled='true'] {
+  cursor: not-allowed;
+  color: var(--fg-muted);
+  border-style: dashed;
+}
+
+.demo-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.demo-status {
+  margin: 0;
+  color: var(--fg-muted);
+}
+
+.demo h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.demo-transcript {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
 .proof {
   padding: 2rem 0;
 }
@@ -165,26 +291,13 @@ main {
   color: var(--fg-muted);
 }
 
-/* A drawn stand-in for the console screen until the captured screenshots replace it (REQ-398). */
-.specimen {
-  display: grid;
-  gap: 0.5rem;
-  padding: 1rem;
+/* Screenshots of the console (REQ-398): width and height come from the page, so nothing shifts. */
+.proof-item img {
+  display: block;
+  max-width: 100%;
+  height: auto;
   border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--surface);
-  font-size: 0.875rem;
-}
-
-.specimen .row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.specimen .note {
-  color: var(--accent);
 }
 
 .mono,
@@ -200,11 +313,6 @@ code {
 .chip {
   padding: 0 0.375rem;
   border-radius: 2px;
-}
-
-.chip.ok {
-  color: var(--status-succeeded-fg);
-  background: var(--status-succeeded-bg);
 }
 
 .chip.wait {
@@ -504,6 +612,97 @@ code {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Measured results (REQ-484): each figure sits with the date, commit and command behind it. */
+.measured {
+  padding: 2rem 0;
+}
+
+.measured h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.measured-list {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1.5rem 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48rem) {
+  .measured-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.measured-item {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.measured-item h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.measured-item p {
+  margin: 0;
+}
+
+.measured-figure {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.measured-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.measured-meta dt {
+  color: var(--fg-muted);
+}
+
+.measured-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.measured > h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.limits {
+  width: 100%;
+  max-width: 64rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.limits th,
+.limits td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.limits tbody th {
+  font-weight: 400;
 }
 
 .trust {
