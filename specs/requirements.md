@@ -643,11 +643,11 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - A `pack-verification` workflow runs `smoke_test.py` against a started stack, started by hand once before each tag (D-223); the kill -9, second crash-window and flaky-world drills run in `pnpm test` (`test/e2e/mock-world-drills.e2e.test.ts`) and print the `duplication_check.py` output. Each drill starts from `POST /admin/reset` and uses a fresh payload per run, since the check groups by action and payload.
 - Every job has `timeout-minutes`, the workflow has a `concurrency` group that cancels superseded runs, and every action is pinned to a commit SHA.
 
-### REQ-090 Supply-chain baseline (G, proposal, needs George's OK, SAD §13.1.7, §15)
+### REQ-090 Supply-chain baseline (G, D-1734, SAD §13.1.7, §15)
 - `pnpm-lock.yaml` is committed, installs are `--frozen-lockfile`, and `.npmrc` has `save-exact=true`.
 - CI runs `pnpm audit --prod --audit-level high` and fails on a finding at that level.
 - Only the packages listed in `pnpm.onlyBuiltDependencies` run install scripts.
-- Once a GitHub remote exists, Dependabot opens update PRs for npm and GitHub Actions, and each is reviewed like any other PR.
+- Dependabot opens update PRs for npm and GitHub Actions, and each is reviewed like any other PR: one grouped PR per ecosystem a month, at most 2 open each, for releases at least 7 days old. Nothing auto-merges.
 
 ### REQ-091 Container and compose baseline (G, needs George's OK, SAD §13, §13.1.6)
 - Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image. Every service uses the `json-file` log driver with `max-size` and `max-file` set.
