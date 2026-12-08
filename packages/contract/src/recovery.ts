@@ -125,6 +125,13 @@ const ProductionRun = Run.extend({
       }),
     )
     .optional(),
+  /**
+   * The tenant whose API key started this run and the secret names its bindings swapped in
+   * (REQ-384); present only on such a run. Names only, never a value.
+   */
+  secret_binding: z
+    .strictObject({ tenant: z.string(), aliases: z.record(z.string(), z.string()) })
+    .optional(),
   steps: z.array(ProductionStep),
 });
 const ProductionRunOverview = ProductionRun.extend({ steps: z.array(ProductionStepSummary) });

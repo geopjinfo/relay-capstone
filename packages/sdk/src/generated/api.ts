@@ -92561,6 +92561,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -92777,6 +92783,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -136274,6 +136286,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:
@@ -136490,6 +136508,12 @@ export interface paths {
                   recovery_of?: string;
                   rerun_of?: string;
                   run_id: string;
+                  secret_binding?: {
+                    aliases: {
+                      [key: string]: string;
+                    };
+                    tenant: string;
+                  };
                   started_at: string | null;
                   /** @enum {string} */
                   status:

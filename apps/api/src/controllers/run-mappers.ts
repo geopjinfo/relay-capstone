@@ -196,6 +196,15 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
             status: c.status,
           })),
         }),
+    // Only a tenant key's run has one (REQ-384), and the graded profile refuses the flag.
+    ...(run.secretBinding === undefined
+      ? {}
+      : {
+          secret_binding: {
+            tenant: run.secretBinding.tenant,
+            aliases: { ...run.secretBinding.aliases },
+          },
+        }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };

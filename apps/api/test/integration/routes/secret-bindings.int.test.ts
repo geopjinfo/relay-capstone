@@ -3,6 +3,7 @@ import {
   ApiKeyList,
   CreatedApiKey,
   ErrorBody,
+  ProductionRunResponse,
   SecretBindingList,
   TriggerResponse,
 } from '@relay/contract';
@@ -185,6 +186,36 @@ describe('per-tenant secret bindings (production, RELAY_SECRET_BINDINGS)', () =>
     const plainRun = await runRow(h, TriggerResponse.parse(JSON.parse(plain.body)).run_id);
     expect(plainRun?.secret_binding).toBeNull();
     expect(plainRun?.required_features).toEqual(['secret_refs']);
+  });
+
+  it("REQ-384: the run page reads a tenant run's binding by name, and an untenanted run has none", async () => {
+    const start = async (key: string) => {
+      const res = await send(
+        h,
+        'POST',
+        '/workflows/wf_pay/trigger',
+        { input: {} },
+        {
+          authorization: `Bearer ${key}`,
+        },
+      );
+      expect(res.statusCode, res.body).toBe(202);
+      return TriggerResponse.parse(JSON.parse(res.body)).run_id;
+    };
+    const read = async (runId: string) => {
+      const res = await send(h, 'GET', `/runs/${runId}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return ProductionRunResponse.parse(JSON.parse(res.body));
+    };
+    const tenantRun = await read(await start(acmeKey));
+    expect(tenantRun.secret_binding).toEqual({
+      tenant: 'acme',
+      aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+    });
+    // Names only: the run never shows a secret's value.
+    expect(JSON.stringify(tenantRun)).not.toContain('sk_acme');
+    const plainRun = await read(await start(plainKey));
+    expect(plainRun).not.toHaveProperty('secret_binding');
   });
 
   it('REQ-384: once any tenant binds a name, a tenant without a binding for it is refused 422 and no run exists', async () => {
