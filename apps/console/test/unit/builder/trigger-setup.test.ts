@@ -6,7 +6,9 @@ import {
   fireTimeText,
   newSecret,
   nextFireTimes,
+  sampleFor,
   switchTrigger,
+  vendorScheme,
 } from '../../../src/builder/trigger-setup.js';
 
 describe('trigger setup (REQ-329)', () => {
@@ -99,6 +101,10 @@ describe('trigger setup (REQ-329)', () => {
     expect(cronInWords('0 10 * * 0,6')).toBe('Every Saturday and Sunday at 10:00');
     expect(cronInWords('15 6 1 * *')).toBe('On day 1 of every month at 06:15');
     expect(cronInWords('*/15 * * * *')).toBe('Every 15 minutes');
+    // croner restarts the step each hour, so */45 fires at :00 and :45: not an even gap.
+    expect(cronInWords('*/45 * * * *')).toBeNull();
+    // Day 31 skips the shorter months.
+    expect(cronInWords('0 6 31 * *')).toBeNull();
     expect(cronInWords('0 * * * *')).toBe('Every hour, on the hour');
     expect(cronInWords('20 * * * *')).toBe('Every hour at minute 20');
     expect(cronInWords('* * * * *')).toBe('Every minute');
@@ -144,7 +150,17 @@ describe('trigger setup (REQ-329)', () => {
     });
   });
 
-  it('REQ-329: only a JSON object is used as the example input', () => {
+  it('REQ-329: the example input is the usage example, else a stored JSON object, else empty', () => {
+    expect(sampleFor({ name: 'One', input: { a: 1 } }, { b: 2 })).toEqual({
+      from: 'example',
+      name: 'One',
+      input: { a: 1 },
+    });
+    expect(sampleFor(undefined, { b: 2 })).toEqual({ from: 'stored', input: { b: 2 } });
+    expect(sampleFor(undefined, [1])).toEqual({ from: 'none', input: {} });
+    expect(vendorScheme({ type: 'webhook', signature_scheme: 'stripe' })).toBe('stripe');
+    expect(vendorScheme({ type: 'webhook', signature_scheme: 'standard_webhooks' })).toBeNull();
+    expect(vendorScheme({ type: 'webhook' })).toBeNull();
     expect(asInput({ a: 1 })).toEqual({ a: 1 });
     expect(asInput([1])).toBeUndefined();
     expect(asInput('text')).toBeUndefined();

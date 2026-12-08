@@ -14,6 +14,8 @@ import {
   nextFireTimes,
   switchTrigger,
   TRIGGER_KINDS,
+  vendorScheme,
+  type ExampleInput,
   type TriggerKind,
 } from './trigger-setup.js';
 
@@ -35,8 +37,10 @@ const CODE = 'm-0 overflow-x-auto rounded-control border bg-subtle p-2 font-mono
 export function TriggerPanel(props: {
   workflowId: string;
   trigger: Trigger;
-  /** The input the examples send: the usage example or the samples store's trigger body. */
-  sample: Readonly<Record<string, unknown>> | undefined;
+  /** The input the examples send and where it came from. */
+  sample: ExampleInput;
+  /** Asks for the stored trigger sample, which is read only on request (as the data picker does). */
+  onWantSample: () => void;
   /** Whether this deployment fires schedules (RELAY_SCHEDULES); undefined while unknown. */
   schedulesOn: boolean | undefined;
   onChange: (trigger: Trigger, said: string) => void;
@@ -49,9 +53,10 @@ export function TriggerPanel(props: {
   // The secret this panel made, kept only in memory: once the draft is saved the api answers
   // with the placeholder, so this is the one time anyone can copy it.
   const [fresh, setFresh] = useState<string | null>(null);
+  const [askedSample, setAskedSample] = useState(false);
   const [from] = useState(() => (props.now ?? (() => new Date()))());
   const origin = props.origin ?? window.location.origin;
-  const input = props.sample ?? {};
+  const input = props.sample.input;
   const kind = isTriggerKind(trigger.type) ? trigger.type : null;
   const shownSecret = fresh !== null && trigger.secret === fresh ? fresh : null;
 
@@ -109,6 +114,8 @@ export function TriggerPanel(props: {
             secret: shownSecret,
           })}
           hasSecret={trigger.secret !== undefined && trigger.secret.trim() !== ''}
+          vendor={vendorScheme(trigger)}
+          signingSecret={trigger.signing_secret ?? null}
           shownSecret={shownSecret}
           kept={trigger.secret === REDACTED}
           onNewSecret={() => {
@@ -149,9 +156,25 @@ export function TriggerPanel(props: {
       )}
       {kind !== 'schedule' && kind !== null && (
         <p className="m-0 text-xs text-fg-muted">
-          {props.sample === undefined
-            ? 'The example sends an empty input. Add a usage example or a sample to fill it in.'
-            : 'The example sends the sample input.'}
+          {props.sample.from === 'example'
+            ? `The example sends the usage example “${props.sample.name}”.`
+            : props.sample.from === 'stored'
+              ? 'The example sends the first stored trigger sample.'
+              : askedSample
+                ? 'No stored trigger sample came back, so the example sends an empty input.'
+                : 'The example sends an empty input.'}{' '}
+          {props.sample.from === 'none' && !askedSample && (
+            <Button
+              variant="link"
+              className="text-xs"
+              onClick={() => {
+                setAskedSample(true);
+                props.onWantSample();
+              }}
+            >
+              Use the stored trigger sample
+            </Button>
+          )}
         </p>
       )}
     </section>
@@ -182,9 +205,30 @@ function WebhookSetup(props: {
   shownSecret: string | null;
   /** The saved secret, behind the api's placeholder. */
   kept: boolean;
+  /** A vendor that signs this webhook itself (github, stripe…), or null. */
+  vendor: string | null;
+  /** The secrets-store name a Standard Webhooks signature uses, or null. */
+  signingSecret: string | null;
   onNewSecret: () => void;
 }): JSX.Element {
   const secretId = useId();
+  if (props.vendor !== null) {
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">URL</span>
+          <code className="break-all">{props.url}</code>
+          <CopyButton value={props.url} label="Copy the webhook URL" />
+        </div>
+        <p className="m-0 text-sm">
+          Signed by {props.vendor}: Relay checks {props.vendor}’s own signature header with the
+          secret named “{props.signingSecret ?? ''}”, so callers send no X-Relay-Secret. Paste the
+          URL into {props.vendor}’s webhook settings; a hand-made request can’t carry that
+          signature, so there is no example to copy.
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -229,6 +273,12 @@ function WebhookSetup(props: {
         </div>
       </div>
       <Example label="Example request" text={props.curl} />
+      {props.signingSecret !== null && (
+        <p className="m-0 text-xs text-fg-muted">
+          Callers must also sign each request with Standard Webhooks headers using the secret named
+          “{props.signingSecret}”; the example leaves them out.
+        </p>
+      )}
       {props.shownSecret === null && props.hasSecret && (
         <p className="m-0 text-xs text-fg-muted">
           The example reads the secret from <code>$RELAY_SECRET</code>.
@@ -247,8 +297,15 @@ function ScheduleSetup(props: {
 }): JSX.Element {
   const { trigger } = props;
   const cron = trigger.cron ?? '';
-  // A zone needs schedules on: with them off the engine refuses the key, so it isn't offered.
-  const zone = props.schedulesOn === true ? (trigger.timezone ?? 'UTC') : 'UTC';
+  // A zone needs schedules on: with them off publish refuses the key, so it's offered only then,
+  // but one the draft already names is still shown and used, with a way to drop it.
+  const zone = trigger.timezone ?? 'UTC';
+  const showZone = props.schedulesOn === true || trigger.timezone !== undefined;
+  const dropZone = (): void => {
+    const rest = { ...trigger };
+    delete rest.timezone;
+    props.onChange(rest, 'The schedule now runs in UTC.');
+  };
   const fires = nextFireTimes(cron, zone, props.from);
   const words = cronInWords(cron);
   const listId = useId();
@@ -257,15 +314,16 @@ function ScheduleSetup(props: {
       {props.schedulesOn !== true && (
         <p className="m-0 rounded-control border border-warning-solid bg-warning-subtle p-2 text-sm">
           {props.schedulesOn === false
-            ? 'Schedules are off in this deployment (RELAY_SCHEDULES), so this workflow won’t start on its own yet. The times below are when it would, in UTC.'
-            : 'Relay couldn’t say whether schedules are on here. The times below are when this would fire, in UTC.'}
+            ? 'Schedules are off in this deployment (RELAY_SCHEDULES), so this workflow won’t start on its own yet. The times below are when it would.'
+            : 'Relay couldn’t say whether schedules are on here. The times below are when this would fire.'}
         </p>
       )}
       <Commit
         label="Cron (minute hour day month weekday)"
         value={cron}
         check={(text) => {
-          const r = nextFireTimes(text, zone, props.from, 1);
+          // Checked in UTC so a bad zone can't hide a bad cron.
+          const r = nextFireTimes(text, 'UTC', props.from, 1);
           return !r.ok && r.field === 'cron' ? r.message : null;
         }}
         onCommit={(text) => {
@@ -274,7 +332,19 @@ function ScheduleSetup(props: {
         onLeave={props.onLeave}
         maxLength={200}
       />
-      {props.schedulesOn === true && (
+      {props.schedulesOn !== true && trigger.timezone !== undefined && (
+        <div className="grid gap-1 text-sm">
+          <p className="m-0">
+            This schedule names a time zone, which publish refuses while schedules are off.
+          </p>
+          <div>
+            <Button variant="secondary" className={SMALL} onClick={dropZone}>
+              Use UTC instead
+            </Button>
+          </div>
+        </div>
+      )}
+      {showZone && (
         <Commit
           label="Time zone (IANA, for example Europe/London)"
           value={trigger.timezone ?? ''}
@@ -284,12 +354,9 @@ function ScheduleSetup(props: {
               : `"${text}" is not a time zone this browser knows.`
           }
           onCommit={(text) => {
-            const rest = { ...trigger };
-            delete rest.timezone;
-            props.onChange(
-              text === '' ? rest : { ...trigger, timezone: text },
-              text === '' ? 'The schedule now runs in UTC.' : `The schedule now runs in ${text}.`,
-            );
+            if (text === '') dropZone();
+            else
+              props.onChange({ ...trigger, timezone: text }, `The schedule now runs in ${text}.`);
           }}
           onLeave={props.onLeave}
           maxLength={64}

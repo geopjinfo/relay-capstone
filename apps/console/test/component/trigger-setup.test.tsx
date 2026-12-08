@@ -44,7 +44,27 @@ const flags =
       ],
     });
 
-async function openTrigger(options: { schedules?: boolean; workflow?: Workflow } = {}) {
+function withTrigger(trigger: Workflow['definition']['trigger'], usage = false): Workflow {
+  const w = usage ? withExample() : workflowFor(WF);
+  return { ...w, definition: { ...w.definition, trigger } };
+}
+
+const summary = (id: string) => ({
+  id,
+  kind: 'trigger',
+  node_id: null,
+  name: id,
+  contains_personal_data: true,
+  source_run_id: null,
+  created_by: null,
+  created_at: '2026-12-05T00:00:00Z',
+  updated_at: '2026-12-05T00:00:00Z',
+  expires_at: '2027-01-04T00:00:00Z',
+});
+
+async function openTrigger(
+  options: { schedules?: boolean; workflow?: Workflow; routes?: Record<string, Responder> } = {},
+) {
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
@@ -52,6 +72,7 @@ async function openTrigger(options: { schedules?: boolean; workflow?: Workflow }
       'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
       'POST /workflows/validate': () => json(200, CLEAN),
       'GET /ops/flags': flags(options.schedules ?? false),
+      ...options.routes,
     },
   });
   const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
@@ -168,10 +189,110 @@ describe('trigger setup in the builder (REQ-329)', () => {
     expect(text).toContain(`'${window.location.origin}/workflows/${WF}/trigger'`);
     expect(text).toContain('-H "Authorization: Bearer $RELAY_API_KEY"');
     expect(text).toContain(`"input":{"ticket_id":"t_1"`);
-    expect(within(panel).getByText('The example sends the sample input.')).toBeVisible();
+    expect(within(panel).getByText(/The example sends the usage example “One”\./)).toBeVisible();
     // Back to a webhook makes a new secret, shown once.
     await user.click(within(panel).getByRole('radio', { name: /^Webhook/ }));
     expect(within(panel).getByRole('textbox', { name: /^Secret/ })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent(/now a webhook with a new secret/);
+  });
+
+  it('REQ-329: another trigger type is described and left alone until a type is picked', async () => {
+    const { panel, lastTrigger } = await openTrigger({
+      workflow: withTrigger({ type: 'on_failure' }),
+    });
+    expect(within(panel).getByText(/This workflow starts on/)).toHaveTextContent(
+      'This workflow starts on on_failure, which is set in the JSON view.',
+    );
+    for (const radio of within(panel).getAllByRole('radio')) expect(radio).not.toBeChecked();
+    await waitFor(() => {
+      expect(lastTrigger()).toEqual({ type: 'on_failure' });
+    });
+  });
+
+  it('REQ-329: a switch is one undo step that brings the saved secret back', async () => {
+    const { panel, user, lastTrigger } = await openTrigger();
+    await user.click(within(panel).getByRole('radio', { name: /^Manual/ }));
+    await waitFor(() => {
+      expect(lastTrigger()).toEqual({ type: 'manual' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    // Back to the saved definition, which the checks already answered for, so none is sent.
+    await waitFor(() => {
+      expect(within(panel).getByRole('radio', { name: /^Webhook/ })).toBeChecked();
+    });
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(panel).getByText(/A secret is set and hidden/)).toBeVisible();
+  });
+
+  it('REQ-329: a webhook with no secret says it needs one, and Generate fills it in', async () => {
+    const { panel, user, lastTrigger } = await openTrigger({
+      workflow: withTrigger({ type: 'webhook' }),
+    });
+    expect(
+      within(panel).getByText('A webhook needs a secret before it can be published.'),
+    ).toBeVisible();
+    await user.click(within(panel).getByRole('button', { name: 'Generate a secret' }));
+    const box = within(panel).getByRole('textbox', { name: /^Secret/ });
+    await waitFor(() => {
+      expect(lastTrigger().secret).toBe(box instanceof HTMLInputElement ? box.value : '');
+    });
+  });
+
+  it('REQ-329: a vendor-signed webhook offers no X-Relay-Secret and no hand-made request', async () => {
+    const { panel } = await openTrigger({
+      workflow: withTrigger({
+        type: 'webhook',
+        signing_secret: 'github_hook',
+        signature_scheme: 'github',
+      }),
+    });
+    expect(within(panel).getByText(/^Signed by github/)).toHaveTextContent(
+      /secret named “github_hook”, so callers send no X-Relay-Secret/,
+    );
+    expect(within(panel).queryByRole('group', { name: 'Example request' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /secret/ })).toBeNull();
+  });
+
+  it('REQ-329: a Standard Webhooks signed trigger says callers must also sign', async () => {
+    const { panel } = await openTrigger({
+      workflow: withTrigger({ type: 'webhook', secret: '[Redacted]', signing_secret: 'hooks' }),
+    });
+    expect(
+      within(panel).getByText(/sign each request with Standard Webhooks headers/),
+    ).toHaveTextContent('using the secret named “hooks”');
+  });
+
+  it('REQ-329: a zone the draft names is used, and with schedules off it can be dropped', async () => {
+    const { panel, user, lastTrigger } = await openTrigger({
+      workflow: withTrigger({ type: 'schedule', cron: '0 9 * * *', timezone: 'Asia/Dubai' }),
+    });
+    expect(within(panel).getByText('Every day at 09:00, Asia/Dubai time.')).toBeVisible();
+    expect(
+      within(panel).getByText(/names a time zone, which publish refuses while schedules are off/),
+    ).toBeVisible();
+    await user.click(within(panel).getByRole('button', { name: 'Use UTC instead' }));
+    await waitFor(() => {
+      expect(lastTrigger()).toEqual({ type: 'schedule', cron: '0 9 * * *' });
+    });
+    expect(within(panel).getByText('Every day at 09:00, UTC time.')).toBeVisible();
+  });
+
+  it('REQ-329: with no usage example the stored trigger sample fills the example on request', async () => {
+    const { panel, user, calls } = await openTrigger({
+      workflow: workflowFor(WF),
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () => json(200, { samples: [summary('smp_1')] }),
+        [`GET /workflows/${WF}/samples/smp_1`]: () =>
+          json(200, { ...summary('smp_1'), data: { order_id: 'A-1001' } }),
+      },
+    });
+    expect(within(panel).getByText(/The example sends an empty input\./)).toBeVisible();
+    expect(curl(panel)).toContain(`-d '{}'`);
+    expect(calls.some((c) => c.path.endsWith('/samples/smp_1'))).toBe(false);
+    await user.click(within(panel).getByRole('button', { name: 'Use the stored trigger sample' }));
+    await waitFor(() => {
+      expect(curl(panel)).toContain(`-d '{"order_id":"A-1001"}'`);
+    });
+    expect(within(panel).getByText(/first stored trigger sample/)).toBeVisible();
   });
 });

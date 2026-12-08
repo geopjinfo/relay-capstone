@@ -57,7 +57,7 @@ import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { TriggerPanel } from './trigger-panel.js';
-import { asInput } from './trigger-setup.js';
+import { sampleFor } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
@@ -301,8 +301,9 @@ export function BuilderEditor(props: {
   // Example values: the samples store's, else the trigger example the definition carries.
   // Read once a picker first opens, so a builder session that never inserts data costs nothing.
   const [wantSamples, setWantSamples] = useState(false);
+  const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
-  const example = definition.usage?.examples?.[0]?.input;
+  const exampleInput = example?.input;
   const boot = useBootFlags();
   const schedulesOn =
     boot === undefined
@@ -310,10 +311,10 @@ export function BuilderEditor(props: {
       : boot.flags.some(({ name, value }) => name === 'RELAY_SCHEDULES' && value);
   const samples = useMemo(
     (): SampleData =>
-      stored.data.trigger === undefined && example !== undefined
-        ? { ...stored.data, trigger: example }
+      stored.data.trigger === undefined && exampleInput !== undefined
+        ? { ...stored.data, trigger: exampleInput }
         : stored.data,
-    [stored.data, example],
+    [stored.data, exampleInput],
   );
   // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
   const fieldData = useMemo((): FieldData | undefined => {
@@ -717,7 +718,10 @@ export function BuilderEditor(props: {
       <TriggerPanel
         workflowId={props.workflowId}
         trigger={definition.trigger}
-        sample={example ?? asInput(samples.trigger)}
+        sample={sampleFor(example, stored.data.trigger)}
+        onWantSample={() => {
+          setWantSamples(true);
+        }}
         schedulesOn={schedulesOn}
         onChange={(trigger, said) => {
           apply(done({ ...definition, trigger }), said);

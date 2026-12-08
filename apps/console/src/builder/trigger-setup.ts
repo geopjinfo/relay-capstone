@@ -102,6 +102,8 @@ export function cronInWords(cron: string): string | null {
   const step = /^\*\/(\d{1,2})$/.exec(minute);
   if (step !== null && hour === '*' && dom === '*' && dow === '*') {
     const n = Number(step[1]);
+    // croner restarts a step each hour, so only a divisor of 60 keeps an even gap.
+    if (n === 0 || 60 % n !== 0) return null;
     return n === 1 ? 'Every minute' : `Every ${String(n)} minutes`;
   }
   if (minute === '*' && hour === '*' && dom === '*' && dow === '*') return 'Every minute';
@@ -115,7 +117,8 @@ export function cronInWords(cron: string): string | null {
   if (dom === '*' && (dow === '0,6' || dow === '6,0')) return `Every Saturday and Sunday at ${at}`;
   const day = dom === '*' ? dayName(dow) : null;
   if (day !== null) return `Every ${day} at ${at}`;
-  if (dow === '*' && /^\d{1,2}$/.test(dom) && Number(dom) >= 1 && Number(dom) <= 31) {
+  // Days 29 to 31 skip the months without them, so only 1 to 28 is "every month".
+  if (dow === '*' && /^\d{1,2}$/.test(dom) && Number(dom) >= 1 && Number(dom) <= 28) {
     return `On day ${dom} of every month at ${at}`;
   }
   return null;
@@ -185,4 +188,29 @@ export function asInput(value: unknown): Readonly<Record<string, unknown>> | und
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) out[k] = v;
   return out;
+}
+
+/** Where the example input comes from: the usage example, the stored trigger sample, or neither. */
+export type ExampleInput =
+  | {
+      readonly from: 'example';
+      readonly name: string;
+      readonly input: Readonly<Record<string, unknown>>;
+    }
+  | { readonly from: 'stored'; readonly input: Readonly<Record<string, unknown>> }
+  | { readonly from: 'none'; readonly input: Readonly<Record<string, unknown>> };
+
+export function sampleFor(
+  example: { readonly name: string; readonly input: Readonly<Record<string, unknown>> } | undefined,
+  stored: unknown,
+): ExampleInput {
+  if (example !== undefined) return { from: 'example', name: example.name, input: example.input };
+  const input = asInput(stored);
+  return input === undefined ? { from: 'none', input: {} } : { from: 'stored', input };
+}
+
+/** A vendor's own signature is the credential, so such a webhook takes no X-Relay-Secret. */
+export function vendorScheme(trigger: Trigger): string | null {
+  const scheme = trigger.signature_scheme;
+  return scheme === undefined || scheme === 'standard_webhooks' ? null : scheme;
 }
