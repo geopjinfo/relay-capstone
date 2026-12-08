@@ -1419,6 +1419,20 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - Document it as a known limitation of the provided mock, not of the key scheme. A receiver that stores the key before executing wouldn't have it.
 - The duplication check measures it, but it groups executed entries by action and payload, not by key (`pack/scripts/duplication_check.py:49-53`). A duplicate shows up as two non-replayed 2xx entries with the same action and payload, so two runs that legitimately send the same payload are flagged too (9c, "Mock world state").
 
+### Runtime ports and adapters (v2, G14)
+
+The durable core above is Postgres and nothing else: the queue, leases, checkpoints, step keys, approvals and the run ledger. The services around it sit behind typed ports in `packages/platform` ([ADR-0007](../adr/0007-runtime-ports.md), [D-642](../../DECISIONS.md), [D-647](../../DECISIONS.md)): the event feed (`EventBus`), job wake (`JobWake`), the rate limiter (`RateLimiter` over `RateLimitBuckets`), a synchronous `Cache` and an optional `ObjectStore`. The api and worker composition roots build the adapters. Domain and engine code take the port types, and ESLint refuses an adapter import there.
+
+| Port | Default adapter | Alternative | Fails over to |
+|---|---|---|---|
+| Event feed | Postgres run feed, written by a trigger, read by stable position (REQ-586) | Redis fan-out from one tailing replica (REQ-587a, D-1451) | Postgres read on any gap |
+| Job wake | `LISTEN`/`NOTIFY` with no payload; the poll loop is the fallback | none | the poll |
+| Rate limiter | Postgres fixed-window buckets (REQ-260) | Redis Lua window (REQ-587, D-1450) | the Postgres buckets for 1 s |
+| Cache | process-local, for the catalog, route metadata and the session activity memo (REQ-586a) | none | n/a; session validity is read from Postgres on every request |
+| Object store | in-memory (REQ-586a) | none | n/a |
+
+`RELAY_ADAPTERS=redis` is production only; graded refuses it. Every fallback counts in `relay_adapter_fallbacks_total{port}`. E-024 ran the scale benchmark on both adapter sets: on one 4 vCPU host the Redis adapters changed peak throughput by 0.1 to 4 runs/s either way, so Postgres stays the default. The fault suite (REQ-593, E-018, E-019) runs the worker through Toxiproxy and PgBouncer. It restarts, cuts, slows, partitions and fills Postgres, and skews the worker clock. Every scenario ended with all runs finished and no duplicate send. With the REQ-646 hand-back, a restart or a cut connection costs seconds rather than a lease.
+
 ## 11. Security
 
 - **Platform auth (REQ-025).** Every contract route except `POST /hooks/{id}` needs `Authorization: Bearer <RELAY_DEMO_TOKEN>`. Missing or wrong gives 401 `unauthorized`. Token strength (REQ-079): outside `development`, config requires at least 43 characters, which is 32 random bytes encoded (`openssl rand -base64 32`), and still refuses `change-me`. With that much entropy, guessing is out of reach, so there's no lockout; the `/hooks` rate limit below is for floods, not guessing. One token covers builder, operator and approver; role separation is Good To Have. Exempt on purpose: `/health`, `/console/` static files (the token prompt has to load, and the files carry no data) and `/docs` Swagger UI (it describes routes and carries no data). `/metrics` is not on the public port at all ([D-121](../../DECISIONS.md)): both processes serve it unauthenticated on an internal metrics listener at `METRICS_HOST` that compose doesn't publish to the host, so Prometheus scrapes it inside the compose network.

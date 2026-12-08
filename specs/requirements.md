@@ -2582,6 +2582,13 @@ Depends on the NL compiler (REQ-101), the builder canvas (REQ-315) and REQ-562. 
 - Each scenario passes only if every run ends in a terminal state within its stated bound from the heal, a failed run carries an error code, every succeeded run has exactly one executed send, no idempotency key executed twice, the pack's `duplication_check.py` exits 0, no worker exited, any reclaim cap holds and the fault left evidence that it happened.
 - The command prints one line per scenario and a summary, exits 1 on any failure and writes the commit, date and each line to `--out` as JSON. Each release records the results in EXPERIMENTS.md.
 
+
+### REQ-595 G14 docs and video (v2 Must, G14)
+- `docs/adr/0007-runtime-ports.md` records the runtime ports (event feed, job wake, rate limiter, cache, object store), Postgres as the default and only graded choice, the Redis adapters and their fallbacks, the alternatives and E-024's measurement. ADR-0009 already records recovery, and ADR-0008 the queue.
+- RUNBOOK "Adapters (Postgres or Redis)" says what moves to Redis, when each port falls back, what to watch and how to switch back. RUNBOOK "Recovering a failed run" and "Fault drills" already cover the other two.
+- SAD section 10 has "Runtime ports and adapters", with the port table and the fault-suite and scale evidence.
+- `docs/showcases/durability.md` holds the 60 s segment: the fault suite summary, a recovery scene and the scale numbers, with a figures table that cites an EXPERIMENTS.md entry for each, a shot list and the caveats. A test checks that every number in a figure is in its cited entry, that every number the voice says is in the figures table, that the beats run back to back from 0:00 and end by 1:00, and that the ADRs are numbered without a gap. The video take is recorded by hand from the shot list. (D-1735)
+
 ## v2 G7b no-code builder
 
 ### REQ-310 Builder ADR (v2 Must, G7b)
