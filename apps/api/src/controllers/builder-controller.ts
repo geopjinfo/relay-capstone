@@ -2,6 +2,8 @@ import type {
   BuilderDraftRequest,
   BuilderDraftResponse,
   BuilderView,
+  CompileRefusalResponse,
+  DescribedDraftResponse,
   ErrorBody,
   WorkflowUi,
   WorkflowUiResponse,
@@ -13,6 +15,7 @@ import type {
   BuilderService,
   BuilderUiView,
 } from '../services/builder-service.js';
+import type { DescribeDraftService } from '../services/describe-draft-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toWorkflow } from './workflow-mappers.js';
 
@@ -39,6 +42,13 @@ export interface BuilderController {
     source: AuditSource,
   ): Promise<HttpResult<BuilderView | ErrorBody>>;
   discardDraft(workflowId: string, ifMatch: number): Promise<HttpResult<null | ErrorBody>>;
+  describeDraft(
+    workflowId: string,
+    description: string,
+    ifMatch: number,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<HttpResult<DescribedDraftResponse | CompileRefusalResponse | ErrorBody>>;
 }
 
 const toDraft = (v: BuilderDraftView): BuilderDraftResponse => ({
@@ -61,7 +71,11 @@ const toUi = (v: BuilderUiView): WorkflowUiResponse => ({
   updated_at: v.updatedAt?.toISOString() ?? null,
 });
 
-export function createBuilderController(service: BuilderService): BuilderController {
+/** `describe` is absent when NL_COMPILER_ENABLED is off: that route answers 404 (REQ-562). */
+export function createBuilderController(
+  service: BuilderService,
+  describe?: DescribeDraftService,
+): BuilderController {
   return {
     async get(id) {
       const res = await service.get(id);
@@ -104,6 +118,35 @@ export function createBuilderController(service: BuilderService): BuilderControl
       return res.ok
         ? { status: SUCCESS_STATUS.discardBuilderDraft, body: null }
         : toErrorResult(res.error);
+    },
+    async describeDraft(id, description, ifMatch, log, source) {
+      if (describe === undefined) {
+        return toErrorResult({
+          code: 'feature_disabled',
+          message: 'The NL compiler is off; set NL_COMPILER_ENABLED=true to use it',
+        });
+      }
+      const res = await describe.describe(id, description, ifMatch, log, source);
+      if (!res.ok) return toErrorResult(res.error);
+      const out = res.value;
+      const recorded = out.recorded === undefined ? {} : { recorded: out.recorded };
+      return out.kind === 'draft'
+        ? {
+            status: SUCCESS_STATUS.describeBuilderDraft,
+            body: {
+              ...toDraft(out.view),
+              explanation: out.explanation,
+              warnings: [...out.warnings],
+              ...recorded,
+            },
+          }
+        : {
+            status: SUCCESS_STATUS.describeBuilderDraft,
+            body: {
+              refusal: { reason: out.reason, missing_capabilities: [...out.missing_capabilities] },
+              ...recorded,
+            },
+          };
     },
   };
 }

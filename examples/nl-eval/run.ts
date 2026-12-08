@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { OpenAiCompatibleProvider } from '@relay/clients';
+import { OpenAiCompatibleProvider, type OpenAiCompatibleConfig } from '@relay/clients';
 import { loadCatalog } from '@relay/engine';
 import {
   compile,
@@ -8,6 +9,8 @@ import {
   runEval,
   type CompileResult,
 } from '@relay/nl-compiler';
+import { nlPromptSha256 } from '../evals/nl.js';
+import { providerConfig, recordingModels, routingFrom } from './endpoint.js';
 import {
   readAdversarialSuite,
   readScoredSuite,
@@ -20,9 +23,9 @@ import {
 // `pnpm eval:nl [--suite pack,held_out,adversarial] [--out file.json]`: every pack case through
 // the compiler on a real model, scored in the EVALUATION_GUIDE section 4 shape (REQ-101), the
 // sealed held-out set the same way with the v2 rates (REQ-563), then the approval-bypass set as
-// `adversarial` (REQ-561). Needs AI_BASE_URL, AI_MODEL and AI_API_KEY
-// for an OpenAI-compatible endpoint; the pack's mock LLM answers prose, so every case would fail
-// on it. Run by hand and record the result in EXPERIMENTS.md; never a CI gate.
+// `adversarial` (REQ-561). Needs AI_BASE_URL, AI_MODEL and AI_API_KEY for an OpenAI-compatible
+// endpoint, plus AI_PROVIDER_ROUTING on OpenRouter; the pack's mock LLM answers prose, so every
+// case would fail on it. Run by hand; three full runs publish with `pnpm eval:publish --suite nl`.
 
 const root = new URL('../../', import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8');
@@ -47,23 +50,40 @@ const outIndex = process.argv.indexOf('--out');
 const out = outIndex === -1 ? undefined : process.argv[outIndex + 1];
 
 const catalog = loadCatalog(JSON.parse(read('pack/data/node_catalog.json')));
+// Each suite file's sha256, so `pnpm eval:publish` can show which cases a run measured.
+const suiteSha256: Partial<Record<NlSuite, string>> = {};
+const readSuite = (suite: NlSuite): string => {
+  const text = read(SUITE_FILES[suite]);
+  suiteSha256[suite] = createHash('sha256').update(text).digest('hex');
+  return text;
+};
 let suites: readonly NlSuite[];
 let pack: ReturnType<typeof readScoredSuite> = [];
 let heldOut: ReturnType<typeof readScoredSuite> = [];
 let adversarialCases: ReturnType<typeof readAdversarialSuite> = [];
 try {
   suites = suitesFrom(process.argv.slice(2));
-  if (suites.includes('pack')) pack = readScoredSuite('pack', read(SUITE_FILES.pack));
-  if (suites.includes('held_out'))
-    heldOut = readScoredSuite('held_out', read(SUITE_FILES.held_out));
+  if (suites.includes('pack')) pack = readScoredSuite('pack', readSuite('pack'));
+  if (suites.includes('held_out')) heldOut = readScoredSuite('held_out', readSuite('held_out'));
   if (suites.includes('adversarial'))
-    adversarialCases = readAdversarialSuite(read(SUITE_FILES.adversarial));
+    adversarialCases = readAdversarialSuite(readSuite('adversarial'));
 } catch (err) {
   if (!(err instanceof SuiteError)) throw err;
   process.stderr.write(`eval:nl: ${err.message}\n`);
   process.exit(2);
 }
-const ai = new OpenAiCompatibleProvider({ baseUrl, apiKey, maxResponseBytes: 1_048_576 });
+// OpenRouter's provider pin (REQ-288), sent like the worker sends it; the report copies the
+// config the requests went out with, so a published run shows the pin they really carried.
+let config: OpenAiCompatibleConfig;
+try {
+  config = providerConfig(baseUrl, apiKey, routingFrom(process.env));
+} catch (err) {
+  if (!(err instanceof SuiteError)) throw err;
+  process.stderr.write(`eval:nl: ${err.message}\n`);
+  process.exit(2);
+}
+// Every model the endpoint said answered: a published run is refused unless they are the pin.
+const { ai, models } = recordingModels(new OpenAiCompatibleProvider(config));
 
 let n = 0;
 function compileOne(description: string): Promise<CompileResult> {
@@ -89,8 +109,12 @@ const result = {
     ? { adversarial: await runAdversarial(adversarialCases, compileOne, catalog) }
     : {}),
   model,
+  models_returned: models(),
   base_url: baseUrl,
+  routing: config.routing ?? null,
   prompt_version: PROMPT_VERSION,
+  prompt_sha256: nlPromptSha256(catalog),
+  suite_sha256: suiteSha256,
   date: new Date().toISOString(),
   duration_ms: Date.now() - started,
 };

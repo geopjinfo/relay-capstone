@@ -13,7 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
-import { renderSignedIn, TEST_SESSION } from '../support/render.js';
+import { pageHeading, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const DATE = '2026-11-29T10:00:00Z';
 const SECRET_VERSION = {
@@ -165,6 +165,8 @@ it.each(['light', 'dark'])(
         },
       },
     });
+    // The page first, then its form: two lazy reveals can outlast one findBy under load (#440).
+    await pageHeading('Secrets');
     await user.type(await screen.findByLabelText('Secret name'), 'DEPLOY');
     const value = screen.getByLabelText('Secret value');
     expect(value).toHaveAttribute('type', 'password');

@@ -171,7 +171,16 @@ describe('integration repository', () => {
       legacy: await integrations.operation('Auth', 'legacy', 1),
       current: await integrations.operation('Auth', 'refund'),
       missing: await integrations.operation('Auth', 'refund', 9),
+      checks: await integrations.operationChecks('Auth', 'refund', 1),
+      noChecks: await integrations.operationChecks('Auth', 'refund', 9),
     }));
+    // REQ-494 (D-1517): publish reads only the method and the two checks of a pinned version.
+    expect(read.checks).toEqual({
+      method: read.v1?.method,
+      paramsCheck: read.v1?.paramsCheck,
+      outputCheck: read.v1?.outputCheck,
+    });
+    expect(read.noChecks).toBeNull();
     // Version 2's writer recorded an empty scheme list: no schemes, which is not the same as unknown (null).
     expect(read.detail?.authSchemes).toEqual([]);
     expect(read.v1).toMatchObject({

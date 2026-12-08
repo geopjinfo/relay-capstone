@@ -26,6 +26,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createDemoRepository,
   createTeamsLinkRepository,
   createTeamsConversationRepository,
   createIntegrationRepository,
@@ -90,7 +91,7 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
-import { validateSessionLimits } from './config.js';
+import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -167,7 +168,9 @@ import { createSlackInteractionService } from './services/slack-interaction-serv
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
+import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
+import { demoRoutes } from './routes/demo-routes.js';
 import { teamsLinkRoutes } from './routes/teams-link-routes.js';
 import { teamsConversationRoutes } from './routes/teams-conversation-routes.js';
 import { createTeamsConversationController } from './controllers/teams-conversation-controller.js';
@@ -221,14 +224,21 @@ import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
 } from './services/approval-expiry-service.js';
+import {
+  createApprovalReminderSweeper,
+  type ApprovalReminderSweeper,
+} from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
 import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
-import { createTriggerService } from './services/trigger-service.js';
+import { createDemoService } from './services/demo-service.js';
+import { createTriggerService, type TriggerService } from './services/trigger-service.js';
+import { pinnedOperationReads } from './services/operation-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -288,6 +298,9 @@ import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
+import { aiRouteRoutes } from './routes/ai-route-routes.js';
+import { createAiRouteController } from './controllers/ai-route-controller.js';
+import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
@@ -305,6 +318,8 @@ import { createAuditReadService } from './services/audit-read-service.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
+/** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
+const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -358,6 +373,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly verifier?: TeamsTokenVerifier;
   };
+  /** The hosted trial's limits (REQ-486), from the config; set only with RELAY_HOSTED_DEMO on. */
+  readonly demo?: DemoSettings | null;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
@@ -610,6 +627,8 @@ export type WiredApi = ApiDeps & {
   readonly bulkProcessor?: BulkProcessor;
   /** RELAY_APPROVAL_POLICIES (REQ-287 part three): rejects gates past their policy's wait. */
   readonly approvalExpiry?: ApprovalExpirySweeper;
+  /** RELAY_APPROVAL_POLICIES with RELAY_WEBHOOKS (REQ-488 part two): reminders and escalations. */
+  readonly approvalReminders?: ApprovalReminderSweeper;
 };
 
 /**
@@ -848,6 +867,19 @@ export function wireApi(w: Wiring): WiredApi {
     ...(w.extension?.nodeTypes.includes('code') === true
       ? { extension: w.extension, codeCheck: compileCodeStep }
       : {}),
+    // The extension lists call_operation only with RELAY_OPENAPI_IMPORT on (REQ-494, D-1517).
+    ...(w.extension?.nodeTypes.includes('call_operation') === true
+      ? {
+          operationReads: pinnedOperationReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
+      : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,
@@ -1049,6 +1081,20 @@ export function wireApi(w: Wiring): WiredApi {
                         (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
                         hooks,
                       ),
+                      logger: w.logger,
+                    }),
+                  ),
+                ),
+                aiRouteRoutes(
+                  createAiRouteController(
+                    createAiRouteService({
+                      gateway: w.aiGateway,
+                      uow: (workspaceId) =>
+                        createUnitOfWork(
+                          w.db,
+                          (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                          { ...hooks, workspaceId },
+                        ),
                       logger: w.logger,
                     }),
                   ),
@@ -1369,20 +1415,22 @@ export function wireApi(w: Wiring): WiredApi {
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
+  const builderService = createBuilderService({
+    uow,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    gitWorkflows,
+  });
+  // REQ-562: the compiler writes into a builder draft only, so the graded route stays v1's.
+  const describeService =
+    w.compile === undefined
+      ? undefined
+      : createDescribeDraftService({ compile: w.compile, builder: builderService });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
-          builderRoutes(
-            createBuilderController(
-              createBuilderService({
-                uow,
-                liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-                gitWorkflows,
-              }),
-            ),
-          ),
+          builderRoutes(createBuilderController(builderService, describeService)),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
           ...(flagOn(flags.flags, 'RELAY_BUILDER_PRESENCE')
             ? [
@@ -1507,6 +1555,23 @@ export function wireApi(w: Wiring): WiredApi {
     approvals: approvalService,
     access,
   });
+  // Notices go out as deliveries, so they need the endpoints RELAY_WEBHOOKS turns on.
+  const approvalReminders =
+    approvalUow === undefined || !flagOn(flags.flags, 'RELAY_WEBHOOKS')
+      ? undefined
+      : createApprovalReminderSweeper({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+              webhookDerive: createWebhookDeriveRepository(ex),
+            }),
+            hooks,
+          ),
+          everyMs: APPROVAL_REMINDER_SWEEP_MS,
+          batch: 200,
+          log: w.logger,
+        });
   const chatDeps = {
     approvals: approvalService,
     access,
@@ -1525,12 +1590,18 @@ export function wireApi(w: Wiring): WiredApi {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     ...chatDeps,
   });
+  const demo = demoRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_HOSTED_DEMO'),
+    triggers: triggerService,
+    approvals: approvalService,
+  });
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
+    ...(approvalReminders === undefined ? {} : { approvalReminders }),
     apiKeys,
     sessions,
     access,
@@ -1550,6 +1621,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      ...demo,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1625,7 +1697,12 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             templateRoutes(
               createTemplateController(
-                createTemplateService({ store: templateStore, sandbox, workflows }),
+                createTemplateService({
+                  store: templateStore,
+                  sandbox,
+                  workflows,
+                  flagOn: (name) => flagOn(flags.flags, name),
+                }),
               ),
             ),
           ]
@@ -1894,6 +1971,43 @@ function emailApprovalRoutesFor(
     verify: (token, nowSeconds) => verifyApprovalLink(secret, token, nowSeconds),
   });
   return [emailApprovalLinkRoutes(createEmailApprovalLinkController(service))];
+}
+
+/**
+ * The hosted trial (REQ-486), only with RELAY_HOSTED_DEMO on: the open /demo api, which takes a
+ * visitor token and nothing else.
+ */
+function demoRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly triggers: TriggerService;
+    readonly approvals: ApprovalService;
+  },
+): RouteRegistrar[] {
+  if (!deps.on) return [];
+  if (w.demo == null) {
+    throw new Error('RELAY_HOSTED_DEMO is on but the api was wired without its demo settings');
+  }
+  const service = createDemoService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        demo: createDemoRepository(ex, DEFAULT_SCOPE),
+        workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    triggers: deps.triggers,
+    runs: createRunService({
+      uow: createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks),
+      pageKey: toRunPageKey,
+    }),
+    approvals: deps.approvals,
+    settings: w.demo,
+  });
+  return [demoRoutes(createDemoController(service))];
 }
 
 /**

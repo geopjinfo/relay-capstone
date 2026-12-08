@@ -221,6 +221,25 @@ export const API_ENV_SCHEMA = z
     RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     // Open GET /events streams one api process holds (REQ-235); past it a new one gets 429.
     RELAY_EVENTS_MAX_STREAMS: int(1, 10_000).default(500),
+    // The hosted trial (REQ-486, D-1454); read only with RELAY_HOSTED_DEMO on. The workflows a
+    // visitor may start, comma-separated ids, and the limits that keep one visitor or one
+    // address from filling the pool.
+    RELAY_DEMO_WORKFLOWS: z
+      .string()
+      .default('wf_support_triage,wf_expense_approval,wf_slow_fulfillment')
+      .transform((v) => [
+        ...new Set(
+          v
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id !== ''),
+        ),
+      ])
+      .refine((ids) => ids.length > 0 && ids.length <= 50, 'must name 1 to 50 workflow ids'),
+    RELAY_DEMO_STARTS_PER_HOUR: int(1, 1_000).default(20),
+    RELAY_DEMO_ACTIVE_RUNS: int(1, 10_000).default(50),
+    RELAY_DEMO_VISITORS_PER_HOUR: int(1, 1_000).default(10),
+    RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -392,6 +411,8 @@ export interface ApiConfig {
     /** SSE streams per process (REQ-235 part two). */
     readonly maxStreams: number;
   };
+  /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
+  readonly demo: DemoSettings | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
@@ -418,6 +439,18 @@ export interface ApiConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+}
+
+export interface DemoSettings {
+  /** The only workflows a visitor may start or see. */
+  readonly workflowIds: readonly string[];
+  /** Runs one visitor may start in an hour. */
+  readonly startsPerHour: number;
+  /** Queued or running demo runs across every visitor; past it a start gets 503 queue_full. */
+  readonly activeRuns: number;
+  /** New visitors one address may get in an hour. */
+  readonly visitorsPerAddressHour: number;
+  readonly visitorSeconds: number;
 }
 
 export class ConfigError extends Error {
@@ -781,6 +814,15 @@ export function loadApiConfig(
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
+      ? {
+          workflowIds: e.RELAY_DEMO_WORKFLOWS,
+          startsPerHour: e.RELAY_DEMO_STARTS_PER_HOUR,
+          activeRuns: e.RELAY_DEMO_ACTIVE_RUNS,
+          visitorsPerAddressHour: e.RELAY_DEMO_VISITORS_PER_HOUR,
+          visitorSeconds: e.RELAY_DEMO_VISITOR_HOURS * 3_600,
+        }
+      : null,
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
       ? {
           queueTtlSeconds: e.RELAY_QUEUE_TTL_SECONDS,

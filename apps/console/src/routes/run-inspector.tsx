@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
@@ -13,6 +13,9 @@ import { RelativeTime } from '../components/relative-time.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
+import { RunStory } from '../components/run-story.js';
+import { latestNews, runStory } from '../narrator/run-story.js';
+import { plainText } from '../narrator/narrate.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
@@ -24,6 +27,15 @@ import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { runSpendCapped } from '../app/ai-usage.js';
+
+/** The [status, newest line] pair the announcer keys on. */
+function readNews(value: string): [string, string] {
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed)) return ['', ''];
+  const status: unknown = parsed[0];
+  const line: unknown = parsed[1];
+  return [typeof status === 'string' ? status : '', typeof line === 'string' ? line : ''];
+}
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
 const RunGraph = lazy(async () => {
@@ -126,10 +138,33 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const run = useRun(runId);
   const simple = useView() === 'simple';
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
+  const data = run.data;
+  const story = useMemo(
+    () => (data === undefined ? [] : runStory(data)),
+    // A poll that changes only counters or times leaves the story as it was.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data?.definition, data?.steps, data?.status],
+  );
+  // One announcement for each poll's news, so the run's status and its newest step (REQ-361)
+  // never overwrite each other in the shared live region.
+  const news = latestNews(story);
   useAnnounceChange(
     `run:${runId}`,
-    run.isFetchedAfterMount ? run.data?.status : undefined,
-    (status) => `Run status: ${status}`,
+    run.isFetchedAfterMount && data !== undefined
+      ? JSON.stringify([
+          data.status,
+          news === undefined ? '' : `${String(news.step_seq)}:${news.state}:${news.text}`,
+        ])
+      : undefined,
+    (now, was) => {
+      const [status, line] = readNews(now);
+      const [oldStatus, oldLine] = readNews(was);
+      const said: string[] = [];
+      if (line !== oldLine && news !== undefined)
+        said.push(`${plainText(news.node_id)}: ${news.text}`);
+      if (status !== oldStatus) said.push(`Run status: ${status}`);
+      return said.length === 0 ? null : said.join(' ');
+    },
   );
   // The poll's time, so render stays pure and relative times move on with each poll.
   const now = run.dataUpdatedAt;
@@ -172,6 +207,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
             <div className="grid min-w-0 content-start gap-3">
+              <RunStory lines={story} stepHref={stepHref} />
               {run.data.steps.length === 0 ? (
                 <p className="m-0 text-fg-muted">No steps yet.</p>
               ) : (

@@ -141,4 +141,17 @@ describe('prism-lite config', () => {
     expect(production.adminToken).toBe('a'.repeat(32));
     expect(production.opsConsole).toBe(false);
   });
+  it('REQ-416: run key limits default and refuse values out of range', () => {
+    const conn = BASE;
+    expect(PRISM_ENV_SCHEMA.parse({ ...conn }).PRISM_RUN_KEY_RPM).toBe(600);
+    expect(PRISM_ENV_SCHEMA.parse({ ...conn }).PRISM_RUN_KEY_BUDGET_MICROS).toBe(100_000_000);
+    for (const bad of [
+      { PRISM_RUN_KEY_RPM: '0' },
+      { PRISM_RUN_KEY_RPM: '100001' },
+      { PRISM_RUN_KEY_BUDGET_MICROS: '-1' },
+      { PRISM_RUN_KEY_BUDGET_MICROS: '1000000000001' },
+    ]) {
+      expect(PRISM_ENV_SCHEMA.safeParse({ ...conn, ...bad }).success).toBe(false);
+    }
+  });
 });

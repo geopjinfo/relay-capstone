@@ -19,7 +19,10 @@ import type {
 import {
   agentMcpConnections,
   approvalWitness,
+  CheckCache,
   nextFireAfter,
+  operationKey,
+  pinnedOperationOf,
   lintDefinition,
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
@@ -27,7 +30,9 @@ import {
   type CodeSourceProblem,
   type ExtensionCatalog,
   type LintFinding,
+  type PinnedOperationRef,
   type PublishError,
+  type PublishOperation,
   type PublishWarning,
   type McpConnectionView,
   type ValidateOptions,
@@ -176,6 +181,10 @@ export const MAX_CODE_CHECKS = 25;
 
 // Publish's pre-read of the stored definition failed, as distinct from finding none.
 const UNREAD = Symbol('unread');
+/** Pinned operations one publish reads before its transaction (REQ-494, D-1517). */
+const MAX_OPERATION_READS = 30;
+// Compiled checks shared by every publish; two per pin, so one publish's all fit (issue #466).
+const operationChecks = new CheckCache(2 * MAX_OPERATION_READS + 4);
 type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
 
 // The audit summary names the workflow and its status, never the definition (REQ-215).
@@ -364,6 +373,13 @@ export function createWorkflowService(deps: {
    * it compiles, else the reason. Present with the extension.
    */
   readonly codeCheck?: (source: string, language: CodeLanguage) => Promise<string | null>;
+  /**
+   * RELAY_OPENAPI_IMPORT: reads the operations call_operation nodes pin, by `operationKey`, null
+   * for one the workspace doesn't have (REQ-494, D-1517). Publish checks each one it read.
+   */
+  readonly operationReads?: (
+    pins: readonly PinnedOperationRef[],
+  ) => Promise<ReadonlyMap<string, PublishOperation | null>>;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -414,12 +430,40 @@ export function createWorkflowService(deps: {
   };
 
   /**
-   * Publish's options for `def`, with each code step's source compiled first. Compiling runs a
-   * thread per source, so it happens here, before any transaction, and publish then looks the
-   * results up (D-957).
+   * Publish's options for `def`: code steps compiled (D-957), agent MCP connections read
+   * (REQ-286) and pinned operations read with their checks compiled (D-1517), all here, before
+   * any transaction, so publish then only looks the results up.
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const base = await codeOptionsFor(def);
+    const withMcp = await mcpOptionsFor(def, base);
+    const reads = deps.operationReads;
+    if (reads === undefined || def === UNREAD || def === null) return withMcp;
+    const pins = new Map<string, PinnedOperationRef>();
+    for (const node of def.nodes) {
+      const pin = pinnedOperationOf(node);
+      if (pin === null) continue;
+      // Bounded, so one publish can't read a workspace's whole catalog; the rest run unchecked.
+      if (pins.size >= MAX_OPERATION_READS) break;
+      pins.set(operationKey(pin.integration, pin.version, pin.operation), pin);
+    }
+    if (pins.size === 0) return withMcp;
+    const operations = await reads([...pins.values()]);
+    // Compile here, outside publish's transaction: a large check takes most of a second (#466),
+    // and the cache holds every one this publish read, so validation then only looks them up.
+    for (const op of operations.values()) {
+      if (op === null) continue;
+      operationChecks.get(op.paramsCheck);
+      operationChecks.get(op.outputCheck);
+    }
+    return { ...withMcp, operations, operationChecks };
+  };
+
+  /** The MCP connections agent nodes name, read before publish's transaction (REQ-286). */
+  const mcpOptionsFor = async (
+    def: StoredDefinition,
+    base: ValidateOptions,
+  ): Promise<ValidateOptions> => {
     const read = deps.mcpConnections;
     // Not stored: publish answers not found. Unread: publish can't know the names, so it refuses.
     if (read === undefined || def === null) return base;
@@ -483,12 +527,17 @@ export function createWorkflowService(deps: {
     };
   };
 
-  /** A stored definition for `optionsFor`; skipped when there is no code check to run. */
+  /** A stored definition for `optionsFor`; skipped when it has no code checks, MCP or operation reads. */
   const definitionFor = async (
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
   ): Promise<StoredDefinition> => {
-    if (deps.codeCheck === undefined && deps.mcpConnections === undefined) return null;
+    if (
+      deps.codeCheck === undefined &&
+      deps.mcpConnections === undefined &&
+      deps.operationReads === undefined
+    )
+      return null;
     try {
       const res = await uow.transaction(async (repos) => ok(await read(repos)));
       return res.ok ? res.value : UNREAD;
