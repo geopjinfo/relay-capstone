@@ -26,4 +26,18 @@ describe('draft changes (REQ-323, REQ-337)', () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(JSON.stringify(rows)).toContain('b');
   });
+
+  it('REQ-337: a step whose params were set and then cleared matches one that never had any', () => {
+    const [a, b] = SAVED.nodes;
+    if (a === undefined || b === undefined) throw new Error('fixture');
+    const bare = { ...b };
+    delete bare.params;
+    const saved = { ...SAVED, nodes: [a, bare] };
+    expect(draftChanges(saved, { ...saved, nodes: [a, { ...bare, params: {} }] })).toEqual([]);
+    expect(draftChanges({ ...saved, nodes: [a, { ...bare, params: {} }] }, saved)).toEqual([]);
+    // A param that holds something is still a change.
+    expect(
+      draftChanges(saved, { ...saved, nodes: [a, { ...bare, params: { k: 0 } }] }),
+    ).not.toEqual([]);
+  });
 });

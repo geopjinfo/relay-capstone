@@ -391,6 +391,7 @@ describe('route scopes', () => {
       RELAY_AI_DRIFT: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
       RELAY_DRAFT_REVIEW: 'true',
+      RELAY_CONCURRENCY_KEYS: 'true',
       RELAY_TEMPLATES: 'true',
       RELAY_SANDBOX_LIVE_AI: 'true',
       RELAY_EXAMPLES: 'true',
@@ -1073,7 +1074,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-383, REQ-417, REQ-446, REQ-461, REQ-466, REQ-475: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-382, REQ-383, REQ-417, REQ-446, REQ-461, REQ-466, REQ-475: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -1188,6 +1189,7 @@ describe('route scopes', () => {
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq/retries': 'runs:read',
       'GET /runs/:runId/version': 'runs:read',
+      'GET /runs/:runId/wait-reason': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
       'POST /runs/:runId/acknowledge': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',

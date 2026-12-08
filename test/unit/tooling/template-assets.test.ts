@@ -9,10 +9,10 @@ import {
   generateSeedManifests,
   readTemplates,
   serializeManifest,
-  renderThumbnail,
   simulationFor,
   validationFor,
 } from '../../../scripts/template-assets.js';
+import { renderThumbnail } from '../../../apps/api/src/lib/template-thumbnail.js';
 
 const manifest = {
   id: 'example',

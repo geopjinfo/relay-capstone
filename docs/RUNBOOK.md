@@ -446,8 +446,8 @@ The rate-limit check counts calls admitted past the limit, so a second run withi
 
 The semantic cache (REQ-524) compares prompts by vectors from a local model (REQ-525). It is off unless `PRISM_EMBEDDER=onnx`.
 
-1. Build the gateway image with the model: `docker build -f apps/prism-lite/Dockerfile --build-arg PRISM_MODEL=minilm-1 --build-arg MINILM_VOCAB_SHA256=<hash> .`. The build fetches `model.onnx` and `vocab.txt` from the `models-minilm-1` release and fails on `digest mismatch` if either file isn't the pinned one. Without `PRISM_MODEL` the image carries no model.
-2. Start the gateway with `PRISM_EMBEDDER=onnx` and `PRISM_EMBED_VOCAB_SHA256=<hash>`. It logs `embedder ready` with the model and its width (384 for MiniLM).
+1. Build the gateway image with the model: `docker build -f apps/prism-lite/Dockerfile --build-arg PRISM_MODEL=minilm-1 .`. The build fetches `model.onnx` and `vocab.txt` from the `models-minilm-1` release and fails on `digest mismatch` if either file isn't the pinned one. Without `PRISM_MODEL` the image carries no model.
+2. Start the gateway with `PRISM_EMBEDDER=onnx` and `PRISM_EMBED_VOCAB_SHA256=07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3` (the pinned `vocab.txt`). It logs `embedder ready` with the model and its width (384 for MiniLM).
 3. To run it from a checkout, point `PRISM_EMBED_MODEL_PATH` and `PRISM_EMBED_VOCAB_PATH` at the two files.
 
 If the gateway exits with `embedding model refused`, the message names the file, its sha256 and the one expected: the file is missing, changed or a different model. Don't change the expected hash to match a new file. A new model is a new release tag and a new D-entry, because the cache threshold was picked on the old one (REQ-526).
@@ -1606,6 +1606,8 @@ To turn it off, unset the flag on the api first, so new runs carry no key, and w
 Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a large `jobs` table, apply it, then prebuild the index before 0120, as in Indexes on a large table: `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_concurrency_leased_idx ON jobs (workspace_id, concurrency_key) INCLUDE (run_id, concurrency_limit) WHERE state = 'leased' AND concurrency_key IS NOT NULL;`. Without the prebuild, 0120's build blocks claims until it finishes.
 
 With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
+
+To see why one queued run isn't starting, read `GET /runs/{runId}/wait-reason` (scope `runs:read`, REQ-382). `waiting` names the key, its limit and how many of its runs hold a lease; null means the key has room, the run isn't due yet, it isn't keyed, it already holds a lease, or it is parked (an intake hold included), so look at worker capacity or the hold instead. Run detail shows the same as a chip beside the status.
 
 ## Throttle keys
 

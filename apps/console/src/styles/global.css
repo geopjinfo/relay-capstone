@@ -474,14 +474,11 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion='full']) .trace-plot * {
+/* Cut through the one rule 6 variant, so the mark follows the same setting as every utility. */
+.trace-plot * {
+  @variant motion-cut {
     animation: none;
   }
-}
-
-:root[data-motion='reduced'] .trace-plot * {
-  animation: none;
 }
 
 /* The dimmed page behind a modal dialog (REQ-303). */

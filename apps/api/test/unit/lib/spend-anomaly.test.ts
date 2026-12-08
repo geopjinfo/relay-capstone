@@ -233,6 +233,24 @@ describe('detectAnomalies (REQ-598)', () => {
     expect(flag).toMatchObject({ kind: 'model', subject: 'gpt-6-luna', driver: 'price_change' });
   });
 
+  it('REQ-598: compares price ids per model, not across every model a workflow used', () => {
+    // Luna is the usual model; one day in seven Sol (priced by a newer row, id 7) led instead.
+    // Luna's own newer row (id 2) is a price change, though 7 is the highest id in the history.
+    const history: DayMetrics[] = [];
+    for (let i = 0; i < 28; i += 1) {
+      const sol = i % 7 === 0 ? { topModel: 'gpt-6-sol', newestPriceId: 7 } : {};
+      history.push(day(addDays(JUDGED, i - 28), i % 2 === 0 ? 19 : 21, sol));
+    }
+    const today = day(JUDGED, 100, { newestPriceId: 2 });
+    const [flag] = detectAnomalies(
+      [{ kind: 'workflow', subject: 'wf_triage', days: [...history, today] }],
+      {
+        day: JUDGED,
+      },
+    );
+    expect(flag?.driver).toBe('price_change');
+  });
+
   it('REQ-598: names a pricier model when a share of calls fell back, though the usual model held', () => {
     // 3 of 10 calls answered by a dearer fallback; the most-used model is unchanged.
     const today = day(JUDGED, 100, { fallbackCalls: 3 });
