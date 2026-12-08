@@ -1747,6 +1747,12 @@ Depends on REQ-301. Decision D-1508.
 - A choice made in another tab of the console applies at once, and the open Appearance select follows it.
 - In Chromium, with a run's turning icon on screen, no animation is running under a saved "Reduced", nor under System with the system set to reduce; "Full" keeps it turning under the system reduce.
 
+### REQ-357 KPI and chart motion (v2 Could, G7e, size S)
+Depends on REQ-248 and REQ-352. Decision D-1754.
+- The overview's KPI tiles never tween: a new value replaces the old one in place. When a poll brings a tile a different value for the same range, the tile tints once and fades (rule 9, the change flash of REQ-352); under reduced motion it shows a static "updated" mark instead. The first values, the values of a newly chosen range and values that come back after a failed read don't flash.
+- The runs chart's first reveal on the page grows each bar up from the baseline in four steps within `--dur-watch` (240 ms). Choosing another range brings the new chart in with a fade over `--dur-base` instead of growing again. A poll redraws the bars in place with no motion.
+- Only transform (scale) and opacity move. Under reduced motion (REQ-348) the chart is simply there, and the numbers, the table and the words for each column are the same either way (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)

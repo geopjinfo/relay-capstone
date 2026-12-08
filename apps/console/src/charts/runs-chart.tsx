@@ -149,6 +149,8 @@ export function RunsChart(props: {
   bucket: Bucket;
   /** Says what the chart covers, e.g. "Runs created in the last 24 hours, per hour". */
   label: string;
+  /** How it arrives (REQ-357): bars grow on the page's first reveal, a new range fades in. */
+  entrance?: 'grow' | 'fade';
 }): JSX.Element {
   const { columns, bucket, label } = props;
   const [active, setActive] = useState(columns.length - 1);
@@ -184,7 +186,9 @@ export function RunsChart(props: {
 
   const half = max / 2;
   return (
-    <figure className="m-0 grid gap-2">
+    <figure
+      className={`m-0 grid gap-2${props.entrance === undefined ? '' : ` chart-enter-${props.entrance}`}`}
+    >
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">{label}</span>
         <span className="flex items-center gap-1.5">

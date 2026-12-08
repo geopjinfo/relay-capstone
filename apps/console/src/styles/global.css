@@ -518,3 +518,46 @@
 :root[data-motion='reduced']::view-transition-new(*) {
   animation: none;
 }
+
+/*
+ * The overview chart (REQ-357): on its first reveal each bar grows up from the baseline in four
+ * steps, like the plotter pen; a chart for a newly chosen range fades in instead. A poll redraws
+ * in place, so it never moves.
+ */
+.chart-enter-grow svg g {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: chart-grow var(--dur-watch) steps(4, end) 1 both;
+}
+.chart-enter-fade {
+  animation: chart-fade var(--dur-base) var(--ease) 1 both;
+}
+
+@keyframes chart-grow {
+  from {
+    scale: 1 0;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
+@keyframes chart-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .chart-enter-grow svg g,
+  :root:not([data-motion='full']) .chart-enter-fade {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .chart-enter-grow svg g,
+:root[data-motion='reduced'] .chart-enter-fade {
+  animation: none;
+}

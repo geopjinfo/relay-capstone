@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, type JSX, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { Approval, RunSummary, Stats } from '@relay/contract';
 import {
   fillColumns,
@@ -26,6 +26,7 @@ import {
 import { useAiUsageNav } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
+import { useChangeFlash } from '../motion/use-change-flash.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -48,11 +49,35 @@ function approvalHref(approvalId: string): string {
   return `#/approvals${stringifySearch({ approval: approvalId })}`;
 }
 
-function Tile(props: { label: string; children: ReactNode; detail?: ReactNode }): JSX.Element {
+/**
+ * One KPI. `value` is what it shows, as text: when a poll changes it the tile tints once
+ * (REQ-357), or says "updated" under reduced motion. The number itself never tweens.
+ */
+function Tile(props: {
+  label: string;
+  /** Null while unknown. */
+  value: string | null;
+  range: OverviewRange;
+  children: ReactNode;
+  detail?: ReactNode;
+}): JSX.Element {
+  const { value, range } = props;
+  // Only a poll's change to a known value of the same range is news: the first values, a new
+  // range's and those back after a failed read just appear.
+  const [seen, setSeen] = useState({ value, range, changes: 0 });
+  if (seen.value !== value || seen.range !== range) {
+    const news = seen.range === range && seen.value !== null && value !== null;
+    setSeen({ value, range, changes: seen.changes + (news ? 1 : 0) });
+  }
+  const { ref, updated } = useChangeFlash<HTMLDivElement>(String(seen.changes));
   return (
-    <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
+    <div
+      ref={ref}
+      className="grid content-start gap-1 rounded-control border border-border bg-surface p-3"
+    >
       <dt className="text-sm text-fg-muted">{props.label}</dt>
       <dd className="m-0 text-2xl font-medium tabular-nums">{props.children}</dd>
+      {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
     </div>
   );
@@ -73,7 +98,11 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
   const failed = stats?.runs.by_status.failed;
   return (
     <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
-      <Tile label="Runs">
+      <Tile
+        label="Runs"
+        value={stats === undefined ? null : String(stats.runs.total)}
+        range={range}
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -83,10 +112,15 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="Success rate" detail="Of runs that ended">
+      <Tile
+        label="Success rate"
+        value={stats === undefined ? null : String(stats.success_rate)}
+        range={range}
+        detail="Of runs that ended"
+      >
         {stats === undefined ? <Unknown /> : formatRate(stats.success_rate)}
       </Tile>
-      <Tile label="Failed">
+      <Tile label="Failed" value={failed === undefined ? null : String(failed)} range={range}>
         {failed === undefined ? (
           <Unknown />
         ) : failed === 0 ? (
@@ -98,7 +132,15 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="Duration, p50 / p95">
+      <Tile
+        label="Duration, p50 / p95"
+        value={
+          stats === undefined
+            ? null
+            : `${String(stats.duration_ms.p50)}/${String(stats.duration_ms.p95)}`
+        }
+        range={range}
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -107,7 +149,12 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </span>
         )}
       </Tile>
-      <Tile label="Approvals waiting" detail="Right now, whatever the range">
+      <Tile
+        label="Approvals waiting"
+        value={stats === undefined ? null : String(stats.approvals_pending)}
+        range={range}
+        detail="Right now, whatever the range"
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -117,7 +164,12 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="AI tokens" detail="Cost comes with the usage ledger">
+      <Tile
+        label="AI tokens"
+        value={stats === undefined ? null : String(stats.ai_tokens_used)}
+        range={range}
+        detail="Cost comes with the usage ledger"
+      >
         {stats === undefined ? <Unknown /> : COUNT.format(stats.ai_tokens_used)}
       </Tile>
     </dl>
@@ -282,6 +334,10 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   // Only where the usage page is linked: a signed-in session in production with the ledger on.
   const showSpend = useAiUsageNav(useSignedIn());
   const title = useRef<HTMLHeadingElement>(null);
+  // The chart grows on its first reveal only; after the range changes, a new chart fades in.
+  const [firstRange] = useState(range);
+  const [rangeChanged, setRangeChanged] = useState(false);
+  if (!rangeChanged && range !== firstRange) setRangeChanged(true);
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -308,6 +364,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         <Suspense fallback={<Loading />}>
           <RunsChart
             key={range}
+            entrance={rangeChanged ? 'fade' : 'grow'}
             label={chartLabel}
             bucket={bucket}
             // The last column holds whichever is later, the api's window end or this clock, so
