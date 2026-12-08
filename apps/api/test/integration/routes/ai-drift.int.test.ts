@@ -33,9 +33,9 @@ afterAll(async () => {
   await Promise.all([prod.close(), off.close()]);
 });
 
-/** Midday UTC `daysAgo` days before today. */
+/** Midday UTC `daysAgo` days before today, today as the sweep sees it (a minute settles first). */
 const midday = (daysAgo: number): Date => {
-  const today = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  const today = Math.floor((Date.now() - 60_000) / DAY_MS) * DAY_MS;
   return new Date(today - daysAgo * DAY_MS + DAY_MS / 2);
 };
 
@@ -97,6 +97,7 @@ const health = async (h: ApiHarness, workflowId: string) => {
 describe('ai step drift sweep (REQ-376 part two)', () => {
   let drift = '';
   let scopedElsewhere = '';
+  let scopedHere = '';
 
   beforeAll(async () => {
     const made = async (body: Record<string, unknown>) => {
@@ -115,6 +116,11 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     });
     const yesterday = midday(1);
     const lastWeek = midday(4);
+    scopedHere = await made({
+      url: 'https://hooks.example.test/triage',
+      event_types: ['ai.health_drift'],
+      workflow_id: 'wf_support_triage',
+    });
     // classify: 0.30 yesterday (4 repaired, 2 schema failures, timeouts don't count) against 0.10.
     await aiRun(prod, 'wf_support_triage', 'classify', yesterday, {
       steps: 20,
@@ -166,8 +172,14 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
       `SELECT endpoint_id, event_id, payload FROM webhook_deliveries
        WHERE event_type = 'ai.health_drift' ORDER BY event_id`,
     );
-    expect(rows.rows.map((r) => r.endpoint_id)).toEqual([drift, drift, drift]);
-    expect(rows.rows.some((r) => r.endpoint_id === scopedElsewhere)).toBe(false);
+    const to = (id: string) => rows.rows.filter((r) => r.endpoint_id === id);
+    expect(to(drift)).toHaveLength(3);
+    expect(to(scopedElsewhere)).toHaveLength(0);
+    // An endpoint scoped to a workflow gets that workflow's flag only.
+    expect(to(scopedHere).map((r) => AiDriftWebhookPayload.parse(r.payload).data.node_id)).toEqual([
+      'classify',
+    ]);
+    expect(rows.rows).toHaveLength(4);
     for (const r of rows.rows) {
       expect(r.event_id).toMatch(/^0-\d+$/);
       expect(OutboundWebhookBody.safeParse(r.payload).success).toBe(true);

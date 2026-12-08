@@ -13,7 +13,10 @@ import type { Logger } from '../observability/logger.js';
 import { SETTLE_MS } from './spend-anomaly-service.js';
 import { deliveryIdOf } from './webhook-deriver.js';
 
-/** A drift flag's delivery event id: digits, apart from runs (`>=3-`), notices and spend flags. */
+/**
+ * A drift flag's delivery event id: digits, apart from runs (`>=3-`), notices (`1-`) and spend
+ * flags (`2-`); test deliveries share `0-` with a 19-digit number, which a seq never reaches.
+ */
 export const driftEventIdOf = (seq: string): string => `0-${seq}`;
 
 export function driftPayload(
@@ -80,6 +83,7 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
     if (read.value === null) return [];
     const flags = driftingNodes(read.value);
     const res = await opts.uow.transaction(async ({ aiDrift, webhookDerive }) => {
+      // The mark counts the flags the rule raised that pass, recorded now or before.
       if (!(await aiDrift.markJudged(day, flags.length))) return { ok: true, value: [] };
       const recorded = await aiDrift.record(
         flags.map((f) => ({ ...f, day, id: `adr_${randomBytes(16).toString('hex')}` })),

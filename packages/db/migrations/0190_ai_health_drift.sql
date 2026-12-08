@@ -9,10 +9,12 @@ CREATE TABLE ai_health_drifts (
   id              text PRIMARY KEY CHECK (id ~ '^adr_[0-9a-f]{32}$'),
   -- A delivery's event id is `0-<seq>`: digits, as webhook_deliveries wants, and apart from run
   -- events (`<xact id>-<id>`, xact ids start at 3), approval notices (`1-`) and spend flags (`2-`).
+  -- Test deliveries also start `0-` but carry a 19-digit number, which seq never reaches.
   seq             bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   workspace_id    text NOT NULL,
-  workflow_id     text NOT NULL CHECK (char_length(workflow_id) BETWEEN 1 AND 512),
-  node_id         text NOT NULL CHECK (char_length(node_id) BETWEEN 1 AND 512),
+  workflow_id     text NOT NULL CHECK (workflow_id <> ''),
+  -- No length cap: definitions don't cap node ids, and one long id must not block a day's flags.
+  node_id         text NOT NULL CHECK (node_id <> ''),
   day             date NOT NULL,
   steps           integer NOT NULL CHECK (steps >= 1),
   troubled        integer NOT NULL CHECK (troubled BETWEEN 0 AND steps),
