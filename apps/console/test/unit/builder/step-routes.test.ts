@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowDefinition } from '@relay/contract';
-import type { EditResult } from '../../../src/builder/edits.js';
-import {
-  deleteRoutedSteps,
-  pruneRoutes,
-  routeOf,
-  setRoute,
-} from '../../../src/builder/step-routes.js';
+import { deleteSteps, type EditResult } from '../../../src/builder/edits.js';
+import { pruneRoutes, routeOf, setRoute } from '../../../src/builder/step-routes.js';
 
 const def = (ai_routes?: Record<string, string>): WorkflowDefinition => ({
   id: 'wf_routes',
@@ -48,10 +43,9 @@ describe('AI step routes in the builder (REQ-416 part four)', () => {
 
   it('REQ-416: deleting a routed step deletes its route, so publish never sees a stray entry', () => {
     const routed = def({ classify: 'fast', summarise: 'smart' });
-    expect(ok(deleteRoutedSteps(routed, ['classify'])).ai_routes).toEqual({ summarise: 'smart' });
-    const none = ok(deleteRoutedSteps(routed, ['classify', 'summarise']));
-    expect(Object.hasOwn(none, 'ai_routes')).toBe(false);
-    expect(deleteRoutedSteps(routed, ['ghost'])).toMatchObject({ ok: false });
+    const prunedAfter = (ids: string[]) => pruneRoutes(ok(deleteSteps(routed, ids)));
+    expect(prunedAfter(['classify']).ai_routes).toEqual({ summarise: 'smart' });
+    expect(Object.hasOwn(prunedAfter(['classify', 'summarise']), 'ai_routes')).toBe(false);
   });
 
   it('REQ-416: pruning keeps the same object when nothing is stray, and own keys only', () => {

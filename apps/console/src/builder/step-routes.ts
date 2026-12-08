@@ -1,5 +1,5 @@
 import type { WorkflowDefinition } from '@relay/contract';
-import { deleteSteps, done, fail, type BranchChoice, type EditResult } from './edits.js';
+import { done, fail, type EditResult } from './edits.js';
 
 /**
  * A workflow's `ai_routes` block (REQ-416, D-1640): which workspace route each AI step calls.
@@ -46,14 +46,4 @@ export function setRoute(
   const others = Object.entries(definition.ai_routes ?? {}).filter(([key]) => key !== id);
   const entries = route === null ? others : [...others, [id, route] as const];
   return done(withRoutes(definition, entries));
-}
-
-/** Deletes steps as `deleteSteps` does, and their routes with them. */
-export function deleteRoutedSteps(
-  definition: WorkflowDefinition,
-  ids: readonly string[],
-  choices: Readonly<Record<string, BranchChoice>> = {},
-): EditResult {
-  const result = deleteSteps(definition, ids, choices);
-  return result.ok ? done(pruneRoutes(result.definition)) : result;
 }

@@ -18,6 +18,10 @@ export function StepRoutePicker(props: {
   const live = (props.routes ?? []).filter((r) => !r.retired).map((r) => r.alias);
   const held = props.value !== null && !live.includes(props.value);
   const options = held && props.value !== null ? [...live, props.value] : live;
+  // Only a route the list says is retired is called retired; while it loads, or if it failed,
+  // the held route is just its name.
+  const retired = (alias: string) =>
+    props.routes?.some((r) => r.alias === alias && r.retired) === true;
   return (
     <div className="grid gap-1 text-sm">
       <label htmlFor={id} className="font-medium">
@@ -36,15 +40,15 @@ export function StepRoutePicker(props: {
         <option value={NONE}>Worker&apos;s model</option>
         {options.map((alias) => (
           <option key={alias} value={alias}>
-            {live.includes(alias) ? alias : `${alias} (retired)`}
+            {retired(alias) ? `${alias} (retired)` : alias}
           </option>
         ))}
       </select>
       <p id={`${id}-help`} className="m-0 text-xs text-fg-muted">
         {props.failed
           ? "This workspace's routes didn't load. The step keeps the route it has."
-          : held && props.routes !== undefined
-            ? `${props.value ?? ''} is retired: runs that reach this step will fail. Pick another route.`
+          : props.value !== null && retired(props.value)
+            ? `${props.value} is retired: runs that reach this step will fail. Pick another route.`
             : 'A route picks the models and fallbacks this step calls, with the workspace run key.'}
       </p>
     </div>

@@ -32,6 +32,7 @@ import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './con
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
+  deleteSteps,
   insertStep,
   isCondition,
   portsOf,
@@ -77,7 +78,7 @@ import {
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
 import { StepRoutePicker } from './step-route-picker.js';
-import { deleteRoutedSteps, routeOf, setRoute } from './step-routes.js';
+import { pruneRoutes, routeOf, setRoute } from './step-routes.js';
 import { useRouteChoices } from '../hooks/use-ai-settings.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
@@ -322,7 +323,9 @@ export function BuilderEditor(props: {
       setStatus(result.message);
       return;
     }
-    setHistory((h) => record(h, result.definition));
+    // Every command's result drops routes of steps it removed, fixes and pastes included, so
+    // publish never sees an `ai_routes` entry for a missing step (D-1645).
+    setHistory((h) => record(h, pruneRoutes(result.definition)));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
@@ -479,10 +482,13 @@ export function BuilderEditor(props: {
   };
   const insert = (edge: EdgeRef, type: string): void => {
     const added = insertStep(definition, edge, { type });
-    // A new AI step starts on the workspace default route (D-1642); one undo takes both back.
-    const start = routesOn && type === 'ai' ? (routeChoices.fallback.data?.route ?? null) : null;
+    // A new AI step starts on the live default route (D-1642), and never on a route left behind
+    // under a reused id; one undo takes the step and its route back.
+    const fallback = routeChoices.fallback.data?.route ?? null;
+    const live = routeChoices.routes.data?.some((r) => r.alias === fallback && !r.retired);
+    const start = routesOn && live === true ? fallback : null;
     const result =
-      added.ok && added.id !== undefined && start !== null
+      added.ok && added.id !== undefined && type === 'ai'
         ? { ...setRoute(added.definition, added.id, start), id: added.id }
         : added;
     if (result.id !== undefined) forget([result.id]);
@@ -495,7 +501,7 @@ export function BuilderEditor(props: {
   const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
     // Names stay, so undoing a delete brings the step back named; insert and paste clear a
     // reused id's name instead.
-    apply(deleteRoutedSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
+    apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
   };
   const startDelete = (): void => {
     const conditions = picked.filter((id) =>

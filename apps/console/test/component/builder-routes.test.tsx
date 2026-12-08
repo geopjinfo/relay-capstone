@@ -184,4 +184,88 @@ describe('AI step routes in the builder (REQ-416 part four)', () => {
     expect(screen.queryByRole('combobox', { name: 'Route' })).toBeNull();
     expect(graded.calls.some((c) => c.path.startsWith('/ai/'))).toBe(false);
   });
+
+  it('REQ-416: undo takes back a new AI step and its default route together, and a picked route', async () => {
+    const { canvas, user, calls } = await openBuilder();
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/ai/default-route')).toBe(true);
+      expect(calls.some((c) => c.path === '/ai/routes')).toBe(true);
+    });
+    await user.click(within(canvas).getByRole('button', { name: 'Add a step: classify to route' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(dialog).getByRole('radio', { name: /Ask AI/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    let added = '';
+    await waitFor(() => {
+      added = Object.keys(latest(calls).ai_routes ?? {})[0] ?? '';
+      expect(added).not.toBe('');
+    });
+    expect(canvas.querySelector(`[data-id="${added}"]`)).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(canvas.querySelector(`[data-id="${added}"]`)).toBeNull();
+    });
+
+    await select(user, card(canvas, 'classify'));
+    const picker = await screen.findByRole('combobox', { name: 'Route' });
+    await user.selectOptions(picker, 'fast');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await select(user, card(canvas, 'classify'));
+    expect(await screen.findByRole('combobox', { name: 'Route' })).toHaveValue('');
+  });
+
+  it('REQ-416: a retired default route is not given to new AI steps', async () => {
+    const { canvas, user, calls } = await openBuilder({
+      'GET /ai/default-route': () => json(200, { route: 'old', version: 4 }),
+    });
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/ai/routes')).toBe(true);
+    });
+    await user.click(within(canvas).getByRole('button', { name: 'Add a step: classify to route' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(dialog).getByRole('radio', { name: /Ask AI/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    expect(await screen.findByRole('combobox', { name: 'Route' })).toHaveValue('');
+  });
+
+  it('REQ-416: an Issues fix that deletes a routed step drops its route too', async () => {
+    const base = workflowFor(WF);
+    const orphan = { id: 'orphan', type: 'ai', params: {}, next: null };
+    const nodes = [...base.definition.nodes, orphan];
+    const { user, calls } = await openBuilder(
+      {
+        'POST /workflows/validate': () =>
+          json(200, {
+            ...CLEAN,
+            lint: [
+              {
+                code: 'unreachable_node',
+                path: `nodes.${String(nodes.length - 1)}`,
+                node_id: 'orphan',
+                field: null,
+                message: 'never runs',
+              },
+            ],
+          }),
+      },
+      { ...base, definition: { ...base.definition, nodes, ai_routes: { orphan: 'fast' } } },
+    );
+    const issues = await screen.findByRole('region', { name: 'Issues' });
+    await user.click(await within(issues).findByRole('button', { name: 'Show issues (1)' }));
+    await user.click(within(issues).getByRole('button', { name: 'Delete orphan' }));
+    await waitFor(() => {
+      expect(latest(calls).nodes.map((n) => n.id)).not.toContain('orphan');
+    });
+    expect(Object.hasOwn(latest(calls), 'ai_routes')).toBe(false);
+  });
+
+  it('REQ-416: in production with provider connections off, no picker and no route reads', async () => {
+    const { canvas, user, calls } = await openBuilder({
+      'GET /ops/flags': flags('production', ['RELAY_AI_GATEWAY']),
+    });
+    await select(user, card(canvas, 'classify'));
+    await screen.findByRole('region', { name: /^Settings/ });
+    expect(screen.queryByRole('combobox', { name: 'Route' })).toBeNull();
+    expect(calls.some((c) => c.path.startsWith('/ai/'))).toBe(false);
+  });
 });
