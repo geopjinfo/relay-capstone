@@ -1283,6 +1283,19 @@ If a scenario fails, keep the stack with `--keep` and read the worker and Postgr
 
 PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
 
+## Real-API duplicate drill
+
+Run REQ-483 by hand before a release, never in CI. It needs Docker for the test Postgres and a Stripe sandbox's test-mode secret key; use a sandbox nothing else writes to, because the drill counts every customer created during a round.
+
+```sh
+export STRIPE_TEST_SECRET_KEY=sk_test_...
+RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=drill.json pnpm drill:real-api
+```
+
+Each round starts a run, kills the worker with SIGKILL right after its call landed, and lets another worker finish the run with the same step key. Stripe must make one customer per round, and the run must record that customer; a local receiver that ignores the key must act exactly twice per round. The drill deletes the customers it made. `drill.json` holds the date, commit, `dirty` flag and both duplicate counts; copy them into EXPERIMENTS.md (E-025) for the release, and only from a clean tree.
+
+The worker calls Stripe directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`. A key that isn't `sk_test_` or `rk_test_` is refused before anything starts. To check the drill itself without a sandbox, point `STRIPE_DRILL_ORIGIN` at a stand-in on `http://127.0.0.1:<port>` that serves `/v1/customers`.
+
 ## Kubernetes (Helm)
 
 `deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").

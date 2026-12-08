@@ -334,6 +334,13 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Also found:** a schema that refers to itself twice (a tree node with `parent` and `children`) gives a run-time check of 108 KB and about 3,570 nested types once written out. The check builder reuses one object per def and depth, so its node budget counts each part once, but the stored JSON repeats every shared part at each place it appears, and the size doubles with each level of the grammar's depth. `compileCheck` takes 550 to 650 ms on it. Steps don't compile checks at run time yet, so nothing is slow today, but REQ-494 will. Stripe's 15.4 MB output is mostly something else: each operation lists the shared defs it reaches, 11.2 MB across 510 operations, against 1.9 MB of output checks and 1.6 MB of defs. It's tracked as a follow-up to bound the written-out size.
 - **Decision:** D-1297: JSON up to 16 MB, YAML kept at 5 MB, output up to 24 MB, body limit 32 MiB, one import at a time per api process on a 192 MB heap.
 
+## E-025 Duplicates after kill -9 against real targets (REQ-483)
+- **Question:** how many duplicate effects does a worker crash right after a side-effect call cause, against a target that honours `Idempotency-Key` and one that ignores it?
+- **Setup:** branch `feature/real-api-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after its first call returned and before the checkpoint, then another worker reclaims the run.
+- **Command:** `RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=drill.json pnpm drill:real-api`, with `STRIPE_TEST_SECRET_KEY` from a Stripe sandbox.
+- **Result:** the receiver that ignores the key: 10 kills, 10 duplicates, exactly one repeat per kill, every send carrying `{run_id}:1`. Stripe test mode: not run yet, because no sandbox key is set up for this repository. The same 10 rounds against a loopback stand-in that dedupes the way Stripe documents gave 0 duplicates, which checks the drill and not Stripe.
+- **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

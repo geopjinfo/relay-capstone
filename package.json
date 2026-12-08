@@ -49,6 +49,7 @@
     "ci:local": "bash scripts/ci-local.sh",
     "gate:graded": "bash scripts/gate-graded.sh",
     "drill:scale": "node scripts/scale-drill.mjs",
+    "drill:real-api": "vitest run --mode drills --project root:drills",
     "chaos:faults": "node scripts/fault-suite.mjs",
     "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
     "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs",

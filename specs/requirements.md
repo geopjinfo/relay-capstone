@@ -2791,6 +2791,17 @@ Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification ch
 - Publish refuses `signature_scheme` without `signing_secret` and any other value, with 422 `unknown_trigger_config`. The scheme is left out of the run's definition snapshot, and the graded OpenAPI document doesn't change.
 - Templates that use these triggers (GitHub issue triage, Stripe refund review, Zendesk triage) come in part two.
 
+### REQ-483 Real-API duplicate drills (v2 Must, G10, size M)
+
+Depends on REQ-477, whose kill -9 harness it reuses. Decision D-1590. Experiment E-025. REQ-484 publishes the numbers.
+
+- `pnpm drill:real-api` runs the kill -9 drill against real targets on the production profile: the api in process, workers as real processes, and a worker that kills itself with SIGKILL right after its first side-effect call returned, before the checkpoint. Another worker reclaims the run and finishes it with the same step key `{run_id}:1`.
+- Target one is Stripe test mode, which honours `Idempotency-Key`: each round makes one customer through a bearer connection, so the duplicate count must be 0 and the run must keep the customer Stripe made. The drill lists the sandbox's customers before and after each round to count them, and deletes what the round made.
+- Target two is a receiver that ignores the key, as most webhooks and chat APIs do: each kill gives exactly one repeat with the same key, and the run keeps the second answer. The same check runs in the e2e suite on every PR, with no key.
+- The drill needs `STRIPE_TEST_SECRET_KEY` and refuses anything but a test-mode key (`sk_test_` or `rk_test_`). It fails, never skips, when the key is missing. It runs only under `vitest --mode drills`; `pnpm test`, the graded suite, `ci.yml`, `ci:local` and the nightly drills never load it or read the key.
+- It writes the date, commit, a dirty-tree flag, rounds (`RELAY_DRILL_ROUNDS`, 3 by default, 1 to 20) and the duplicate count per target as JSON to `RELAY_DRILL_OUT`. Each release records them in EXPERIMENTS.md.
+- `STRIPE_DRILL_ORIGIN` can point the Stripe half at a stand-in on `http://127.0.0.1:<port>` to check the drill itself; any other origin is refused, so a typo can't send the key elsewhere.
+
 ## v2 G12 developer experience
 
 ### REQ-498 Code step editor (v2 Should, G12, size M)
