@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { buildGraph } from '../../../src/builder/graph-model.js';
+import { layoutGraph } from '../../../src/builder/layout.js';
+import { newNotePlace } from '../../../src/builder/layout-sidecar.js';
+import {
+  mergeNotes,
+  NOTE_SIZE,
+  NOTES_MAX,
+  noteCardId,
+  noteIdOf,
+  noteName,
+  type Note,
+} from '../../../src/builder/notes.js';
+import { workflowFor } from '../../support/fixtures.js';
+
+const note = (id: string, text = id): Note => ({ id, x: 0, y: 0, w: 10, h: 10, text });
+
+describe('canvas notes (REQ-326 part four)', () => {
+  it('REQ-326: a note card id never reads as a step id', () => {
+    expect(noteIdOf(noteCardId('n1'))).toBe('n1');
+    expect(noteIdOf('n1')).toBeNull();
+    expect(noteIdOf('note:n1')).toBeNull();
+  });
+
+  it('REQ-326: a note is named by its first line, cut short', () => {
+    expect(noteName('  \n ')).toBe('Empty note');
+    expect(noteName('Owned by support\nsecond line')).toBe('Owned by support');
+    expect(noteName('x'.repeat(80))).toBe(`${'x'.repeat(59)}…`);
+  });
+
+  it('REQ-326: merging keeps edits here, notes only the store has, and deletions here', () => {
+    const stored = [note('a', 'theirs'), note('b'), note('c')];
+    const ours = [note('a', 'ours')];
+    // `b` was deleted here; `c` was added by another tab.
+    const merged = mergeNotes(stored, ours, new Set(['a', 'b']));
+    expect(merged.map((n) => [n.id, n.text])).toEqual([
+      ['a', 'ours'],
+      ['c', 'c'],
+    ]);
+    const many = Array.from({ length: NOTES_MAX }, (_, i) => note(`s${String(i)}`));
+    expect(mergeNotes(many, [note('mine')], new Set(['mine']))).toHaveLength(NOTES_MAX);
+  });
+
+  it("REQ-326: a new note goes above the top left card, stepped so a few don't stack", () => {
+    const { definition } = workflowFor('wf_support_triage');
+    const cards = layoutGraph(buildGraph(definition)).nodes;
+    const top = Math.min(0, ...cards.map((c) => c.position.y));
+    const first = newNotePlace(definition, {}, 0);
+    expect(first.y).toBe(top - NOTE_SIZE.h - 48);
+    expect(newNotePlace(definition, {}, 1)).toEqual({ x: first.x + 24, y: first.y + 24 });
+    // A card placed by hand higher up moves the note above it.
+    const higher = newNotePlace(definition, { classify: { x: 0, y: -500 } }, 0);
+    expect(higher.y).toBe(-500 - NOTE_SIZE.h - 48);
+  });
+});

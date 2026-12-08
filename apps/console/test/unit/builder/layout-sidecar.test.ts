@@ -52,6 +52,8 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         names: { route: 'Is it a refund?' },
         branchNames: { route: { on_false: 'Something else' } },
         pinned: { issue_refund: { x: 700, y: 50 } },
+        notes: base.notes,
+        knownNotes: new Set(['n1']),
       },
       laid,
     );
@@ -69,7 +71,7 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
     });
     expect(ui.nodes['issue_refund']).toEqual({ x: 700, y: 50 });
     expect(ui.trigger).toEqual(at(TRIGGER_ID));
-    expect(ui.notes).toBe(base.notes);
+    expect(ui.notes).toEqual(base.notes);
     expect(ui.groups).toBe(base.groups);
     expect(ui.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     // Read back, only the hand placement counts as one.
@@ -80,7 +82,13 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
     const ui = uiFor(
       EMPTY_UI,
       definition,
-      { names: { route: 'x'.repeat(300) }, branchNames: {}, pinned: {} },
+      {
+        names: { route: 'x'.repeat(300) },
+        branchNames: {},
+        pinned: {},
+        notes: [],
+        knownNotes: new Set(),
+      },
       laid,
     );
     expect(ui.nodes['route']?.label).toHaveLength(120);

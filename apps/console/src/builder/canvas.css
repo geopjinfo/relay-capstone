@@ -226,3 +226,9 @@
 :root[data-motion='reduced'] .react-flow__node.describe-arrive {
   animation: none;
 }
+
+/* A note reads as paper beside the steps, not as one of them (REQ-326 part four). */
+.graph-note {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+}

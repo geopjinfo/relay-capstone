@@ -23,7 +23,9 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas, type CardPosition } from './canvas.js';
-import { seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
+import { newNotePlace, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
+import { NotesPanel } from './notes-panel.js';
+import { NOTE_SIZE, newNoteId, noteCardId, type Note } from './notes.js';
 import { layoutGraph } from './layout.js';
 import { useLayoutSave } from './use-layout-save.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -180,7 +182,7 @@ export function BuilderEditor(props: {
   // Seeded once from the stored layout: names, branch names and cards placed by hand.
   const [seed] = useState<LayoutSeed>(() =>
     props.layout == null
-      ? { names: {}, branchNames: {}, pinned: {} }
+      ? { names: {}, branchNames: {}, pinned: {}, notes: [], knownNotes: new Set() }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
@@ -230,6 +232,12 @@ export function BuilderEditor(props: {
     seed.branchNames,
   );
   const [pinned, setPinned] = useState<Readonly<Record<string, CardPosition>>>(seed.pinned);
+  // Canvas notes, kept in the layout sidecar (REQ-326 part four); every id this page had, so a
+  // note deleted here isn't taken back from another tab's save.
+  const [notes, setNotes] = useState<readonly Note[]>(seed.notes);
+  const knownNotes = useRef(new Set(seed.knownNotes));
+  // The canvas's "go to a card", so the Notes list can show a note.
+  const showCard = useRef<((id: string) => void) | null>(null);
   const forget = (ids: readonly string[]): void => {
     const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
       ids.some((id) => Object.hasOwn(prev, id))
@@ -334,21 +342,22 @@ export function BuilderEditor(props: {
         names,
         branchNames,
         pinned,
+        notes,
       ]),
-    [graph, names, branchNames, pinned],
+    [graph, names, branchNames, pinned, notes],
   );
   // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
   const lastLayout = useRef(layoutKey);
   useEffect(() => {
     if (lastLayout.current === layoutKey) return;
     lastLayout.current = layoutKey;
-    const seed = { names, branchNames, pinned };
+    const seed = { names, branchNames, pinned, notes, knownNotes: knownNotes.current };
     // Built when the save runs, from the definition as it is then.
     saveLayout((stored) => {
       const at = shownNow.current;
       return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
     });
-  }, [layoutKey, names, branchNames, pinned, saveLayout]);
+  }, [layoutKey, names, branchNames, pinned, notes, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -785,6 +794,8 @@ export function BuilderEditor(props: {
                     arriving={review.arriving}
                     pinned={pinned}
                     onPinnedChange={setPinned}
+                    {...(props.layout == null ? {} : { notes, onNotesChange: setNotes })}
+                    showRef={showCard}
                   />
                 </TestRunContext.Provider>
               </DraftedContext.Provider>
@@ -944,6 +955,37 @@ export function BuilderEditor(props: {
           </div>
         )}
       </section>
+      {props.layout != null && (
+        <NotesPanel
+          notes={notes}
+          onWrite={(id, text) => {
+            setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)));
+          }}
+          onAdd={() => {
+            const id = newNoteId(notes);
+            knownNotes.current.add(id);
+            setNotes((prev) => [
+              ...prev,
+              {
+                id,
+                ...newNotePlace(shownNow.current, pinned, prev.length),
+                w: NOTE_SIZE.w,
+                h: NOTE_SIZE.h,
+                text: '',
+              },
+            ]);
+            setStatus('Added a note above the steps. Write it here; move it on the canvas.');
+            return id;
+          }}
+          onDelete={(id) => {
+            setNotes((prev) => prev.filter((n) => n.id !== id));
+            setStatus('Deleted the note.');
+          }}
+          onShow={(id) => {
+            showCard.current?.(noteCardId(id));
+          }}
+        />
+      )}
       <TriggerPanel
         workflowId={props.workflowId}
         trigger={definition.trigger}

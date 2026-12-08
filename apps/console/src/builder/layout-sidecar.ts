@@ -1,7 +1,9 @@
 import type { WorkflowDefinition, WorkflowUi, WorkflowUiNode } from '@relay/contract';
 import type { CardPosition } from './canvas.js';
 import type { BranchNames } from './condition-model.js';
-import { TRIGGER_ID, type Graph } from './graph-model.js';
+import { buildGraph, TRIGGER_ID, type Graph } from './graph-model.js';
+import { layoutGraph } from './layout.js';
+import { mergeNotes, NOTE_SIZE, type Note } from './notes.js';
 
 /** The layout's step names keep within the sidecar's 120 characters. */
 const LABEL_MAX = 120;
@@ -11,6 +13,10 @@ export interface LayoutSeed {
   readonly names: Readonly<Record<string, string>>;
   readonly branchNames: Readonly<Record<string, BranchNames>>;
   readonly pinned: Readonly<Record<string, CardPosition>>;
+  /** The canvas notes (part four). */
+  readonly notes: readonly Note[];
+  /** Every note id this page has had, so a note deleted here isn't taken back from the store. */
+  readonly knownNotes: ReadonlySet<string>;
 }
 
 export const EMPTY_UI: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
@@ -43,10 +49,19 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
   if (trigger !== undefined && moved(trigger, at.get(TRIGGER_ID))) {
     pinned[TRIGGER_ID] = { x: trigger.x, y: trigger.y };
   }
-  return { names, branchNames, pinned };
+  return {
+    names,
+    branchNames,
+    pinned,
+    notes: ui.notes,
+    knownNotes: new Set(ui.notes.map((n) => n.id)),
+  };
 }
 
-/** Every step's place, name and branch names, over the stored layout so other fields are kept. */
+/**
+ * Every step's place, name and branch names and the notes, over the stored layout so other
+ * fields are kept and notes another tab added survive.
+ */
 export function uiFor(
   base: WorkflowUi,
   definition: WorkflowDefinition,
@@ -81,5 +96,21 @@ export function uiFor(
     ...base,
     nodes,
     trigger: { ...base.trigger, x: trigger.x, y: trigger.y },
+    notes: mergeNotes(base.notes, seed.notes, seed.knownNotes),
   };
+}
+
+/** Where a new note goes: above the top left card, stepped so a few in a row don't stack. */
+export function newNotePlace(
+  definition: WorkflowDefinition,
+  pinned: Readonly<Record<string, CardPosition>>,
+  count: number,
+): CardPosition {
+  const cards = layoutGraph(buildGraph(definition)).nodes.map(
+    (n) => (Object.hasOwn(pinned, n.id) ? pinned[n.id] : undefined) ?? n.position,
+  );
+  const left = Math.min(0, ...cards.map((c) => c.x));
+  const top = Math.min(0, ...cards.map((c) => c.y));
+  const step = (count % 5) * 24;
+  return { x: left + step, y: top - NOTE_SIZE.h - 48 + step };
 }
