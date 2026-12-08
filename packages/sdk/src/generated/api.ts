@@ -91613,6 +91613,10 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 created_by: string;
+                /** @description Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates. */
+                escalate_after_seconds: number | null;
+                /** @description Empty when the gate never escalates */
+                escalation_user_ids: string[];
                 /** @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good. */
                 expires_after_seconds: number | null;
                 /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
@@ -92232,6 +92236,16 @@ export interface paths {
             /** @default [] */
             approver_user_ids?: string[];
             /**
+             * @description Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates.
+             * @default null
+             */
+            escalate_after_seconds?: number | null;
+            /**
+             * @description Backup approvers who join approver_user_ids once the gate escalates
+             * @default []
+             */
+            escalation_user_ids?: string[];
+            /**
              * @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good.
              * @default null
              */
@@ -92261,6 +92275,10 @@ export interface paths {
               /** Format: date-time */
               created_at: string;
               created_by: string;
+              /** @description Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates. */
+              escalate_after_seconds: number | null;
+              /** @description Empty when the gate never escalates */
+              escalation_user_ids: string[];
               /** @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good. */
               expires_after_seconds: number | null;
               /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */

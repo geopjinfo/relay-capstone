@@ -3223,6 +3223,16 @@ Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part 
 - Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
+### REQ-488 Approval due dates, reminders and escalation, part one: escalation (v2 Should, G11, GR)
+
+Depends on REQ-287 (policies and expiry). Decision D-1571. Part two sends reminders and escalation notices on the gate's channels (Slack, Teams, email); part three assigns approvers from run data.
+
+- Under `RELAY_APPROVAL_POLICIES`, a policy version may also carry `escalate_after_seconds` (60 to 2,592,000) and `escalation_user_ids` (at most 50, unique). Both are set or neither is; escalation needs `approver_user_ids` to escalate from; with `expires_after_seconds` also set, escalation comes first. Anything else is 400 and stores nothing. Migration `0081_approval_escalation.sql` adds the columns with the same checks; versions written before it never escalate. `GET` and `PUT` answers show both, and `policy_changed` audits them.
+- Before the gate has waited `escalate_after_seconds` (from when it opened, read in the database), a backup approver who is not a named one gets 403 ("Only this gate's named approvers can decide it until it escalates"). From then on the backup approvers decide and vote as named approvers do. Anyone on neither list is still refused.
+- A decision or vote that only the escalation allowed records `escalated: true` in its `approved`, `rejected` or `vote_recorded` audit summary.
+- The gate's expiry (REQ-287 part three) is the end of the escalation chain: past it the sweep rejects the gate as the system and the run ends `cancelled` with `approval_expired`.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 
 Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.

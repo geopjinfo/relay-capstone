@@ -751,6 +751,8 @@ export interface ApprovalPoliciesTable {
   created_at: Generated<Date>;
   form_schema: ColumnType<unknown, string | null | undefined, never>;
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
+  escalate_after_seconds: ColumnType<number | null, number | null | undefined, never>;
+  escalation_user_ids: ColumnType<string[], string[] | undefined, never>;
 }
 
 /** One version of a node's retry policy (REQ-584); append-only like approval policies. */
