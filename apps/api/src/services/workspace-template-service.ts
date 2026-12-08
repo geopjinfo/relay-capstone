@@ -67,6 +67,10 @@ export interface WorkspaceTemplateService {
   ): Promise<Result<WorkspaceTemplateView>>;
   list(): Promise<Result<readonly WorkspaceTemplateRow[]>>;
   get(id: string): Promise<Result<WorkspaceTemplateView>>;
+  /** Every saved manifest, for the template gallery (REQ-345 part two). */
+  manifests(): Promise<Result<readonly TemplateManifest[]>>;
+  /** One saved manifest, or null: the gallery falls through to it after the checked-in set. */
+  manifest(id: string): Promise<Result<TemplateManifest | null>>;
   remove(id: string, source: AuditSource): Promise<Result<null>>;
 }
 
@@ -381,6 +385,17 @@ export function createWorkspaceTemplateService(deps: {
       uow.transaction(async (repos) => {
         const row = await repos.workspaceTemplates.get(id);
         return row === null ? fail('not_found', `Template ${id} not found`) : ok(manifestOf(row));
+      }),
+
+    manifests: () =>
+      uow.transaction(async (repos) =>
+        ok((await repos.workspaceTemplates.list()).map((row) => manifestOf(row).manifest)),
+      ),
+
+    manifest: (id) =>
+      uow.transaction(async (repos) => {
+        const row = await repos.workspaceTemplates.get(id);
+        return ok(row === null ? null : manifestOf(row).manifest);
       }),
 
     remove: (id, source) =>
