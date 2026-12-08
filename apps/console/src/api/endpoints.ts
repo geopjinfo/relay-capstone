@@ -28,6 +28,10 @@ import type {
   SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
+  TestCase,
+  TestCaseList,
+  TestCaseRunResponse,
+  TestCaseWrite,
   Schedule,
   SimulateRequest,
   SimulationEvent,
@@ -772,6 +776,60 @@ export async function deletePin(
   await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
     method: 'DELETE',
   });
+}
+
+/** A workflow's saved test cases, by name (REQ-337); production only. */
+export async function listTestCases(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<TestCaseList> {
+  return (
+    await client.request<TestCaseList>(
+      `/workflows/${seg(workflowId)}/test-cases`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function putTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+  body: TestCaseWrite,
+): Promise<TestCase> {
+  return (
+    await client.request<TestCase>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+      method: 'PUT',
+      body,
+    })
+  ).body;
+}
+
+export async function deleteTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+    method: 'DELETE',
+  });
+}
+
+// The api simulates up to 20 cases one after another, so one call can outlast the usual 10 s.
+export const TEST_RUN_TIMEOUT_MS = 60_000;
+
+/** Simulates every saved case against the stored definition; nothing is sent or stored. */
+export async function runTestCases(
+  client: ApiClient,
+  workflowId: string,
+): Promise<TestCaseRunResponse> {
+  return (
+    await client.request<TestCaseRunResponse>(`/workflows/${seg(workflowId)}/test-cases/run`, {
+      method: 'POST',
+      timeoutMs: TEST_RUN_TIMEOUT_MS,
+    })
+  ).body;
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */

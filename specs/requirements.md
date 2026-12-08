@@ -3739,7 +3739,7 @@ Extends REQ-228. Decisions D-740 to D-745.
 
 ### REQ-337 Workflow test cases (v2 Should, G7c, size M)
 
-Depends on REQ-333, REQ-502 and REQ-505. Decisions D-1654 onward. A test case is the `relay test --fixtures` file that `relay preview` already runs from `relay/tests/<workflowId>/<case>.json`, plus an optional `expect`. Part one: the expectations, one checker shared by `relay test` and `relay preview`. Part two: saved cases in the api that round-trip to the same file. Part three: the console's Tests tab.
+Depends on REQ-333, REQ-502 and REQ-505. Decisions D-1654 onward. A test case is the `relay test --fixtures` file that `relay preview` already runs from `relay/tests/<workflowId>/<case>.json`, plus an optional `expect`. Part one: the expectations, one checker shared by `relay test` and `relay preview`. Part two: saved cases in the api that round-trip to the same file. Part three: the console's Tests page.
 
 Part one (D-1654):
 
@@ -3759,6 +3759,13 @@ Part two (b) (D-1657), the CLI:
 - `relay pull <workflowId>` (without `--out`) and `relay pull --all` also write each saved case to `relay/tests/<workflowId>/<name>.json` under the repository root (where `relay preview` reads them), or under the working directory outside a Git checkout, as stable JSON, and name each local case file the server doesn't have, which they leave alone. The server's answer is untrusted: a case name that isn't 1 to 100 letters, digits, `_` or `-`, or a target that isn't a regular file (a link), is named and skipped with exit 1, and the folder must resolve inside the root. A failed read of a workflow's cases is named and exits 1; `pull --all` goes on with the rest.
 - `relay deploy <file>`, after the workflow deploys or is unchanged, saves each case file in that folder whose content differs from the server's saved case, by name, and names each case the server has but the folder doesn't, which it leaves alone. A case file is read only as a regular file inside the folder (the preview's rule), and a link there is named; a bad name, invalid JSON, a body that isn't a case file, or a refused save is named and makes the exit 1, while the rest are still saved. A server without test case routes (graded) is named once and the exit stays 0. With no case files, deploy asks nothing about cases.
 - A case pulled and deployed again unchanged sends no write.
+
+Part three (D-1756), the console's Tests page, production profile only:
+
+- `#/workflows/:id/tests`, linked from the workflow page, lists the saved cases by name with what each expects in words (the end status: "succeeded or stopped" with no `expect`, any end when `expect` names no status; the steps that succeed; what it sends; which outputs it checks) and when it was saved. With no cases it says how to add one.
+- "Run all tests" runs every case once on the simulator and shows the counts as a status ("2 passed, 1 failed, 1 couldn't run"; failed and couldn't-run only when there are some), then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
+- Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
+- Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
 
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 

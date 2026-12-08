@@ -9,6 +9,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** A workflow's saved test cases (REQ-337). */
+  testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */

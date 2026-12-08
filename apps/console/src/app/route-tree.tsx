@@ -217,6 +217,29 @@ const builderRoute = createRoute({
   },
 });
 
+/** `#/workflows/:id/tests`: the saved test cases (REQ-337), for a signed-in session only. */
+const workflowTestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows/$workflowId/tests',
+  component: function WorkflowTestsRoute(): JSX.Element {
+    const { workflowId } = workflowTestsRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="tests-title">
+          <h1 id="tests-title">Tests</h1>
+          <p>Saved test cases need a signed-in session. A token tab can&apos;t open them.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <WorkflowTestsPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
+  },
+});
+
 /**
  * `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. A
  * signed-in session also reads the v2 filters (REQ-246): status, trigger, range, q and sort.
@@ -269,6 +292,11 @@ const runsRoute = createRoute({
 const BuilderPage = lazy(async () => {
   const module = await import('../builder/builder-page.js');
   return { default: module.BuilderPage };
+});
+
+const WorkflowTestsPage = lazy(async () => {
+  const module = await import('../routes/workflow-tests-page.js');
+  return { default: module.WorkflowTestsPage };
 });
 
 const RunInspector = lazy(async () => {
@@ -840,6 +868,7 @@ export const routeTree = rootRoute.addChildren([
   workflowsRoute,
   workflowRoute,
   builderRoute,
+  workflowTestsRoute,
   runsRoute,
   runRoute,
   sampleRunRoute,
