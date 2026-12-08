@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { parseStages, stageReport, type Stage, type Trace } from '../../../scripts/load-stages.mjs';
+import {
+  parseStages,
+  refusalCode,
+  refusalsByCode,
+  stageReport,
+  type Stage,
+  type Trace,
+} from '../../../scripts/load-stages.mjs';
 
 // REQ-275: the saturation scenario's arithmetic, checked without a running stack.
 
@@ -133,5 +140,30 @@ describe('saturation stage report (REQ-275)', () => {
     );
     expect(r.stages[0]).toMatchObject({ unsettled: 2, kept_up: false });
     expect(r.sustained_rps).toBeNull();
+  });
+
+  it('REQ-588: refusals are counted by status and api error code, so admission and overload 503s differ', () => {
+    const responses = [
+      { status: 202, json: { run_id: 'a' }, ms: 5 },
+      { status: 503, json: { error: { code: 'queue_full' } }, ms: 2 },
+      { status: 503, json: { error: { code: 'queue_full' } }, ms: 2 },
+      { status: 503, json: { error: { code: 'database_failure' } }, ms: 900 },
+      // The mock world's and older answers put the code straight under error.
+      { status: 429, json: { error: 'rate_limited' }, ms: 1 },
+      { status: 'error:TypeError', ms: 10_000 },
+      { status: 502, json: undefined, ms: 3 },
+    ];
+    expect(refusalsByCode(responses)).toEqual({
+      '503 queue_full': 2,
+      '503 database_failure': 1,
+      '429 rate_limited': 1,
+      'error:TypeError no_code': 1,
+      '502 no_code': 1,
+    });
+    expect(refusalCode({ status: 503, json: { error: { code: 'queue_full' } }, ms: 1 })).toBe(
+      '503 queue_full',
+    );
+    const r = stageReport([{ rate: 1, from: T0, to: T0 + 1_000, responses }], []);
+    expect(r.stages[0]?.refusals_by_code).toEqual(refusalsByCode(responses));
   });
 });
