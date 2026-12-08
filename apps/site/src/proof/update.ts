@@ -83,7 +83,8 @@ async function main(): Promise<void> {
     const run = spawnSync(
       'pnpm',
       ['exec', 'vitest', 'run', '--reporter=json', `--outputFile=${reportPath}`, ...files],
-      { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] },
+      // Inherit both streams: a failed global setup (no Docker, say) is only reported there.
+      { cwd: repo, stdio: ['ignore', 'inherit', 'inherit'] },
     );
     counts = tally(JSON.parse(readFileSync(reportPath, 'utf8')));
     exited = run.status ?? 1;
