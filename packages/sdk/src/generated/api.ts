@@ -260852,6 +260852,7 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -278079,6 +278080,7 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -279586,6 +279588,7 @@ export interface paths {
                   | 'RELAY_EXAMPLES'
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
+                  | 'RELAY_AI_INSIGHTS_WORDING'
                 )[];
                 samples: {
                   /** @enum {string} */

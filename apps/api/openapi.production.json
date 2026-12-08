@@ -177456,7 +177456,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -180404,7 +180405,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -182332,7 +182334,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -318718,6 +318721,7 @@
                         },
                         "additionalProperties": false
                       },
+                      "cache": { "type": "boolean", "enum": [true] },
                       "retired": { "type": "boolean" },
                       "createdAt": {
                         "type": "string",
@@ -319592,6 +319596,7 @@
                             },
                             "additionalProperties": false
                           },
+                          "cache": { "type": "boolean", "enum": [true] },
                           "retired": { "type": "boolean" },
                           "createdAt": {
                             "type": "string",
@@ -320599,6 +320604,7 @@
                     },
                     "additionalProperties": false
                   },
+                  "cache": { "type": "boolean", "enum": [true] },
                   "expectedVersion": {
                     "type": "integer",
                     "minimum": 0,
@@ -320701,6 +320707,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",
@@ -322417,6 +322424,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",
