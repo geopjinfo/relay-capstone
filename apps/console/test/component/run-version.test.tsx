@@ -15,8 +15,8 @@ const history = (published: number, draftChanged = false): VersionList => ({
   published_version: published,
   draft_changed: draftChanged,
   versions: [
-    { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: published === 2 },
-    { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: published === 1 },
+    { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: published === 2, git: null },
+    { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: published === 1, git: null },
   ],
   next_before: null,
 });

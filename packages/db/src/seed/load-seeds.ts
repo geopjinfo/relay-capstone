@@ -1,4 +1,9 @@
-import { loadCatalog, loadSeedWorkflows, validateDefinition } from '@relay/engine';
+import {
+  loadCatalog,
+  loadSeedWorkflows,
+  validateDefinition,
+  type ValidateOptions,
+} from '@relay/engine';
 import type { UnitOfWork } from '../datasource/unit-of-work.js';
 import type { Repositories } from '../repositories/repositories.js';
 
@@ -7,6 +12,8 @@ export interface SeedInput {
   readonly catalog: unknown;
   /** Parsed `pack/data/seed_workflows.json`. */
   readonly seeds: unknown;
+  /** The features publish allows for these seeds; none by default, as for the pack's (REQ-509). */
+  readonly validate?: ValidateOptions;
 }
 
 export interface SeedResult {
@@ -36,7 +43,7 @@ export async function loadSeeds(
   const catalog = loadCatalog(input.catalog);
   const seeds = loadSeedWorkflows(input.seeds);
   for (const seed of seeds) {
-    const result = validateDefinition(seed, catalog);
+    const result = validateDefinition(seed, catalog, input.validate);
     if (!result.ok)
       throw new SeedError(
         seed.id,

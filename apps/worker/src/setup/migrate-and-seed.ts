@@ -7,7 +7,7 @@ import {
   loadSeeds,
   migrate,
 } from '@relay/db';
-import { DEMO_SHOWCASE_SEEDS } from './demo-showcase.js';
+import { showcaseSeeds } from './demo-showcase.js';
 
 export interface MigrateAndSeedOptions {
   readonly databaseUrl: string;
@@ -16,8 +16,10 @@ export interface MigrateAndSeedOptions {
   readonly log: (message: string) => void;
   /** False skips the pack's demo workflows (production without RELAY_SEED_DEMO, REQ-276). */
   readonly seed?: boolean;
-  /** True adds the trial's rule-based refund copy (RELAY_SEED_DEMO=true, REQ-585, D-1609). */
+  /** True adds the showcase templates (RELAY_SEED_DEMO=showcase, REQ-509, D-1712). */
   readonly showcase?: boolean;
+  /** The folder holding `templates/<id>/manifest.json`; needed when `showcase` is true. */
+  readonly templatesDir?: URL;
 }
 
 export interface MigrateAndSeedResult {
@@ -64,7 +66,14 @@ export async function migrateAndSeed(
     });
     if (options.showcase !== true)
       return { applied, inserted: seeded.inserted, existing: seeded.existing };
-    const demo = await loadSeeds(uow, { catalog, seeds: DEMO_SHOWCASE_SEEDS });
+    if (options.templatesDir === undefined) throw new Error('showcase seeds need templatesDir');
+    // The triage showcase declares an input guard, which the demo api turns on (D-1712).
+    const demo = await loadSeeds(uow, {
+      catalog,
+      seeds: showcaseSeeds(options.templatesDir),
+      // The triage showcase's guard block and the incident showcase's GITHUB_TOKEN reference.
+      validate: { aiInputGuard: true, secrets: true },
+    });
     return {
       applied,
       inserted: [...seeded.inserted, ...demo.inserted],

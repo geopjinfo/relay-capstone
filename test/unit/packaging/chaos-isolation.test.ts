@@ -23,6 +23,8 @@ const TOKENS = {
   RELAY_DEMO_TOKEN: 'x'.repeat(43),
   RELAY_CHAOS_TOKEN: 'c'.repeat(40),
   CHAOS_GATE_TOKEN: 'g'.repeat(40),
+  RELAY_DEMO_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+  RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
 };
 
 /** Services as compose resolves them, with every profile on. */

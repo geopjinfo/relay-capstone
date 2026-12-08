@@ -197,7 +197,7 @@
       "fixtures": {
         "trigger": {
           "body": {
-            "message": "The headphones I got last week stopped charging. Please refund me.",
+            "message": "I bought these headphones back in March and they still work fine. I'd just like my money back.",
             "order_id": "ord_2001",
             "amount_usd": 89,
             "customer_email": "buyer@example.test"

@@ -1,20 +1,16 @@
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { ApiFailure, EXIT, UsageError, type ExitCode } from './common.js';
+import { field, GitHub, REPO, SHA, type Fetch, type GitHubEnv } from './github-api.js';
 import { PREVIEW_MARKER, renderPreview } from './preview-markdown.js';
 import { PreviewReport } from './preview-report.js';
 
 /** The report file is small; anything bigger didn't come from `relay preview --report`. */
 const MAX_REPORT_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 30;
-const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
-const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const LOGIN = /^[A-Za-z0-9-]{1,39}(\[bot\])?$/;
 
-export interface CommentEnv {
-  /** A token that can write issue comments: the comment job's `GITHUB_TOKEN`. */
-  readonly token: string;
+export interface CommentEnv extends GitHubEnv {
   readonly repository: string;
-  readonly apiUrl: string;
   readonly summaryFile: string | undefined;
 }
 
@@ -29,48 +25,6 @@ export interface CommentOptions {
   /** Whose earlier comment is edited; a comment by anyone else is never touched. */
   readonly author: string;
 }
-
-type Fetch = (request: Request) => Promise<Response>;
-
-class GitHub {
-  constructor(
-    private readonly env: CommentEnv,
-    private readonly fetch: Fetch,
-  ) {}
-
-  async call(method: string, path: string, body?: unknown): Promise<unknown> {
-    const request = new Request(`${this.env.apiUrl.replace(/\/+$/, '')}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${this.env.token}`,
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        'user-agent': 'relay-preview',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    let res: Response;
-    try {
-      res = await this.fetch(request);
-    } catch (err) {
-      throw new ApiFailure([`can't reach GitHub for ${method} ${path}: ${String(err)}`]);
-    }
-    if (!res.ok) {
-      throw new ApiFailure([`GitHub answered ${String(res.status)} to ${method} ${path}`]);
-    }
-    if (res.status === 204) return null;
-    try {
-      return await res.json();
-    } catch (err) {
-      throw new ApiFailure([`GitHub's answer to ${method} ${path} wasn't JSON: ${String(err)}`]);
-    }
-  }
-}
-
-const field = (value: unknown, key: string): unknown =>
-  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 
 /** The open pull request whose head is still the previewed commit, or a usage error. */
 async function pullRequest(gh: GitHub, repo: string, opts: CommentOptions): Promise<number> {

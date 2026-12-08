@@ -3,6 +3,7 @@
 export {
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,

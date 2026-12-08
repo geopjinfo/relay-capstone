@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import {
@@ -1242,6 +1243,26 @@ export function keyToolNodeEnvFromProcess(): 'development' | 'test' | 'productio
   if (!parsed.success)
     throw new ConfigError(['NODE_ENV'], 'NODE_ENV: must be development, test or production');
   return parsed.data;
+}
+
+/**
+ * The value secret-put stores (REQ-509, D-1713): the file RELAY_SECRET_VALUE_FILE names wins over
+ * RELAY_SECRET_VALUE, so it can come from a Docker secret. One trailing newline is dropped from a
+ * file. Null when neither gives a value.
+ */
+export function secretToolValueFromProcess(): string | null {
+  const parsed = z
+    .object({
+      RELAY_SECRET_VALUE: z.string().optional(),
+      RELAY_SECRET_VALUE_FILE: z.string().optional(),
+    })
+    .parse(process.env);
+  const file = parsed.RELAY_SECRET_VALUE_FILE;
+  const value =
+    file !== undefined && file !== ''
+      ? readFileSync(file, 'utf8').replace(/\r?\n$/, '')
+      : parsed.RELAY_SECRET_VALUE;
+  return value === undefined || value === '' ? null : value;
 }
 
 /** The KEKs for the rewrap tool, from the same variables the api reads. */

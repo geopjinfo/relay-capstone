@@ -567,6 +567,7 @@ export {
   type WorkflowStatus,
   type WorkflowVersionRecord,
   type WorkflowVersionSummary,
+  type WorkflowVersionGit,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
 export {
@@ -631,3 +632,9 @@ export {
   type NewComment,
   type WorkflowCommentRepository,
 } from './repositories/workflow-comment-repository.js';
+export {
+  createTestCaseRepository,
+  type TestCaseRepository,
+  type TestCaseRow,
+  type TestCaseSave,
+} from './repositories/test-case-repository.js';

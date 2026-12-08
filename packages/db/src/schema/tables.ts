@@ -764,6 +764,10 @@ export interface WorkflowVersionsTable {
   version: number;
   definition: Json;
   created_at: CreatedAt;
+  /** The commit a Git deploy published this version from (REQ-506); null otherwise. */
+  git_commit: string | null;
+  /** The pull request that merged that commit, when the deploy named one. */
+  git_pull_request: string | null;
 }
 
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
@@ -881,6 +885,18 @@ export interface WorkflowCommentsTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
   resolved_at: Timestamp | null;
   resolved_by_label: string | null;
+}
+
+/** Saved workflow test cases (REQ-337): one `relay/tests/<workflowId>/<name>.json` each. */
+export interface WorkflowTestCasesTable {
+  workspace_id: string;
+  workflow_id: string;
+  name: string;
+  body: Json;
+  revision: Defaulted<number>;
+  updated_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
@@ -1264,6 +1280,7 @@ export interface Database {
   builder_presence: BuilderPresenceTable;
   builder_locks: BuilderLocksTable;
   workflow_comments: WorkflowCommentsTable;
+  workflow_test_cases: WorkflowTestCasesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

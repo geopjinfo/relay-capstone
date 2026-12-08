@@ -8,6 +8,8 @@ export {
   ProviderAllowlist,
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealth,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionParams,
   ProviderConnectionSelector,

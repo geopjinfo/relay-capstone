@@ -182,9 +182,9 @@
       "fixtures": {
         "trigger": {
           "body": {
-            "alert": "Checkout error rate 14% (threshold 2%) since 10:42 UTC.",
+            "alert": "Checkout error rate 3% (threshold 2%) for one minute at 09:15 UTC, back to 0.4% since.",
             "last_pr": "812",
-            "deployed_at": "10:40 UTC"
+            "deployed_at": "08:00 UTC"
           }
         },
         "ai": {
@@ -205,9 +205,9 @@
       "fixtures": {
         "trigger": {
           "body": {
-            "alert": "Checkout error rate 14% (threshold 2%) since 10:42 UTC.",
-            "last_pr": "812",
-            "deployed_at": "10:40 UTC"
+            "alert": "Search latency p99 4.2 s (threshold 1 s) since 14:05 UTC.",
+            "last_pr": "790",
+            "deployed_at": "14:03 UTC"
           }
         },
         "ai": {
@@ -215,7 +215,7 @@
             "answer": {
               "severity": "sev1",
               "roll_back": "yes",
-              "summary": "Checkout errors jumped two minutes after #812 deployed."
+              "summary": "Search slowed two minutes after #790 deployed."
             }
           }
         },

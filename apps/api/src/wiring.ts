@@ -38,6 +38,7 @@ import {
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
+  createWorkflowGitSourceRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
@@ -305,6 +306,9 @@ import { createSampleService } from './services/sample-service.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
 import { createSampleCaptureService } from './services/sample-capture-service.js';
+import { testCaseRoutes } from './routes/test-case-routes.js';
+import { createTestCaseController } from './controllers/test-case-controller.js';
+import { createTestCaseService } from './services/test-case-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -1793,6 +1797,16 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          testCaseRoutes(
+            createTestCaseController(
+              createTestCaseService({
+                uow,
+                sandbox,
+                catalog: w.catalog,
+                extension: w.extension ?? null,
+              }),
+            ),
+          ),
           workflowDiscoveryRoutes(workflowController),
           ...(flagOn(flags.flags, 'RELAY_STEP_COMMENTS')
             ? [
@@ -2271,7 +2285,24 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             promotionRoutes(
               createPromotionController(
-                createPromotionService({ uow, environment: w.environment ?? null }),
+                createPromotionService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                      gitSources: createWorkflowGitSourceRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                  environment: w.environment ?? null,
+                  workflows,
+                  workspaceId: DEFAULT_SCOPE.workspaceId,
+                  gitWorkflows,
+                  ...eventsDep,
+                }),
               ),
             ),
           ]

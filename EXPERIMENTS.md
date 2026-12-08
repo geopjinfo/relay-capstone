@@ -380,6 +380,13 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Re-run for the published proof (REQ-484):** main at `bac8fe3b` on 2026-12-08, clean tree, `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api`: report `complete: true`, `dirty: false`; the receiver that ignores the key gave 10 duplicates from 10 kills, and the stand-in 0 from 10. Stripe itself is still waiting on a sandbox key.
 - **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
 
+## E-027 Duplicates per vendor after kill -9 at the send (REQ-592)
+- **Question:** how many duplicate effects does one worker crash right after a send cause on Resend, Slack and GitHub issues, counted on each vendor's own API?
+- **Setup:** branch `feature/vendor-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after the send returned and before the checkpoint; another worker reclaims the run with the same step key.
+- **Command:** `RELAY_DRILL_ROUNDS=2 RELAY_DRILL_TARGET=stand-in pnpm drill:vendors` for the stand-ins; the live run takes the keys listed in the RUNBOOK's "Vendor duplicate drills".
+- **Result:** stand-ins only, which check the drill, not the vendors. Resend stand-in: 2 kills, 2 effects, 0 duplicates. Slack stand-in: 2 kills, 4 effects, 2 duplicates. GitHub stand-in: 2 kills, 4 effects, 2 duplicates. With no keys set, all three vendors are skipped with the variable to set. The live run is pending sandbox accounts for the three vendors.
+- **Decision:** Slack and GitHub duplicates are published as measured (D-1730). The live rows get filled from the first complete run on a clean tree, and REQ-594 publishes them with their date and commit.
+
 ## E-026 Lease length against takeover time and false reclaims (REQ-575)
 - **Question:** how much faster does a run move off a `kill -9`ed worker with a shorter lease, and does a shorter lease make live workers lose leases when they're starved?
 - **Setup:** branch `feature/faster-takeover` (worker image built from it, with the fixed-cadence, bounded heartbeat of D-1692), core compose stack under the graded profile with the lease numbers set per arm (the profile changes only the defaults, not lease behaviour), 3 workers at `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=6`, poll 500 ms, mock world latency 3 s, `wf_expense_approval` (one email send per run). 4 vCPU, 15 GB cloud container, Docker 29.9, Postgres 16.16.
