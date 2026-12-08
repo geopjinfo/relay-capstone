@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { WorkflowUi } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
@@ -7,26 +7,34 @@ import { getBuilderView, saveBuilderUi } from '../api/endpoints.js';
 /** Quiet time after the last change before the layout is saved. */
 export const LAYOUT_SAVE_DELAY_MS = 800;
 
-export type LayoutSaveState = 'idle' | 'saving' | 'saved' | 'failed';
+/** The sidecar's own node cap (REQ-313). */
+const MAX_UI_NODES = 1_000;
+/** The sidecar's byte cap, WORKFLOW_UI_MAX_BYTES in the contract (REQ-313). */
+const MAX_UI_BYTES = 448 * 1_024;
+const utf8 = new TextEncoder();
+
+/** Why the api would refuse this layout, before sending it; null when it fits. */
+export function layoutTooLarge(ui: WorkflowUi): string | null {
+  if (Object.keys(ui.nodes).length > MAX_UI_NODES) {
+    return `it has more than ${String(MAX_UI_NODES)} steps`;
+  }
+  if (utf8.encode(JSON.stringify(ui)).length > MAX_UI_BYTES) return 'it is over 448 KiB';
+  return null;
+}
 
 /**
- * Saves the builder layout (REQ-326 part three, D-1636): debounced, one save at a time, each at
- * the revision the last one returned. A stale revision (another tab saved) reads the current one
- * and saves this layout over it once: the layout is presentation, so the latest edit wins.
+ * Saves the builder layout (REQ-326 part three, D-1636), debounced and one at a time. `build`
+ * gets the layout as last stored, so a stale revision re-reads it and builds over that once.
  */
 export function useLayoutSave(
   workflowId: string,
-  startRevision: number | null,
+  start: { readonly ui: WorkflowUi; readonly revision: number } | null,
   onFailed: (message: string) => void,
-): {
-  readonly state: LayoutSaveState;
-  readonly error: string | null;
-  /** Saves what `build` returns once changes pause; null `startRevision` saves nothing. */
-  readonly save: (build: () => WorkflowUi) => void;
-} {
+): (build: (stored: WorkflowUi) => WorkflowUi) => void {
   const { client } = useApi();
-  const revision = useRef(startRevision);
-  const pending = useRef<(() => WorkflowUi) | null>(null);
+  const revision = useRef(start?.revision ?? null);
+  const stored = useRef(start?.ui ?? null);
+  const pending = useRef<((stored: WorkflowUi) => WorkflowUi) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const busy = useRef(false);
   const alive = useRef(true);
@@ -34,51 +42,47 @@ export function useLayoutSave(
   useEffect(() => {
     failed.current = onFailed;
   });
-  const [state, setState] = useState<LayoutSaveState>('idle');
-  const [error, setError] = useState<string | null>(null);
 
   const run = useCallback(async (): Promise<void> => {
     if (busy.current) return;
     busy.current = true;
-    const take = (): (() => WorkflowUi) | null => {
+    const take = (): ((stored: WorkflowUi) => WorkflowUi) | null => {
       const build = pending.current;
       pending.current = null;
       return build;
     };
-    // A change made while a save is out goes next, in the same loop.
-    for (let build = take(); build !== null && revision.current !== null; build = take()) {
-      if (alive.current) setState('saving');
-      const ui = build();
-      try {
+    try {
+      // A change made while a save is out goes next, in the same loop.
+      for (let build = take(); build !== null; build = take()) {
+        const rev = revision.current;
+        const base = stored.current;
+        if (rev === null || base === null) return;
         try {
-          revision.current = (
-            await saveBuilderUi(client, workflowId, ui, revision.current)
-          ).revision;
+          const ui = build(base);
+          const tooLarge = layoutTooLarge(ui);
+          if (tooLarge !== null) throw new Error(`${tooLarge}, so it isn't kept`);
+          try {
+            const saved = await saveBuilderUi(client, workflowId, ui, rev);
+            revision.current = saved.revision;
+            stored.current = saved.ui;
+          } catch (e) {
+            if (!(e instanceof ApiError) || e.code !== 'revision_conflict') throw e;
+            const now = await getBuilderView(client, workflowId);
+            const again = await saveBuilderUi(client, workflowId, build(now.ui), now.revision);
+            revision.current = again.revision;
+            stored.current = again.ui;
+          }
         } catch (e) {
-          if (!(e instanceof ApiError) || e.code !== 'revision_conflict') throw e;
-          revision.current = (await getBuilderView(client, workflowId)).revision;
-          revision.current = (
-            await saveBuilderUi(client, workflowId, ui, revision.current)
-          ).revision;
-        }
-        if (alive.current) {
-          setState('saved');
-          setError(null);
-        }
-      } catch (e) {
-        if (alive.current) {
-          const message = e instanceof Error ? e.message : String(e);
-          setState('failed');
-          setError(message);
-          failed.current(message);
+          if (alive.current) failed.current(e instanceof Error ? e.message : String(e));
         }
       }
+    } finally {
+      busy.current = false;
     }
-    busy.current = false;
   }, [client, workflowId]);
 
   const save = useCallback(
-    (build: () => WorkflowUi): void => {
+    (build: (stored: WorkflowUi) => WorkflowUi): void => {
       if (revision.current === null) return;
       pending.current = build;
       clearTimeout(timer.current);
@@ -87,7 +91,7 @@ export function useLayoutSave(
     [run],
   );
 
-  // Leaving the builder saves a waiting change at once rather than dropping it.
+  // Leaving the builder sends a waiting change at once rather than dropping it.
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -97,5 +101,5 @@ export function useLayoutSave(
     };
   }, [run]);
 
-  return { state, error, save };
+  return save;
 }

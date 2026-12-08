@@ -23,7 +23,7 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas, type CardPosition } from './canvas.js';
-import { EMPTY_UI, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
+import { seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
 import { layoutGraph } from './layout.js';
 import { useLayoutSave } from './use-layout-save.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -183,7 +183,6 @@ export function BuilderEditor(props: {
       ? { names: {}, branchNames: {}, pinned: {} }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
-  const layoutBase = props.layout?.ui ?? EMPTY_UI;
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -194,7 +193,7 @@ export function BuilderEditor(props: {
   const setStatus = useCallback((text: string) => {
     setSaid((prev) => ({ text, n: prev.n + 1 }));
   }, []);
-  const layoutSave = useLayoutSave(props.workflowId, props.layout?.revision ?? null, (message) => {
+  const saveLayout = useLayoutSave(props.workflowId, props.layout ?? null, (message) => {
     setStatus(`The layout didn't save: ${message}. It saves again on the next change.`);
   });
   // After a panel action the button pressed may be gone; focus goes to the panel's heading.
@@ -325,20 +324,31 @@ export function BuilderEditor(props: {
   const [kept, setKept] = useState(() => ({ from: fresh, graph: fresh }));
   const drawn = kept.from === fresh ? kept.graph : keepUnchanged(kept.graph, fresh);
   if (kept.from !== fresh) setKept({ from: fresh, graph: drawn });
-  // Save the layout when a card, a name or a placement changes, never on a settings edit alone.
-  const layoutChanged = useRef(false);
-  const { save: saveLayout } = layoutSave;
+  // What the stored layout depends on: the cards and links, names and hand placements. Badges,
+  // checks, paths and test runs change the drawn cards but never this, so they save nothing.
+  const layoutKey = useMemo(
+    () =>
+      JSON.stringify([
+        graph.nodes.map((n) => n.id),
+        graph.edges.map((e) => [e.source, e.target, e.data?.branch ?? '']),
+        names,
+        branchNames,
+        pinned,
+      ]),
+    [graph, names, branchNames, pinned],
+  );
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
+  const lastLayout = useRef(layoutKey);
   useEffect(() => {
-    if (!layoutChanged.current) {
-      layoutChanged.current = true;
-      return;
-    }
+    if (lastLayout.current === layoutKey) return;
+    lastLayout.current = layoutKey;
+    const seed = { names, branchNames, pinned };
     // Built when the save runs, from the definition as it is then.
-    saveLayout(() => {
+    saveLayout((stored) => {
       const at = shownNow.current;
-      return uiFor(layoutBase, at, { names, branchNames, pinned }, layoutGraph(buildGraph(at)));
+      return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
     });
-  }, [drawn, names, branchNames, pinned, saveLayout, layoutBase]);
+  }, [layoutKey, names, branchNames, pinned, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();

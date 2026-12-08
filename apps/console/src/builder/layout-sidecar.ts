@@ -22,10 +22,7 @@ const moved = (a: CardPosition, b: CardPosition | undefined): boolean =>
 const positionsOf = (laid: Graph): Map<string, CardPosition> =>
   new Map(laid.nodes.map((n) => [n.id, n.position]));
 
-/**
- * Names, branch names and hand placements from a stored layout. Every card's place is stored,
- * so a card counts as placed by hand only where its place differs from where the layout puts it.
- */
+/** Every card's place is stored, so only one off the layout's own place counts as placed by hand. */
 export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
   const at = positionsOf(laid);
   const names: Record<string, string> = {};
@@ -49,11 +46,7 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
   return { names, branchNames, pinned };
 }
 
-/**
- * The layout to store: every step's place (by hand, else the layout's), name and branch names,
- * over what was loaded, so parts this builder doesn't edit yet (notes, groups, the composer's
- * words) are kept as they were.
- */
+/** Every step's place, name and branch names, over the stored layout so other fields are kept. */
 export function uiFor(
   base: WorkflowUi,
   definition: WorkflowDefinition,

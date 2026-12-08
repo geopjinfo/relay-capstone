@@ -3,8 +3,14 @@ import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { WorkflowUiRequest, type ValidateResponse, type WorkflowUi } from '@relay/contract';
+import {
+  WorkflowUiRequest,
+  type CatalogNode,
+  type ValidateResponse,
+  type WorkflowUi,
+} from '@relay/contract';
 import { buildGraph } from '../../src/builder/graph-model.js';
 import { layoutGraph } from '../../src/builder/layout.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
@@ -29,6 +35,31 @@ const STORED: WorkflowUi = {
   },
   notes: [{ id: 'n1', x: 0, y: 0, w: 100, h: 40, text: 'Owned by support' }],
   groups: [],
+};
+// Just enough of the notify entry for its form to show a field.
+const NOTIFY: CatalogNode = {
+  type: 'notify',
+  source: 'pack',
+  description: null,
+  side_effect: true,
+  requires_approval: false,
+  branches: [],
+  params_schema: {
+    type: 'object',
+    properties: { channel: { type: 'string' }, to: { type: 'string' }, message: { type: 'string' } },
+    required: ['channel', 'to', 'message'],
+    additionalProperties: false,
+  },
+  templatable: [],
+  output_schema: null,
+  output_schema_param: null,
+  ui: {
+    name: 'Notify',
+    description: 'Notify.',
+    icon: 'box',
+    category: 'app',
+    fields: { to: { label: 'To' } },
+  },
 };
 const flags = (profile: string) => json(200, { profile, flags: [] });
 const view = (revision: number) => json(200, { workflow, ui: STORED, revision, updated_at: null });
@@ -162,11 +193,78 @@ describe('the builder keeps its layout (REQ-326 part three)', () => {
   });
 
   it('REQ-326: outside production the layout stays page state: no read and no save', async () => {
-    const { canvas, calls } = await openBuilder({}, 'development');
+    const { canvas, calls } = await openBuilder({}, 'graded');
     nudge(canvas, 'route');
     await new Promise((r) => setTimeout(r, 1_200));
     expect(calls.some((c) => c.path === `/workflows/${WF}/builder`)).toBe(false);
     expect(saves(calls)).toEqual([]);
+  });
+
+  it('REQ-326: a new step name is saved as the card label', async () => {
+    const { canvas, calls } = await openBuilder();
+    const user = userEvent.setup();
+    cardOf(canvas, 'refund_gate').focus();
+    await user.keyboard('{Enter}');
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Refund approval');
+    await waitFor(
+      () => {
+        expect(savedUi(saves(calls).at(-1)).nodes['refund_gate']?.label).toBe('Refund approval');
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it('REQ-326: changing a setting or opening with warnings saves nothing, because the layout did not change', async () => {
+    const warned: ValidateResponse = {
+      ...CLEAN,
+      warnings: [
+        {
+          code: 'approval_already_used',
+          path: 'nodes.4',
+          node_id: 'issue_refund',
+          field: null,
+          message: 'an earlier step used the approval',
+        },
+      ],
+    };
+    const { canvas, calls } = await openBuilder({
+      'POST /workflows/validate': () => json(200, warned),
+      'GET /catalog': () => json(200, { nodes: [NOTIFY], triggers: [] }),
+    });
+    await waitFor(() => {
+      expect(cardOf(canvas, 'issue_refund')).toHaveTextContent('1 to check');
+    });
+    const user = userEvent.setup();
+    cardOf(canvas, 'notify_support').focus();
+    await user.keyboard('{Enter}');
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    await user.type(within(form).getByRole('textbox', { name: 'To' }), '-team');
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(saves(calls)).toEqual([]);
+  });
+
+  it('REQ-326: after a failed save the next change saves the latest layout', async () => {
+    let fail = true;
+    const { canvas, calls } = await openBuilder({
+      [SAVE]: () =>
+        fail
+          ? apiError(500, 'internal', 'database down')
+          : json(200, { ui: STORED, revision: 5, updated_at: '2026-12-08T10:00:00Z' }),
+    });
+    nudge(canvas, 'route');
+    await screen.findByText(/The layout didn't save/, {}, { timeout: 3_000 });
+    fail = false;
+    nudge(canvas, 'route');
+    await waitFor(
+      () => {
+        expect(saves(calls)).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    const [one, two] = saves(calls).map((c) => savedUi(c).nodes['route']?.y ?? 0);
+    expect(two).toBeGreaterThan(one ?? 0);
+    expect(saves(calls)[1]?.headers.get('if-match')).toBe('"4"');
   });
 
   it('REQ-326: a layout that fails to load still opens the builder, saving nothing', async () => {

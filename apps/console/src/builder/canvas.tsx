@@ -676,7 +676,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 ? {
                     onTidy: () => {
                       setState({ from: laidOut, nodes: laidOut, sel: selectedIds });
-                      onPinnedChange?.({});
+                      if (pinned !== undefined && Object.keys(pinned).length > 0) {
+                        onPinnedChange?.({});
+                      }
                     },
                   }
                 : {})}

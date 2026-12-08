@@ -6,11 +6,7 @@ import { getBuilderView } from '../api/endpoints.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 
-/**
- * The stored layout and its revision (REQ-326 part three), read once per visit. Only production
- * serves it; under graded, or when the read fails, the builder opens with the layout as page state
- * and saves nothing, so a broken layout never keeps the editor from opening.
- */
+/** Production only; a failed read opens the builder with page-state layout, never blocks it. */
 export type BuilderLayout = { readonly ui: BuilderView['ui']; readonly revision: number } | null;
 
 export function useBuilderLayout(workflowId: string): 'loading' | BuilderLayout {
