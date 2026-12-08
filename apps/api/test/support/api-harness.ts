@@ -177,6 +177,7 @@ export async function startApi(
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
+    retryRule: config.retry,
     catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null, omitNodeTypes),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')

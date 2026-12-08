@@ -98,6 +98,7 @@ import {
   DEFAULT_REDACTION,
   EXTENSION_TYPES,
   PRESENCE_FRESH_SECONDS,
+  retryPolicy,
   type Catalog,
   type Embedder,
   type ExtensionCatalog,
@@ -249,6 +250,9 @@ import { createApprovalPreviewController } from './controllers/approval-preview-
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
+import { stepRetryRoutes } from './routes/step-retry-routes.js';
+import { createStepRetryController } from './controllers/step-retry-controller.js';
+import { createStepRetryService } from './services/step-retry-service.js';
 import { createPromptService } from './services/prompt-service.js';
 import { createPromptController } from './controllers/prompt-controller.js';
 import { promptRoutes } from './routes/prompt-routes.js';
@@ -431,12 +435,21 @@ async function compileCodeStep(
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
+/** The worker's env defaults for HTTP_MAX_RETRIES, RETRY_BASE_MS and RETRY_CAP_MS (D-012). */
+const WORKER_RETRY_DEFAULTS = { httpMaxRetries: 5, retryBaseMs: 2_000, retryCapMs: 30_000 };
+
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
   /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
+  /** HTTP_MAX_RETRIES, RETRY_BASE_MS, RETRY_CAP_MS as the worker reads them; defaults when unset. */
+  readonly retryRule?: {
+    readonly httpMaxRetries: number;
+    readonly retryBaseMs: number;
+    readonly retryCapMs: number;
+  };
   readonly logger: Logger;
   /**
    * How a connection check reaches its vendor (REQ-460). Defaults to the SSRF guard with no
@@ -2334,6 +2347,20 @@ export function wireApi(w: Wiring): WiredApi {
         production,
       ),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
+      // REQ-386: explains a step's retries from the trace; production only, like the run version.
+      ...(production
+        ? [
+            stepRetryRoutes(
+              createStepRetryController(
+                createStepRetryService({
+                  uow,
+                  workerRule: retryPolicy(w.retryRule ?? WORKER_RETRY_DEFAULTS),
+                  nodePolicies: retryUow !== undefined,
+                }),
+              ),
+            ),
+          ]
+        : []),
       // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
       ...(production && w.extension?.nodeTypes.includes('wait_event') === true
         ? [

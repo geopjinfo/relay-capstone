@@ -87,6 +87,10 @@ export const API_ENV_SCHEMA = z
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
     ENGINE_MAX_STEPS_CEILING: int(51).default(DEFAULT_STEP_CEILING),
+    // The worker's retry rule, read with the worker's defaults so the api can explain it (REQ-386).
+    HTTP_MAX_RETRIES: int(0, 10).default(5),
+    RETRY_BASE_MS: int().default(2_000),
+    RETRY_CAP_MS: int().default(30_000),
     // Required only while the demo token is accepted; production turns it off by default (REQ-276).
     RELAY_DEMO_TOKEN: z.preprocess(
       (v) => (typeof v === 'string' && v === '' ? undefined : v),
@@ -332,6 +336,13 @@ export const API_ENV_SCHEMA = z
         message: 'records live answers, so it needs NL_COMPILER_AI=direct',
       });
     }
+    if (env.RETRY_CAP_MS < env.RETRY_BASE_MS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RETRY_CAP_MS'],
+        message: 'must be at least RETRY_BASE_MS',
+      });
+    }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
         code: 'custom',
@@ -365,6 +376,12 @@ export interface ApiConfig {
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   readonly stepCeiling: number;
+  /** The worker-wide retry rule, the same env as the worker's (REQ-386 explains it). */
+  readonly retry: {
+    readonly httpMaxRetries: number;
+    readonly retryBaseMs: number;
+    readonly retryCapMs: number;
+  };
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -785,6 +802,11 @@ export function loadApiConfig(
     flags: profile.flags,
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
+    retry: {
+      httpMaxRetries: e.HTTP_MAX_RETRIES,
+      retryBaseMs: e.RETRY_BASE_MS,
+      retryCapMs: e.RETRY_CAP_MS,
+    },
     database: {
       connectionString: e.DATABASE_URL,
       max: e.DATABASE_POOL_MAX,

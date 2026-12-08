@@ -141,6 +141,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
+  'GET /runs/:runId/steps/:stepSeq/retries': on('runs:read', 'run'),
   'GET /runs/:runId/version': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // Acknowledging is an operator's call on a run, like cancel (REQ-372, D-1683).

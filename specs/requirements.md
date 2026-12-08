@@ -4792,6 +4792,16 @@ Depends on REQ-287's versioned policies and REQ-580. Decisions D-1476 (ADR-0010)
 - The worker reads the version inside the fenced result checkpoint of the failed attempt and decides there. A worker reads policies only with the flag on, and then declares the `retry_policies` engine feature; the api refuses to start with the flag on while a live worker lacks it.
 - Under `graded`, routes, responses, retries and the graded OpenAPI document are unchanged.
 
+### REQ-386 Retry policy card (v2 Should, G7, size S)
+
+Phase one of P5; phase two, a configurable policy in the definition, is not in v2 (REQ-584 holds policies outside it). Decisions D-1686 (api), D-1687 (console).
+
+- Production profile: `GET /runs/{runId}/steps/{stepSeq}/retries` (`runs:read`) answers the policy the step ran under and one row per attempt. It reads what the trace and the policy store already hold; nothing new is recorded, and no engine or worker behaviour changes.
+- `policy` is the node's pinned REQ-584 version (`source: node`, with its `version` and `retry_on`) when `RELAY_RETRY_POLICIES` is on and the run pinned one, and otherwise the worker-wide rule (`source: worker`, `version` and `retry_on` null) from `HTTP_MAX_RETRIES`, `RETRY_BASE_MS` and `RETRY_CAP_MS`, which the api reads with the worker's defaults.
+- Each attempt has an `outcome` (`retried`, `succeeded`, `failed`, `in_progress`, `stopped`). A retried attempt is `transient` and carries its `backoff_ms` window `{min, max}`, the equal-jitter range of the policy's capped exponential delay for that attempt; the step's `next_attempt_at` gives the actual time of a pending retry. The last attempt of a failed step carries its error code and the reason it wasn't retried, in the worker's order: `permanent_code` (a code no retry can help), `permanent_status` (an `upstream_http` status other than 5xx, 408 or 429), `not_in_retry_on` (the node's policy leaves the code out), `attempts_exhausted`, or `not_retryable_here` (the step judged the failure permanent itself, such as a send to a vendor that keeps no idempotency key). Only the codes and statuses that are always permanent, and `not_retryable_here`, carry `class: permanent`; the other two reasons carry `class: null`, since the failure's own class isn't stored. A step the run's cancel failed during its checkpoint is `stopped`.
+- A missing run, a run of another workspace, or a step the run doesn't have answers 404. Graded has no such route, and `apps/api/openapi.json` is unchanged.
+- Console: the step inspector shows a Retries card for a step that retried or failed: the policy in words, each attempt with its class and wait, and why the last one stopped.
+
 ## v2 G12 chaos demo
 
 ### REQ-490 Public chaos demo page (v2 Must, G12)
