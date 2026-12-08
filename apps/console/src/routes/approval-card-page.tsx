@@ -7,6 +7,7 @@ import type { Decision } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { COMMENT_MAX } from '../components/decision-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { IdCell } from '../components/id-cell.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { Skeleton } from '../components/skeleton.js';
 import { StatusChip } from '../components/status-chip.js';
@@ -273,6 +274,15 @@ function ApprovalCard(props: {
             {approval.node_id}, step {approval.step_seq}
           </span>
         </li>
+        {approval.context_sha256 !== undefined && (
+          // What a decision from this card binds to (REQ-383): the api refuses it for any other.
+          <li className={FACT}>
+            <span className={TERM}>Context hash</span>
+            <span className="text-sm">
+              <IdCell id={approval.context_sha256} />
+            </span>
+          </li>
+        )}
         <li className={FACT}>
           <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
           <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
@@ -409,7 +419,12 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
               copy.delete(approval.id);
               return copy;
             });
-            decide.mutate({ approvalId: approval.id, decision, comment });
+            decide.mutate({
+              approvalId: approval.id,
+              decision,
+              comment,
+              contextSha256: approval.context_sha256,
+            });
           }}
         />
       )}

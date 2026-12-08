@@ -68,6 +68,9 @@ export const queryKeys = {
   stepRetries: (runId: string, stepSeq: number, attempt: number, status: string) =>
     ['step-retries', runId, stepSeq, attempt, status] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
+  // Under 'runs', so a decision's invalidation reads the chain again.
+  approvalReceipts: (runId: string, decided: number) =>
+    ['runs', 'approval-receipts', runId, decided] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,

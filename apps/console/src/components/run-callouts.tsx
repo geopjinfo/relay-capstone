@@ -81,7 +81,12 @@ function ApprovalCallout(props: {
         onConfirm={(r, comment) => {
           setRequest(null);
           onOutcome(null);
-          decide.mutate({ approvalId: r.approval.id, decision: r.decision, comment });
+          decide.mutate({
+            approvalId: r.approval.id,
+            decision: r.decision,
+            comment,
+            contextSha256: r.approval.context_sha256,
+          });
         }}
       />
     </div>

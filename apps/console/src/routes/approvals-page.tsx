@@ -18,7 +18,7 @@ function ApprovalRow(props: {
 }): JSX.Element {
   const { approval, index, onOutcome } = props;
   const approveRef = useRef<HTMLButtonElement>(null);
-  const decide = useDecideApproval(approval.id, (o) => {
+  const decide = useDecideApproval(approval, (o) => {
     onOutcome(o, index);
   });
   // Disabled while in flight, so a double click sends one request (REQ-034).

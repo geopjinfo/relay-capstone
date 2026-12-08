@@ -1,6 +1,7 @@
 import type {
   AiHealth,
   StepRetries,
+  ApprovalReceiptChain,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -596,19 +597,36 @@ export type Decision = 'approve' | 'reject';
 /**
  * Without a comment, no body: v1's decision routes take none (NoBody). A comment is sent as
  * `{comment}`, which only the production profile accepts (REQ-214); only a signed-in session
- * sends one, and sessions exist only under production.
+ * sends one, and sessions exist only under production. The context hash goes back only when the
+ * api served one (REQ-383), so graded and a flag that's off never see the header.
  */
 export async function decideApproval(
   client: ApiClient,
   approvalId: string,
   decision: Decision,
   comment?: string,
+  contextSha256?: string,
 ): Promise<DecisionResponse> {
   return (
     await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
       method: 'POST',
       ...(comment === undefined ? {} : { body: { comment } }),
+      ...(contextSha256 === undefined ? {} : { contextSha256 }),
     })
+  ).body;
+}
+
+/** A run's approval receipt chain, oldest first (REQ-383, production with the flag). */
+export async function getApprovalReceipts(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalReceiptChain> {
+  return (
+    await client.request<ApprovalReceiptChain>(
+      `/runs/${seg(runId)}/approval-receipts`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 
