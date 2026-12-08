@@ -2,8 +2,9 @@
 -- REQ-511 part two, D-1791. An imported integration's mark: an SVG an editor uploads, stored as
 -- the api wrote it after its allowlist parse (never as sent), with an optional dark-theme file.
 -- One row per integration, replaced whole on each upload; the hash names the stored bytes, so a
--- console URL carrying it changes when the mark does. A new table, so nothing waits on a lock
--- but the FK's share lock on integrations.
+-- console URL carrying it changes when the mark does. Adding the FK takes SHARE ROW EXCLUSIVE on
+-- integrations for the moment it is created, which waits behind an import's row lock at most
+-- lock_timeout.
 SET lock_timeout = '5s';
 
 CREATE TABLE integration_marks (
@@ -18,8 +19,12 @@ CREATE TABLE integration_marks (
     REFERENCES integrations (workspace_id, name)
 );
 
--- Integrations are never deleted, so the FK never blocks; only the api reads or writes marks.
-GRANT SELECT, INSERT, UPDATE, DELETE ON integration_marks TO relay_api;
+-- Only the api reads or writes marks, and an upload rewrites the files and hash, never the key.
+-- Integrations are never deleted (the api has no DELETE on them). A mark insert's FOR KEY SHARE
+-- on the integration row waits behind an import holding it FOR UPDATE; both take the
+-- integration first, so the two can't deadlock.
+GRANT SELECT, INSERT, DELETE ON integration_marks TO relay_api;
+GRANT UPDATE (light, dark, sha256, updated_at) ON integration_marks TO relay_api;
 
 -- Held to the api's workspace like every tenant table (REQ-219).
 ALTER TABLE integration_marks ENABLE ROW LEVEL SECURITY;

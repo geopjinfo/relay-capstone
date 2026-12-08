@@ -1,6 +1,5 @@
 import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
-import { useSignedIn } from '../app/use-signed-in.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { Loading } from '../components/loading.js';
@@ -15,8 +14,6 @@ import { IntegrationMarkEditor } from './integration-mark-editor.js';
  */
 export function ImportedApis(props: { canEditMarks?: boolean }): JSX.Element {
   const list = useIntegrations();
-  // A token tab can't send its token with an <img>, so the files would only 401.
-  const signedIn = useSignedIn();
   return (
     <section aria-labelledby="imported-apis-title" className="grid gap-3">
       <h2 id="imported-apis-title" className="m-0 text-lg">
@@ -40,11 +37,7 @@ export function ImportedApis(props: { canEditMarks?: boolean }): JSX.Element {
             >
               <div className="grid gap-1">
                 <span className="flex items-center gap-2">
-                  <IntegrationMark
-                    name={i.name}
-                    size="md"
-                    files={signedIn ? markFilesOf(i) : null}
-                  />
+                  <IntegrationMark name={i.name} size="md" files={markFilesOf(i)} />
                   <span className="font-mono wrap-anywhere">{i.name}</span>
                 </span>
                 <span className="text-sm text-fg-muted">

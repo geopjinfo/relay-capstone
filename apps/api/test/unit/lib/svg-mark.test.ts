@@ -72,7 +72,20 @@ describe('REQ-511: integration mark sanitiser', () => {
         wrap('<path d="M0 0" style="fill:url(//x.test/a)"/>'),
         "a url() in fill that isn't url(#id)",
       ],
-      [wrap('<path d="M0 0" style="fill:expression(alert(1))"/>'), 'the fill value'],
+      [
+        wrap('<path d="M0 0" style="fill:expression(alert(1))"/>'),
+        'the expression() function in fill',
+      ],
+      [
+        wrap(`<path d="M0 0" mask="image-set('https://x.test/a.png' 1x)"/>`),
+        'the image-set() function in mask',
+      ],
+      [
+        wrap(`<path d="M0 0" style="mask:-webkit-image-set('//x.test/a' 1x)"/>`),
+        'the -webkit-image-set() function in mask',
+      ],
+      [wrap(`<path d="M0 0" mask="src('https://x.test/a')"/>`), 'the src() function in mask'],
+      [wrap('<path d="M0 0" fill="var(--a)"/>'), 'the var() function in fill'],
       [wrap('<path d="M0 0" style="@import url(x)"/>'), 'a style declaration without a colon'],
       [wrap('<path d="M0 0" style="fill:red}path{fill:blue"/>'), 'a style rule'],
       [wrap('<path d="M0 0" fill="r\\65 d"/>'), 'the fill value holds \\, < or >'],
@@ -84,6 +97,12 @@ describe('REQ-511: integration mark sanitiser', () => {
       [wrap('<path d="&a;"/>'), 'the entity &a;'],
       [wrap('<![CDATA[<script>x</script>]]>'), 'a DOCTYPE, entity declaration or CDATA section'],
       [wrap('<?php echo 1 ?>'), 'a processing instruction'],
+      [
+        `<?xml-stylesheet href="https://x.test/a.css"?>${wrap('<path d="M0"/>')}`,
+        'a processing instruction',
+      ],
+      [wrap('<title><a></b></title><path d="M0"/>'), '</b> inside dropped metadata'],
+      [wrap('<path d="M0" id="&#xD800;"/>'), 'the entity &#xD800;'],
       [
         '<svg xmlns="http://www.w3.org/1999/xhtml" viewBox="0 0 1 1"><path d="M0 0"/></svg>',
         'the namespace http://www.w3.org/1999/xhtml',
@@ -102,6 +121,7 @@ describe('REQ-511: integration mark sanitiser', () => {
       ['<?xml version="1.0" encoding="ISO-8859-1"?><svg/>', 'an encoding other than UTF-8'],
       [wrap('<path d="M0"/>', ''), 'the <svg> needs a viewBox, or a width and a height'],
       [wrap(''), 'the <svg> draws nothing'],
+      [wrap('<defs><linearGradient id="g"/></defs>'), 'the <svg> draws nothing'],
       ['', 'no <svg> element'],
       ['hello', 'text outside the <svg> element'],
     ];
@@ -126,5 +146,34 @@ describe('REQ-511: integration mark sanitiser', () => {
     const svg = ok(wrap('<path id="a&quot;b&amp;c" d="M0 0"/>'));
     expect(svg).toContain('id="a&quot;b&amp;c"');
     expect(ok(svg)).toBe(svg);
+  });
+
+  it('REQ-511: a style declaration wins over a presentation attribute, as it does in a browser', () => {
+    const expected =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0" fill="blue"/></svg>';
+    expect(ok(wrap('<path d="M0" fill="red" style="fill:blue"/>'))).toBe(expected);
+    expect(ok(wrap('<path d="M0" style="fill:blue" fill="red"/>'))).toBe(expected);
+  });
+
+  it('REQ-511: keeps long paths, whitespace references, emoji ids, colours and transforms', () => {
+    const long = 'M0 0 '.repeat(2000);
+    expect(ok(wrap(`<path d="${long}"/>`))).toContain(long.trim());
+    expect(ok(wrap('<path d="M0&#9;0&#10;L1&#13;1"/>'))).toContain('d="M0\t0\nL1\r1"');
+    expect(ok(wrap('<path id="🐾" d="M0"/>'))).toContain('id="🐾"');
+    expect(
+      ok(
+        wrap(
+          '<path d="M0" fill="rgba(1,2,3,.5)" stroke="hsl(10 20% 30%)" transform="rotate(4) skewX(2)"/>',
+        ),
+      ),
+    ).toContain('transform="rotate(4) skewX(2)"');
+  });
+
+  it('REQ-511: refuses a file that fits as sent but is over 32 KiB once written out', () => {
+    // Each " becomes &quot; on the way out, six times its size.
+    const quotes = '"'.repeat(6000);
+    expect(problem(wrap(`<path d="M0" id='${quotes}'/>`))).toBe(
+      'the file is over 32 KiB once written out',
+    );
   });
 });

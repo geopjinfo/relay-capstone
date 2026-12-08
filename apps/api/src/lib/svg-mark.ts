@@ -134,7 +134,7 @@ function decode(text: string): string {
       hex?.[1] !== undefined ? parseInt(hex[1], 16) : dec?.[1] !== undefined ? +dec[1] : NaN;
     if (
       !Number.isInteger(code) ||
-      code < 0x20 ||
+      (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
       code > 0x10ffff ||
       (code >= 0xd800 && code <= 0xdfff)
     )
@@ -146,14 +146,36 @@ function decode(text: string): string {
 const escapeAttr = (value: string): string =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/**
+ * CSS functions a value may call: colours, transforms and `url(#id)`. Anything else, such as
+ * `image-set()` or `src()` in `mask`, could load an image from elsewhere.
+ */
+const FUNCTIONS = new Set([
+  'url',
+  'rgb',
+  'rgba',
+  'hsl',
+  'hsla',
+  'matrix',
+  'translate',
+  'scale',
+  'rotate',
+  'skewx',
+  'skewy',
+]);
+
 /** A value may point only inside the file: `url(#id)`; never a scheme, a path or an escape. */
 function checkValue(name: string, value: string): string {
   const v = value.trim();
-  if (v.length > 8192) refuse(`the ${name} value is too long`);
   if (/[\\<>]/.test(v)) refuse(`the ${name} value holds \\, < or >`);
   // eslint-disable-next-line no-control-regex -- control characters are what this refuses
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF]/.test(v))
-    refuse(`a control character in ${name}`);
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(v)) refuse(`a control character in ${name}`);
+  // With the u flag a surrogate pair is one code point, so only a lone half matches.
+  if (/[\uD800-\uDFFF]/u.test(v)) refuse(`an unpaired surrogate in ${name}`);
+  for (const call of v.matchAll(/([A-Za-z_-][A-Za-z0-9_-]*)\s*\(/g)) {
+    const fn = (call[1] ?? '').toLowerCase();
+    if (!FUNCTIONS.has(fn)) refuse(`the ${fn}() function in ${name}`);
+  }
   const lower = v.toLowerCase();
   if (/(?:javascript|vbscript|data)\s*:/.test(lower) || lower.includes('expression('))
     refuse(`the ${name} value`);
@@ -182,6 +204,8 @@ function fromStyle(style: string): Array<[string, string]> {
 
 function attributesOf(raw: string, element: string): Array<readonly [string, string]> {
   const out = new Map<string, string>();
+  // A style declaration beats a presentation attribute in the browser, wherever it is written.
+  const styled = new Map<string, string>();
   let i = 0;
   while (i < raw.length) {
     while (i < raw.length && /\s/.test(raw[i] ?? '')) i += 1;
@@ -206,7 +230,7 @@ function attributesOf(raw: string, element: string): Array<readonly [string, str
       continue;
     }
     if (name === 'style') {
-      for (const [prop, v] of fromStyle(value)) if (!out.has(prop)) out.set(prop, v);
+      for (const [prop, v] of fromStyle(value)) styled.set(prop, v);
       continue;
     }
     // Namespaced attributes (xmlns:*, inkscape:*, sodipodi:*, xml:space) are editor data.
@@ -214,6 +238,7 @@ function attributesOf(raw: string, element: string): Array<readonly [string, str
     if (!ATTRIBUTES.has(name)) continue;
     out.set(name, checkValue(name, value));
   }
+  for (const [prop, v] of styled) out.set(prop, v);
   return [...out];
 }
 
@@ -223,14 +248,14 @@ function parse(source: string): Element {
   let count = 0;
   const stack: Element[] = [];
   let root: Element | null = null;
-  // Depth inside a dropped element: its whole subtree is skipped.
-  let dropping = 0;
+  // The open tags inside a dropped element: its whole subtree is skipped, but still well formed.
+  const dropped: string[] = [];
   const skipSpace = (): void => {
     while (i < source.length && /\s/.test(source[i] ?? '')) i += 1;
   };
   if (source.startsWith('﻿')) i = 1;
   skipSpace();
-  if (source.startsWith('<?xml', i)) {
+  if (/^<\?xml\s/.test(source.slice(i, i + 6))) {
     const end = source.indexOf('?>', i);
     if (end < 0) refuse('an unclosed XML declaration');
     if (/encoding\s*=\s*["'](?!utf-8["'])/i.test(source.slice(i, end)))
@@ -240,7 +265,7 @@ function parse(source: string): Element {
   while (i < source.length) {
     const lt = source.indexOf('<', i);
     const text = source.slice(i, lt < 0 ? source.length : lt);
-    if (text.trim() !== '' && dropping === 0) {
+    if (text.trim() !== '' && dropped.length === 0) {
       // Text outside dropped metadata has nowhere to go: no text element is allowed.
       if (stack.length === 0) refuse('text outside the <svg> element');
       decode(text);
@@ -267,22 +292,22 @@ function parse(source: string): Element {
     if (!NAME.test(name)) refuse("a tag that isn't <name ...>");
     if (close) {
       if (body.slice(nameEnd).trim() !== '') refuse(`a closing tag </${name}> with attributes`);
-      if (dropping > 0) {
-        dropping -= 1;
+      if (dropped.length > 0) {
+        if (dropped.pop() !== name) refuse(`</${name}> inside dropped metadata`);
         continue;
       }
       const open = stack.pop();
       if (open?.name !== name) refuse(`</${name}> closing <${open?.name ?? 'nothing'}>`);
       continue;
     }
-    if (dropping > 0) {
-      if (!selfClosing) dropping += 1;
+    if (dropped.length > 0) {
+      if (!selfClosing) dropped.push(name);
       continue;
     }
     if (stack.length === 0 && root !== null) refuse('content after the <svg> element');
     if (DROPPED.has(name) || name.includes(':')) {
       if (stack.length === 0) refuse(`<${name}> as the root`);
-      if (!selfClosing) dropping = 1;
+      if (!selfClosing) dropped.push(name);
       continue;
     }
     if (!ELEMENTS.has(name)) refuse(`the <${name}> element`);
@@ -301,7 +326,8 @@ function parse(source: string): Element {
     else parent.children.push(element);
     if (!selfClosing) stack.push(element);
   }
-  if (dropping > 0 || stack.length > 0) refuse(`an unclosed <${stack.at(-1)?.name ?? 'element'}>`);
+  if (dropped.length > 0 || stack.length > 0)
+    refuse(`an unclosed <${stack.at(-1)?.name ?? 'element'}>`);
   return root ?? refuse('no <svg> element');
 }
 
@@ -329,7 +355,8 @@ export function sanitiseMark(source: string): MarkResult {
     const has = (n: string): boolean => root.attributes.some(([name]) => name === n);
     if (!has('viewBox') && !(has('width') && has('height')))
       return { ok: false, problem: 'the <svg> needs a viewBox, or a width and a height' };
-    if (root.children.length === 0) return { ok: false, problem: 'the <svg> draws nothing' };
+    if (!root.children.some((c) => c.name !== 'defs'))
+      return { ok: false, problem: 'the <svg> draws nothing' };
     const out: string[] = [];
     write(root, out);
     const svg = out.join('');

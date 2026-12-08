@@ -188,9 +188,11 @@ export const Integration = IntegrationSummary.extend({
 export type Integration = z.infer<typeof Integration>;
 
 export const IntegrationList = z.strictObject({ integrations: z.array(IntegrationSummary) });
+export type IntegrationList = z.infer<typeof IntegrationList>;
 
-// SVG text as uploaded; the api counts bytes, this only stops a body far past the cap early.
-const MarkFile = z.string().min(1).max(INTEGRATION_MARK_MAX_BYTES);
+// SVG text as uploaded. The api counts its bytes and refuses an oversized file as invalid_mark,
+// naming the field; the route's body limit bounds what reaches it.
+const MarkFile = z.string().min(1);
 
 export const PutIntegrationMarkRequest = z.strictObject({
   light: MarkFile,
@@ -203,7 +205,6 @@ export type PutIntegrationMarkRequest = z.infer<typeof PutIntegrationMarkRequest
 export const IntegrationMarkQuery = z.strictObject({
   v: z.string().max(64).optional(),
 });
-export type IntegrationList = z.infer<typeof IntegrationList>;
 
 const Schema = z.union([JsonObject, z.boolean()]);
 

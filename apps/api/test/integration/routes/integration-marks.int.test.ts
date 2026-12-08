@@ -149,8 +149,12 @@ describe('/integrations/{name}/mark (production profile, RELAY_OPENAPI_IMPORT on
         { light: '<svg viewBox="0 0 1 1"><image href="https://example.com/x.png"/></svg>' },
         'light',
       ],
-      // Under the contract's character cap but over 32 KiB of UTF-8.
-      [{ light: `<svg viewBox="0 0 1 1"><g id="${'é'.repeat(17_000)}"/></svg>` }, 'light'],
+      // Over 32 KiB as sent, in characters and in UTF-8.
+      [{ light: `<svg viewBox="0 0 1 1"><g id="${'x'.repeat(33_000)}"/></svg>` }, 'light'],
+      [
+        { light: LIGHT, dark: `<svg viewBox="0 0 1 1"><g id="${'é'.repeat(17_000)}"/></svg>` },
+        'dark',
+      ],
     ];
     const got = [];
     for (const [body] of cases) {
@@ -165,8 +169,8 @@ describe('/integrations/{name}/mark (production profile, RELAY_OPENAPI_IMPORT on
   it('REQ-511: a body the contract refuses is 400, and an unknown integration is 404 for every mark route', async () => {
     const extra = await putMark(h, 'Pets', { light: LIGHT, logo: 'x' });
     expect(extra.statusCode).toBe(400);
-    const tooLong = await putMark(h, 'Pets', { light: 'x'.repeat(32 * 1024 + 1) });
-    expect(tooLong.statusCode).toBe(400);
+    const empty = await putMark(h, 'Pets', { light: '' });
+    expect(empty.statusCode).toBe(400);
     const missing = [
       (await putMark(h, 'Nope', { light: LIGHT })).statusCode,
       (await file(h, 'Nope', 'light')).statusCode,
@@ -234,12 +238,18 @@ describe('/integrations/{name}/mark without RELAY_OPENAPI_IMPORT', () => {
   it('REQ-511: the mark routes are absent unless RELAY_OPENAPI_IMPORT is on', async () => {
     const h = await startApi({ env: { RELAY_PROFILE: 'production' } });
     try {
-      const res = await h.app.inject({
-        method: 'GET',
-        url: '/integrations/Pets/mark/light.svg',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(404);
+      const calls = [
+        { method: 'GET' as const, url: '/integrations/Pets/mark/light.svg' },
+        { method: 'GET' as const, url: '/integrations/Pets/mark/dark.svg' },
+        { method: 'DELETE' as const, url: '/integrations/Pets/mark' },
+      ];
+      const got = [];
+      for (const c of calls) {
+        const res = await h.app.inject({ ...c, headers: AUTH });
+        got.push([res.statusCode, errorOf(res.body).message]);
+      }
+      // The router's own 404, not the service's "not found" for a missing integration.
+      expect(got).toEqual(calls.map((c) => [404, `No route for ${c.method} ${c.url}`]));
     } finally {
       await h.close();
     }

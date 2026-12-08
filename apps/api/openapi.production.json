@@ -233585,13 +233585,8 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "light": { "type": "string", "minLength": 1, "maxLength": 32768 },
-                  "dark": {
-                    "anyOf": [
-                      { "type": "string", "minLength": 1, "maxLength": 32768 },
-                      { "type": "null" }
-                    ]
-                  }
+                  "light": { "type": "string", "minLength": 1 },
+                  "dark": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] }
                 },
                 "required": ["light"],
                 "additionalProperties": false

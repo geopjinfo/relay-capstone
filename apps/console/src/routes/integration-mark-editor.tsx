@@ -108,6 +108,8 @@ export function IntegrationMarkEditor(props: { name: string; hasMark: boolean })
               onClick={() => {
                 setProblem(null);
                 setNotice(null);
+                // An earlier upload's failure no longer describes the mark.
+                upload.reset();
                 remove.mutate(undefined, {
                   onSuccess: () => {
                     setNotice('Mark removed.');
