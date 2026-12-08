@@ -184,6 +184,14 @@ export async function validateWorkflow(
   ).body;
 }
 
+/** Creates a workflow as a draft (REQ-030); the builder makes a source's undo handler this way. */
+export async function createWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
 export async function updateWorkflow(
   client: ApiClient,

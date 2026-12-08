@@ -950,7 +950,14 @@ Part one, the handler input and the compiler (D-1546, D-1547):
 - Each undo is an ordinary step of the handler run, so it gets its own `{run_id}:{step_seq}` key, and the engine's approval rule guards a sensitive one. The compiled handler passes publish as an `on_failure` workflow, with `max_steps` equal to its node count.
 - The compiler refuses an empty set, an unknown node, a node the entry can't reach, an id a template can't name or that holds a quote or backslash, and generated ids that collide.
 - An undo that fails ends the handler run `failed`, which the dead-letter view (`GET /stats/failures`) lists and which is never routed again.
-- Part two: "Undo with" on outbound nodes in the builder, which saves the compiled handler and the source's `on_failure` together.
+
+Part two, "Undo with" in the builder (D-1690):
+
+- With `RELAY_FAILURE_ROUTING` on, the step panel of a node whose type has `side_effect` shows **Undo with**: pick an outbound step type, fill its params as if it came right after the node, and optionally ask a person first (always on when the undo's type needs approval). Remove undo drops it.
+- The undos live only in the compiled handler workflow `<id>_undo`; nothing new is stored. `readUndoHandler` in `@relay/contract` reads a compiled handler back into undos (the inverse of `compileUndoHandler`, so recompiling gives the same handler), and refuses a handler whose shape the compiler couldn't have produced.
+- The builder reads the handler when the source routes to it or no handler exists yet. A source routed to another workflow, or a handler changed by hand, shows why undos aren't offered and changes nothing.
+- While any undo is set the edited definition carries `on_failure: {workflow_id: "<id>_undo"}`, so checks, the canvas and the publish diff all see it; removing the last undo drops it, and the idle handler stays as it was.
+- Publish saves and publishes the handler first (created on its first save), then saves and publishes the source. An undo the compiler refuses blocks publish with its reason. A retry after the source's publish failed doesn't send the handler again.
 
 ## v2 G2 lifecycle and security baseline
 

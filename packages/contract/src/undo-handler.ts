@@ -63,6 +63,9 @@ export function undoNodeIds(nodeId: string): {
   };
 }
 
+const defaultApproval = (nodeId: string): string =>
+  `Undo ${nodeId} of failed run {{${FAILED}.id}}? Rejecting stops the undos still to run.`;
+
 /**
  * Rewrites a template written in the source's terms to the handler's: `nodes.X.output` reads the
  * failed run's output of X, and `trigger.body` its input. Anything else is left for publish.
@@ -180,7 +183,7 @@ export function compileUndoHandler(
           // The default is already in the handler's terms; only the author's message is rewritten.
           message:
             undo.approval === undefined
-              ? `Undo ${id} of failed run {{${FAILED}.id}}? Rejecting stops the undos still to run.`
+              ? defaultApproval(id)
               : toHandlerTemplate(undo.approval.message),
         },
         next: names.action,
@@ -214,4 +217,156 @@ export function compileUndoHandler(
       nodes,
     },
   };
+}
+
+/** A workflow that may be a compiled handler, as the api returns it. */
+export interface UndoHandlerInput {
+  readonly trigger: { readonly type: string };
+  readonly entry: string;
+  readonly nodes: readonly PatternNode[];
+}
+
+export type UndoHandlerRead =
+  | { readonly ok: true; readonly undos: Readonly<Record<string, UndoAction>> }
+  | { readonly ok: false; readonly reason: 'not_compiled'; readonly nodeId?: string };
+
+/**
+ * The inverse of toHandlerTemplate: the handler's failed-run paths back in the source's terms.
+ * A failed-run path no source template rewrites to (its `id`, `error_code`) means the text was
+ * not compiled from one, so it is refused rather than guessed at.
+ */
+export function fromHandlerTemplate(
+  text: string,
+): { readonly ok: true; readonly text: string } | { readonly ok: false } {
+  // An object, so the flag set inside the callback isn't narrowed away outside it.
+  const seen = { foreign: false };
+  const out = text.replace(TEMPLATE, (whole, inner: string) => {
+    const path = inner.trim();
+    if (!PATH.test(path)) return whole;
+    const segments = path.split('.');
+    if (segments.slice(0, 3).join('.') !== FAILED) return whole;
+    const [, , , field, node, output] = segments;
+    if (field === 'input') return `{{${['trigger', 'body', ...segments.slice(4)].join('.')}}}`;
+    if (field === 'steps' && node !== undefined && output === 'output') {
+      return `{{${['nodes', node, 'output', ...segments.slice(6)].join('.')}}}`;
+    }
+    seen.foreign = true;
+    return whole;
+  });
+  return seen.foreign ? { ok: false } : { ok: true, text: out };
+}
+
+function unwrite(value: unknown): { ok: true; value: unknown } | { ok: false } {
+  if (typeof value === 'string') {
+    const back = fromHandlerTemplate(value);
+    return back.ok ? { ok: true, value: back.text } : back;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value) {
+      const back = unwrite(item);
+      if (!back.ok) return back;
+      items.push(back.value);
+    }
+    return { ok: true, value: items };
+  }
+  if (typeof value === 'object' && value !== null) {
+    if (Object.keys(value).length === 1 && Object.hasOwn(value, '$secret')) {
+      return { ok: true, value };
+    }
+    const entries: [string, unknown][] = [];
+    for (const [k, v] of Object.entries(value)) {
+      const back = unwrite(v);
+      if (!back.ok) return back;
+      entries.push([k, back.value]);
+    }
+    return { ok: true, value: Object.fromEntries(entries) };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Reads the undo actions back out of a handler compileUndoHandler made, so the builder can show
+ * and edit them (REQ-583 part two). The handler must be exactly a chain of check, optional
+ * approval and undo per node, as compiled; anything else was edited by hand and is refused, so
+ * saving undos never overwrites someone's own handler. An approval with the default message
+ * reads back as none, since compiling adds it again wherever the undo's type needs it.
+ */
+export function readUndoHandler(handler: UndoHandlerInput): UndoHandlerRead {
+  const refuse = (nodeId?: string): UndoHandlerRead =>
+    nodeId === undefined
+      ? { ok: false, reason: 'not_compiled' }
+      : { ok: false, reason: 'not_compiled', nodeId };
+  if (handler.trigger.type !== 'on_failure') return refuse();
+  const byId = new Map(handler.nodes.map((n) => [n.id, n]));
+  const used = new Set<string>();
+  const undos: Record<string, UndoAction> = {};
+  let at: string | null = handler.entry;
+  while (at !== null) {
+    const check = byId.get(at);
+    if (check === undefined || used.has(at)) return refuse(at);
+    used.add(at);
+    const p = check.params ?? {};
+    const right = p['right'];
+    if (
+      check.type !== 'condition' ||
+      p['left'] !== `{{${FAILED}.succeeded_nodes}}` ||
+      p['op'] !== 'contains' ||
+      typeof right !== 'string' ||
+      Object.keys(p).length !== 3
+    ) {
+      return refuse(at);
+    }
+    let nodeId: unknown;
+    try {
+      nodeId = JSON.parse(right);
+    } catch {
+      return refuse(at);
+    }
+    if (typeof nodeId !== 'string' || Object.hasOwn(undos, nodeId)) return refuse(at);
+    const names = undoNodeIds(nodeId);
+    if (check.id !== names.check) return refuse(at);
+    let approval: UndoAction['approval'];
+    let actionId = check.on_true;
+    if (actionId === names.approval) {
+      const gate = byId.get(names.approval);
+      const message = gate?.params?.['message'];
+      if (
+        gate === undefined ||
+        gate.type !== 'approval' ||
+        gate.next !== names.action ||
+        typeof message !== 'string' ||
+        Object.keys(gate.params ?? {}).length !== 1
+      ) {
+        return refuse(names.approval);
+      }
+      used.add(names.approval);
+      if (message !== defaultApproval(nodeId)) {
+        const back = fromHandlerTemplate(message);
+        if (!back.ok) return refuse(names.approval);
+        approval = { message: back.text };
+      }
+      actionId = gate.next;
+    }
+    if (actionId !== names.action) return refuse(at);
+    const action = byId.get(names.action);
+    if (action === undefined || used.has(names.action)) return refuse(names.action);
+    used.add(names.action);
+    const params: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(action.params ?? {})) {
+      const back = unwrite(v);
+      if (!back.ok) return refuse(names.action);
+      params[k] = back.value;
+    }
+    if (action.next !== check.on_false) return refuse(names.action);
+    const next = action.next ?? null;
+    undos[nodeId] = {
+      type: action.type,
+      params,
+      ...(approval === undefined ? {} : { approval }),
+    };
+    at = next;
+  }
+  if (used.size !== handler.nodes.length) return refuse();
+  return Object.keys(undos).length === 0 ? refuse() : { ok: true, undos };
 }

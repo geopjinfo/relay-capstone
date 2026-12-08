@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
+import type { UndoAction } from '@relay/contract/undo-handler';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
@@ -23,6 +24,9 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { UndoSection } from './undo-section.js';
+import { handlerIdFor, undoModeOf, undoSaveOf, withUndoRouting } from './undo-model.js';
+import { useUndoHandler } from './use-undo-handler.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
@@ -165,7 +169,28 @@ export function BuilderEditor(props: {
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
-  const definition = history.present;
+  // Undos (REQ-583) are kept apart from the edit history and saved into their own handler; the
+  // definition carries the matching on_failure, so the checks, canvas and publish all see it.
+  const boot = useBootFlags();
+  const failureRouting =
+    boot?.flags.some((f) => f.name === 'RELAY_FAILURE_ROUTING' && f.value) ?? false;
+  const undoHandlerId = handlerIdFor(props.workflowId);
+  const handlerRead = useUndoHandler(failureRouting ? undoHandlerId : null);
+  const present = history.present;
+  const undoMode = undoModeOf(present, failureRouting, handlerRead);
+  const [undoEdits, setUndoEdits] = useState<Readonly<Record<string, UndoAction>> | null>(null);
+  const undos = useMemo(() => {
+    const all = undoEdits ?? (undoMode.kind === 'ours' ? undoMode.saved : {});
+    // A deleted step takes its undo with it.
+    const ids = new Set(present.nodes.map((n) => n.id));
+    return Object.fromEntries(Object.entries(all).filter(([id]) => ids.has(id)));
+  }, [undoEdits, undoMode, present]);
+  const hasUndos = Object.keys(undos).length > 0;
+  const routedHandler = undoMode.kind === 'ours' ? undoMode.handlerId : null;
+  const definition = useMemo(
+    () => (routedHandler === null ? present : withUndoRouting(present, routedHandler, hasUndos)),
+    [present, routedHandler, hasUndos],
+  );
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // A counter, so the same words twice still change the live region and are read again.
   const [said, setSaid] = useState({ text: '', n: 0 });
@@ -316,7 +341,6 @@ export function BuilderEditor(props: {
   const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const exampleInput = example?.input;
-  const boot = useBootFlags();
   const schedulesOn =
     boot === undefined
       ? undefined
@@ -382,6 +406,22 @@ export function BuilderEditor(props: {
       nextExists: next !== null && definition.nodes.some((n) => n.id === next),
     };
   }, [definition, only, catalog.data]);
+  const undoSave = useMemo(
+    () =>
+      undoMode.kind !== 'ours'
+        ? null
+        : {
+            handlerId: undoMode.handlerId,
+            save: undoSaveOf(
+              definition,
+              undos,
+              undoMode.handlerId,
+              (type) => catalog.data?.nodes.find((n) => n.type === type)?.requires_approval ?? true,
+              undoMode.handler,
+            ),
+          },
+    [undoMode, definition, undos, catalog.data],
+  );
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -714,6 +754,22 @@ export function BuilderEditor(props: {
               <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
             )}
             {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
+            {catalog.data?.nodes.find((n) => n.type === only.type)?.side_effect === true && (
+              <UndoSection
+                key={`undo:${only.id}`}
+                nodeId={only.id}
+                mode={undoMode}
+                undo={undos[only.id]}
+                types={catalog.data.nodes}
+                onLeave={endTyping}
+                onChange={(next) => {
+                  const rest = Object.fromEntries(
+                    Object.entries(undos).filter(([id]) => id !== only.id),
+                  );
+                  setUndoEdits(next === undefined ? rest : { ...rest, [only.id]: next });
+                }}
+              />
+            )}
             <StepIssues
               nodeId={only.id}
               issues={checks.issues}
@@ -838,6 +894,7 @@ export function BuilderEditor(props: {
         workflowId={props.workflowId}
         saved={saved}
         definition={definition}
+        undoSave={undoSave}
         checks={checks}
         names={typeNames}
         badges={badges}
@@ -848,6 +905,8 @@ export function BuilderEditor(props: {
         onSaved={setSaved}
         onPublished={() => {
           setPublishing(false);
+          // The handler as saved is now the starting point; the query reads it back.
+          setUndoEdits(null);
           setStatus('Published. Triggers and hooks now run this definition.');
         }}
       />
