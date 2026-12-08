@@ -79,17 +79,23 @@ export function workerRows(health: SystemHealth): WorkerRow[] {
   });
 }
 
-/**
- * The newest recorded backup from the backup check (REQ-433 part two), read defensively like the
- * workers rows: an api from before it has no such check, and `details` is typed only as a record.
- */
+/** Read defensively: an api before REQ-433 part two has no backup check, and details are loose. */
 export function lastBackup(
   health: SystemHealth,
 ): { kind: string; finishedAt: string; bytes: number | null } | null {
   const details = health.checks.find((c) => c.name === 'backup')?.details;
   const at = details?.['finished_at'];
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
-  const kind = details?.['kind'] === 'pitr_base' ? 'PITR base backup' : 'Dump';
+  const raw = details?.['kind'];
+  // A kind this console doesn't know is shown as sent, like an unknown check.
+  const kind =
+    raw === 'pitr_base'
+      ? 'PITR base backup'
+      : raw === 'dump'
+        ? 'Dump'
+        : typeof raw === 'string'
+          ? raw
+          : 'Backup';
   const bytes = details?.['bytes'];
   return { kind, finishedAt: at, bytes: typeof bytes === 'number' ? bytes : null };
 }

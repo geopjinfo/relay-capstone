@@ -82,6 +82,7 @@ case "$*" in
   *":/new --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 2 ]] || exit 1 ;;
   *"up -d --wait"*) [[ -z "\${UP_FAILS:-}" ]] || exit 1; touch "${bin}/up" ;;
   *"config --images"*) echo postgres:16-alpine ;;
+  *"INSERT INTO backup_records"*) [[ -z "\${RECORD_FAILS:-}" ]] || exit 1 ;;
   "run --rm -i"*) cat > /dev/null; [[ -z "\${RECOVERY_FAILS:-}" ]] || exit 1 ;;
   *) cat > /dev/null ;;
 esac
@@ -188,6 +189,14 @@ describe('db:pitr (REQ-272)', () => {
     const again = run(['wal', dir], env);
     expect(again.out).toContain('0 new WAL file(s)');
     expect(again.calls.filter((c) => c.includes('cat /wal/'))).toEqual([]);
+  });
+
+  it('REQ-433: a base whose record fails only warns, and the base is kept', () => {
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    const r = run(['base', dir], { RELAY_BACKUP_KEY_FILE: keyFile(), RECORD_FAILS: '1' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("couldn't record the base for System health");
+    expect(files(dir).filter((f) => f.endsWith('.tar.enc'))).toHaveLength(1);
   });
 
   it('REQ-272: a base that writes nothing usable fails and leaves no backup behind', () => {

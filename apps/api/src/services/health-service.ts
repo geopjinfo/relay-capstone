@@ -287,12 +287,19 @@ export function workersCheck(workers: readonly HealthWorker[]): SystemHealthChec
   };
 }
 
-/**
- * The newest backup the scripts recorded (REQ-433 part two, D-1633), aged on the database clock so
- * the api host's clock can't move it. None recorded is `off`: a backup taken some other way, such
- * as a managed database's snapshots, leaves no row, and Relay can't tell.
- */
-export function backupCheck(last: LastBackup | null, dbNow: Date): SystemHealthCheck {
+/** Aged on the database clock; none recorded is `off`, since a host's own snapshots leave no row (D-1633). */
+export function backupCheck(
+  last: LastBackup | null | 'unavailable',
+  dbNow: Date,
+): SystemHealthCheck {
+  if (last === 'unavailable') {
+    return {
+      name: 'backup',
+      status: 'off',
+      summary: 'Backup records need the pending migrations; run pnpm db:migrate',
+      details: { last_backup: null },
+    };
+  }
   if (last === null) {
     return {
       name: 'backup',
@@ -320,4 +327,3 @@ export function backupCheck(last: LastBackup | null, dbNow: Date): SystemHealthC
   }
   return { name: 'backup', status: 'ok', summary: `Last backup (a ${kind}) ${ago}`, details };
 }
-

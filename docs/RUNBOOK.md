@@ -1451,7 +1451,7 @@ The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [d
 
 Restore as the owner login (`-U relay`, as the script does): with `--no-owner` the restoring login owns everything, including the two API key functions (REQ-219), and a login that can't read `api_keys` would make every key lookup find nothing.
 
-Each successful `pnpm db:backup` and `pnpm db:pitr base` adds a row to `backup_records` with its kind and size (REQ-433, D-1633), and System health's `backup` check and the Admin > System panel show the newest. A backup taken any other way, such as a managed database's snapshots, isn't seen, so the check reads `off`. If the row can't be written (a database before migration 0089, or Postgres gone mid-run), the script warns and keeps the backup.
+Each successful `pnpm db:backup` and `pnpm db:pitr base` adds a row to `backup_records` with its kind and size (REQ-433, D-1633), and System health's `backup` check and the Admin > System panel show the newest. A backup taken any other way, such as a managed database's snapshots, isn't seen, so the check reads `off`. If the row can't be written (a database before migration 0089, or Postgres gone mid-run), the script warns and keeps the backup. A dump is recorded after it is written, so it never holds its own row: after `db:restore`, System health shows the backup before the one restored (or `off`), until the next `db:backup`.
 
 `pnpm db:restore <file> --yes` runs steps 2 to 4 (with `--exit-on-error`, so a bad dump stops it) and prints step 5.
 

@@ -35,7 +35,7 @@ function service(opts: {
   backlog?: number;
   retention?: { batch: number; purgeConfigured: boolean } | null;
   times?: number[];
-  backup?: LastBackup | null;
+  backup?: LastBackup | null | 'unavailable';
 }) {
   const calls: string[] = [];
   const times = [...(opts.times ?? [T0, T0])];
@@ -256,7 +256,12 @@ describe('System health instance (REQ-433)', () => {
     const fresh = backupCheck(at(3), new Date(T0));
     expect(fresh).toMatchObject({
       status: 'ok',
-      details: { kind: 'dump', finished_at: '2026-12-05T09:00:00.000Z', bytes: 2048 },
+      details: {
+        kind: 'dump',
+        finished_at: '2026-12-05T09:00:00.000Z',
+        age_hours: 3,
+        bytes: 2048,
+      },
     });
     expect(backupCheck(at(26), new Date(T0)).status).toBe('ok');
     const stale = backupCheck(at(27), new Date(T0));
@@ -267,5 +272,14 @@ describe('System health instance (REQ-433)', () => {
     if (!res.ok) throw new Error('expected ok');
     expect(res.value.checks.at(-1)).toMatchObject({ name: 'backup', status: 'warn' });
     expect(res.value.status).toBe('warn');
+  });
+
+  it('REQ-433: before the backup migration is applied the check is off and says to migrate', async () => {
+    const check = backupCheck('unavailable', new Date(T0));
+    expect(check).toMatchObject({ status: 'off', details: { last_backup: null } });
+    expect(check.summary).toContain('pnpm db:migrate');
+    const res = await service({ backup: 'unavailable' }).svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.checks.at(-1)).toMatchObject({ name: 'backup', status: 'off' });
   });
 });

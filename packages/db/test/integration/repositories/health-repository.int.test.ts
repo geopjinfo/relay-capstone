@@ -175,7 +175,8 @@ describe('Last backup (REQ-433)', () => {
     );
     const last = await health.lastBackup();
     expect(last).toMatchObject({ kind: 'pitr_base', bytes: 4096 });
-    expect(last?.finishedAt).toBeInstanceOf(Date);
+    if (last === null || last === 'unavailable') throw new Error('expected a backup');
+    expect(last.finishedAt).toBeInstanceOf(Date);
     await asApi('ws_other', async (c) => {
       const res = await c.query<{ kind: string }>('SELECT kind FROM relay_last_backup()');
       expect(res.rows).toEqual([{ kind: 'pitr_base' }]);
@@ -201,5 +202,14 @@ describe('Last backup (REQ-433)', () => {
       { role: 'relay_purge', ok: false },
       { role: 'relay_worker', ok: false },
     ]);
+  });
+
+  it('REQ-433: a database without the backup migration reads as unavailable, not an error', async () => {
+    await db.pool.query('ALTER FUNCTION relay_last_backup() RENAME TO relay_last_backup_hidden');
+    try {
+      expect(await health.lastBackup()).toBe('unavailable');
+    } finally {
+      await db.pool.query('ALTER FUNCTION relay_last_backup_hidden() RENAME TO relay_last_backup');
+    }
   });
 });

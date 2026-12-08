@@ -219,6 +219,9 @@ describe('REQ-433: System health in Admin > System', () => {
     expect(lastBackup(report())).toBeNull();
     expect(withBackup({ last_backup: null })).toBeNull();
     expect(withBackup({ finished_at: 'yesterday' })).toBeNull();
+    expect(withBackup({ kind: 'snapshot', finished_at: '2026-12-05T01:00:00Z' })?.kind).toBe(
+      'snapshot',
+    );
     expect(withBackup({ kind: 'dump', finished_at: '2026-12-05T01:00:00Z', bytes: '9' })).toEqual({
       kind: 'Dump',
       finishedAt: '2026-12-05T01:00:00Z',

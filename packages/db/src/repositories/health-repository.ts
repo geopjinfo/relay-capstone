@@ -30,8 +30,8 @@ export interface LastBackup {
 
 export interface HealthRepository {
   snapshot(freshSeconds: number): Promise<HealthSnapshot>;
-  /** Null when no backup was ever recorded. */
-  lastBackup(): Promise<LastBackup | null>;
+  /** Null when none was recorded; `unavailable` before the backup migration is applied. */
+  lastBackup(): Promise<LastBackup | null | 'unavailable'>;
   /**
    * This workspace's finished runs older than `days`, counted up to `cap` so a large backlog
    * costs a bounded scan of the purge's own index.
@@ -73,6 +73,10 @@ function workersOf(raw: unknown): HealthWorker[] {
 export function createHealthRepository(db: Kysely<Database>): HealthRepository {
   return {
     async lastBackup() {
+      // An api ahead of `db:migrate` must still answer, so the migrations check can say why.
+      const has = await sql<{ present: boolean }>`
+        SELECT to_regprocedure('relay_last_backup()') IS NOT NULL AS present`.execute(db);
+      if (has.rows[0]?.present !== true) return 'unavailable';
       const res = await sql<{ kind: string; finished_at: Date; bytes: string }>`
         SELECT * FROM relay_last_backup()`.execute(db);
       const row = res.rows[0];
