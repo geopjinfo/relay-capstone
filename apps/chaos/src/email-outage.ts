@@ -7,6 +7,17 @@ import {
 } from 'node:http';
 import type { Logger } from 'pino';
 
+// Hop-by-hop headers belong to the worker's connection, not the one to the mock world.
+const HOP_HEADERS = [
+  'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'upgrade',
+  'proxy-authorization',
+  'proxy-connection',
+];
+
 export interface EmailRelayOptions {
   /** The mock world, whose `/email/send` the relay passes requests to. */
   readonly target: URL;
@@ -31,7 +42,8 @@ export type OutageStart =
  * that a visitor can take down. While it is down the port is closed, so the worker's connection
  * is refused before anything is sent, which recovery reads as proof of no effect (D-1604).
  * Every answer says `connection: close`, so no kept-alive socket can carry a send through an
- * outage; a call already in flight finishes.
+ * outage; a call already in flight finishes. A connection caught between accept and its first
+ * byte when the port closes is reset rather than refused, which the worker treats as unknown.
  */
 export function emailRelay(opts: EmailRelayOptions) {
   const now = opts.now ?? Date.now;
@@ -54,13 +66,14 @@ export function emailRelay(opts: EmailRelayOptions) {
       return;
     }
     const headers = { ...req.headers, host: opts.target.host };
-    delete headers.connection;
+    for (const hop of HOP_HEADERS) Reflect.deleteProperty(headers, hop);
     const upstream = httpRequest(
       {
         host: opts.target.hostname,
         port: opts.target.port,
         method: 'POST',
-        path: req.url,
+        // The fixed route, never the caller's query string.
+        path: '/email/send',
         headers,
         timeout: timeoutMs,
       },
@@ -114,15 +127,25 @@ export function emailRelay(opts: EmailRelayOptions) {
       }
       lastStart = t;
       downUntil = t + opts.outageMs;
+      // A reopen still retrying from the last outage gives way to this one's timer.
+      if (reopen !== null) clearTimeout(reopen);
       close();
-      reopen = setTimeout(() => {
+      const resume = (): void => {
         reopen = null;
-        downUntil = null;
         if (stopped) return;
-        listen().catch((err: unknown) => {
-          opts.log.error({ err }, 'email relay could not listen again');
-        });
-      }, opts.outageMs);
+        listen().then(
+          () => {
+            downUntil = null;
+          },
+          (err: unknown) => {
+            // Email stays down, and says so, until the port can be taken again.
+            opts.log.error({ err }, 'email relay could not listen again; retrying in 1 s');
+            reopen = setTimeout(resume, 1_000);
+            reopen.unref();
+          },
+        );
+      };
+      reopen = setTimeout(resume, opts.outageMs);
       reopen.unref();
       opts.log.warn({ down_until: new Date(downUntil).toISOString() }, 'demo email outage started');
       return { ok: true, downUntil };

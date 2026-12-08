@@ -394,6 +394,8 @@ describe('REQ-585: the demo email outage switch', () => {
     const d = await demo({ email });
     expect((await d.call('/demo/email-outage', OPERATOR)).status).toBe(401);
     expect((await d.call('/demo/email-outage', null)).status).toBe(401);
+    // Well formed but not a live visitor: a lapsed token.
+    expect((await d.call('/demo/email-outage', `rdv_${'C'.repeat(43)}`)).status).toBe(401);
     expect((await d.call('/demo/email-outage', VISITOR, 'GET')).status).toBe(404);
     expect(email.starts).toBe(0);
     const bare = await demo({});

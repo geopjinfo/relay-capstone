@@ -1,4 +1,4 @@
-import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
+import { Agent, createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { emailRelay, type EmailRelay } from '../../src/email-outage.js';
@@ -65,10 +65,16 @@ interface Answer {
   body: string;
 }
 
-function post(port: number, path = '/email/send', body = '{"to":"a@example.com","message":"m"}') {
+function post(
+  port: number,
+  path = '/email/send',
+  body = '{"to":"a@example.com","message":"m"}',
+  agent?: Agent,
+) {
   return new Promise<Answer>((resolve, reject) => {
     const req = request(
       {
+        ...(agent === undefined ? {} : { agent }),
         host: '127.0.0.1',
         port,
         method: 'POST',
@@ -128,6 +134,45 @@ describe('REQ-585: the demo email relay', () => {
     expect(errnoOf(refused)).toBe('ECONNREFUSED');
     expect(world.seen).toEqual([]);
     await new Promise((r) => setTimeout(r, 450));
+    expect(relay.downUntil()).toBeNull();
+    expect((await post(port)).status).toBe(200);
+  });
+
+  it('REQ-585: a client that keeps sockets alive still has its next send refused in an outage', async () => {
+    const world = await mockWorld();
+    const relay = await relayTo(world.url, { outageMs: 300 });
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      expect((await post(relay.port, '/email/send', '{}', agent)).status).toBe(200);
+      relay.outage();
+      const refused = await post(relay.port, '/email/send', '{}', agent).catch((e: unknown) => e);
+      expect(errnoOf(refused)).toBe('ECONNREFUSED');
+      expect(world.seen).toHaveLength(1);
+    } finally {
+      agent.destroy();
+    }
+  });
+
+  it('REQ-585: forwards the fixed route only, never the caller query or hop-by-hop headers', async () => {
+    const world = await mockWorld();
+    const relay = await relayTo(world.url);
+    expect((await post(relay.port, '/email/send?x=1')).status).toBe(200);
+    expect(world.seen[0]?.url).toBe('/email/send');
+    expect(world.seen[0]?.headers['keep-alive']).toBeUndefined();
+  });
+
+  it('REQ-585: email stays down, and says so, until the port can be taken again', async () => {
+    const world = await mockWorld();
+    const relay = await relayTo(world.url, { outageMs: 100 });
+    const port = relay.port;
+    relay.outage();
+    const squatter = createServer();
+    servers.push(squatter);
+    await new Promise<void>((r) => squatter.listen(port, '127.0.0.1', r));
+    await new Promise((r) => setTimeout(r, 250));
+    expect(relay.downUntil()).not.toBeNull();
+    squatter.close();
+    await new Promise((r) => setTimeout(r, 1_300));
     expect(relay.downUntil()).toBeNull();
     expect((await post(port)).status).toBe(200);
   });
