@@ -754,6 +754,92 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-415: the route endpoints are absent with either flag off and refuse an API key', async () => {
+    const base = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const session = {
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId: 'ws_default',
+        accessOf: () =>
+          Promise.resolve({ role: 'owner' as const, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    };
+    const route = vi.fn<GatewayAdmin['route']>();
+    const gateway = { connection: vi.fn(), listRequests: vi.fn(), ...captureStubs(), route };
+    const key = mintApiKey('test').key;
+    const noConnections = await platformRoutesFor(
+      { ...base, RELAY_PROVIDER_CONNECTIONS: 'false' },
+      session,
+      gateway,
+    );
+    const noGateway = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        // Connections need the gateway flag (config refuses the pair), so gateway off means both off.
+        RELAY_AI_GATEWAY: 'false',
+        RELAY_PROVIDER_CONNECTIONS: 'false',
+      },
+      session,
+      gateway,
+    );
+    const withKey = await platformRoutesFor(
+      { ...base, RELAY_DEMO_TOKEN_DISABLED: 'false', RELAY_RATE_LIMITS: 'false' },
+      {
+        apiKeys: {
+          env: 'test',
+          servedWorkspaceId: 'ws_default',
+          find: () =>
+            Promise.resolve({
+              id: 'key_1',
+              workspaceId: 'ws_default',
+              scopes: [...API_KEY_SCOPES],
+            }),
+          touch: () => undefined,
+        },
+      },
+      gateway,
+    );
+    const cookie = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const bearer = { authorization: `Bearer ${key}` };
+    const payload = {
+      steps: [{ connectionId: randomUUID(), model: 'm', timeoutMs: 5_000, fallback: true }],
+    };
+    const requests = [
+      { method: 'GET', url: '/ai/routes' },
+      { method: 'GET', url: '/ai/routes/smart' },
+      { method: 'POST', url: '/ai/routes/smart', payload },
+      { method: 'POST', url: '/ai/routes/smart/retire', payload: {} },
+    ] as const;
+    try {
+      for (const api of [noConnections, noGateway]) {
+        expect(api.routes.filter((r) => r.includes('/ai/routes'))).toEqual([]);
+        for (const req of requests) {
+          const res = await api.inject({ ...req, headers: cookie });
+          expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
+        }
+      }
+      for (const req of requests) {
+        const res = await withKey.inject({ ...req, headers: bearer });
+        expect(res.statusCode, `${req.method} ${req.url}`).toBe(403);
+      }
+      expect(route).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([noConnections.close(), noGateway.close(), withKey.close()]);
+    }
+  });
+
   it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
     const env = {
       RELAY_PROFILE: 'production',

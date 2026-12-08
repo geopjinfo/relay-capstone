@@ -79,7 +79,9 @@ export type RouteAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
   | { readonly kind: 'invalid_step'; readonly index: number; readonly reason: RouteStepReason }
   | { readonly kind: 'conflict'; readonly latestVersion: number }
-  | { readonly kind: 'refused' | 'not_found' | 'route_limit' | 'version_limit' | 'unavailable' };
+  | { readonly kind: 'refused' | 'not_found' | 'route_limit' | 'version_limit' }
+  /** The reason is for the log only. */
+  | { readonly kind: 'unavailable'; readonly reason: string };
 
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
@@ -98,6 +100,8 @@ export interface GatewayAdmin {
 // 200 rows of about 700 bytes each, with room; a bigger answer is a broken gateway. A stored
 // prompt is bounded by the gateway's own request size, under this.
 const MAX_RESPONSE_BYTES = 1024 * 1024;
+// A route's whole history: up to 1000 versions of 8 steps, about 1.3 MB, with room.
+const MAX_ROUTE_HISTORY_BYTES = 4 * 1024 * 1024;
 
 const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
 const KeyConflict = z.object({
@@ -268,7 +272,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
     },
     async route(workspaceId, request) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/routes`, base);
-      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) return { kind: 'unavailable' };
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
       let method: 'GET' | 'POST' = 'GET';
       let json: unknown;
       if (request.operation !== 'list') {
@@ -292,11 +298,13 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           },
           {
             timeoutMs: s.timeoutMs,
-            maxResponseBytes: MAX_RESPONSE_BYTES,
+            maxResponseBytes:
+              request.operation === 'history' ? MAX_ROUTE_HISTORY_BYTES : MAX_RESPONSE_BYTES,
             signal: new AbortController().signal,
           },
         );
-        if (response.tooLarge || response.unparsedJson) return { kind: 'unavailable' };
+        if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+        if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
         if (response.status === 200) return { kind: 'ok', body: response.body };
         if (response.status === 400 || response.status === 409) {
           const refusal = RouteRefusal.safeParse(response.body);
@@ -313,7 +321,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
                 return { kind: 'version_limit' };
             }
           }
-          return response.status === 400 ? { kind: 'refused' } : { kind: 'unavailable' };
+          return response.status === 400
+            ? { kind: 'refused' }
+            : { kind: 'unavailable', reason: 'unexpected_conflict' };
         }
         // Only the gateway's own not_found means no such route; a bare 404 is a missing endpoint.
         if (
@@ -323,9 +333,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         ) {
           return { kind: 'not_found' };
         }
-        return { kind: 'unavailable' };
+        return { kind: 'unavailable', reason: `status_${String(response.status)}` };
       } catch {
-        return { kind: 'unavailable' };
+        return { kind: 'unavailable', reason: 'unreachable' };
       }
     },
     async listRequests(params) {

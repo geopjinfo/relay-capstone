@@ -57,24 +57,34 @@ describe('gateway route client (REQ-415 part three)', () => {
       answer(400, { error: { code: 'invalid_request', message: adminToken } });
       expect(await save()).toEqual({ kind: 'refused' });
       answer(409, { error: { code: 'something_else' } });
-      expect(await save()).toEqual({ kind: 'unavailable' });
+      expect(await save()).toEqual({ kind: 'unavailable', reason: 'unexpected_conflict' });
       answer(404, { error: { code: 'not_found', message: 'route not found' } });
       expect(await save()).toEqual({ kind: 'not_found' });
       // A bare 404 is a gateway without the endpoint, not a missing route.
       answer(404, 'Not Found');
-      expect(await save()).toEqual({ kind: 'unavailable' });
+      expect(await save()).toEqual({ kind: 'unavailable', reason: 'status_404' });
       answer(404, { error: { code: 'not_found', message: 'x' } });
       expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
         kind: 'unavailable',
+        reason: 'status_404',
       });
       exchange.mockResolvedValueOnce({ ...response, tooLarge: true, status: 200, body: [] });
       expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
         kind: 'unavailable',
+        reason: 'response_too_large',
       });
       exchange.mockRejectedValueOnce(new Error('connect refused'));
       expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
         kind: 'unavailable',
+        reason: 'unreachable',
       });
+      // A route's full history is larger than other admin answers.
+      answer(200, { alias: 'smart', versions: [] });
+      await gateway.route(workspaceId, { operation: 'history', alias: 'smart' });
+      expect(exchange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ method: 'GET', url: `${base}/smart` }),
+        expect.objectContaining({ maxResponseBytes: 4 * 1024 * 1024 }),
+      );
     } finally {
       exchange.mockRestore();
     }

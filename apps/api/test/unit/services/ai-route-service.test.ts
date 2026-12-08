@@ -51,8 +51,16 @@ function harness(answer: RouteAnswer, auditFails = false) {
       },
     }),
   );
-  const service = createAiRouteService({ gateway: { route }, uow, logger });
-  return { service, route, rows, lines };
+  const scopes: string[] = [];
+  const service = createAiRouteService({
+    gateway: { route },
+    uow: (workspaceId) => {
+      scopes.push(workspaceId);
+      return uow;
+    },
+    logger,
+  });
+  return { service, route, rows, lines, scopes };
 }
 
 describe('ai route service (REQ-415 part three)', () => {
@@ -74,10 +82,12 @@ describe('ai route service (REQ-415 part three)', () => {
           previous_version: 1,
           retired: false,
           steps: 1,
-          changes: ['changed'],
+          changes: { changed: 1 },
         },
       }),
     ]);
+    // The row is written in the route's own workspace, so two workspaces' routes stay apart.
+    expect(h.scopes).toEqual([WS]);
   });
 
   it('REQ-415: retiring is audited as a change to a retired version', async () => {
@@ -103,7 +113,7 @@ describe('ai route service (REQ-415 part three)', () => {
       [{ kind: 'version_limit' }, 'route_version_limit_reached'],
       [{ kind: 'not_found' }, 'not_found'],
       [{ kind: 'refused' }, 'invalid_request'],
-      [{ kind: 'unavailable' }, 'internal_error'],
+      [{ kind: 'unavailable', reason: 'unreachable' }, 'internal_error'],
     ];
     for (const [answer, code] of cases) {
       const h = harness(answer);
@@ -135,9 +145,22 @@ describe('ai route service (REQ-415 part three)', () => {
     const listed = await odd.service.list(WS);
     expect(listed.ok ? undefined : listed.error.code).toBe('internal_error');
 
-    const lost = harness({ kind: 'unavailable' });
+    const lost = harness({ kind: 'unavailable', reason: 'unreachable' });
     await lost.service.save(WS, 'smart', { steps: [step] }, SOURCE);
     expect(lost.lines.join('')).toContain('ai route change outcome unknown');
+    expect(lost.lines.join('')).toContain(`"workspace_id":"${WS}"`);
+
+    // An answer about another route is never passed on, nor audited.
+    const other = harness({
+      kind: 'ok',
+      body: { ...SAVED, route: { ...SAVED.route, alias: 'other' } },
+    });
+    const wrong = await other.service.save(WS, 'smart', { steps: [step] }, SOURCE);
+    expect(wrong.ok ? undefined : wrong.error.code).toBe('internal_error');
+    expect(other.rows).toHaveLength(0);
+    const elsewhere = harness({ kind: 'ok', body: { alias: 'other', versions: [] } });
+    const read = await elsewhere.service.history(WS, 'smart');
+    expect(read.ok ? undefined : read.error.code).toBe('internal_error');
 
     const unaudited = harness({ kind: 'ok', body: SAVED }, true);
     const res = await unaudited.service.save(WS, 'smart', { steps: [step] }, SOURCE);
