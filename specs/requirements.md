@@ -2989,6 +2989,28 @@ Part two (D-1604, D-1605) lets the email outage leave proof that nothing was sen
 - A vendor step with no idempotency key (REQ-487) retries a never-made connection too, since nothing was posted.
 - `NOTIFY_EMAIL_URL` sends `notify` email to another host than `MOCK_WORLD_URL`, with the same wire body, and joins the SSRF allowlist. Unset, email goes to the mock world as before; graded leaves it unset.
 
+Part three (D-1606) gives the chaos demo an email outage switch:
+- With `RELAY_DEMO_EMAIL_PORT` set, the chaos controller runs a relay that passes `POST /email/send` to the mock world and answers 404 to anything else. Every answer closes its connection. The demo overlay points the workers' `NOTIFY_EMAIL_URL` at it.
+- `POST /chaos/demo/email-outage` with a live visitor token closes the relay's port for `RELAY_DEMO_EMAIL_OUTAGE_MS` (45 s in the demo), so new connections are refused, and answers 202 with `email_down_until`. A send already in flight finishes. After the outage the relay listens on the same port again.
+- One outage a minute across every visitor: another start within 60 s answers 429 `too_soon` with `Retry-After`. Without a token, or with a lapsed one, 401; without a relay the route answers 404.
+- `GET /chaos/demo/stats` adds `email_down_until` (null while email is up) when the relay runs.
+- Demo workers retry twice, so an email step fails inside one outage instead of waiting it out.
+
+Part four (D-1607) keeps the refund showcase working on a long-lived demo:
+- The mock world refunds each seeded order once (a second refund answers 409), and `pack/` can't change. With `RELAY_DEMO_ORDER_RESET` on, the chaos controller checks every 30 s and calls the mock world's `POST /admin/reset` only when a seeded order is refunded (any one, since part six) and no demo run is `queued`, `running` or `waiting_approval`.
+- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s. The ledger is read once more under the lock, so the counters miss no entry, and a reset whose answer is lost counts once the orders show it landed.
+- `GET /chaos/demo/stats` adds `orders_resetting`, true while a seeded order is refunded and the reset waits for a quiet moment. The counters keep their totals across a reset, and the demo latency is set again.
+- Never a reset while any demo run is live.
+
+Part five (D-1608) puts it on the Try page:
+- A failed run on `#/try` shows "Recover this run" with the same plan the console's Recover dialog shows (restart step, carried, runs again, gates asked again, blocked). Recover is offered only for an eligible plan with nothing blocked, and opens the new run. An already recovered run offers to open its child, and focus moves to the opened run. The trial's hourly limit, a busy pool and a refusal are said in words. A trial without recovery shows no Recover section, and Recover waits while the demo resets its orders.
+- Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
+- While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
+
+Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
+- With `RELAY_SEED_DEMO=true`, under any profile, `migrate` also publishes `wf_refund_once_demo`, named "Refund once (demo, rule-based check)". It is the `wf_refund_once` template's steps after the policy check, with the AI check replaced by a condition (`days_since_delivery` under 31), a manual trigger and no AI tokens. Without `RELAY_SEED_DEMO=true` it is not seeded, so graded's seeds are the pack's four.
+- The chaos demo lists it first on the Try page, with a sample input on seeded order `ord_2001`. Since every visitor refunds that same order, the quiet-moment reset (part four) now fires once any seeded order is refunded, not only once all three are.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.
