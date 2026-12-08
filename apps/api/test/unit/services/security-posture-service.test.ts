@@ -39,7 +39,8 @@ function setup(
     }));
     return Promise.resolve({
       workflows,
-      next: end < workflowCount ? { createdAt: '1970-01-01T00:00:00.000000Z', id: String(end) } : null,
+      next:
+        end < workflowCount ? { createdAt: '1970-01-01T00:00:00.000000Z', id: String(end) } : null,
     });
   });
   const repos = {
