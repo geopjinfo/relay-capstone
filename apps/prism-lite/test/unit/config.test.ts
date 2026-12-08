@@ -213,3 +213,54 @@ describe('REQ-525: embedder config', () => {
     expect(variables({ PRISM_EMBEDDER: 'transformers' })).toEqual(['PRISM_EMBEDDER']);
   });
 });
+
+describe('REQ-524: semantic cache config', () => {
+  const ON = {
+    PRISM_EMBEDDER: 'onnx',
+    PRISM_EMBED_VOCAB_SHA256: 'a'.repeat(64),
+    PRISM_CACHE_TTL_SECONDS: '3600',
+  };
+  const variables = (env: Record<string, string>) => {
+    try {
+      loadPrismConfig({ ...BASE, ...env });
+    } catch (err) {
+      if (err instanceof ConfigError) return err.variables;
+      throw err;
+    }
+    return [];
+  };
+
+  it('REQ-524: is off without a threshold, an empty one included', () => {
+    expect(loadPrismConfig({ ...BASE, ...ON }).semanticCache).toBeUndefined();
+    expect(
+      loadPrismConfig({ ...BASE, ...ON, PRISM_SEMANTIC_CACHE_THRESHOLD: '' }).semanticCache,
+    ).toBeUndefined();
+  });
+
+  it('REQ-524: takes a threshold above 0 and at most 1, with 200 candidates by default', () => {
+    expect(
+      loadPrismConfig({ ...BASE, ...ON, PRISM_SEMANTIC_CACHE_THRESHOLD: '0.87' }).semanticCache,
+    ).toEqual({ threshold: 0.87, candidates: 200 });
+    for (const bad of ['0', '1.01', '-0.5', 'high']) {
+      expect(variables({ ...ON, PRISM_SEMANTIC_CACHE_THRESHOLD: bad })).toEqual([
+        'PRISM_SEMANTIC_CACHE_THRESHOLD',
+      ]);
+    }
+    expect(
+      variables({
+        ...ON,
+        PRISM_SEMANTIC_CACHE_THRESHOLD: '0.9',
+        PRISM_SEMANTIC_CACHE_CANDIDATES: '0',
+      }),
+    ).toEqual(['PRISM_SEMANTIC_CACHE_CANDIDATES']);
+  });
+
+  it('REQ-524: refuses a threshold without the embedder or without a cache TTL', () => {
+    expect(
+      variables({ PRISM_CACHE_TTL_SECONDS: '3600', PRISM_SEMANTIC_CACHE_THRESHOLD: '0.9' }),
+    ).toEqual(['PRISM_SEMANTIC_CACHE_THRESHOLD']);
+    expect(
+      variables({ ...ON, PRISM_CACHE_TTL_SECONDS: '0', PRISM_SEMANTIC_CACHE_THRESHOLD: '0.9' }),
+    ).toEqual(['PRISM_SEMANTIC_CACHE_THRESHOLD']);
+  });
+});

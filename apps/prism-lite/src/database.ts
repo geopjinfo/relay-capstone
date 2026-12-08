@@ -49,6 +49,7 @@ export async function createPrismPool(
               ('requests', ARRAY['SELECT', 'INSERT']),
               ('rate', ARRAY['SELECT', 'INSERT', 'UPDATE']),
               ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+              ('semantic_cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
               ('capture_settings', ARRAY['SELECT', 'UPDATE']),
               ('request_bodies', ARRAY['SELECT', 'INSERT', 'DELETE']),
               ('model_prices', ARRAY['SELECT']),
@@ -89,6 +90,8 @@ export async function createPrismPool(
               OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version'))
             AND attnum > 0 AND NOT attisdropped
         )
+        -- 0022: the semantic cache's table (REQ-524).
+        AND pg_catalog.to_regclass('prism.semantic_cache') IS NOT NULL
       ) AS migrations_ready,
       CASE WHEN $2 THEN coalesce(
         pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'SELECT')
@@ -123,14 +126,16 @@ export async function createPrismPool(
       [PRISM_POOL_MAX, providerConnections],
     );
     const check = roleCheck.parse(result.rows[0]);
+    // Migrations first: a table a missing migration would add also fails the grant check, and
+    // the migration is what to fix.
+    if (!check.migrations_ready) {
+      throw new Error(
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version and 0022_semantic_cache (RUNBOOK)',
+      );
+    }
     if (!check.ready) {
       throw new Error(
         'PRISM_DATABASE_URL must use the provisioned prism_gateway login with its required grants (RUNBOOK)',
-      );
-    }
-    if (!check.migrations_ready) {
-      throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed and 0021_replay_route_version (RUNBOOK)',
       );
     }
     if (!check.provider_grants_ready) {

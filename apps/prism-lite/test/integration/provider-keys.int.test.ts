@@ -179,6 +179,7 @@ describe('provider keys in Postgres (REQ-412)', () => {
         DELETE FROM prism.pgmigrations WHERE name >= '0017_provider_keys';
         ALTER TABLE prism.requests DROP COLUMN replayed;
         ALTER TABLE prism.cache DROP COLUMN route_version;
+        DROP TABLE prism.semantic_cache;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.provider_credentials
@@ -203,6 +204,7 @@ describe('provider keys in Postgres (REQ-412)', () => {
         '0019_run_keys',
         '0020_request_replayed',
         '0021_replay_route_version',
+        '0022_semantic_cache',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([

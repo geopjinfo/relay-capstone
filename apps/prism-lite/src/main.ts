@@ -17,6 +17,8 @@ import { createConnectionRepository } from './repositories/connection-repository
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
+import { createSemanticCacheRepository } from './repositories/semantic-cache-repository.js';
+import { createSemanticCache } from './services/semantic-cache.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
 import { createWorkspaceRoutes } from './services/workspace-routes.js';
@@ -131,6 +133,17 @@ const runKeys =
           limits: connectionSettings.runKey,
         }),
       };
+// The semantic cache needs the embedder; config refuses a threshold without it (REQ-524).
+const semanticStore = createSemanticCacheRepository(pool);
+const semantic =
+  config.semanticCache === undefined || embedder === undefined
+    ? undefined
+    : createSemanticCache(config.semanticCache, {
+        store: semanticStore,
+        embedder,
+        log: logger,
+        now: () => performance.now(),
+      });
 const gateway = createGatewayService(config.gateway, {
   keys,
   ...(connections === undefined ? {} : { connections: connections.service }),
@@ -140,6 +153,7 @@ const gateway = createGatewayService(config.gateway, {
   streamer: upstream,
   requests,
   cache,
+  ...(semantic === undefined ? {} : { semantic }),
   capture,
   ...(catalog === undefined ? {} : { catalog }),
   log: logger,
@@ -180,6 +194,16 @@ const cachePurge = startSweeper({
   log: logger,
 });
 
+// Expired semantic cache entries (REQ-524) run even with the cache off, so entries left from
+// when it was on still go once they expire.
+const semanticPurge = startSweeper({
+  sweep: (limit) => semanticStore.purge(limit),
+  everyMs: config.sweepMs,
+  batch: SWEEP_BATCH,
+  label: { done: 'purged expired semantic cache entries', failed: 'semantic cache purge failed' },
+  log: logger,
+});
+
 // Captured prompts past their own retention (REQ-419); with capture never on there are none.
 const capturePurge = startSweeper({
   sweep: (limit) => capture.purge(limit),
@@ -207,6 +231,7 @@ async function shutdown(signal: string): Promise<void> {
     await app.close();
     await sweeper.stop();
     await cachePurge.stop();
+    await semanticPurge.stop();
     await capturePurge.stop();
     await connectionClient?.close();
     await embedder?.close();
