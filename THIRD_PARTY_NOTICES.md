@@ -2700,7 +2700,7 @@ MIT License
     SOFTWARE
 ```
 
-## @types/node 22.20.7
+## @types/node 26.6.11
 
 Licence: MIT
 Source: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node
@@ -8360,7 +8360,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## undici-types 6.21.0
+## undici-types 8.9.0
 
 Licence: MIT
 Source: https://undici.nodejs.org

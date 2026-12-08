@@ -535,10 +535,10 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 5. Check the pack is intact: `pnpm verify:pack`.
 6. Install and start: `pnpm install --frozen-lockfile`, then `docker compose up -d --build --wait` (the one-shot `migrate` service applies migrations and seeds, D-214). For a host database, `pnpm db:migrate` and `pnpm db:seed`. A one-step `pnpm run setup` isn't built. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
 
-`.node-version` pins Node 22.23.5 (D-038); run `corepack enable` so pnpm comes from `packageManager`.
+`.node-version` pins Node 26.14.0 (D-038, D-1707). Node 26 ships without Corepack, so run `npm install --global --ignore-scripts corepack@0.37.0 && corepack enable` once; pnpm then comes from `packageManager`.
 
 Designed, not built (each needs George's OK because it adds a file or changes setup):
-- `scripts/doctor.sh` would check Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
+- `scripts/doctor.sh` would check Node 26, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
 - `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 
 Target: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker. It's timed once at v1.0 and the number goes in the README.

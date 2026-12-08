@@ -1,11 +1,15 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root: docker build -f apps/trustdesk/Dockerfile .
 # The same pinned base as the api and worker (D-172).
-ARG NODE_IMAGE=node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+ARG NODE_IMAGE=node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 
 FROM ${NODE_IMAGE} AS build
 ENV CI=true
-RUN corepack enable
+# Node 25 and later ship without Corepack, so a pinned copy comes from npm; it still runs the
+# pnpm that packageManager names (D-1707).
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    npm install --global --ignore-scripts corepack@0.37.0 && corepack enable
 WORKDIR /src
 COPY . .
 # extra_ca is optional: a build behind a TLS-intercepting proxy passes its CA as a build secret.
