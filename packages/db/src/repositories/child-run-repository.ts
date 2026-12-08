@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely';
-import type { Database } from '../schema/tables.js';
+import type { Database, RunStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 /** A parked call_workflow step with no child yet (REQ-285). */
@@ -33,6 +33,22 @@ export interface ChildRunRepository {
   orphanedChildren(limit: number): Promise<readonly string[]>;
   /** The output of the child's last succeeded step, or null when none. */
   lastOutput(childRunId: string): Promise<unknown>;
+  /** The call_workflow step that started this run, or null for a run nobody called. */
+  parentOf(runId: string): Promise<ChildRunLink | null>;
+  /** The runs this run's call_workflow steps started, by step. Bounded by the run's step cap. */
+  childrenOf(runId: string): Promise<readonly ChildRunView[]>;
+}
+
+/** A parent run and the call_workflow step in it. */
+export interface ChildRunLink {
+  readonly runId: string;
+  readonly stepSeq: number;
+}
+
+/** A run that a call_workflow step started, as its parent's trace links it (REQ-285). */
+export interface ChildRunView extends ChildRunLink {
+  readonly workflowId: string;
+  readonly status: RunStatusColumn;
 }
 
 const LIVE = ['queued', 'running', 'waiting_approval'] as const;
@@ -153,6 +169,39 @@ export function createChildRunRepository(
         .limit(1)
         .executeTakeFirst();
       return row?.output ?? null;
+    },
+
+    async parentOf(runId) {
+      const row = await db
+        .selectFrom('runs')
+        .select(['parent_run_id', 'parent_step_seq'])
+        .where('id', '=', runId)
+        .$if(ws !== undefined, (qb) => qb.where('workspace_id', '=', ws ?? ''))
+        .executeTakeFirst();
+      if (row?.parent_run_id == null || row.parent_step_seq == null) return null;
+      return { runId: row.parent_run_id, stepSeq: row.parent_step_seq };
+    },
+
+    async childrenOf(runId) {
+      const rows = await db
+        .selectFrom('runs')
+        .select(['id', 'parent_step_seq', 'workflow_id', 'status'])
+        .where('parent_run_id', '=', runId)
+        .$if(ws !== undefined, (qb) => qb.where('workspace_id', '=', ws ?? ''))
+        .orderBy('parent_step_seq')
+        .execute();
+      return rows.flatMap((r) =>
+        r.parent_step_seq === null
+          ? []
+          : [
+              {
+                runId: r.id,
+                stepSeq: r.parent_step_seq,
+                workflowId: r.workflow_id,
+                status: r.status,
+              },
+            ],
+      );
     },
   };
 }

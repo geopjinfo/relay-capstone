@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type JSX } from 'react';
-import type { Run } from '@relay/contract';
+import type { Run, RunLinks } from '@relay/contract';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
@@ -109,6 +109,39 @@ function RunVersionNote(props: { runId: string }): JSX.Element | null {
   );
 }
 
+/**
+ * The run that called this one and the runs it called (REQ-285). Only a production api with
+ * sub-workflows on sends them, so on every other run this renders nothing.
+ */
+function CallLinks(props: { run: Run & RunLinks }): JSX.Element | null {
+  const { parent_run: parent, child_runs: children = [] } = props.run;
+  if (parent === undefined && children.length === 0) return null;
+  return (
+    <div className="grid gap-1 text-sm">
+      {parent !== undefined && (
+        <p className="m-0">
+          Called by step {parent.step_seq} of{' '}
+          <a href={runStepHref(parent.run_id, parent.step_seq)}>{parent.run_id}</a>
+        </p>
+      )}
+      {children.length > 0 && (
+        <div>
+          <p className="m-0 text-fg-muted">Called runs</p>
+          <ul aria-label="Called runs" className="m-0 list-none p-0">
+            {children.map((c) => (
+              <li key={c.run_id} className="flex flex-wrap items-center gap-x-2">
+                <span className="text-fg-muted">Step {c.step_seq}</span>
+                <a href={hrefFor({ name: 'run', runId: c.run_id })}>{c.workflow_id}</a>
+                <LiveStatusChip status={c.status} labelled />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
 function Summary(props: { run: Run; now: number }): JSX.Element {
   const { run, now } = props;
@@ -155,6 +188,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
         </div>
         <RunAiCost run={run} />
       </dl>
+      <CallLinks run={run} />
     </div>
   );
 }

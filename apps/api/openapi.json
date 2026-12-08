@@ -2589,6 +2589,36 @@
                       ]
                     }
                   },
+                  "children": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": ["succeeded", "failed", "cancelled", "refused"]
+                            },
+                            "output": { "type": "object", "additionalProperties": true },
+                            "error": {
+                              "type": "object",
+                              "properties": {
+                                "code": { "type": "string", "minLength": 1 },
+                                "message": { "type": "string" }
+                              },
+                              "required": ["code", "message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["status"],
+                          "additionalProperties": false
+                        },
+                        { "type": "string", "enum": ["timeout"] }
+                      ]
+                    }
+                  },
                   "pins": {
                     "type": "object",
                     "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },

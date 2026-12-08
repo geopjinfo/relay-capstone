@@ -142,7 +142,9 @@ export {
 } from './repositories/waitpoint-repository.js';
 export {
   createChildRunRepository,
+  type ChildRunLink,
   type ChildRunRepository,
+  type ChildRunView,
   type EndedChild,
   type PendingChildCall,
 } from './repositories/child-run-repository.js';

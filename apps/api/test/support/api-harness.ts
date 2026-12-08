@@ -22,7 +22,7 @@ import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
-import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
@@ -164,15 +164,21 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  // As main.ts does: types no worker runs under these flags stay out (REQ-494, REQ-285).
   const catalogs = loadCatalogs(catalogJson, {
     extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+    omitNodeTypes: omittedNodeTypes(config.flags),
   });
   const wired = wireApi({
     db,
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
+    catalogFiles: catalogFilesFor(
+      catalogJson,
+      catalogs.extension !== null,
+      omittedNodeTypes(config.flags),
+    ),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
       ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }

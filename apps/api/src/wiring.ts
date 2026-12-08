@@ -93,6 +93,7 @@ import {
 import {
   DatabaseFailureError,
   DEFAULT_REDACTION,
+  EXTENSION_TYPES,
   PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
@@ -1627,6 +1628,7 @@ export function wireApi(w: Wiring): WiredApi {
   const sandbox = createSandboxService({
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
+    omitNodeTypes: EXTENSION_TYPES.nodes.filter((t) => w.extension?.nodeTypes.includes(t) !== true),
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
     validation: {
       ...publishFlags,
@@ -2201,7 +2203,13 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(
-        createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
+        createRunController(
+          createRunService({
+            uow: recoveryUow ?? uow,
+            pageKey: toRunPageKey,
+            runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
+          }),
+        ),
         production,
       ),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
