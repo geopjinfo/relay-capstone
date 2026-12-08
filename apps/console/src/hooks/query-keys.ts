@@ -15,6 +15,8 @@ export const queryKeys = {
   pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
   /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
+  /** The builder draft (REQ-314) a description writes (REQ-562). */
+  builderDraft: (workflowId: string) => ['builder-draft', workflowId] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,
@@ -79,6 +81,7 @@ export const queryKeys = {
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
+  organization: () => ['organization'] as const,
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,

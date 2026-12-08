@@ -68,6 +68,8 @@ it('REQ-238: a database error retries the batch before reporting refusals or adv
         errorCode: undefined,
         nodeId: undefined,
         finishedAt: null,
+        input: {},
+        succeeded: [],
       });
     const log = pino({ level: 'silent' });
     const warn = vi.spyOn(log, 'warn');
@@ -111,6 +113,8 @@ it('REQ-238: a database error retries the batch before reporting refusals or adv
         errorCode: next.errorCode,
         nodeId: next.currentNodeId,
         failedAt: next.createdAt,
+        input: {},
+        succeeded: [],
       },
       log,
     );

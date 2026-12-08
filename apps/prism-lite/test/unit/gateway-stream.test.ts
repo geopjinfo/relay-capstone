@@ -380,4 +380,18 @@ describe('gateway: streaming (REQ-523)', () => {
     await pipe(await gateway.chat(request()));
     expect([cache.gets.length, cache.puts.length]).toEqual([0, 0]);
   });
+
+  it('REQ-570: a stream never takes part in answer replay, even with a step key and a phase', async () => {
+    const { gateway, cache } = setup(
+      [{ events: [delta('a'), usageChunk(1, 1)] }, { events: [delta('a'), usageChunk(1, 1)] }],
+      fakeMeter(),
+      { ...CONFIG, answerReplay: true },
+    );
+    const asked = request({ idempotencyKey: 'run-1:3', callPhase: 'first', cacheAllowed: false });
+    await pipe(await gateway.chat(asked));
+    const again = await gateway.chat(asked);
+    expect(again.headers['x-prism-replay']).toBeUndefined();
+    await pipe(again);
+    expect([cache.gets.length, cache.puts.length]).toEqual([0, 0]);
+  });
 });

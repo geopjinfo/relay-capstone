@@ -266,6 +266,69 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
     expect(res.statusCode).toBe(429);
   });
 
+  it('REQ-486: a hosted trial has no webhooks, even with the seeded public secret', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/hooks/${EXPENSE}`,
+      headers: { 'x-relay-secret': 'whsec_expense_774', ...JSON_TYPE },
+      payload: JSON.stringify({ amount_usd: 250 }),
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('REQ-486: the sweep cancels then erases the runs of an expired visitor, then the visitor', async () => {
+    const sweep = h.demoSweep;
+    if (sweep === undefined) throw new Error('the harness built no demo sweep');
+    const gone = await visitor();
+    const live = await visitor();
+    const queued = await started(gone);
+    const parked = await started(gone);
+    await pauseAtApproval(h.db, parked, { approvalId: `apr_demo_${String((seq += 1))}` });
+    const kept = await started(live);
+    await h.tdb.pool.query(
+      `UPDATE demo_visitors SET created_at = now() - interval '2 days',
+         expires_at = now() - interval '1 hour' WHERE id = $1`,
+      [gone.visitor_id],
+    );
+    const statusOf = async (id: string) =>
+      (await h.db.selectFrom('runs').select('status').where('id', '=', id).executeTakeFirst())
+        ?.status ?? null;
+
+    const audits = async () =>
+      (
+        await h.db
+          .selectFrom('audit_events')
+          .select('summary')
+          .where('action', '=', 'demo_sweep')
+          .orderBy('id')
+          .execute()
+      ).map((r) => r.summary);
+    const first = await sweep.sweep();
+    expect(first).toEqual({ cancelled: 2, erased: 0, visitors: 0 });
+    expect(await statusOf(queued)).toBe('cancelled');
+    expect(await statusOf(parked)).toBe('cancelled');
+
+    const second = await sweep.sweep();
+    expect(second).toEqual({ cancelled: 0, erased: 2, visitors: 1 });
+    expect(await statusOf(queued)).toBeNull();
+    expect(await statusOf(parked)).toBeNull();
+    const left = await h.db
+      .selectFrom('demo_visitors')
+      .select('id')
+      .where('id', 'in', [gone.visitor_id, live.visitor_id])
+      .execute();
+    expect(left.map((r) => r.id)).toEqual([live.visitor_id]);
+    // A live visitor's run is never touched.
+    expect(await statusOf(kept)).toBe('queued');
+    // One audit row per pass that changed something, and none for a pass with nothing to do.
+    expect(await audits()).toEqual([
+      { cancelled: 2, erased: 0, visitors: 0 },
+      { cancelled: 0, erased: 2, visitors: 1 },
+    ]);
+    expect(await sweep.sweep()).toEqual({ cancelled: 0, erased: 0, visitors: 0 });
+    expect(await audits()).toHaveLength(2);
+  });
+
   it('REQ-486: past the cap on queued and running demo runs a start answers 503 queue_full', async () => {
     const active = async () =>
       Number(
@@ -292,6 +355,15 @@ describe('/demo with RELAY_HOSTED_DEMO off', () => {
     try {
       const res = await off.app.inject({ method: 'POST', url: '/demo/visitors' });
       expect(res.statusCode).toBe(404);
+      expect(off.demoSweep).toBeUndefined();
+      // Webhooks stay where the trial is off.
+      const hook = await off.app.inject({
+        method: 'POST',
+        url: `/hooks/${EXPENSE}`,
+        headers: { 'x-relay-secret': 'whsec_expense_774', ...JSON_TYPE },
+        payload: JSON.stringify({ amount_usd: 250 }),
+      });
+      expect(hook.statusCode, hook.body).toBe(202);
     } finally {
       await off.close();
     }

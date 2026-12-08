@@ -174,7 +174,18 @@ export interface EmptyStateCopy {
   readonly action: { readonly label: string; readonly href: string };
   /** The README section that explains the concept, opened in a new tab. */
   readonly link: { readonly label: string; readonly href: string };
+  /** The drawing above it (REQ-306): schematic in Developer, friendlier in Simple. */
+  readonly illustration: IllustrationSubject;
 }
+
+export type IllustrationSubject = 'workflows' | 'runs' | 'approvals';
+
+/** The Simple view's caption under each drawing (REQ-306): sentence case, plain words. */
+export const ILLUSTRATION_CAPTIONS: Readonly<Record<IllustrationSubject, string>> = {
+  workflows: 'Your steps, set up once and reused',
+  runs: 'Each run, from start to finish',
+  approvals: 'Decisions that wait for a person',
+};
 
 /**
  * Teaching empty states (REQ-366): a list with nothing in it yet names the concept, gives the
@@ -187,24 +198,28 @@ export const EMPTY_STATES = {
     concept: plainFor('Workflow'),
     action: { label: 'Open the API reference', href: '/docs' },
     link: { label: 'See the demo workflows', href: `${README}#demo-workflows` },
+    illustration: 'workflows',
   },
   runs: {
     title: 'No runs yet',
     concept: plainFor('Run'),
     action: { label: 'Go to workflows', href: '#/workflows' },
     link: { label: 'How a run moves', href: `${README}#how-a-run-moves` },
+    illustration: 'runs',
   },
   pendingApprovals: {
     title: 'No pending approvals',
     concept: plainFor('Approval'),
     action: { label: 'Go to runs', href: '#/runs' },
     link: { label: 'How approvals work', href: `${README}#run-state-machine` },
+    illustration: 'approvals',
   },
   decidedApprovals: {
     title: 'No decided approvals',
     concept: plainFor('Approval'),
     action: { label: 'See pending approvals', href: '#/approvals' },
     link: { label: 'How approvals work', href: `${README}#run-state-machine` },
+    illustration: 'approvals',
   },
 } as const satisfies Readonly<Record<string, EmptyStateCopy>>;
 

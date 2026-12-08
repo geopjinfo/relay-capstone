@@ -348,6 +348,7 @@ export function workerExecutors(
     model: config.ai.model,
     maxTokens: config.ai.maxTokens,
     timeoutMs: config.ai.timeoutMs,
+    ...(config.ai.nodeModels === null ? {} : { allowedModels: config.ai.nodeModels.allowed }),
   };
   return {
     http_request: httpRequestExecutor({ client }),
@@ -578,6 +579,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           },
         }
       : {}),
+    ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

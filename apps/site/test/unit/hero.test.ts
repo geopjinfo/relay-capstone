@@ -35,9 +35,9 @@ describe('hero (REQ-391)', () => {
       ...hero.matchAll(/<a class="btn-link[^"]*"\s+href="([^"]+)"\s*>([^<]+)<\/a\s*>/g),
     ];
     expect(links.map((m) => (m[2] ?? '').trim())).toEqual(['See it run', 'Read the docs']);
-    // Until the live demo lands (REQ-392), See it run goes to the proof points.
-    expect(links[0]?.[1]).toBe('#proof-title');
-    expect(html).toContain('id="proof-title"');
+    // See it run goes to the live demo (REQ-392).
+    expect(links[0]?.[1]).toBe('#demo-title');
+    expect(html).toContain('id="demo-title"');
     expect(links[1]?.[1]).toBe('https://github.com/geopjinfo/relay-capstone#readme');
   });
 

@@ -93,6 +93,8 @@ const TENANT_TABLES = [
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
+  // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
+  'ai_run_keys',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -427,6 +429,12 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'dv_00000000-0000-4000-8000-000000000001'),
             ($2, 'ws_other', 'dv_00000000-0000-4000-8000-000000000002')`,
     [homeRun, otherRun],
+  );
+  // A minted run key in each workspace (REQ-416 part two).
+  await db.pool.query(
+    `INSERT INTO ai_run_keys (workspace_id, key_id, ciphertext, generation, minted_at)
+     VALUES ('ws_default', 'run:ws_default', '\\x00', 1, now()),
+            ('ws_other', 'run:ws_other', '\\x00', 1, now())`,
   );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(

@@ -183,6 +183,56 @@ describe('sheets_append_row step', () => {
     }
   });
 
+  it('REQ-487: a number or boolean id and tab read as text, a missing tab or plain auth sends nothing', async () => {
+    const base = opened(planned(params({ A: 'x' })));
+    const withInput = (input: Record<string, unknown>): PlannedStep => ({
+      ...base,
+      input: { ...base.input, ...input },
+    });
+    const run = async (
+      step: PlannedStep,
+      answer: { status: number; body: unknown; replayed: boolean } = appended(),
+    ) => {
+      const client = new FakeSideEffectClient().answer(answer);
+      const result = await sheetsAppendRowExecutor({ client }).execute(step, ctx);
+      return { client, result };
+    };
+
+    // A templated id or tab can render as a number or boolean; both stand for their text.
+    const sent = await run(
+      { ...withInput({ spreadsheet_id: 12345678901, sheet: true }), idempotencyKey: null },
+      { status: 200, body: { updates: { updatedRange: "'true'!A2:A2" } }, replayed: false },
+    );
+    expect(sent.client.requests[0]?.url).toContain('/spreadsheets/12345678901/values/');
+    expect(sent.client.requests[0]?.url).toContain(encodeURIComponent("'true'!A1"));
+    expect(sent.client.requests[0]).not.toHaveProperty('idempotencyKey');
+    // Sheets may leave out updatedRows; one row was asked for, so one is reported.
+    expect(sent.result).toMatchObject({ kind: 'succeeded', output: { updated_rows: 1 } });
+
+    for (const input of [{ sheet: null }, { spreadsheet_id: { id: SHEET_ID } }]) {
+      const refused = await run(withInput(input));
+      expect(refused.result).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
+      expect(refused.client.requests).toEqual([]);
+    }
+    const plain = await run(withInput({ auth: 'Bearer ya29.test' }));
+    expect(plain.result).toMatchObject({ kind: 'failed', error: { code: 'connection_unusable' } });
+    expect(plain.client.requests).toEqual([]);
+  });
+
+  it('REQ-487: columns must be a non-empty object of at most 200 letters', () => {
+    expect(rowFrom(['x'])).toEqual({ ok: false, message: 'columns is not an object' });
+    expect(rowFrom({})).toEqual({ ok: false, message: 'columns is empty' });
+    const wide = Object.fromEntries(
+      Array.from({ length: 201 }, (_, i) => [
+        i < 26
+          ? String.fromCharCode(65 + i)
+          : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)),
+        'x',
+      ]),
+    );
+    expect(rowFrom(wide)).toEqual({ ok: false, message: 'columns has more than 200 keys' });
+  });
+
   it('REQ-487: columns become one row in letter order, gaps left empty', () => {
     expect(columnNumber('A')).toBe(1);
     expect(columnNumber('Z')).toBe(26);

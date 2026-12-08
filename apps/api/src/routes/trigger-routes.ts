@@ -7,10 +7,10 @@ import {
   WebhookBody,
   WorkflowParams,
 } from '@relay/contract';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
-import type { HttpResult } from '../controllers/http-result.js';
+import { errorBody, type HttpResult } from '../controllers/http-result.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
@@ -192,6 +192,11 @@ export function webhookRoutes(
     readonly events?: SecurityEventSink;
     /** RELAY_INBOUND_EMAIL (REQ-468): also take Postmark's inbound posts. */
     readonly inboundEmail?: boolean;
+    /**
+     * A hosted trial (REQ-486, D-1457): every call is 404 before any lookup, since the seeded
+     * secrets are public. The route stays registered so the documented api doesn't change.
+     */
+    readonly closed?: boolean;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
@@ -238,7 +243,15 @@ export function webhookRoutes(
           body: WebhookBody,
           response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
         };
-  const onRequest = limiter === null ? [] : [hookRateLimit(limiter, opts.events)];
+  const closed = async (_req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await reply
+      .code(404)
+      .send(errorBody({ code: 'not_found', message: 'This server takes no webhooks' }));
+  };
+  const onRequest = [
+    ...(opts.closed === true ? [closed] : []),
+    ...(limiter === null ? [] : [hookRateLimit(limiter, opts.events)]),
+  ];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;
     const code = errorCodeOf(res.body);

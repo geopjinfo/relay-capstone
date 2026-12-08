@@ -1,6 +1,8 @@
 import {
   AiSpend,
   AiSpendBreakdown,
+  AiSpendForecast,
+  AiSpendForecastQuery,
   AiSpendQuery,
   ErrorBody,
   FailureStats,
@@ -12,6 +14,7 @@ import {
   WorkflowStatsQuery,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
+import type { AiSpendForecastController } from '../controllers/ai-spend-forecast-controller.js';
 import type { StatsController } from '../controllers/stats-controller.js';
 import { sendResult } from './send-result.js';
 
@@ -180,6 +183,31 @@ export function aiSpendRoutes(controller: StatsController): RouteRegistrar {
           }),
         );
       },
+    );
+  };
+}
+
+/**
+ * This month's AI spend and its month-end forecast (REQ-429), registered with the other spend
+ * routes behind RELAY_COST_LEDGER.
+ */
+export function aiSpendForecastRoutes(controller: AiSpendForecastController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/stats/ai-spend/forecast',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            "This UTC month's AI spend to date and a month-end projection, for the workspace, " +
+            'each workflow and each answering model: a weekday-aware trailing average over 28 ' +
+            'days with a one standard deviation band, none under 7 days of history; and the day ' +
+            'each monthly budget was or is projected to be reached; read-only SQL.',
+          querystring: AiSpendForecastQuery,
+          response: { 200: AiSpendForecast, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => sendResult(reply, await controller.forecast(req.query.asOf)),
     );
   };
 }

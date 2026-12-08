@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
+  <title>A checklist of steps on a card</title>
+  <g id="ink" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="40" y="10" width="80" height="76" rx="8"/>
+    <circle cx="56" cy="50" r="5"/>
+    <circle cx="56" cy="70" r="5"/>
+    <path d="M68 30 H104 M68 50 H98 M68 70 H92"/>
+  </g>
+  <g id="accent" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="56" cy="30" r="5"/>
+    <path d="M53.5 30 L55.5 32 L59 28"/>
+  </g>
+</svg>

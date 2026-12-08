@@ -8,6 +8,7 @@ import { UpstreamError, type AiRequest } from '@relay/engine';
 import { buildApp } from '../../src/app.js';
 import { createUpstreamClient } from '../../src/clients/upstream-client.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
+import { createCacheRepository } from '../../src/repositories/cache-repository.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 import { createMeterRepository } from '../../src/repositories/meter-repository.js';
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
@@ -29,9 +30,17 @@ beforeAll(async () => {
     startMockProvider('beta'),
   ]);
   const gateway = createGatewayService(
-    { attemptTimeoutMs: 2_000, minAttemptMs: 100, defaultMaxTokens: 64, holdGraceMs: 30_000 },
+    {
+      attemptTimeoutMs: 2_000,
+      minAttemptMs: 100,
+      defaultMaxTokens: 64,
+      holdGraceMs: 30_000,
+      // Only a call with a step key and a phase takes part, so the other tests here never do.
+      answerReplay: true,
+    },
     {
       keys: createKeyRepository(db.wide),
+      cache: createCacheRepository(db.wide),
       meter: createMeterRepository(db.wide),
       upstream: createUpstreamClient({
         baseUrls: { alpha: alpha.baseUrl, beta: beta.baseUrl },
@@ -115,6 +124,37 @@ describe('Relay through Prism-lite', () => {
       [stepKey],
     );
     expect(rows.rows).toEqual([{ idempotency_key: stepKey, trace_id: 'b'.repeat(32) }]);
+  });
+
+  it('REQ-570: a retried step gets its finished answer back with x-prism-replay in the meta, and its repair is never answered with it', async () => {
+    await Promise.all([alpha.setMode({}), beta.setMode({})]);
+    const key = `pk_${randomUUID()}`;
+    await db.seedKey(key);
+    const linked = new OpenAiCompatibleProvider({
+      baseUrl,
+      apiKey: key,
+      maxResponseBytes: 1_048_576,
+      stepHeaders: true,
+    });
+    const stepKey = `run_${randomUUID()}:4`;
+    const signal = new AbortController().signal;
+    const first = await linked.complete({ ...REQ, stepKey, callPhase: 'first' }, signal);
+    expect(first.meta?.['x-prism-replay']).toBeUndefined();
+    // The worker died before its checkpoint; the retry asks again under the same step key.
+    const again = await linked.complete({ ...REQ, stepKey, callPhase: 'first' }, signal);
+    expect(again.text).toBe(first.text);
+    expect(again.usage).toEqual(first.usage);
+    expect(again.meta).toMatchObject({ 'x-prism-replay': 'true', 'x-prism-cost-usd': '0.000000' });
+    const repair = await linked.complete({ ...REQ, stepKey, callPhase: 'repair' }, signal);
+    expect(repair.meta?.['x-prism-replay']).toBeUndefined();
+    const rows = await db.wide.query<{ attempts: number; cost_micros: string }>(
+      `SELECT attempts, cost_micros::text AS cost_micros FROM prism.requests
+       WHERE idempotency_key = $1 ORDER BY created_at, id`,
+      [stepKey],
+    );
+    // Two provider calls for three requests: the replay made none and cost nothing.
+    expect(rows.rows.map((r) => r.attempts)).toEqual([1, 0, 1]);
+    expect(rows.rows[1]?.cost_micros).toBe('0');
   });
 
   it('REQ-125: with alpha down, beta answers and Relay sees x-prism-fallback true', async () => {

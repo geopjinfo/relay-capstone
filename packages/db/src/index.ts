@@ -58,6 +58,12 @@ export {
   type RevokeOutcome,
 } from './repositories/api-key-repository.js';
 export {
+  createApprovalSlaRepository,
+  type ApprovalSlaRepository,
+  type PendingGateSla,
+  type WorkflowDecisionStats,
+} from './repositories/approval-sla-repository.js';
+export {
   createApprovalPolicyRepository,
   MAX_GATE_REMINDERS,
   type ApprovalNoticeKind,
@@ -175,6 +181,7 @@ export {
   type AuditBreak,
   type AuditEventRecord,
   type AuditFilter,
+  type AuditMatch,
   type AuditPage,
   type AuditPageKey,
   type AuditReadRepository,
@@ -249,6 +256,8 @@ export {
   type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
+  FAILURE_OUTPUT_MAX_BYTES,
+  type FailureStep,
   type NewRun,
   type RunChange,
   type RunError,
@@ -318,6 +327,12 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createAiRunKeyRepository,
+  type AiRunKeyRepository,
+  type RunKeyRecord,
+  type SealedRunKey,
+} from './repositories/ai-run-key-repository.js';
+export {
   createAiBudgetHoldRepository,
   type AiBudgetHoldRepository,
   type BudgetShortfall,
@@ -365,6 +380,7 @@ export {
   createDemoRepository,
   type DemoRepository,
   type DemoRunRecord,
+  type ExpiredDemoRun,
   type DemoVisitorRecord,
   type NewDemoVisitor,
 } from './repositories/demo-repository.js';
@@ -462,6 +478,9 @@ export {
   RUN_STATUS_COLUMNS,
   type AiSpend,
   type AiSpendBreakdown,
+  type AiSpendDays,
+  type AiSpendDaysQuery,
+  type SpendDay,
   type AiSpendQuery,
   type FailureGroup,
   type SpendTotals,

@@ -154,7 +154,8 @@ const sweeper = startSweeper({
   log: logger,
 });
 
-// Expired cache entries go on the same cadence; with the cache off there are none to find.
+// Expired cache and answer-replay entries (REQ-570) go on the same cadence; with both off there
+// are none to find.
 const cachePurge = startSweeper({
   sweep: (limit) => cache.purge(limit),
   everyMs: config.sweepMs,

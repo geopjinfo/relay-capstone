@@ -8,6 +8,7 @@ import {
   type OverviewRange,
 } from '../app/overview-range.js';
 import { hrefFor } from '../app/router.js';
+import { useSignedIn } from '../app/use-signed-in.js';
 import { stringifySearch } from '../app/search.js';
 import { formatRate } from '../app/workflow-stats.js';
 import { Duration } from '../components/duration.js';
@@ -22,6 +23,8 @@ import {
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
+import { useAiUsageNav } from '../hooks/use-profile.js';
+import { ForecastSummary } from './ai-forecast-panel.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -275,6 +278,8 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError ? stats.data : undefined;
   const chartLabel = `Runs created in the last ${label}, per ${bucket}`;
+  // Only where the usage page is linked: a signed-in session in production with the ledger on.
+  const showSpend = useAiUsageNav(useSignedIn());
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -309,6 +314,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           />
         </Suspense>
       )}
+      {showSpend && <ForecastSummary />}
       <div className="grid gap-4 md:grid-cols-2">
         <Attention range={range} />
         <RecentRuns />

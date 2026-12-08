@@ -67,7 +67,13 @@ export function createConnectionController(service: ConnectionService): Connecti
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.catalogConnections,
-        body: { connections: res.value.map((d) => ({ name: d.name, idempotency: d.idempotency })) },
+        body: {
+          connections: res.value.map((d) => ({
+            name: d.name,
+            idempotency: d.idempotency,
+            type: d.type,
+          })),
+        },
       };
     },
     async list() {

@@ -1,7 +1,16 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REDACTED, TemplateManifest } from '@relay/contract';
-import { loadSeedWorkflows } from '@relay/engine';
+import {
+  EXTENSION_CATALOG_FILE,
+  loadExtensionCatalog,
+  loadSeedWorkflows,
+  type CodeRunner,
+} from '@relay/engine';
+import {
+  DEFAULT_STEP_CEILING,
+  type SimulateRequestOptions,
+} from '../packages/sandbox/src/index.js';
 import { format, resolveConfig } from 'prettier';
 
 const templatesRoot = new URL('../templates/', import.meta.url);
@@ -42,6 +51,12 @@ const seedContent: ReadonlyMap<
           fixtures: { trigger: ticket, approvals: { refund_gate: 'reject' } },
           expected_status: 'cancelled',
           sends: [],
+        },
+        {
+          name: 'Order service refuses an unknown order',
+          fixtures: { trigger: { body: { ...ticket.body, order_id: 'ord_9999' } } },
+          expected_status: 'failed',
+          sends: ['issue_refund'],
         },
       ],
     },
@@ -84,6 +99,15 @@ const seedContent: ReadonlyMap<
           expected_status: 'succeeded',
           sends: ['confirm', 'create_shipment', 'shipped_notice'],
         },
+        {
+          name: 'Shipping service refuses the shipment',
+          fixtures: {
+            trigger: { body: { order_id: 'ord_2001', customer_email: 'buyer@example.test' } },
+            http: { create_shipment: { status: 422, body: { error: 'address_unverified' } } },
+          },
+          expected_status: 'failed',
+          sends: ['confirm', 'create_shipment'],
+        },
       ],
     },
   ],
@@ -125,15 +149,36 @@ export function generateSeedManifests(): TemplateManifest[] {
 
 /**
  * The publish options a template's `requires` turns on, so the simulator checks it as an install
- * with those flags would (REQ-469 part two).
+ * with those flags would (REQ-469 part two, REQ-344).
  */
 export function validationFor({ requires = [] }: TemplateManifest): {
   secrets?: boolean;
   webhookDedupe?: boolean;
+  schedules?: boolean;
+  agentNode?: boolean;
 } {
   return {
     ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
     ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
+    ...(requires.includes('RELAY_SCHEDULES') ? { schedules: true } : {}),
+    ...(requires.includes('RELAY_AGENT_NODE') ? { agentNode: true } : {}),
+  };
+}
+
+// Templates hold no code steps, so a code step reaching this runner is a template bug.
+const noCodeRunner: CodeRunner = {
+  run: () => Promise.reject(new Error('templates have no code steps')),
+};
+
+/** Simulator options for a template's samples: its flags, and the extension catalog it needs. */
+export function simulationFor(manifest: TemplateManifest): SimulateRequestOptions {
+  const extension = manifest.requires?.includes('RELAY_EXT_CATALOG')
+    ? loadExtensionCatalog(EXTENSION_CATALOG_FILE)
+    : null;
+  return {
+    validation: validationFor(manifest),
+    stepCeiling: DEFAULT_STEP_CEILING,
+    ...(extension === null ? {} : { code: { extension, runner: noCodeRunner, runCreatedAtMs: 0 } }),
   };
 }
 
