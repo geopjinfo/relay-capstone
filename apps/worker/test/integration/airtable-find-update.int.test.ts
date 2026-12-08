@@ -287,6 +287,8 @@ describe('airtable find and update through the worker', () => {
     expect(client.sent[0]?.method).toBe('GET');
     expect(client.sent[0]?.headers).toEqual({ authorization: 'Bearer patSecret.1' });
     expect(client.sent[0]?.idempotencyKey).toBeUndefined();
+    // A read writes no dispatching checkpoint, so no keyed step row exists at the send.
+    expect(client.atSend).toEqual([undefined]);
     expect(JSON.stringify(step?.resolved_input)).not.toContain('patSecret');
     const row = await db.pool.query<{ idempotency_key: string | null; output: unknown }>(
       'SELECT idempotency_key, output FROM steps WHERE run_id = $1',
@@ -296,6 +298,7 @@ describe('airtable find and update through the worker', () => {
       idempotency_key: null,
       output: {
         count: 1,
+        truncated: false,
         records: [
           { id: REC, created_time: '2026-12-08T04:00:00.000Z', fields: { Ticket: 'T-42' } },
         ],

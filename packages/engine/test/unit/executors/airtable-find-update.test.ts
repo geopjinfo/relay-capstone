@@ -109,11 +109,13 @@ describe('airtable_find_records step', () => {
     expect(url.searchParams.get('filterByFormula')).toBe(
       'AND({Email}="ada@example.com",{Score}=42)',
     );
-    expect(url.searchParams.get('maxRecords')).toBe('5');
+    expect(url.searchParams.get('pageSize')).toBe('100');
+    expect(url.searchParams.get('maxRecords')).toBeNull();
     expect(result).toMatchObject({
       kind: 'succeeded',
       output: {
         count: 1,
+        truncated: false,
         records: [{ id: REC, created_time: '2026-12-08T04:00:00.000Z', fields: { Score: 42 } }],
       },
     });
@@ -149,9 +151,49 @@ describe('airtable_find_records step', () => {
     expect(result).toMatchObject({ output: { count: 1 } });
   });
 
+  it('REQ-473: near misses never use up the limit, and truncated says when more than a page matched', async () => {
+    const near = [1, 2, 3].map((i) =>
+      rec(`recNEAR${String(i).repeat(10)}`, { Email: 'BOB@x.com' }),
+    );
+    const client = new FakeSideEffectClient().answer({
+      status: 200,
+      body: { records: [...near, rec(REC, { Email: 'bob@x.com' })], offset: 'itrNext/rec1' },
+      replayed: false,
+    });
+    const result = await airtableFindRecordsExecutor({ client }).execute(
+      opened(planned(find({ Email: 'bob@x.com' }, { limit: 1 }))),
+      ctx,
+    );
+    expect(result).toMatchObject({
+      kind: 'succeeded',
+      output: { count: 1, truncated: true, records: [{ id: REC }] },
+    });
+  });
+
+  it('REQ-473: false matches only an unticked or empty field, never another value', async () => {
+    const client = new FakeSideEffectClient().answer(
+      listed([
+        rec('recAAAAAAAAAAAAAA', { Archived: 'open' }),
+        rec('recBBBBBBBBBBBBBB', { Archived: 0 }),
+        rec('recDDDDDDDDDDDDDD', { Archived: {} }),
+        rec('recCCCCCCCCCCCCCC', {}),
+      ]),
+    );
+    const result = await airtableFindRecordsExecutor({ client }).execute(
+      opened(planned(find({ Archived: false }))),
+      ctx,
+    );
+    expect(result).toMatchObject({
+      kind: 'succeeded',
+      output: { count: 1, records: [{ id: 'recCCCCCCCCCCCCCC' }] },
+    });
+  });
+
   it('REQ-473: a bad match or limit sends nothing, and a failed read is retried like any read', async () => {
     for (const [p, message] of [
       [find({ '{x}': 'a' }), 'formula can hold'],
+      [find({ 'a\\': 'a' }), 'formula can hold'],
+      [find({ A: '{{trigger.body.huge}}' }), "can't hold as written"],
       [find({ A: '{{trigger.body.obj}}' }), 'is not text, a number'],
       [find({ A: '{{trigger.body.cr}}' }), 'carriage return'],
       [find({ A: 'a' }, { limit: 101 }), 'limit is not'],
@@ -159,7 +201,7 @@ describe('airtable_find_records step', () => {
     ] as const) {
       const client = new FakeSideEffectClient();
       const result = await airtableFindRecordsExecutor({ client }).execute(
-        opened(planned(p, { obj: { a: 1 }, cr: 'a\rb' })),
+        opened(planned(p, { obj: { a: 1 }, cr: 'a\rb', huge: 1e21 })),
         ctx,
       );
       expect(result, message).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });

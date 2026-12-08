@@ -29,11 +29,15 @@ type MatchValue = string | number | boolean;
 
 /**
  * A field name that can sit inside a formula's braces. Airtable has no escape for a brace in a
- * name, so a name holding one is refused rather than guessed at.
+ * name, and a backslash might act as one, so a name holding either is refused.
  */
 export function badMatchName(name: string): boolean {
-  return badName(name, AIRTABLE_NAME_MAX) || name.includes('{') || name.includes('}');
+  return badName(name, AIRTABLE_NAME_MAX) || /[{}\\]/.test(name);
 }
+
+// A number the formula can hold as written: String() switches to exponent form past these.
+const plainNumber = (n: number): boolean =>
+  Number.isFinite(n) && (n === 0 || (Math.abs(n) < 1e21 && Math.abs(n) >= 1e-6));
 
 /** The match, checked: 1 to 10 field names, each with text, a number or true/false. */
 export function matchProblem(match: unknown): string | null {
@@ -50,8 +54,9 @@ export function matchProblem(match: unknown): string | null {
         return `${at} is over ${String(MATCH_TEXT_MAX)} characters`;
       // Airtable can't match a carriage return in a formula string at all.
       if (value.includes('\r')) return `${at} holds a carriage return, which Airtable can't match`;
-    } else if (!(typeof value === 'number' && Number.isFinite(value)) && typeof value !== 'boolean')
-      return `${at} is not text, a number or true/false`;
+    } else if (typeof value === 'number') {
+      if (!plainNumber(value)) return `${at} is a number a formula can't hold as written`;
+    } else if (typeof value !== 'boolean') return `${at} is not text, a number or true/false`;
   }
   return null;
 }
@@ -80,7 +85,9 @@ function fieldEquals(
   want: MatchValue,
 ): boolean {
   const got = Object.hasOwn(fields, name) ? fields[name] : undefined;
-  if (typeof want === 'boolean') return (got === true) === want;
+  // false is an unticked checkbox, which Airtable leaves out; any other value is not false.
+  if (typeof want === 'boolean')
+    return want ? got === true : got === false || got === undefined || got === null;
   if (typeof want === 'number') return got === want;
   return (got === undefined || got === null ? '' : got) === want;
 }
@@ -105,9 +112,9 @@ const tableUrl = (base: string, table: string): string =>
 
 /**
  * Lists the records whose fields equal `match` (REQ-473 part three, D-1539). A read: no step key,
- * retried like any read. Airtable narrows the list with a formula, and every record it returns is
- * checked here for an exact match too, so a value that slips the formula's quoting can only make
- * the list shorter, never longer.
+ * retried like any read. Airtable narrows a full page with a formula, and every record it returns
+ * is checked here for an exact match too, so a value that slips the formula's quoting can only
+ * make the list shorter, never longer; `truncated` says when more than a page matched.
  */
 export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -127,17 +134,22 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
         if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
           Object.defineProperty(wanted, name, { value, enumerable: true });
       const limitRaw = step.input['limit'];
-      const limit =
-        limitRaw === undefined || limitRaw === null || limitRaw === '' ? 10 : Number(limitRaw);
-      if (!Number.isInteger(limit) || limit < 1 || limit > AIRTABLE_FIND_MAX)
+      const limit = limitRaw === undefined || limitRaw === null ? 10 : limitRaw;
+      if (
+        typeof limit !== 'number' ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > AIRTABLE_FIND_MAX
+      )
         return refused(
           'invalid_params',
           `limit is not a whole number from 1 to ${String(AIRTABLE_FIND_MAX)}`,
         );
+      // Always a full page: records Airtable's looser = lets through must not crowd out exact
+      // matches before the check below. `limit` cuts the list after it.
       const query = new URLSearchParams({
         filterByFormula: matchFormula(wanted),
-        maxRecords: String(limit),
-        pageSize: String(limit),
+        pageSize: String(AIRTABLE_FIND_MAX),
       });
       try {
         const response = await deps.client.send(
@@ -155,6 +167,8 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
             ...refused('upstream_invalid_response', 'Airtable answered without records'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
+        // More than a page matched the formula: a short list is then not proof of no match.
+        const truncated = isRecord(body) && typeof body['offset'] === 'string';
         const records: unknown[] = [];
         for (const item of listed) {
           if (!isRecord(item) || typeof item['id'] !== 'string' || !isRecord(item['fields']))
@@ -171,7 +185,7 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
         }
         return {
           kind: 'succeeded',
-          output: { records, count: records.length },
+          output: { records, count: records.length, truncated },
           next: nextOf(step),
           attempts: [sentRecord(response)],
         };

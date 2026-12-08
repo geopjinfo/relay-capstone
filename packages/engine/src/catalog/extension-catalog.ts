@@ -380,9 +380,9 @@ export const EXTENSION_CATALOG_FILE: {
           description: 'at most this many records, 1 to 100; 10 when left out',
         }),
       }),
-      output: Object.freeze({ records: 'array', count: 'number' }),
+      output: Object.freeze({ records: 'array', count: 'number', truncated: 'boolean' }),
       notes:
-        'Each record is {id, created_time, fields}. A match is exact: text compares case and all, and an empty field equals "" or false. Later steps read {{nodes.<id>.output.records.0.id}} and branch on {{nodes.<id>.output.count}}.',
+        'Each record is {id, created_time, fields}. A match is exact: text compares case and all, and an empty field equals "" or false. Later steps read {{nodes.<id>.output.records.0.id}} and branch on {{nodes.<id>.output.count}}; when truncated is true more than 100 records matched the formula, so a count of 0 is not proof of none.',
     }),
     Object.freeze({
       type: 'airtable_update_record',
