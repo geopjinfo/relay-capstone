@@ -444,6 +444,19 @@ On main `c3cd2759`, 2026-12-08. All 10 G7a requirements are merged (REQ-300 to R
 | Claims grep green on UI strings (REQ-307) | `copy.test.ts`: 7 tests, including "no console string breaks the voice rules or overclaims" over every console source |
 | Simple view shows no mono labels, ids or dotted grid (REQ-302, REQ-303, REQ-359) | `test/browser/console-simple-view.browser.test.ts` (D-1554): the runs list, empty approvals inbox, workflows list and a run page in Chromium, light and dark, read what the browser computes: no visible `label-caps` in a mono face or uppercase, no element with the dotted grid's `radial-gradient`, and the run id nowhere on screen. 8 passed, and the Developer view on the same run shows the id, so the check can fail |
 
+### G9 Admin and settings
+
+On main `85a75469`, 2026-12-08. All 26 G9 requirements are merged (REQ-430 to REQ-452 and REQ-600 to REQ-602).
+
+| Exit check | Result |
+|---|---|
+| Fresh production install: wizard to first run (REQ-431, REQ-447) | `console-admin.browser.test.ts`: on an unseeded production api with `RELAY_SETUP_WIZARD`, an owner names the workspace, confirms sign-in, passes the invite step and lands in the builder; a reload opens the console, not the wizard. Run once more choosing "Start with a showcase": the starter published (200), the manual trigger answered 202, a worker ran it to `succeeded` in 2 steps, and the run page showed it. `setup.int.test.ts`: setup survives an api restart, concurrent completion makes one draft, and each step is audited |
+| Every setting changed by admin and refused for editor, each audited with a diff (REQ-430, REQ-446, REQ-447) | Every writable runtime setting (`hook_ip`, `hook_workflow`, `api_key`, `session_idle_minutes`, `session_absolute_hours`, `require_totp_for_admins`) at workspace and org level: an editor gets 403 on both, an admin gets 200, and the audit row names the admin with `{"value": {"before": null, "after": ...}}`. `profile` and `rate_window_seconds` are boot settings and read-only. In the browser, an admin changes retention, a limit and a security setting with one audit row each, and an editor sees every writable section refused while the api refuses the write |
+| Export/import round-trip (REQ-445) | `settings-import.int.test.ts`: a dry run returns the diff and writes nothing; apply writes every change in one transaction, audited as imported; re-importing what export gives back yields no changes. A stale version is a 409 with nothing applied |
+| Graded admin area read-only (REQ-447) | `console-admin.browser.test.ts`: under the graded profile every admin section renders with no form, input or select, and the admin write routes answer 404 |
+
+Settings and admin suites together: 7 files, 86 tests passed, plus `console-admin.browser.test.ts` with 6 passed.
+
 ## 11. Published proof gate run (REQ-484)
 
 The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.

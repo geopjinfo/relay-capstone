@@ -4668,3 +4668,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the REQ-233 drill in `scripts/gate-drills.mjs` builds its notify text from the run's `scheduled_for` (`tick {{trigger.body.scheduled_for}}`). It does not change the pack's duplication check.
 - **Why:** this was the drill's first run under the production profile, for the G3 gate exit. Two occurrences (07:00 and 07:04) ran once each, under keys `run_…:1` and `run_…:1` from different runs, yet they failed the check: `pack/scripts/duplication_check.py` groups ledger entries by action and payload, and both sent `tick` to `#gate`. A real repeat of one occurrence still has the same payload under the new text, so the check still catches it. The `GROUP BY scheduled_for` query in the drill already proved each occurrence ran once.
 - **Trade-off:** none. `pack/` stays verbatim (engine rule 10), so the fix belongs in the drill and not in the check.
+
+## D-1558 G9 closes on a live wizard-to-first-run check and a sweep of every runtime setting
+- **Date:** 2026-12-08
+- **Decision:** G9's exit check runs the existing admin suite, plus two live checks recorded in the verification report: the setup wizard's showcase starter carried through publish, trigger and a worker run to `succeeded`, and every writable runtime setting written at workspace and org level by an admin and by an editor.
+- **Why:** the REQ-447 browser test stops the wizard in the builder with a blank workflow, and it changes three settings, not all of them. The exit row asks for a first run and for every setting.
+- **Trade-off:** the sweep writes each setting to its current value. That proves the permission check and the audit diff, but not every value range. The ranges are covered per key in `settings-service.test.ts`.
