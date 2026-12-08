@@ -149,6 +149,13 @@ describe('slack_message step', () => {
       class: 'transient',
       error: { code: 'upstream_http', status: 429 },
     });
+    // A 500 may come after Slack posted, so it isn't retried (D-1536).
+    const broken = await slackMessageExecutor({
+      client: new FakeSideEffectClient().answer(
+        new UpstreamError('upstream_http', 'transient', 'HTTP 500', { status: 500, body: {} }),
+      ),
+    }).execute(step, ctx);
+    expect(broken).toMatchObject({ kind: 'failed', class: 'permanent', error: { status: 500 } });
     const odd = await slackMessageExecutor({
       client: new FakeSideEffectClient().answer({ status: 200, body: 'ok', replayed: false }),
     }).execute(step, ctx);

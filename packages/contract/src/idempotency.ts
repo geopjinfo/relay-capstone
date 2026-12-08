@@ -29,14 +29,23 @@ const NODE_TYPE_SUPPORT: Readonly<Record<string, IdempotencySupport>> = {
 
 /**
  * The node types with a side effect, from the pack catalog, and the extension's call_operation
- * (REQ-494); only these get a badge.
+ * (REQ-494) and first-party steps (REQ-487); only these get a badge.
  */
 export const SIDE_EFFECT_NODE_TYPES: readonly string[] = [
   'http_request',
   'notify',
   'order_action',
   'call_operation',
+  'slack_message',
+  'sheets_append_row',
 ];
+
+// First-party steps always reach one vendor, whatever their connection declares: neither Slack's
+// chat.postMessage nor Sheets' values.append keeps a key, so a resend posts or appends again.
+const FIRST_PARTY_VENDOR: Readonly<Record<string, VendorPreset>> = {
+  slack_message: { vendor: 'Slack', support: 'not_honoured' },
+  sheets_append_row: { vendor: 'Google Sheets', support: 'not_honoured' },
+};
 
 // A call_operation with one of these methods sends no step key, so a badge would mean nothing.
 const READ_METHODS: readonly unknown[] = ['GET', 'HEAD', 'OPTIONS'];
@@ -113,6 +122,11 @@ export function stepIdempotency(
   if (!SIDE_EFFECT_NODE_TYPES.includes(step.type)) return null;
   const byType = NODE_TYPE_SUPPORT[step.type];
   if (byType !== undefined) return { support: byType, source: 'node_type', by: step.type };
+  const firstParty = Object.hasOwn(FIRST_PARTY_VENDOR, step.type)
+    ? FIRST_PARTY_VENDOR[step.type]
+    : undefined;
+  if (firstParty !== undefined)
+    return { support: firstParty.support, source: 'vendor', by: firstParty.vendor };
   const params = isRecord(step.params) ? step.params : {};
   const imported = step.type === 'call_operation';
   if (imported && READ_METHODS.includes(params['method'])) return null;

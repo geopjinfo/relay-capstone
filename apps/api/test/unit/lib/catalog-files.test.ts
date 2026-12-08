@@ -33,6 +33,8 @@ describe('omittedNodeTypes', () => {
   it('REQ-487: the api leaves slack_message out of its catalog while RELAY_CONNECTIONS is off', () => {
     const off = omittedNodeTypes(flagsOf({}));
     expect(off).toContain('slack_message');
+    expect(off).toContain('sheets_append_row');
+    expect(nodeTypes(catalogFilesFor({}, true, off))).not.toContain('sheets_append_row');
     expect(nodeTypes(catalogFilesFor({}, true, off))).not.toContain('slack_message');
     const on = omittedNodeTypes(flagsOf({ RELAY_CONNECTIONS: 'true' }));
     expect(on).not.toContain('slack_message');

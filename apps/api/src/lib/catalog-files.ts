@@ -13,12 +13,12 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
 
 /**
  * Extension types no worker runs under these flags, so publish must not accept them: without
- * the import flag call_operation (REQ-494), without connections slack_message (REQ-487).
+ * the import flag call_operation (REQ-494), without connections the first-party slack_message and sheets_append_row (REQ-487).
  */
 export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
   return [
     ...(flagOn(flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation']),
-    ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : ['slack_message']),
+    ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : ['slack_message', 'sheets_append_row']),
   ];
 }
 

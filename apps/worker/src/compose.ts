@@ -57,6 +57,7 @@ import {
   aiExecutor,
   callOperationExecutor,
   slackMessageExecutor,
+  sheetsAppendRowExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -394,6 +395,9 @@ export function workerExecutors(
     // with a connection pin needs connection_refs, so a worker without connections never claims one.
     ...(deps.extensionNodeTypes?.includes('slack_message') === true
       ? { slack_message: slackMessageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_append_row') === true
+      ? { sheets_append_row: sheetsAppendRowExecutor({ client }) }
       : {}),
   };
 }
