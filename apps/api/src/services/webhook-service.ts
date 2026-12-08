@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
+  AI_DRIFT_EVENT_TYPE,
   isMailtoUrl,
   parseTeamsBotUrl,
   SPEND_ANOMALY_EVENT_TYPE,
@@ -111,6 +112,8 @@ export function createWebhookService(deps: {
   readonly teamsBot?: boolean;
   /** RELAY_SPEND_ANOMALIES: endpoints may subscribe to `ai.spend_anomaly` (REQ-598). */
   readonly spendAnomalies?: boolean;
+  /** RELAY_AI_DRIFT: endpoints may subscribe to `ai.health_drift` (REQ-376). */
+  readonly aiDrift?: boolean;
   readonly now?: () => number;
 }): WebhookService {
   const { cipher, workspaceId: ws } = deps;
@@ -167,7 +170,9 @@ export function createWebhookService(deps: {
   const anomalyRefusal = (types: readonly string[] | undefined): Result<never> | null =>
     deps.spendAnomalies !== true && types?.includes(SPEND_ANOMALY_EVENT_TYPE) === true
       ? fail('invalid_request', `${SPEND_ANOMALY_EVENT_TYPE} needs RELAY_SPEND_ANOMALIES`)
-      : null;
+      : deps.aiDrift !== true && types?.includes(AI_DRIFT_EVENT_TYPE) === true
+        ? fail('invalid_request', `${AI_DRIFT_EVENT_TYPE} needs RELAY_AI_DRIFT`)
+        : null;
 
   async function guarded<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
     try {

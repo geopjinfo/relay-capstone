@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- AI step drift alerts (REQ-376 part two, D-1812): with `RELAY_AI_DRIFT` on, an hourly api sweep judges yesterday's share of repaired and schema-failed steps of each `ai` step against its 7 days before, records each flag once in `ai_health_drifts` (placeholder migration 0190), sends it to endpoints subscribed to `ai.health_drift`, and the workflow page's AI step health panel marks the drifting step.
 - AI step health (REQ-376 part one, D-1811): on a production api, `GET /workflows/{id}/ai-health?days=7` counts each `ai` step's passes, repairs and failures, the spread of its enum outputs and its p50/p95 tokens over the workflow's newest runs, and the workflow page shows them in an "AI step health" panel.
 - Kill drills on the BYOK path (REQ-427 part four, D-1649): with a run key calling a two-step route through provider connections, a gateway killed mid-call is retried by Relay and the step runs once with the provider's two paid calls counted, and a provider killed mid-call fails over to the route's second step.
 - Workspace-key races (REQ-427 part three, D-1648): 50 routed calls at once with a run key, through the gateway process and a provider connection, never pass the run key's budget or RPM and refused calls reach no provider; 50 AI budget holds at once never pass a workspace budget.

@@ -164383,6 +164383,7 @@ export interface paths {
                   | 'run.failed'
                   | 'run.cancelled'
                   | 'ai.spend_anomaly'
+                  | 'ai.health_drift'
                 )[];
                 failing_since: string | null;
                 id: string;
@@ -164936,6 +164937,7 @@ export interface paths {
               | 'run.failed'
               | 'run.cancelled'
               | 'ai.spend_anomaly'
+              | 'ai.health_drift'
             )[];
             /**
              * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address. teams_bot: the message posted by Relay's Teams bot to a conversation it is installed in, at that conversation's Bot Connector URL (needs RELAY_TEAMS_APPROVALS)
@@ -164970,6 +164972,7 @@ export interface paths {
                 | 'run.failed'
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
+                | 'ai.health_drift'
               )[];
               failing_since: string | null;
               id: string;
@@ -166064,6 +166067,7 @@ export interface paths {
                 | 'run.failed'
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
+                | 'ai.health_drift'
               )[];
               failing_since: string | null;
               id: string;
@@ -167676,6 +167680,7 @@ export interface paths {
               | 'run.failed'
               | 'run.cancelled'
               | 'ai.spend_anomaly'
+              | 'ai.health_drift'
             )[];
             url?: string;
             workflow_id?: string | null;
@@ -167704,6 +167709,7 @@ export interface paths {
                 | 'run.failed'
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
+                | 'ai.health_drift'
               )[];
               failing_since: string | null;
               id: string;
@@ -170727,6 +170733,7 @@ export interface paths {
                 | 'run.failed'
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
+                | 'ai.health_drift'
               )[];
               failing_since: string | null;
               id: string;
@@ -177102,6 +177109,17 @@ export interface paths {
               capped: boolean;
               days: number;
               nodes: {
+                /** @description The newest drift flag whose day falls in the window; null when none, or RELAY_AI_DRIFT is off */
+                drift: {
+                  /** @description The same share over the 7 days before */
+                  baseline_rate: number;
+                  baseline_steps: number;
+                  /** @description The UTC day judged */
+                  day: string;
+                  /** @description Repaired plus schema-failed steps over ended steps that day */
+                  rate: number;
+                  steps: number;
+                } | null;
                 enums: {
                   field: string;
                   /** @description Outputs without the field or with a value outside the enum */

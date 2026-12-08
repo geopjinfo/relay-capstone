@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import type { Workflow } from '@relay/contract';
-import { share, spreadText } from '../app/ai-health.js';
+import { driftText, share, spreadText } from '../app/ai-health.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useAiHealth } from '../hooks/use-workflow-console.js';
 import { Skeleton } from './skeleton.js';
@@ -60,6 +60,9 @@ export function AiHealthPanel(props: { workflow: Workflow }): JSX.Element | null
                         {n.node_id}
                         {!n.in_definition && (
                           <span className="text-fg-muted"> (not in this version)</span>
+                        )}
+                        {n.drift !== null && (
+                          <div className="font-normal text-danger-text">{driftText(n.drift)}</div>
                         )}
                       </th>
                       <td className="tabular-nums">{n.steps}</td>

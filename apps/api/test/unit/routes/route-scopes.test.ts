@@ -379,6 +379,7 @@ describe('route scopes', () => {
       RELAY_PROMPT_REGISTRY: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
       RELAY_PROMOTIONS: 'true',
+      RELAY_AI_DRIFT: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
       RELAY_DRAFT_REVIEW: 'true',
       RELAY_TEMPLATES: 'true',

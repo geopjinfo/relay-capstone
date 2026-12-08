@@ -597,6 +597,16 @@ With `RELAY_SPEND_ANOMALIES=true` on the api (production profile only, and only 
 - **Judge a day again.** `DELETE FROM ai_spend_anomaly_days WHERE workspace_id = $1 AND day = $2; DELETE FROM ai_spend_daily WHERE workspace_id = $1 AND day = $2;` as the owner role; the next pass rolls it up and judges it again. A flag already recorded isn't sent twice. Check `RELAY_COST_LEDGER=true` on the workers and that `ai_prices` prices the model.
 - **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.spend_anomaly`; one scoped to a workflow gets only that workflow's flags. A flag recorded while webhooks were off is not sent later.
 - **Turning it off.** Set `RELAY_SPEND_ANOMALIES=false` on the api and restart it; the sweep stops, the routes go 404, and the rows stay.
+
+## AI step drift
+
+With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it.
+
+- **See them.** The workflow page's AI step health panel marks a drifting step with the day and both rates, and `GET /workflows/{id}/ai-health` carries it as `drift`. The api logs `ai step drift flagged` with the workflow, node and day of each new one.
+- **Nothing flags.** The day needs at least 20 ended steps of the node and the 7 days before at least 50, and the day's rate must be at least 0.10 above the week's and twice it. Timeouts and provider errors don't count as drift.
+- **Judge a day again.** `DELETE FROM ai_health_drift_days WHERE workspace_id = $1 AND day = $2;` as the owner role; the next pass judges it again. A flag already recorded isn't recorded or sent twice.
+- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.health_drift`; one scoped to a workflow gets only that workflow's flags.
+- **Turning it off.** Set `RELAY_AI_DRIFT=false` on the api and restart it; the sweep stops, `drift` reads null, and the rows stay.
 ## Per-node models
 
 With `RELAY_AI_NODE_MODELS=true` on the workers (production profile only), `AI_NODE_MODELS` maps `workflow_id/node_id` to a model on `AI_MODEL_ALLOWLIST` (`AI_MODEL` is always allowed) (REQ-289, D-1505). Each run pins its workflow's choices in `runs.ai_node_models` at its first claim and keeps them (D-1506).

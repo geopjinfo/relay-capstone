@@ -550,6 +550,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_AI_DRIFT',
+    description:
+      "AI step drift alerts: an hourly api sweep judges yesterday's repaired and schema-failed share of each ai node's ended steps against its 7 days before (at least 20 and 50 steps, 0.10 higher and twice the rate), records each flag once, queues an ai.health_drift delivery and shows it on the workflow page (REQ-376)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -614,6 +623,7 @@ export const FLAG_NAMES = [
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
+  'RELAY_AI_DRIFT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

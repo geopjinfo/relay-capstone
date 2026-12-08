@@ -41,6 +41,13 @@ export interface AiHealthRepository {
   ): Promise<AiHealthRead>;
 }
 
+/** Step `s` holds a second `ai_call`: the repair call ran. Attempts that aren't a list hold none. */
+export const REPAIRED = sql<boolean>`EXISTS (
+  SELECT 1 FROM jsonb_array_elements(
+    CASE WHEN jsonb_typeof(s.attempts) = 'array' THEN s.attempts ELSE '[]'::jsonb END
+  ) a
+  WHERE a ->> 'kind' = 'ai_call' AND a ->> 'call' = '2')`;
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -84,11 +91,7 @@ export function createAiHealthRepository(
           ORDER BY r.created_at DESC, r.id DESC
           LIMIT ${runCap + 1})
         SELECT b.since, w.rn, s.node_id, s.status, s.error ->> 'code' AS error_code,
-               EXISTS (
-                 SELECT 1 FROM jsonb_array_elements(
-                   CASE WHEN jsonb_typeof(s.attempts) = 'array' THEN s.attempts ELSE '[]'::jsonb END
-                 ) a
-                 WHERE a ->> 'kind' = 'ai_call' AND a ->> 'call' = '2') AS repaired,
+               ${REPAIRED} AS repaired,
                s.tokens_prompt, s.tokens_completion,
                CASE WHEN s.status = 'succeeded' AND jsonb_typeof(s.output) = 'object' THEN (
                  SELECT coalesce(jsonb_object_agg(k, s.output -> k), '{}'::jsonb)

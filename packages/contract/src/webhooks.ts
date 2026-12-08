@@ -4,6 +4,7 @@ import { RunEventMessage } from './events.js';
 import { parseTeamsBotUrl } from './teams.js';
 import type { RunStatus } from './runs.js';
 import { SpendAnomalyWebhookPayload } from './ai-spend-anomalies.js';
+import { AiDriftWebhookPayload } from './ai-health.js';
 import {
   isMailtoUrl,
   RunEventType,
@@ -18,6 +19,7 @@ export {
   RUN_EVENT_TYPES,
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
+  AI_DRIFT_EVENT_TYPE,
   WEBHOOK_EVENT_TYPES,
   WebhookEventType,
 } from './webhook-events.js';
@@ -210,6 +212,7 @@ export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
 export const OutboundWebhookBody = z.union([
   WebhookPayload,
   SpendAnomalyWebhookPayload,
+  AiDriftWebhookPayload,
   WebhookTestPayload,
 ]);
 export type OutboundWebhookBody = z.infer<typeof OutboundWebhookBody>;
