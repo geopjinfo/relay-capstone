@@ -3216,6 +3216,15 @@ Depends on REQ-228 (the generated client in `@relay/sdk`). Takes in the plan's R
 - Built from the builder, all four pack seeds (`wf_support_triage`, `wf_expense_approval`, `wf_slow_fulfillment`, `wf_runaway`) are deep-equal to `pack/data/seed_workflows.json`. A definition from the builder is accepted by `/workflows/validate` and publishes and runs through the generated client.
 - Part two: package the SDK for use outside the monorepo (README with examples, licence files, a `pnpm pack` check of what the tarball holds).
 
+### REQ-503 TypeScript SDK, part two: a package for projects outside the repo (v2 Should, G12, size S)
+
+Decision D-1594.
+
+- `pnpm sdk:pack [outDir]` (default `dist/sdk`) compiles `packages/sdk/src` fresh and packs, with `pnpm pack`, a tarball holding exactly the JavaScript and declarations for each source file, `README.md`, `LICENSE` (the repo's Apache-2.0 text) and a `NOTICE` that names the SDK and its one runtime dependency and claims nothing from `pack/`. No source maps, build info, sources or tests. It writes only to an empty folder or one holding earlier SDK tarballs.
+- The packed manifest has the licence, `engines.node >=22`, the repository and directory, the same `dependencies`, and exports `types` and `default` only: no `@relay/source` condition, no `private`, no `devDependencies`.
+- Unpacked into a project outside the repo with only its dependency beside it, the package imports in Node and builds a definition, and the README's quick start compiles against its declarations with `strict` and `skipLibCheck: false`. A wrong edge target in it is still a compile error.
+- `packages/sdk/README.md` covers install from the tarball, a quick start that is `examples/quickstart.ts` verbatim (a test holds them equal), the client, the builder's exports and its errors.
+
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
 
 Extends REQ-228. Decisions D-740 to D-745.

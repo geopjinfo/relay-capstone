@@ -1,6 +1,8 @@
 {
   "name": "@relay/sdk",
   "version": "0.0.0",
+  "description": "Typed client and workflow definition builder for the Relay api",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "files": [
