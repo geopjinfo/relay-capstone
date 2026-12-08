@@ -9,6 +9,9 @@ import type {
   ExampleList,
   ExampleLoadResponse,
   ExampleRemoveResponse,
+  PutSecretBindingsRequest,
+  SecretBindingList,
+  TenantSecretBindings,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -1052,6 +1055,32 @@ export async function putSecret(
   body: PutSecretRequest,
 ): Promise<void> {
   await client.request<SecretVersion>(`/secrets/${seg(name)}`, { method: 'PUT', body });
+}
+
+/** Each tenant's bindings on a workflow (REQ-384); names only. */
+export async function listSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  signal: AbortSignal,
+): Promise<TenantSecretBindings[]> {
+  return (
+    await client.request<SecretBindingList>(`/workflows/${seg(workflowId)}/secret-bindings`, {
+      signal,
+    })
+  ).body.tenants;
+}
+
+/** Replaces one tenant's whole map; an empty map removes it (REQ-384). */
+export async function putSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  tenant: string,
+  body: PutSecretBindingsRequest,
+): Promise<void> {
+  await client.request<SecretBindingList>(
+    `/workflows/${seg(workflowId)}/secret-bindings/${seg(tenant)}`,
+    { method: 'PUT', body },
+  );
 }
 
 export async function revokeSecretVersion(

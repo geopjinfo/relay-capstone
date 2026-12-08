@@ -190,7 +190,7 @@ export function WorkflowsExplorer(props: {
         screen="workflows"
         heading={() => document.getElementById('workflows-title')}
       />
-      {managesExamples && <ExamplesActions hasExamples={exampleIds.size > 0} />}
+      {managesExamples && <ExamplesActions examples={examples.data?.examples ?? []} />}
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />
       )}

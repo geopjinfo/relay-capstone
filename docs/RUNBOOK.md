@@ -629,7 +629,7 @@ With `RELAY_AI_INSIGHTS=true` on the api (production profile only, and only with
 
 ## AI step drift
 
-With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it.
+With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it. The mark's `flags` is how many nodes the rule flagged that day, whether recorded by that pass or already recorded by an earlier one (a day judged again after its mark was deleted counts its flags again), so count `ai_health_drifts` rows for what was recorded.
 
 - **See them.** The workflow page's AI step health panel marks a drifting step with the day and both rates, and `GET /workflows/{id}/ai-health` carries it as `drift`. The api logs `ai step drift flagged` with the workflow, node and day of each new one.
 - **Nothing flags.** The day needs at least 20 ended steps of the node and the 7 days before at least 50, and the day's rate must be at least 0.10 above the week's and twice it. Timeouts and provider errors don't count as drift.
@@ -674,6 +674,8 @@ With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS
 - **Re-runs and recovery.** A re-run keeps the original run's tenant and pins today's version of its bound secret; a key for another tenant gets 403. A recovered run copies the binding with the pins; a key for another tenant gets 404.
 - **422 `idempotency_key_reused` from a tenant key.** Another tenant already used that Idempotency-Key on this workflow. Keys are per workflow, not per tenant, so prefix them with the tenant.
 - **Rolling out.** Every worker with `RELAY_SECRETS` declares `secret_bindings` from this release on, and the api refuses to start with the flag on while a live worker lacks it. A run that bound a secret is never claimed by an older worker. Finish rolling out the api before giving keys a tenant: an older api replica ignores the tenant and pins the shared secret.
+
+In the console, open the workflow and use its Tenant secrets section: type the tenant, pick the secret each referenced name sends, and save. Edit a tenant to change its map; set every name back to the workspace secret to remove it. API keys take their tenant on the API keys page when they are created.
 
 ## Connections
 

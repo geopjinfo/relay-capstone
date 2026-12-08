@@ -98,6 +98,7 @@ export const queryKeys = {
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,
+  secretBindings: (workflowId: string) => ['workflows', workflowId, 'secret-bindings'] as const,
   webhooks: () => ['webhooks'] as const,
   teamsConversations: () => ['teams', 'conversations'] as const,
   webhookDeliveries: (id: string, state: string) => ['webhooks', id, 'deliveries', state] as const,
