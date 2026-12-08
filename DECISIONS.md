@@ -4662,3 +4662,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** after Enter on the skip link, `test/browser/site-a11y.browser.test.ts` polls for the `#main` hash and for `main` holding focus, using `expect.poll`. Before, it read each value once. The values asserted and the test timeout are the same.
 - **Why:** Playwright updates `page.url()` when Chromium reports a same-document navigation, and on a busy host that report can arrive after `keyboard.press('Enter')` resolves. I reproduced it with `pnpm test:browser` and 6 busy CPU loops: 1 failure in 40 repeats (`expected '' to be '#main'`). With the wait, two runs with 100 repeats each passed. The first Tab in the same test already polled for focus for the same reason.
 - **Trade-off:** none. A skip link that never moved focus would still fail, once the poll times out.
+
+## D-1555 The schedule drill sends a distinct payload per occurrence
+- **Date:** 2026-12-08
+- **Decision:** the REQ-233 drill in `scripts/gate-drills.mjs` builds its notify text from the run's `scheduled_for` (`tick {{trigger.body.scheduled_for}}`). It does not change the pack's duplication check.
+- **Why:** this was the drill's first run under the production profile, for the G3 gate exit. Two occurrences (07:00 and 07:04) ran once each, under keys `run_…:1` and `run_…:1` from different runs, yet they failed the check: `pack/scripts/duplication_check.py` groups ledger entries by action and payload, and both sent `tick` to `#gate`. A real repeat of one occurrence still has the same payload under the new text, so the check still catches it. The `GROUP BY scheduled_for` query in the drill already proved each occurrence ran once.
+- **Trade-off:** none. `pack/` stays verbatim (engine rule 10), so the fix belongs in the drill and not in the check.
