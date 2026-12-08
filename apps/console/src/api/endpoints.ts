@@ -59,6 +59,9 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  StepCommentCreateRequest,
+  StepThread,
+  StepThreadList,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -195,6 +198,50 @@ export async function updateWorkflow(
       method: 'PUT',
       body: definition,
     })
+  ).body;
+}
+
+/** Review threads on one step of the saved workflow, resolved ones included (REQ-331). */
+export async function listStepComments(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+  signal?: AbortSignal,
+): Promise<StepThreadList> {
+  return (
+    await client.request<StepThreadList>(
+      `/workflows/${seg(workflowId)}/comments?node_id=${encodeURIComponent(nodeId)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Starts a thread on a step, or replies to one with `thread_id`; answers the whole thread. */
+export async function addStepComment(
+  client: ApiClient,
+  workflowId: string,
+  body: StepCommentCreateRequest,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(`/workflows/${seg(workflowId)}/comments`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Resolves or reopens a thread. */
+export async function setStepThreadResolved(
+  client: ApiClient,
+  workflowId: string,
+  threadId: string,
+  resolved: boolean,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(
+      `/workflows/${seg(workflowId)}/comments/${seg(threadId)}/${resolved ? 'resolve' : 'reopen'}`,
+      { method: 'POST' },
+    )
   ).body;
 }
 

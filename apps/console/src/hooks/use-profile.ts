@@ -47,6 +47,14 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves review comments only in production with `RELAY_STEP_COMMENTS` on (REQ-331). */
+export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_STEP_COMMENTS' && value)
+  );
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (

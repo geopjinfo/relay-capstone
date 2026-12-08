@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { StepComments } from './step-comments.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
@@ -713,6 +714,7 @@ export function BuilderEditor(props: {
                 applyFix(fix, 'step');
               }}
             />
+            <StepComments workflowId={props.workflowId} nodeId={only.id} />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}

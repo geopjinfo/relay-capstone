@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Review comments on steps, console part (REQ-331, D-1625): with `RELAY_STEP_COMMENTS` on, the builder's step panel has a Comments section with threads, replies, "Mentions you", and Resolve and Reopen.
 - Review comments on steps, api part (REQ-331, D-1624): with `RELAY_STEP_COMMENTS` on, `/workflows/{id}/comments` starts a thread on a step, replies one level deep, resolves and reopens threads, and turns `@email` into a mention of a workspace member. Anyone who may read the workflow may comment. Migration 0100 adds `workflow_comments`.
 - Workflows affected by a re-import (REQ-495 part two, D-1532): `GET /integrations/{name}/diff` now lists `workflows`, the published workflows whose `call_operation` steps pin the older version on an operation the newer one removes or changes, with each step's node id and whether its change breaks it (at most 1,000 steps, `workflows_truncated` beyond).
 - Teams approvals, part three, console (REQ-462, D-1359): the link on an unlinked Teams user's card opens `#/link/teams/{code}`, which shows whose Teams account it is and links it on confirm. `GET /teams/conversations` lists where the bot is installed, and the outbound webhook form offers "Teams (Relay bot)" with a picker of those conversations instead of a URL.
