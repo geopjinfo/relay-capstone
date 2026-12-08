@@ -91,14 +91,16 @@ export function createDescribeDraftService(deps: {
           );
         case 'workflow': {
           const { trigger, dropped } = keepTriggerSettings(wf.trigger, result.definition.trigger);
-          // An empty layout: the canvas places nodes it has no position for. `basedOn` refuses a
-          // save over a workflow that changed during the model call, whose name or secret the
-          // draft would otherwise put back on commit.
+          // The layout the editor had (the open draft's, else the workflow's), so commit keeps
+          // labels, notes and groups; steps it has no position for are placed by the canvas.
+          const ui = open.value.draft?.ui ?? current.value.ui;
+          // `basedOn` refuses a save over a workflow that changed during the model call, whose
+          // name or secret the draft would otherwise put back on commit.
           const saved = await deps.builder.saveDraft(
             workflowId,
             {
               definition: { ...result.definition, trigger },
-              ui: { schema: 1, nodes: {}, notes: [], groups: [] },
+              ui,
             },
             expected,
             source,
