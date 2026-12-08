@@ -13,7 +13,10 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
-import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
+import { ExamplesActions } from '../components/examples-actions.js';
+import { useExamples } from '../hooks/use-examples.js';
+import { examplesEnabled, nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 import { ContextualHint } from '../components/contextual-hint.js';
@@ -148,7 +151,14 @@ export function WorkflowsExplorer(props: {
   nested: boolean;
 }): JSX.Element {
   const { known: flagsRead, enabled, projects } = useProjects();
-  const describing = nlCompilerEnabled(useBootFlags());
+  const boot = useBootFlags();
+  const describing = nlCompilerEnabled(boot);
+  const examplesOn = examplesEnabled(boot);
+  const examples = useExamples(examplesOn);
+  const exampleIds = new Set((examples.data?.examples ?? []).map((e) => e.workflow_id));
+  const role = useWorkspaceRole();
+  // Loading needs workflows:write and removing workflows:publish, both editor and up.
+  const managesExamples = examplesOn && (role === 'editor' || role === 'admin' || role === 'owner');
   // Without projects the address's project is ignored, so the list stays the whole workspace.
   const folder = enabled && props.project !== undefined ? props.project : undefined;
   const current = projects.data?.find((p) => p.id === folder);
@@ -180,6 +190,7 @@ export function WorkflowsExplorer(props: {
         screen="workflows"
         heading={() => document.getElementById('workflows-title')}
       />
+      {managesExamples && <ExamplesActions hasExamples={exampleIds.size > 0} />}
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />
       )}
@@ -251,7 +262,14 @@ export function WorkflowsExplorer(props: {
               >
                 <td role="cell" data-label="Workflow" className={CELL}>
                   <span className="grid">
-                    <a href={hrefFor({ name: 'workflow', workflowId: w.id })}>{w.name}</a>
+                    <span className="flex flex-wrap items-baseline gap-2">
+                      <a href={hrefFor({ name: 'workflow', workflowId: w.id })}>{w.name}</a>
+                      {exampleIds.has(w.id) && (
+                        <span className="rounded-control border border-border px-1 text-xs text-fg-muted">
+                          Example
+                        </span>
+                      )}
+                    </span>
                     <span className="font-mono text-xs text-fg-muted">{w.id}</span>
                   </span>
                 </td>
