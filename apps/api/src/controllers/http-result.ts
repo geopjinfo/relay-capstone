@@ -136,6 +136,7 @@ export const SUCCESS_STATUS = {
   listApprovalPolicies: 200,
   putApprovalPolicy: 200,
   approvalVotes: 200,
+  inboundEmail: 200,
   listRetryPolicies: 200,
   putRetryPolicy: 200,
   login: 200,

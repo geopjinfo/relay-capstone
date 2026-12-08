@@ -1470,6 +1470,7 @@ export function wireApi(w: Wiring): WiredApi {
         inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
+        inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
         ...eventsDep,
       }),
       ...loginRoutes,
