@@ -31,6 +31,7 @@
     "prism:fit:routing": "node --import tsx apps/prism-lite/src/fit-routing-main.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",
+    "eval:real": "node --conditions=@relay/source --import tsx examples/evals/real.ts",
     "eval:publish": "node --conditions=@relay/source --import tsx examples/evals/publish.ts",
     "eval:suites": "node --conditions=@relay/source --import tsx examples/eval-suites/run.ts",
     "req:coverage": "node scripts/req-coverage.mjs",

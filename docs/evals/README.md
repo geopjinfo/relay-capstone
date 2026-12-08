@@ -13,6 +13,10 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
 5. Commit the new run file and page.
 
+## Running everything on the pinned model
+
+`pnpm eval:real` runs the NL compiler eval with the question prompt three times and the routing eval once, on the model pinned in `examples/evals/pinned-model.ts` (D-1780). Export `OPENAI_API_KEY` and run it from a clean checkout; without the key it skips and exits 0. Add `--candidate` for the `gpt-6-luna` run D-590 needs before the switch. It writes the reports and `summary.json` to a temporary directory (or `--out-dir`, outside the repo) and prints the `eval:publish` command for the three NL reports. The TrustDesk eval still runs by hand, below.
+
 ## Publishing an NL compiler run
 
 1. From a clean checkout of the commit you mean to publish, export `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` and, on OpenRouter, `AI_PROVIDER_ROUTING`.
