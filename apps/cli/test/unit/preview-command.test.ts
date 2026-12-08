@@ -250,6 +250,37 @@ describe('relay preview', () => {
     expect(base).not.toBe(wideBase);
   });
 
+  it('REQ-505: an unchanged narration is not carried in the report, and still renders the same', async () => {
+    const huge = {
+      ...notify('wf_huge', 'a'),
+      entry: 'say0',
+      limits: { max_steps: 900 },
+      nodes: Array.from({ length: 40 }, (_, i) => ({
+        id: `say${String(i)}`,
+        type: 'notify',
+        params: { channel: 'chat', to: '#c', message: `${'y'.repeat(150)} ${String(i)}` },
+      })),
+    };
+    const { root } = repo();
+    write(root, `${W}wf_huge.json`, huge);
+    git(root, 'add', 'relay');
+    git(root, 'commit', '-q', '-m', 'Huge');
+    const hugeBase = git(root, 'rev-parse', 'HEAD');
+    write(root, `${W}wf_huge.json`, JSON.stringify(huge, null, 2));
+    const dir = mkdtempSync(join(tmpdir(), 'relay-505-huge-'));
+    const res = await run(
+      ['preview', '--base', hugeBase, '--out', join(dir, 'p.md'), '--report', join(dir, 'p.json')],
+      noServer,
+      { cwd: root },
+    );
+    expect(res.code).toBe(EXIT.ok);
+    const md = readFileSync(join(dir, 'p.md'), 'utf8');
+    expect(md).toContain('How it reads: no change.');
+    const parsed = PreviewReport.parse(JSON.parse(readFileSync(join(dir, 'p.json'), 'utf8')));
+    expect(parsed.reports[0]?.narration).toEqual({ before: '', after: '' });
+    expect(`${renderPreview(parsed)}\n`).toBe(md);
+  });
+
   it('REQ-505: a base that is not a commit, or looks like an option, is a usage error', async () => {
     const { root } = repo();
     const unknown = await run(['preview', '--base', 'f'.repeat(40)], noServer, { cwd: root });

@@ -374,7 +374,13 @@ export async function previewCommand(
       version: 1,
       base: commit,
       totals: totalsOf(reports),
-      reports: layout.shown,
+      // An unchanged narration renders as one "no change" line, so it needn't carry the text,
+      // which for a large workflow can pass the report's bounds.
+      reports: layout.shown.map((r) =>
+        r.narration.before !== null && r.narration.before === r.narration.after
+          ? { ...r, narration: { before: '', after: '' } }
+          : r,
+      ),
       left: layout.left.slice(0, 10),
       leftCount: layout.left.length,
     };
