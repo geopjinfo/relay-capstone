@@ -649,7 +649,12 @@ Each deployment serves one workspace, so dev, staging and prod are separate depl
 - **Export.** `POST /workflows/{id}/versions/{version}/export` on the source deployment answers a `relay.promotion/1` bundle. Keep it as a file. It holds no webhook secret and no credential headers or url credentials, only the secret and connection names the target needs under `needs`. Other literals in the definition, such as a password in a request body, travel as the version history shows them, so keep those in secrets too.
 - **422 `promotion_refused`.** A credential header such as `Authorization` (an agent tool's too) holds a value, a url carries a key such as `api_key=` or a password, or a `query` map does. `details` names each place. Store it as a secret, reference it as `{"$secret": "NAME"}` in a header, publish, and export the new version.
 - **409 `environment_not_set`.** The api has no `RELAY_ENVIRONMENT`.
-- **Who exported what.** A `promotion_exported` audit row on the workflow names the version, environment and hash.
+- **Preview on the target.** `POST /workflows/{id}/promotions/preview` with `{"bundle": <file>}` on the target deployment shows the diff from what serves there, each secret and connection name with `present`, and `ready`. It writes nothing. Add every missing name (`PUT /secrets/{name}`, or the connection) before publishing.
+- **Publish on the target.** `POST /workflows/{id}/promotions/publish` with `{"bundle": <file>, "expected_version": <serving_version from the preview>}`. A new webhook workflow also needs `"webhook_secret"`; an update keeps the target's own secret. The caller must be able to decide approvals on the workflow, or it's 403.
+- **409 `workflow_changed`.** Something was published here after the preview. Preview again and send the new `serving_version`.
+- **422 `promotion_refused` on the target.** The definition doesn't match its hash (the file was edited), the bundle comes from the same or a later environment (promote dev to staging to prod), or a name is missing here. `details` says which.
+- **Rolling back a promotion.** It is an ordinary version: `POST /workflows/{id}/versions/{previous}/rollback`.
+- **Who exported or published what.** A `promotion_exported` row on the source and a `promotion_published` row on the target name the versions, environments and hash.
 - Workflows kept in Git promote through their branch instead: deploy the same file to each environment.
 
 ## Rolling out a feature the worker must support

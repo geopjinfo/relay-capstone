@@ -721,4 +721,7 @@ export {
   PROMOTION_FORMAT,
   PromotedDefinition,
   PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
 } from './promotions.js';
