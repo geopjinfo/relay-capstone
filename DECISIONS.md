@@ -5925,6 +5925,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
 
+## D-1911 The durability segment is recorded from a script, not by hand
+
+- **Date:** 2026-12-08
+- **Decision:** the G14 segment (REQ-595) is captured by browser automation against the demo overlay and the built site, plus a replay of the real `pnpm chaos:faults` output, then cut to about 60 s with a title card per beat. `docs/showcases/durability.md` records the take: the commit, the fault suite result and what each beat showed.
+- **Why:** a scripted take can be repeated on any host with Docker, and every frame comes from a real run. The fault suite takes about 4 minutes, so its clip shows the output lines sped up, with the elapsed time on screen.
+- **Numbers:** 8 of 8 scenarios passed with 0 duplicates in 238 s; Postgres restart recovered in 5.7 s against E-019's 6.2 s.
 ## D-1763 A queued run's wait reason is its own production route, worked out when asked
 - **Date:** 2026-12-08
 - **Decision:** REQ-382. With `RELAY_CONCURRENCY_KEYS` on, production only, `GET /runs/{runId}/wait-reason` (scope `runs:read`) answers `{ waiting: null | { kind: 'concurrency_key', key, limit, leased } }`. `jobs.waitReason(runId)` reads the job by primary key and counts the key's other leased jobs on `jobs_concurrency_leased_idx`, in the workspace scope, with no locks, using the keyed claim's recount rule: set only while the job is `ready`, due and keyed, and the count is at or over its limit. Run detail shows "Waiting: concurrency key <key> (leased/limit)" beside the status while the run hasn't finished, read again with each poll; only a signed-in session on a production api with the flag on asks.

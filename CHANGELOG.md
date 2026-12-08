@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- The G14 durability segment is recorded (REQ-595, D-1911): `docs/showcases/durability.md` gains a "Recorded take" section with the commit, the fault suite result and what each beat showed.
 - A run waiting to retry shows its attempt cap (REQ-369 part two, D-1875): each production `GET /runs` row's `retry` carries `max_attempts`, the node policy the run pinned or else the worker rule, and the runs list badge reads "attempt 3 of 5". The graded document is unchanged.
 - Browser checks for builder and saved-view motion (REQ-355, REQ-358, REQ-518, D-1876): Chromium samples a card's painted place each frame through a Tidy glide, moves a card by arrow keys past the view with 200 cards drawn, and drags a saved view to a new place.
 - Stale landing screenshots fail the browser run (REQ-398, D-1834): outside a recording, a proof screen whose size has moved from the one the page ships fails with its name. The check found three stale screens (the step timeline, the step inspector with its new retries card and the AI step with its decision card), so all ten images are re-recorded; the timeline is now taken in an 880 px window and the AI screen is the AI decision card, so both stay readable in the page.
