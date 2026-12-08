@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -126,7 +126,7 @@ describe('relay export and import bundles (REQ-380)', () => {
     expect(res.code).toBe(EXIT.ok);
     expect(res.out).toEqual([`exported 3 workflows and 2 secret names to ${path}`]);
     expect(res.err).toEqual([
-      'wf_literal holds a redacted value; import needs it sent again, or use a secret',
+      'wf_literal: a literal credential exports as [Redacted]; a new target needs the value (better, a secret reference), an existing one keeps its own while the URL stays the same',
     ]);
     const bundle: unknown = JSON.parse(readFileSync(path, 'utf8'));
     expect(bundle).toEqual({
@@ -224,9 +224,10 @@ describe('relay export and import bundles (REQ-380)', () => {
     });
     const file = bundleFile([plain, { ...plain, id: 'wf_new' }]);
     const res = await run(['import', file, '--dry-run'], api.fetch);
-    expect([res.code, res.out]).toEqual([
-      EXIT.ok,
-      ['would update wf_plain', 'would create wf_new'],
+    expect([res.code, res.out]).toEqual([EXIT.ok, ['unchanged wf_plain', 'would create wf_new']]);
+    const edited = bundleFile([{ ...plain, name: 'Edited' }]);
+    expect((await run(['import', edited, '--dry-run'], api.fetch)).out).toEqual([
+      'would update wf_plain',
     ]);
     expect(writes(api.calls)).toEqual([]);
 
@@ -260,5 +261,133 @@ describe('relay export and import bundles (REQ-380)', () => {
     expect(res.err.join('\n')).toContain('wf_plain:');
     expect(res.err.join('\n')).toContain('managed in Git');
     expect(res.out).toContain('deployed wf_other version 1');
+  });
+
+  it('REQ-380: import refuses duplicate ids, entries that are not definitions, and params nested past the limit', async () => {
+    const api = fakeApi({});
+    let deep: unknown = { $secret: 'DEEP' };
+    for (let i = 0; i < 70; i += 1) deep = { a: deep };
+    const tooDeep = {
+      ...plain,
+      id: 'wf_deep',
+      nodes: [
+        {
+          id: 'get',
+          type: 'http_request',
+          params: { method: 'POST', url: 'https://x.example', body: deep },
+        },
+      ],
+    };
+    const file = bundleFile([plain, plain, { id: 'wf_bad' }, tooDeep]);
+    const res = await run(['import', file], api.fetch);
+    expect(res.code).toBe(EXIT.failed);
+    expect(res.err).toEqual([
+      'wf_plain is in the bundle twice',
+      'not a definition: wf_bad',
+      'wf_deep: its params nest deeper than 64 levels',
+      'nothing imported',
+    ]);
+    expect(api.calls).toEqual([]);
+  });
+
+  it('REQ-380: swapped names map in one pass; a key that may not list secrets still imports; test cases are left alone', async () => {
+    const cwd = tmp();
+    mkdirSync(join(cwd, 'relay', 'tests', 'wf_charge'), { recursive: true });
+    writeFileSync(join(cwd, 'relay', 'tests', 'wf_charge', 'one.json'), '{}');
+    const swapped = {
+      ...charge('A'),
+      nodes: [
+        {
+          id: 'pay',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: 'https://pay.example/charges',
+            headers: { Authorization: { $secret: 'A' }, 'X-Key': { $secret: 'B' } },
+          },
+        },
+      ],
+    };
+    const api = fakeApi({
+      'GET /secrets': json({ error: { code: 'forbidden', message: 'needs secrets:manage' } }, 403),
+      'GET /workflows/wf_charge': notFound,
+    });
+    const res = await run(
+      ['import', bundleFile([swapped]), '--map-secrets', 'A=B,B=A', '--dry-run'],
+      api.fetch,
+      { cwd },
+    );
+    expect([res.code, res.err]).toEqual([EXIT.ok, []]);
+    expect(res.out).toEqual([
+      "this key can't list secrets (secrets:manage); publish checks the 2 names",
+      'would create wf_charge',
+    ]);
+
+    // A real import sends the swap and never touches the tests folder.
+    let created = false;
+    const live = fakeApi({
+      'GET /secrets': secrets(['A', 'B']),
+      'POST /workflows/validate': json({ valid: true, errors: [], warnings: [], lint: [] }),
+      'GET /workflows/wf_charge': () => (created ? json(workflowRow(swapped))() : notFound()),
+      'GET /workflows/wf_charge/versions': json({
+        workflow_id: 'wf_charge',
+        published_version: 1,
+        draft_changed: false,
+        versions: [],
+        next_before: null,
+      }),
+      'GET /workflows/wf_charge/versions/1': json({
+        version: 1,
+        created_at: '2026-12-08T00:00:00.000Z',
+        serving: true,
+        workflow_id: 'wf_charge',
+        definition: swapped,
+      }),
+      'POST /workflows': () => {
+        created = true;
+        return json(workflowRow(swapped, 'draft'), 201)();
+      },
+      'POST /workflows/wf_charge/publish': json({ ...workflowRow(swapped), warnings: [] }),
+    });
+    const done = await run(
+      ['import', bundleFile([swapped]), '--map-secrets', 'A=B,B=A'],
+      live.fetch,
+      {
+        cwd,
+      },
+    );
+    expect(done.code).toBe(EXIT.ok);
+    const sent: unknown = JSON.parse(live.calls.find((c) => c.path === '/workflows')?.body ?? '');
+    expect(JSON.stringify(sent)).toContain(
+      '"Authorization":{"$secret":"B"},"X-Key":{"$secret":"A"}',
+    );
+    expect(live.calls.some((c) => c.path.includes('/test-cases'))).toBe(false);
+  });
+
+  it('REQ-380: export --draft takes drafts, names a webhook secret, and an empty bundle imports nothing without a call', async () => {
+    const cwd = tmp();
+    const hooked = { ...plain, id: 'wf_hook', trigger: { type: 'webhook', secret: '[Redacted]' } };
+    const api = fakeApi({
+      'GET /workflows/wf_hook': json(workflowRow(hooked, 'draft')),
+      'GET /workflows/wf_hook/versions': json({
+        workflow_id: 'wf_hook',
+        published_version: null,
+        draft_changed: true,
+        versions: [],
+        next_before: null,
+      }),
+    });
+    const res = await run(['export', 'wf_hook', '--draft', '--out', 'b.json'], api.fetch, { cwd });
+    expect(res.code).toBe(EXIT.ok);
+    expect(res.err).toEqual([
+      'wf_hook: its webhook secret exports as [Redacted]; a new target needs trigger.secret set in the bundle, an existing one keeps its own',
+    ]);
+    const bundle: unknown = JSON.parse(readFileSync(join(cwd, 'b.json'), 'utf8'));
+    expect(bundle).toMatchObject({ workflows: [hooked], secrets: [] });
+
+    const none = fakeApi({});
+    const empty = await run(['import', bundleFile([])], none.fetch);
+    expect(empty.code).toBe(EXIT.ok);
+    expect(none.calls).toEqual([]);
   });
 });

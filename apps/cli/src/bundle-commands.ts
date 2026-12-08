@@ -14,7 +14,7 @@ import {
   UsageError,
   type ExitCode,
 } from './common.js';
-import { stableJson } from './definition-json.js';
+import { diffLines, redactLocal, stableJson } from './definition-json.js';
 import { allWorkflowIds, deployDefinition, remoteOf, type FileIo } from './workflow-commands.js';
 
 /**
@@ -30,23 +30,38 @@ type Bundle = z.infer<typeof Bundle>;
 
 const MAX_DEPTH = 64;
 
-/** Every `{"$secret": NAME}` under `value`, wherever it sits; publish decides where one may. */
-function secretNames(value: unknown, into: Set<string>, depth = 0): void {
-  if (depth > MAX_DEPTH) return;
+/** Raised when node params nest deeper than the walk goes, so no reference is missed silently. */
+class TooDeep extends Error {}
+
+/** Every `{"$secret": NAME}` under `value`; publish decides where one may sit. */
+function collect(value: unknown, into: Set<string>, depth: number): void {
+  if (depth > MAX_DEPTH) throw new TooDeep();
   if (isSecretRef(value)) {
     into.add(value[SECRET_REF_KEY]);
     return;
   }
   if (Array.isArray(value)) {
-    for (const v of value) secretNames(v, into, depth + 1);
+    for (const v of value) collect(v, into, depth + 1);
   } else if (typeof value === 'object' && value !== null) {
-    for (const v of Object.values(value)) secretNames(v, into, depth + 1);
+    for (const v of Object.values(value)) collect(v, into, depth + 1);
   }
 }
 
+const nodesOf = (definition: Record<string, unknown>): unknown[] => {
+  const nodes = definition['nodes'];
+  return Array.isArray(nodes) ? Array.from<unknown>(nodes) : [];
+};
+const paramsOf = (node: unknown): unknown =>
+  typeof node === 'object' && node !== null && 'params' in node ? node.params : undefined;
+
+/** The secret names a definition's node params reference, as the engine reads them (REQ-223). */
+function secretNames(definition: Record<string, unknown>, into: Set<string>): void {
+  for (const node of nodesOf(definition)) collect(paramsOf(node), into, 0);
+}
+
 /** The same value with each secret reference renamed by `map`. */
-function renamed(value: unknown, map: ReadonlyMap<string, string>, depth = 0): unknown {
-  if (depth > MAX_DEPTH) return value;
+function renamed(value: unknown, map: ReadonlyMap<string, string>, depth: number): unknown {
+  if (depth > MAX_DEPTH) throw new TooDeep();
   if (isSecretRef(value)) {
     return { [SECRET_REF_KEY]: map.get(value[SECRET_REF_KEY]) ?? value[SECRET_REF_KEY] };
   }
@@ -59,7 +74,30 @@ function renamed(value: unknown, map: ReadonlyMap<string, string>, depth = 0): u
   return value;
 }
 
+/** A definition with the references in its node params renamed. */
+function renamedDefinition(
+  definition: Record<string, unknown>,
+  map: ReadonlyMap<string, string>,
+): Record<string, unknown> {
+  if (map.size === 0) return definition;
+  return {
+    ...definition,
+    nodes: nodesOf(definition).map((node) =>
+      typeof node === 'object' && node !== null && 'params' in node
+        ? { ...node, params: renamed(node.params, map, 0) }
+        : node,
+    ),
+  };
+}
+
 const holdsRedacted = (value: unknown): boolean => JSON.stringify(value).includes(`"${REDACTED}"`);
+
+const webhookSecretOf = (definition: Record<string, unknown>): unknown => {
+  const trigger = definition['trigger'];
+  return typeof trigger === 'object' && trigger !== null && 'secret' in trigger
+    ? trigger.secret
+    : undefined;
+};
 
 /**
  * `relay export` (REQ-380): the serving version (or draft) of each named workflow, or of every
@@ -94,10 +132,24 @@ export async function exportBundle(
       skipped = true;
       continue;
     }
-    if (holdsRedacted(definition)) {
-      io.err(`${id} holds a redacted value; import needs it sent again, or use a secret`);
+    if (webhookSecretOf(definition) === REDACTED) {
+      io.err(
+        `${id}: its webhook secret exports as ${REDACTED}; a new target needs trigger.secret set in the bundle, an existing one keeps its own`,
+      );
     }
-    secretNames(definition, names);
+    if (holdsRedacted(definition.nodes)) {
+      io.err(
+        `${id}: a literal credential exports as ${REDACTED}; a new target needs the value (better, a secret reference), an existing one keeps its own while the URL stays the same`,
+      );
+    }
+    try {
+      secretNames(definition, names);
+    } catch (err) {
+      if (!(err instanceof TooDeep)) throw err;
+      io.err(`skipped ${id}: its params nest deeper than ${String(MAX_DEPTH)} levels`);
+      skipped = true;
+      continue;
+    }
     workflows.push({ ...definition });
   }
   const bundle: Bundle = { relay_bundle: 1, workflows, secrets: [...names].sort() };
@@ -132,10 +184,17 @@ export function parseSecretMap(text: string | undefined): ReadonlyMap<string, st
   return map;
 }
 
-/** The target's secret names, or null where it keeps none (graded, or the store is off). */
-async function targetSecrets(client: RelayClient): Promise<ReadonlySet<string> | null> {
+/**
+ * The target's usable secret names, 'unlisted' where the key may not list them, or null where
+ * the target keeps none (graded, or the store is off).
+ */
+async function targetSecrets(
+  client: RelayClient,
+): Promise<ReadonlySet<string> | 'unlisted' | null> {
   const res = await client.GET('/secrets');
   if (res.response.status === 404) return null;
+  // Listing takes secrets:manage; a deploy key without it still imports, and publish checks.
+  if (res.response.status === 403) return 'unlisted';
   if (res.data === undefined) throw apiFailure(res.response.status, res.error);
   // A secret whose every version is revoked can't be sent, so it counts as missing.
   return new Set(res.data.secrets.filter((s) => s.current_version !== null).map((s) => s.name));
@@ -164,36 +223,59 @@ export async function importBundle(
     );
   }
   const used = new Set<string>();
-  for (const w of parsed.data.workflows) secretNames(w, used);
-  const unmapped = [...opts.map.keys()].filter((name) => !used.has(name));
-  for (const name of unmapped) io.err(`--map-secrets ${name}: no workflow in the bundle uses it`);
-  const workflows = parsed.data.workflows.map((w) => renamed(w, opts.map));
+  const workflows: Record<string, unknown>[] = [];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const w of parsed.data.workflows) {
+    const id = typeof w['id'] === 'string' ? w['id'] : '(no id)';
+    if (!isDefinition(w)) {
+      problems.push(`not a definition: ${id}`);
+      continue;
+    }
+    if (seen.has(w.id)) problems.push(`${w.id} is in the bundle twice`);
+    seen.add(w.id);
+    try {
+      secretNames(w, used);
+      workflows.push(renamedDefinition(w, opts.map));
+    } catch (err) {
+      if (!(err instanceof TooDeep)) throw err;
+      problems.push(`${w.id}: its params nest deeper than ${String(MAX_DEPTH)} levels`);
+    }
+  }
+  for (const name of [...opts.map.keys()].filter((n) => !used.has(n))) {
+    problems.push(`--map-secrets ${name}: no workflow in the bundle uses it`);
+  }
   const needed = new Set<string>();
   for (const w of workflows) secretNames(w, needed);
-
-  const have = await targetSecrets(client);
-  const missing = have === null ? [] : [...needed].filter((n) => !have.has(n)).sort();
-  for (const name of missing) {
-    io.err(`missing secret ${name}: create it here first, or map it with --map-secrets`);
+  const have = needed.size === 0 ? null : await targetSecrets(client);
+  if (have instanceof Set) {
+    for (const name of [...needed].filter((n) => !have.has(n)).sort()) {
+      problems.push(`missing secret ${name}: create it here first, or map it with --map-secrets`);
+    }
   }
-  const bad = workflows.filter((w) => !isDefinition(w));
-  for (const w of bad) {
-    io.err(
-      `not a definition: ${typeof w === 'object' && w !== null && 'id' in w ? String(w.id) : '(no id)'}`,
-    );
-  }
-  if (missing.length > 0 || bad.length > 0 || unmapped.length > 0) {
+  if (problems.length > 0) {
+    for (const line of problems) io.err(line);
     io.err('nothing imported');
     return EXIT.failed;
   }
-  if (have === null && needed.size > 0) {
-    io.out(`this server keeps no secrets list; publish checks the ${String(needed.size)} names`);
+  if (needed.size > 0 && !(have instanceof Set)) {
+    io.out(
+      have === 'unlisted'
+        ? `this key can't list secrets (secrets:manage); publish checks the ${String(needed.size)} names`
+        : `this server keeps no secrets list; publish checks the ${String(needed.size)} names`,
+    );
   }
   if (opts.dryRun) {
     for (const w of workflows) {
       if (!isDefinition(w)) continue;
       const remote = await remoteOf(client, w.id);
-      io.out(`would ${remote.kind === 'missing' ? 'create' : 'update'} ${w.id}`);
+      const same =
+        remote.kind === 'serving' &&
+        !remote.draftChanged &&
+        diffLines(remote.definition, redactLocal(w)).length === 0;
+      io.out(
+        `${remote.kind === 'missing' ? 'would create' : same && !opts.force ? 'unchanged' : 'would update'} ${w.id}`,
+      );
     }
     return EXIT.ok;
   }
