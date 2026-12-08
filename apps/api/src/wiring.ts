@@ -2663,6 +2663,7 @@ export function wireApi(w: Wiring): WiredApi {
             uow: recoveryUow ?? uow,
             pageKey: toRunPageKey,
             runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
+            secretBindings: secretBindingsOn,
           }),
         ),
         production,
