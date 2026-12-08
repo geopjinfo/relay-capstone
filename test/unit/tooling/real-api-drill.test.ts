@@ -50,7 +50,14 @@ describe('real-API drill settings (REQ-483)', () => {
   it('REQ-483: counts what a round created and the effects past the first', () => {
     expect(createdIds(new Set(['cus_a', 'cus_b']), ['cus_c', 'cus_a', 'cus_b'])).toEqual(['cus_c']);
     expect(createdIds(new Set(), [])).toEqual([]);
-    expect(duplicates([{ effects: 1 }, { effects: 2 }, { effects: 3 }, { effects: 0 }])).toBe(3);
+    expect(
+      duplicates([
+        { effects: 1, ok: true },
+        { effects: 2, ok: true },
+        { effects: 3, ok: true },
+        { effects: 0, ok: true },
+      ]),
+    ).toBe(3);
   });
 });
 
@@ -67,8 +74,14 @@ describe('real-API drill report (REQ-483)', () => {
   it('REQ-483: writes date, commit, dirty flag, rounds and the duplicates for each half, and never the key', () => {
     const report = drillReport({
       ...base,
-      stripe: [{ effects: 1 }, { effects: 1 }],
-      ignoring: [{ effects: 2 }, { effects: 2 }],
+      stripe: [
+        { effects: 1, ok: true },
+        { effects: 1, ok: true },
+      ],
+      ignoring: [
+        { effects: 2, ok: true },
+        { effects: 2, ok: true },
+      ],
     });
     expect(report).toEqual({
       req: 'REQ-483',
@@ -88,11 +101,27 @@ describe('real-API drill report (REQ-483)', () => {
   it('REQ-483: marks a drill that died partway as incomplete', () => {
     const report = drillReport({
       ...base,
-      stripe: [{ effects: 1 }],
+      stripe: [{ effects: 1, ok: true }],
       ignoring: [],
     });
     expect(report['complete']).toBe(false);
     expect(report['stripe']).toEqual({ kills: 1, duplicates: 0 });
+  });
+
+  it('REQ-483: marks a drill with a failed check as incomplete, and still counts its duplicates', () => {
+    const report = drillReport({
+      ...base,
+      stripe: [
+        { effects: 1, ok: true },
+        { effects: 2, ok: false },
+      ],
+      ignoring: [
+        { effects: 2, ok: true },
+        { effects: 2, ok: true },
+      ],
+    });
+    expect(report['complete']).toBe(false);
+    expect(report['stripe']).toEqual({ kills: 2, duplicates: 1 });
   });
 });
 
@@ -116,7 +145,10 @@ describe('Stripe calls against the stand-in (REQ-483)', () => {
     const ids = await customerIdsSince(standIn.origin, KEY, 0);
     expect(ids).toEqual(['cus_5', 'cus_4', 'cus_3', 'cus_2', 'cus_1']);
     await deleteCustomer(standIn.origin, KEY, 'cus_3');
+    expect((await create(standIn.origin, 'f')).ok).toBe(true);
+    // A new customer never takes a deleted one's id.
     expect(await customerIdsSince(standIn.origin, KEY, 0)).toEqual([
+      'cus_6',
       'cus_5',
       'cus_4',
       'cus_2',

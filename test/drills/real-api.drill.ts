@@ -35,6 +35,8 @@ let origin = STRIPE_ORIGIN;
 let standIn: StripeStandIn | undefined;
 let receiver: NoDedupeReceiver | undefined;
 let drill: DrillStack | undefined;
+let sinceStart = 0;
+let atStart = new Set<string>();
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
@@ -43,6 +45,9 @@ beforeAll(async () => {
     standIn = await startStripeStandIn(key);
     origin = standIn.origin;
   }
+  // A run a failed round left queued can make a customer later; the last sweep deletes it.
+  sinceStart = Math.floor(Date.now() / 1000) - SKEW_S;
+  atStart = new Set(await customerIdsSince(origin, key, sinceStart));
   receiver = await startNoDedupeReceiver();
   drill = await startDrillStack({
     ssrfAllowlist: [receiver.hostPort, ...(standIn === undefined ? [] : [standIn.hostPort])].join(
@@ -90,10 +95,13 @@ afterAll(async () => {
     process.stdout.write(text);
   } finally {
     try {
+      await drill?.stop();
+      // After every worker is gone, so nothing can make another customer behind the sweep.
+      for (const id of createdIds(atStart, await customerIdsSince(origin, key, sinceStart)))
+        await deleteCustomer(origin, key, id);
+    } finally {
       await receiver?.close();
       await standIn?.close();
-    } finally {
-      await drill?.stop();
     }
   }
 }, STACK_STOP_MS + 20_000);
@@ -115,15 +123,23 @@ describe('real-API duplicate drills (REQ-483)', () => {
           made = createdIds(before, await customerIdsSince(origin, key, since));
           for (const id of made) await deleteCustomer(origin, key, id);
         }
-        counts.stripe.push({ effects: made.length });
+        const kept = result.run.steps.find((s) => s.node_id === 'act')?.output;
+        const body: unknown =
+          typeof kept === 'object' && kept !== null ? Reflect.get(kept, 'body') : undefined;
+        // Stripe answered the repeat with the first customer, so the run records that one.
+        const sameCustomer =
+          typeof body === 'object' && body !== null && Reflect.get(body, 'id') === made[0];
+        // Counted before asserting, so a round with a duplicate still reports its number.
+        counts.stripe.push({
+          effects: made.length,
+          ok:
+            result.crash.signal === 'SIGKILL' && result.run.status === 'succeeded' && sameCustomer,
+        });
 
         expect(result.crash).toEqual({ code: null, signal: 'SIGKILL' });
         expect(result.run.status).toBe('succeeded');
         expect(made).toHaveLength(1);
-        // Stripe answered the repeat with the first customer, so the run records that one.
-        expect(result.run.steps.find((s) => s.node_id === 'act')?.output).toMatchObject({
-          body: { id: made[0] },
-        });
+        expect(sameCustomer).toBe(true);
       }
     },
     rounds * ROUND_TIMEOUT_MS,
@@ -137,11 +153,18 @@ describe('real-API duplicate drills (REQ-483)', () => {
         const from = receiver.effects.length;
         const { runId, crash, run } = await drill.killAfterFirstCall('wf_no_dedupe');
         const mine = receiver.effects.slice(from);
-        counts.ignoring.push({ effects: mine.length });
+        const keys = mine.map((e) => e.key);
+        counts.ignoring.push({
+          effects: mine.length,
+          ok:
+            crash.signal === 'SIGKILL' &&
+            run.status === 'succeeded' &&
+            keys.every((k) => k === `${runId}:1`),
+        });
 
         expect(crash).toEqual({ code: null, signal: 'SIGKILL' });
         expect(run.status).toBe('succeeded');
-        expect(mine.map((e) => e.key)).toEqual([`${runId}:1`, `${runId}:1`]);
+        expect(keys).toEqual([`${runId}:1`, `${runId}:1`]);
       }
     },
     rounds * ROUND_TIMEOUT_MS,

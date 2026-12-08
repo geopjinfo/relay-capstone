@@ -136,7 +136,12 @@ export async function startDrillStack(options: DrillStackOptions = {}): Promise<
       if (res.status !== 202) throw new Error(`trigger answered ${String(res.status)}`);
       const runId = TriggerResponse.parse(await res.json()).run_id;
       const crashed = start(CRASH_WORKER, `drill-crash-${String(drills)}`, ['1']);
-      const landed = await crashed.waitFor(isMsg('crashing after call'), 60_000);
+      const landed = await crashed
+        .waitFor(isMsg('crashing after call'), 60_000)
+        .catch(async (err: unknown) => {
+          await crashed.kill();
+          throw err;
+        });
       const crash = await crashed.ended();
       // A run an earlier failed round left open could be claimed instead; its numbers aren't ours.
       if (landed['key'] !== `${runId}:1`) {

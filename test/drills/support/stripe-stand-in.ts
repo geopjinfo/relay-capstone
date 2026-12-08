@@ -30,6 +30,7 @@ export function startStripeStandIn(
   const customers: Customer[] = [];
   const byKey = new Map<string, Customer>();
   let creates = 0;
+  let made = 0;
   const handle = (req: IncomingMessage, res: ServerResponse): void => {
     const url = new URL(req.url ?? '/', 'http://stand-in');
     if (req.headers.authorization !== `Bearer ${key}`) {
@@ -45,13 +46,12 @@ export function startStripeStandIn(
         send(res, 200, seen);
         return;
       }
-      const made = {
-        id: `cus_${String(customers.length + 1)}`,
-        created: Math.floor(Date.now() / 1000),
-      };
-      customers.push(made);
-      if (typeof idem === 'string') byKey.set(idem, made);
-      send(res, 200, made);
+      made += 1;
+      // Never reuse an id after a delete, as Stripe never does.
+      const customer = { id: `cus_${String(made)}`, created: Math.floor(Date.now() / 1000) };
+      customers.push(customer);
+      if (typeof idem === 'string') byKey.set(idem, customer);
+      send(res, 200, customer);
       return;
     }
     if (req.method === 'GET' && url.pathname === '/v1/customers') {

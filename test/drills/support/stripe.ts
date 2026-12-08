@@ -53,6 +53,8 @@ export function createdIds(before: ReadonlySet<string>, after: readonly string[]
 export interface RoundCount {
   /** Objects or effects the target made for one kill. */
   readonly effects: number;
+  /** Every other check of the round held: SIGKILL, run succeeded, the right answer kept. */
+  readonly ok: boolean;
 }
 
 /** Duplicates are effects past the first, summed over every kill. */
@@ -136,7 +138,9 @@ export function drillReport(input: DrillReportInput): Record<string, unknown> {
     dirty: input.dirty,
     node: input.node,
     rounds: input.rounds,
-    complete: input.stripe.length === input.rounds && input.ignoring.length === input.rounds,
+    complete: [input.stripe, input.ignoring].every(
+      (half) => half.length === input.rounds && half.every((r) => r.ok),
+    ),
     stripe_target: input.target,
     stripe: half(input.stripe),
     ignores_key: half(input.ignoring),

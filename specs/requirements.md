@@ -2800,7 +2800,7 @@ Depends on REQ-477, whose kill -9 harness it reuses. Decision D-1590. Experiment
 - Target two is a receiver that ignores the key, as most webhooks and chat APIs do: each kill gives exactly one repeat with the same key, and the run keeps the second answer. The same check runs in the e2e suite on every PR, with no key.
 - The drill needs `STRIPE_TEST_SECRET_KEY` and refuses anything but a test-mode key (`sk_test_` or `rk_test_`). It fails, never skips, when the key is missing. It runs only under `vitest --mode drills`; `pnpm test`, the graded suite, `ci.yml`, `ci:local` and the nightly drills never load it or read the key.
 - It writes the date, commit, a dirty-tree flag, rounds (`RELAY_DRILL_ROUNDS`, 3 by default, 1 to 20), a `complete` flag that is false when any round failed, and the duplicate count per target as JSON to `RELAY_DRILL_OUT`, never the key. Each release records a complete run from a clean tree in EXPERIMENTS.md.
-- A failed Stripe round still deletes the customers it made. A round whose crashed worker sent another run's key fails, so a run an earlier failure left open can't blur the counts.
+- A failed Stripe round still deletes the customers it made, and a last sweep after the workers stop deletes any customer the drill made that a round missed. A round whose crashed worker sent another run's key fails, so a run an earlier failure left open can't blur the counts.
 - `STRIPE_DRILL_TARGET=stand-in` points the Stripe half at a committed loopback stand-in that keeps answers per key as Stripe documents, to check the drill without a sandbox; any value but `stripe` or `stand-in` is refused, so a typo can't send the key elsewhere.
 
 ## v2 G12 developer experience
