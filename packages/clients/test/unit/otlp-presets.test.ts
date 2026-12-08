@@ -122,7 +122,7 @@ describe('OTLP export presets (REQ-474)', () => {
     ).toEqual({ 'x-honeycomb-team': KEY, 'x-honeycomb-dataset': 'relay' });
   });
 
-  it.each([
+  it.each<[Record<string, string>, string]>([
     [{ RELAY_OTLP_PRESET_KEY: KEY }, 'RELAY_OTLP_PRESET_KEY: is read only with RELAY_OTLP_PRESET'],
     [
       { RELAY_OTLP_PRESET: 'datadog' },
@@ -216,7 +216,7 @@ describe('OTLP export presets (REQ-474)', () => {
         'https://otlp-gateway-prod-us-east-0.grafana.net/otlp/v1/traces',
         'must be the base URL, without /v1/traces',
       ],
-    ].map(([endpoint = '', message = '']) => [
+    ].map(([endpoint = '', message = '']): [Record<string, string>, string] => [
       {
         RELAY_OTLP_PRESET: 'grafana',
         RELAY_OTLP_PRESET_KEY: KEY,
