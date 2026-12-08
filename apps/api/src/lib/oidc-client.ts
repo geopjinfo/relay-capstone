@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import * as oidc from 'openid-client';
 import type { OidcFlow } from './oidc-flow.js';
+import type { GroupRoles, OidcPreset } from './oidc-presets.js';
 
 // The api's one adapter over openid-client (REQ-211 part two, D-289). Authorization code flow
 // with PKCE (S256), state and nonce; openid-client checks the state, and the ID token's
@@ -20,6 +21,13 @@ export interface OidcSettings {
   readonly mfa: 'amr' | 'idp';
   /** Operator override for max_age. Otherwise, use the effective absolute session lifetime. */
   readonly maxAgeSeconds?: number;
+  /** The provider preset the issuer came from (REQ-472). */
+  readonly preset?: OidcPreset;
+  /** Google Workspace only: the ID token's `hd` must be this domain. */
+  readonly hostedDomain?: string;
+  /** Group names or ids to the workspace role they grant at sign-in, and the claim holding them. */
+  readonly groupRoles?: GroupRoles;
+  readonly groupsClaim?: string;
 }
 
 /** The provider account a callback proved, from the verified ID token. */
@@ -32,6 +40,10 @@ export interface OidcAccount {
   readonly name: string | null;
   /** The ID token's `amr` shows more than one factor (RFC 8176); see amrProvesMfa. */
   readonly mfa: boolean;
+  /** Google's `hd`: the Workspace domain the account belongs to, or null. */
+  readonly hostedDomain: string | null;
+  /** The configured groups claim's strings; empty when it is absent or not a list. */
+  readonly groups: readonly string[];
 }
 
 // RFC 8176 method values by factor. `mfa` alone is the provider saying so.
@@ -133,7 +145,9 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
       };
       const url = oidc.buildAuthorizationUrl(cfg, {
         redirect_uri: s.redirectUrl.href,
-        scope: SCOPE,
+        // Okta sends groups only when asked for the scope; Entra ID's come from the app's own
+        // token configuration, so it needs no scope.
+        scope: s.preset === 'okta' && s.groupRoles !== undefined ? `${SCOPE} groups` : SCOPE,
         response_type: 'code',
         code_challenge: await oidc.calculatePKCECodeChallenge(flow.codeVerifier),
         code_challenge_method: 'S256',
@@ -178,7 +192,15 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         emailVerified: claims['email_verified'] === true,
         name,
         mfa: amrProvesMfa(claims['amr']),
+        hostedDomain: typeof claims['hd'] === 'string' ? claims['hd'].toLowerCase() : null,
+        groups: stringsOf(s.groupsClaim === undefined ? undefined : claims[s.groupsClaim]),
       };
     },
   };
+}
+
+/** A claim's string members, at most 1,000, or none when it isn't a list. */
+function stringsOf(claim: unknown): readonly string[] {
+  if (!Array.isArray(claim)) return [];
+  return claim.filter((g): g is string => typeof g === 'string').slice(0, 1_000);
 }

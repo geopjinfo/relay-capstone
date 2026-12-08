@@ -16,10 +16,17 @@ function redactHeaders(headers: unknown): unknown {
   return out;
 }
 
+// http_request's `headers`, and a call_operation's spec `header` params (REQ-494).
+const HEADER_GROUPS = ['headers', 'header'] as const;
+
 /** Params or a resolved input with credential headers redacted (REQ-045). */
 export function redactHeadersIn(input: unknown): unknown {
-  if (!isRecord(input) || !('headers' in input)) return input;
-  return { ...input, headers: redactHeaders(input['headers']) };
+  if (!isRecord(input) || !HEADER_GROUPS.some((g) => g in input)) return input;
+  const out: Record<string, unknown> = { ...input };
+  for (const group of HEADER_GROUPS) {
+    if (group in input) out[group] = redactHeaders(input[group]);
+  }
+  return out;
 }
 
 /**
@@ -59,9 +66,9 @@ function storedHeader(headers: unknown, name: string): unknown {
  */
 function sameDestination(node: NodeDef, before: NodeDef | undefined): boolean {
   if (before === undefined || before.type !== node.type) return false;
-  return (
-    node.params?.['method'] === before.params?.['method'] &&
-    node.params?.['url'] === before.params?.['url']
+  // A call_operation's destination is its pinned operation (REQ-494).
+  return ['method', 'url', 'integration', 'version', 'operation'].every(
+    (key) => node.params?.[key] === before.params?.[key],
   );
 }
 
@@ -87,38 +94,52 @@ export function restoreRedacted(
     trigger = { ...trigger, secret: kept };
   }
   const nodes: NodeDef[] = [];
-  for (const [i, node] of incoming.nodes.entries()) {
-    const headers = node.params?.['headers'];
-    if (!isRecord(headers) || !Object.values(headers).includes(REDACTED)) {
-      nodes.push(node);
-      continue;
+  for (const [i, incomingNode] of incoming.nodes.entries()) {
+    let node = incomingNode;
+    for (const group of HEADER_GROUPS) {
+      const outcome = restoreGroup(node, group, i, stored);
+      if (!outcome.ok) return outcome;
+      node = outcome.node;
     }
-    const before = stored?.nodes.find((n) => n.id === node.id);
-    const destination = sameDestination(node, before);
-    const restored: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(headers)) {
-      if (value !== REDACTED) {
-        restored[name] = value;
-        continue;
-      }
-      const path = `body.nodes.${String(i)}.params.headers.${name}`;
-      if (!CREDENTIAL_HEADER.test(name)) {
-        return { ok: false, path, reason: 'not a credential header' };
-      }
-      if (!destination) {
-        return {
-          ok: false,
-          path,
-          reason: 'the node, its method or its URL changed; send the value',
-        };
-      }
-      const kept = storedHeader(before?.params?.['headers'], name);
-      if (kept === undefined) return { ok: false, path, reason: 'nothing stored to keep' };
-      restored[name] = kept;
-    }
-    nodes.push({ ...node, params: { ...node.params, headers: restored } });
+    nodes.push(node);
   }
   return { ok: true, definition: { ...incoming, trigger, nodes } };
+}
+
+function restoreGroup(
+  node: NodeDef,
+  group: (typeof HEADER_GROUPS)[number],
+  i: number,
+  stored: WorkflowDefinition | null,
+): { readonly ok: true; readonly node: NodeDef } | (RestoreOutcome & { readonly ok: false }) {
+  const headers = node.params?.[group];
+  if (!isRecord(headers) || !Object.values(headers).includes(REDACTED)) {
+    return { ok: true, node };
+  }
+  const before = stored?.nodes.find((n) => n.id === node.id);
+  const destination = sameDestination(node, before);
+  const restored: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== REDACTED) {
+      restored[name] = value;
+      continue;
+    }
+    const path = `body.nodes.${String(i)}.params.${group}.${name}`;
+    if (!CREDENTIAL_HEADER.test(name)) {
+      return { ok: false, path, reason: 'not a credential header' };
+    }
+    if (!destination) {
+      return {
+        ok: false,
+        path,
+        reason: 'the node, its method or its URL changed; send the value',
+      };
+    }
+    const kept = storedHeader(before?.params?.[group], name);
+    if (kept === undefined) return { ok: false, path, reason: 'nothing stored to keep' };
+    restored[name] = kept;
+  }
+  return { ok: true, node: { ...node, params: { ...node.params, [group]: restored } } };
 }
 
 const nodesOf = (def: Record<string, unknown>): unknown[] =>

@@ -212,7 +212,13 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DECISION_LOG_EXPORT_MAX,
+  DECISION_LOG_PAGE_DEFAULT,
+  DECISION_LOG_PAGE_MAX,
   DecisionFormRequest,
+  DecisionLogExportQuery,
+  DecisionLogPage,
+  DecisionLogQuery,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
@@ -235,10 +241,23 @@ export {
   SlackLinkRequest,
 } from './slack.js';
 export {
+  EntraId,
+  TeamsLink,
+  TeamsLinkCode,
+  TeamsLinkConfirm,
+  TeamsLinkList,
+  TeamsLinkParams,
+  TeamsLinkPreview,
+  TeamsLinkRequest,
   parseTeamsBotUrl,
-  TEAMS_APPROVE,
+  TEAMS_CARD_TEXT_MAX,
   TEAMS_REASON_INPUT,
-  TEAMS_REJECT,
+  TEAMS_VERB_APPROVE,
+  TEAMS_VERB_REFRESH,
+  TEAMS_VERB_REJECT,
+  TeamsCardData,
+  teamsLineCard,
+  teamsPendingCard,
   TEAMS_SERVICE_HOSTS,
   teamsBotUrl,
   teamsServiceUrl,
@@ -256,6 +275,17 @@ export {
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
+export {
+  PutRetryPolicyRequest,
+  RETRY_POLICY_MAX_ATTEMPTS,
+  RETRY_POLICY_MAX_BASE_MS,
+  RETRY_POLICY_MAX_CAP_MS,
+  RETRY_POLICY_MIN_BASE_MS,
+  RetryableCode,
+  RetryPolicy,
+  RetryPolicyList,
+  RetryPolicyParams,
+} from './retry-policies.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -381,6 +411,10 @@ export {
   resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  LIMIT_KEYS,
+  Limit,
+  LimitsList,
+  type LimitKey,
   OrgSettingParams,
   Setting,
   SETTING_LEVELS,
@@ -396,7 +430,15 @@ export {
   WorkspaceSetting,
 } from './settings.js';
 export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
-export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
+export {
+  RuntimeSettingParams,
+  SettingRollback,
+  SettingsDocument,
+  SettingsImport,
+  SettingsImportChange,
+  SettingsImportResult,
+  SettingsRollback,
+} from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export { TemplateManifest, templateNeedsFlags } from './template-manifest.js';
 export {
@@ -460,6 +502,8 @@ export {
   ConnectionType,
   ConnectionUsage,
   ConnectionVersion,
+  MCP_TOOLS_MAX,
+  mcpToolNames,
   normalizeOrigin,
   PutConnectionRequest,
 } from './connections.js';
@@ -468,7 +512,10 @@ export {
   IntegrationList,
   IntegrationName,
   IntegrationOperation,
+  IntegrationAuthScheme,
+  INTEGRATION_AUTH_CONNECTION_TYPES,
   IntegrationOperationParams,
+  IntegrationOperationQuery,
   IntegrationOperationSummary,
   IntegrationParams,
   IntegrationSummary,

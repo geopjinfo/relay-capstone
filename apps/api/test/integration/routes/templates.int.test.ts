@@ -31,6 +31,7 @@ beforeAll(async () => {
         RELAY_AI_INPUT_GUARD: 'true',
         RELAY_SECRETS: 'true',
         RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+        RELAY_TRIGGER_IDEMPOTENCY: 'true',
       },
     }),
   ]);
@@ -248,6 +249,29 @@ describe('template APIs (REQ-341)', () => {
       expect((await call(h, 'GET', '/templates')).statusCode).toBe(404);
       expect((await call(h, 'POST', '/templates/wf_runaway/instantiate', {})).statusCode).toBe(404);
     }
+  });
+
+  it('REQ-341: a template whose required flags are off is not listed and cannot be read, tried or used', async () => {
+    const id = 'stripe_dispute_review';
+    expect(await ids('')).not.toContain(id);
+    for (const [method, url, body] of [
+      ['GET', `/templates/${id}`, undefined],
+      ['GET', `/templates/${id}/thumbnail`, undefined],
+      ['POST', `/templates/${id}/simulate`, { sample: 'x' }],
+      ['POST', `/templates/${id}/instantiate`, {}],
+    ] as const) {
+      const res = await call(prod, method, url, body);
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+      expect(errorCode(res.body), `${method} ${url}`).toBe('not_found');
+    }
+    // With its flags on, the same deployment lists it and can use it.
+    const listed = TemplateList.parse((await call(full, 'GET', '/templates')).json());
+    expect(listed.templates.map((t) => t.id)).toEqual(
+      expect.arrayContaining(['github_issue_triage', id, 'zendesk_ticket_triage']),
+    );
+    expect((await call(full, 'GET', `/templates/${id}`)).statusCode).toBe(200);
+    const made = await call(full, 'POST', `/templates/${id}/instantiate`, {});
+    expect(made.statusCode, made.body).toBe(201);
   });
 });
 

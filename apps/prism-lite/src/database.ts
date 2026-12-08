@@ -71,6 +71,11 @@ export async function createPrismPool(
       (
         pg_catalog.to_regclass('prism.provider_connections') IS NOT NULL
         AND pg_catalog.to_regclass('prism.provider_credentials') IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM pg_catalog.pg_attribute
+          WHERE attrelid = pg_catalog.to_regclass('prism.provider_credentials')
+            AND attname = 'connection_id' AND attnum > 0 AND NOT attisdropped
+        )
         AND (
           SELECT count(*) = 2 FROM pg_catalog.pg_attribute
           WHERE attrelid IN (pg_catalog.to_regclass('prism.keys'), pg_catalog.to_regclass('prism.requests'))
@@ -83,7 +88,18 @@ export async function createPrismPool(
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'INSERT')
         AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
-        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT'),
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
+        AND (
+          SELECT bool_and(pg_catalog.has_column_privilege(pg_catalog.to_regclass(t), c, 'UPDATE'))
+          FROM (VALUES
+            ('prism.provider_connections', 'secret_ref'),
+            ('prism.provider_connections', 'key_last_four'),
+            ('prism.provider_connections', 'key_fingerprint'),
+            ('prism.provider_credentials', 'revoked_at'),
+            ('prism.provider_credentials', 'last_error'),
+            ('prism.provider_credentials', 'last_error_at')
+          ) AS g (t, c)
+        ),
         false
       ) ELSE true END AS provider_grants_ready
     `,
@@ -97,7 +113,7 @@ export async function createPrismPool(
     }
     if (!check.migrations_ready) {
       throw new Error(
-        'Prism database needs migrations 0013_provider_connections and 0014_request_workspaces (RUNBOOK)',
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces and 0017_provider_keys (RUNBOOK)',
       );
     }
     if (!check.provider_grants_ready) {

@@ -161,5 +161,34 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'A tool is a fixed HTTP request: the url and headers are literal, and the model fills only the arguments, checked against input_schema, sent as the query on GET and as the JSON body otherwise. A tool that is not a GET waits for an approval on every call unless its approval is none. Tool results go back to the model as data, cut at 8,000 characters. Later steps read {{nodes.<id>.output.result}}.',
     }),
+    Object.freeze({
+      type: 'call_operation',
+      description:
+        "Calls one operation of an imported OpenAPI integration, pinned by version (REQ-494). The params are checked against the operation's schema before the call and a 2xx body after it. A read (GET, HEAD, OPTIONS) sends no step key; any other method is a side effect and sends the step key as Idempotency-Key.",
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        integration: Object.freeze({ type: 'string', required: true }),
+        version: Object.freeze({
+          type: 'number',
+          required: true,
+          description: 'the imported version, so a later import never changes the step',
+        }),
+        operation: Object.freeze({ type: 'string', required: true }),
+        method: Object.freeze({
+          type: 'string',
+          required: true,
+          enum: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS', 'HEAD', 'PATCH'],
+          description: "the operation's method, which decides whether the step is a side effect",
+        }),
+        path: Object.freeze({ type: 'object', required: false, templatable: true }),
+        query: Object.freeze({ type: 'object', required: false, templatable: true }),
+        header: Object.freeze({ type: 'object', required: false, templatable: true }),
+        body: Object.freeze({ type: 'object', required: false, templatable: true }),
+      }),
+      output: Object.freeze({ status: 'number', body: 'object|array|string|number|boolean|null' }),
+      notes:
+        "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable.",
+    }),
   ]),
 });

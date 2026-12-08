@@ -32,6 +32,8 @@ const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
 /** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
 const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction'] as const;
+/** Trigger fields only production accepts (REQ-469); a trigger schema has both secret and cron. */
+const PRODUCTION_ONLY_TRIGGER_FIELDS = ['signature_scheme'] as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -50,6 +52,9 @@ function withoutProductionCodes(node: unknown): void {
   // A workflow definition is the schema with both entry and nodes.
   if (isRecord(props) && 'entry' in props && 'nodes' in props) {
     for (const field of PRODUCTION_ONLY_DEFINITION_FIELDS) Reflect.deleteProperty(props, field);
+  }
+  if (isRecord(props) && 'secret' in props && 'cron' in props) {
+    for (const field of PRODUCTION_ONLY_TRIGGER_FIELDS) Reflect.deleteProperty(props, field);
   }
   for (const [key, value] of Object.entries(node)) {
     if (key === 'enum' && Array.isArray(value) && value.includes('internal_error')) {
@@ -147,14 +152,22 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/projects/') ||
     url === '/workflows/:workflowId/project' ||
     url === '/slack/links' ||
-    url.startsWith('/slack/links/')
+    url.startsWith('/slack/links/') ||
+    url === '/teams/links' ||
+    url.startsWith('/teams/links/')
   )
     return [{ session: [] }];
   // Slack's request signature is the credential, checked by the route itself (REQ-461).
   if (url === '/integrations/slack/interactions') return [];
   // The Bot Framework token is the credential, checked by the route itself (REQ-462).
   if (url === '/integrations/teams/messages') return [];
-  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
+  if (
+    url === '/settings/runtime' ||
+    url.startsWith('/settings/runtime/') ||
+    url === '/settings/limits' ||
+    url === '/settings/export' ||
+    url === '/settings/import'
+  ) {
     return [{ session: [] }, { bearer: [] }];
   }
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];

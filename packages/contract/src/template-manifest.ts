@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CREDENTIAL_HEADER, REDACTED } from './common.js';
+import { FLAG_NAMES } from './flags.js';
 import { SimulateRequest } from './sandbox.js';
 import { RedactedDefinition } from './workflows.js';
 
@@ -76,8 +77,21 @@ export const TemplateManifest = z
     fields: z.array(TemplateField),
     samples: z.array(TemplateSample).min(1),
     showcase: TemplateShowcase.optional(),
+    /**
+     * Flags the template's definition needs to publish, so a gallery can hide what this install
+     * can't run (REQ-469 part two). Absent: it publishes with every flag off.
+     */
+    requires: z.array(z.enum(FLAG_NAMES)).min(1).optional(),
   })
-  .superRefine(({ definition, fields }, ctx) => {
+  .superRefine(({ definition, fields, requires = [] }, ctx) => {
+    const needs = (flag: (typeof FLAG_NAMES)[number], why: string) => {
+      if (!requires.includes(flag)) {
+        ctx.addIssue({ code: 'custom', path: ['requires'], message: `${why} needs ${flag}` });
+      }
+    };
+    if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
+    // Publish checks dedupe whenever it is set, false included.
+    if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
     for (const [index, { params }] of definition.nodes.entries()) {
       const headers = params?.['headers'];
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;

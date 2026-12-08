@@ -16,6 +16,7 @@ import {
   readTemplates,
   serializeManifest,
   renderThumbnail,
+  validationFor,
 } from '../../../scripts/template-assets.js';
 
 const manifest = {
@@ -281,5 +282,123 @@ describe('template assets', () => {
       manifest.showcase === undefined ? [] : [manifest.showcase.rank],
     );
     expect(new Set(ranks).size).toBe(ranks.length);
+  });
+});
+
+// REQ-469 part two: each vendor template takes the path its sample names, signed by its vendor.
+describe('vendor-signed templates', () => {
+  const routes: Record<string, Record<string, string[]>> = {
+    github_issue_triage: {
+      'High-priority bug pages on-call': ['page_oncall'],
+      'Feature request goes to triage': ['post_triage'],
+      'Setup ping ends quietly': [],
+      'Edited issue ends quietly': [],
+    },
+    stripe_dispute_review: {
+      'Large dispute is contested': ['notify_evidence'],
+      'Large dispute is accepted': [],
+      'Small dispute goes to finance': ['notify_finance'],
+      'Other event ends quietly': [],
+    },
+    zendesk_ticket_triage: {
+      'Urgent complaint is escalated': ['escalate'],
+      'Question goes to support': ['post_support'],
+    },
+  };
+  const SIDE_EFFECTS = new Set(['notify', 'order_action']);
+
+  it.each(Object.keys(routes))(
+    'REQ-469: %s is signed by its vendor and declares the flags it needs',
+    (id) => {
+      const template = readTemplates().find(({ directory }) => directory === id);
+      if (!template) throw new Error(`Missing template ${id}`);
+      const { trigger } = template.manifest.definition;
+      expect(trigger.signature_scheme).toBe(id.split('_')[0]);
+      expect(trigger.secret).toBe(REDACTED);
+      expect(template.manifest.requires).toContain('RELAY_SECRETS');
+      expect(template.manifest.fields.map(({ pointer }) => pointer)).toContain(
+        '/trigger/signing_secret',
+      );
+    },
+  );
+
+  it('REQ-469: each vendor sample reaches exactly the side effects it names', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const [id, samples] of Object.entries(routes)) {
+      const template = readTemplates().find(({ directory }) => directory === id);
+      if (!template) throw new Error(`Missing template ${id}`);
+      const types = new Map(template.manifest.definition.nodes.map((n) => [n.id, n.type]));
+      expect(template.manifest.samples.map(({ name }) => name).sort(), id).toEqual(
+        Object.keys(samples).sort(),
+      );
+      for (const { name, fixtures } of template.manifest.samples) {
+        const result = await simulateRequest(
+          catalog,
+          { ...fixtures, definition: template.manifest.definition },
+          { validation: validationFor(template.manifest), stepCeiling: DEFAULT_STEP_CEILING },
+        );
+        if (!result.ok) throw new Error(`${id} / ${name}: refused (${result.refusal.code})`);
+        const effects = result.events.flatMap((event) =>
+          event.type === 'step' &&
+          event.status === 'succeeded' &&
+          SIDE_EFFECTS.has(types.get(event.node_id) ?? '')
+            ? [event.node_id]
+            : [],
+        );
+        expect(effects, `${id} / ${name}`).toEqual(samples[name]);
+        // An event a template ignores is decided before any model call, so injected text can't
+        // talk its way past the filter.
+        if (name.endsWith('ends quietly')) {
+          const modelSteps = result.events.filter(
+            (event) => event.type === 'step' && event.node_type === 'ai',
+          );
+          expect(modelSteps, `${id} / ${name}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('REQ-469: a manifest must declare the flags its signed trigger needs', () => {
+    const signed = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        trigger: {
+          type: 'webhook',
+          secret: REDACTED,
+          signing_secret: 'HOOK',
+          signature_scheme: 'github',
+          dedupe: true,
+        },
+      },
+    };
+    const missing = TemplateManifest.safeParse(signed);
+    expect(missing.success).toBe(false);
+    if (!missing.success) {
+      expect(missing.error.issues.map(({ message }) => message)).toEqual([
+        'signing_secret needs RELAY_SECRETS',
+        'dedupe needs RELAY_TRIGGER_IDEMPOTENCY',
+      ]);
+    }
+    expect(
+      TemplateManifest.safeParse({
+        ...signed,
+        requires: ['RELAY_SECRETS', 'RELAY_TRIGGER_IDEMPOTENCY'],
+      }).success,
+    ).toBe(true);
+    const off = { ...signed.definition.trigger, dedupe: false };
+    expect(
+      TemplateManifest.safeParse({
+        ...signed,
+        definition: { ...signed.definition, trigger: off },
+        requires: ['RELAY_SECRETS'],
+      }).success,
+    ).toBe(false);
+    expect(TemplateManifest.safeParse({ ...manifest, requires: ['RELAY_NOPE'] }).success).toBe(
+      false,
+    );
   });
 });
