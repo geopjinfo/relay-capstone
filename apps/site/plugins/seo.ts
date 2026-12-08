@@ -105,10 +105,12 @@ export function seo(origin: string): Plugin {
         const font = Object.keys(ctx.bundle ?? {}).find((f) =>
           /(^|\/)ibm-plex-sans-latin-wght-normal-[^/]+\.woff2$/.test(f),
         );
+        // The landing page is `/`; the proof page keeps its own path (REQ-594).
+        const page = ctx.path === '/index.html' ? '/' : ctx.path;
         return [
-          { tag: 'link', attrs: { rel: 'canonical', href: `${origin}/` }, injectTo: 'head' },
+          { tag: 'link', attrs: { rel: 'canonical', href: `${origin}${page}` }, injectTo: 'head' },
           meta('og:type', 'website'),
-          meta('og:url', `${origin}/`),
+          meta('og:url', `${origin}${page}`),
           meta('og:title', title),
           meta('og:description', description),
           meta('og:image', `${origin}/og.png`),

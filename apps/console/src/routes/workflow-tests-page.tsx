@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from 'react';
 import type { TestCase, TestCaseResult } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
 import { Button } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -58,8 +59,11 @@ function CaseCard(props: {
   saved: TestCase;
   result: TestCaseResult | undefined;
   deleting: boolean;
-  onDelete: () => void;
+  /** Null hides Delete: the role can't delete. */
+  onDelete: (() => void) | null;
+  deleteError: unknown;
 }): JSX.Element {
+  const { onDelete } = props;
   const { saved } = props;
   const titleId = `test-case-${saved.name}`;
   return (
@@ -74,17 +78,20 @@ function CaseCard(props: {
         <span className="text-xs text-fg-muted">
           saved <Time value={saved.updated_at} />
         </span>
-        <Button
-          variant="secondary"
-          className="ml-auto min-h-6 px-2! py-0.5! text-xs"
-          aria-disabled={props.deleting}
-          onClick={() => {
-            if (!props.deleting) props.onDelete();
-          }}
-        >
-          Delete<span className="sr-only"> {saved.name}</span>
-        </Button>
+        {onDelete !== null && (
+          <Button
+            variant="secondary"
+            className="ml-auto min-h-6 px-2! py-0.5! text-xs"
+            aria-disabled={props.deleting}
+            onClick={() => {
+              if (!props.deleting) onDelete();
+            }}
+          >
+            Delete<span className="sr-only"> {saved.name}</span>
+          </Button>
+        )}
       </div>
+      {props.deleteError !== null && <ErrorBanner error={props.deleteError} />}
       <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-sm">
         {expectLines(saved.case).map((line) => (
           <div key={line.term} className="contents">
@@ -116,7 +123,11 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
   const saved = cases.list.data ?? [];
 
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
-  const [removeError, setRemoveError] = useState<unknown>(null);
+  // Kept on the case it belongs to, so it leaves with that case or the next run.
+  const [removeError, setRemoveError] = useState<{ name: string; error: unknown } | null>(null);
+  const role = useWorkspaceRole();
+  // Deleting needs workflows:write; the api would answer a viewer or approver with 403.
+  const canDelete = role !== 'viewer' && role !== 'approver';
 
   const remove = (target: TestCase): void => {
     if (deleting.has(target.name)) return;
@@ -138,7 +149,7 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
           });
         },
         (error: unknown) => {
-          setRemoveError(error);
+          setRemoveError({ name: target.name, error });
         },
       )
       .finally(() => {
@@ -173,11 +184,12 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
       {flags.isError && <ErrorBanner error={flags.error} />}
       {production && cases.list.isPending && <Loading />}
       {cases.list.isError && <ErrorBanner error={cases.list.error} />}
-      {removeError !== null && <ErrorBanner error={removeError} />}
       {cases.list.data !== undefined && saved.length === 0 && (
         <EmptyState title="No test cases yet">
-          Save a case file with <code>PUT /workflows/{workflowId}/test-cases/&lt;name&gt;</code>, or
-          run the files in <code>relay/tests/{workflowId}/</code> with <code>relay test</code>.
+          Run the workflow in the builder&apos;s Simulation panel and choose Save as a test case, or
+          run the files in <code>relay/tests/{workflowId}/</code> with <code>relay test</code>. The
+          API saves one with <code>PUT /workflows/{workflowId}/test-cases/&lt;name&gt;</code> and a
+          body of <code>{'{case, revision}'}</code>.
         </EmptyState>
       )}
       {saved.length > 0 && (
@@ -186,7 +198,9 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
             <Button
               aria-disabled={cases.run.isPending}
               onClick={() => {
-                if (!cases.run.isPending) cases.run.mutate();
+                if (cases.run.isPending) return;
+                setRemoveError(null);
+                cases.run.mutate();
               }}
             >
               {cases.run.isPending ? 'Running tests…' : 'Run all tests'}
@@ -207,9 +221,14 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
                 saved={c}
                 result={results.get(c.name)}
                 deleting={deleting.has(c.name)}
-                onDelete={() => {
-                  remove(c);
-                }}
+                onDelete={
+                  canDelete
+                    ? () => {
+                        remove(c);
+                      }
+                    : null
+                }
+                deleteError={removeError?.name === c.name ? removeError.error : null}
               />
             ))}
           </ul>

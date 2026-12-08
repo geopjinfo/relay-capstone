@@ -714,7 +714,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
 - It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
 - A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
-- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for every security claim (D-730).
 
 Depends on REQ-208. Decision D-730.
 
@@ -1350,6 +1350,7 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Without the flag, or under graded, the header is never read, no hash is served, no receipt is written and the route doesn't exist.
 - Console (D-1813): every way to decide (inbox, approval card, run page callout, the token tab's list and the support desk) sends back the `context_sha256` of the approval it showed as `Relay-Context-SHA256`, and sends no header when the api served none. A 409 `approval_context_mismatch` is shown as the api's error with its code, never as "already decided": the inbox puts the row back and reopens it, the card stays on the approval. The inbox detail and the card list the context hash (shortened, whole for screen readers, with copy).
 - Console: with the production profile and the flag on, run detail lists the run's receipt chain under "Approval receipts" (link, gate, decision, decider, channel or System, time, whether the context was matched or not sent, and the receipt hash) with "Chain consistent" or "Chain broken at link N". A run with no gate, a token tab or a flag that's off asks for nothing.
+- Console (D-1819): "Chain broken" alone when the api names no link. For an admin or owner the decider shows as the member's email from the roster, with the user id as its hover; anyone else sees the user id and the roster isn't asked for. Hash copy buttons are named "Copy context hash" and "Copy receipt hash, link N", not the hash.
 
 ## v2 G5 scale and operations
 
@@ -1838,6 +1839,7 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - With no view saved in this browser, a signed-in approver or viewer starts in the Simple view, and an owner, admin or editor starts in the Developer view. A session with no role, and the demo token, start in the Developer view. The default is applied before the first paint and is never saved, so a role change moves it on the next sign-in or reload. A saved choice, from Appearance or `Shift+D`, always wins. Clearing storage in another tab falls back to the role default.
 - Appearance's View select explains the two views, the role default and `Shift+D`.
 - In the approvals pane, the Simple view heads it "Approval", links the run as "Open the run", shows the trigger input and the previous step's output as fields instead of JSON, and tucks the approval id, the run id and the gate's node and step behind Technical details. The Developer view keeps the ids and JSON in place.
+- On the signed-in workflow page, the definition JSON sits behind Technical details in the Simple view, and an "Edit in builder" button sits under the description for every role but approver and viewer. In the Simple view the approval confirm reads "Approve this request?" or "Reject this request?" with the approval's message and no approval id, run id or gate; in the approvals inbox, the status line after a decision and the mobile card's confirm step leave the id and the worker out too (D-1818). The run page's own status line after a decision is not changed yet. The Developer view and the token pages keep the ids.
 
 ### REQ-360 Fields view (v2 Must, G7f, size M)
 - One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
@@ -2266,6 +2268,23 @@ Depends on REQ-275, REQ-483 and REQ-393. Decision D-1592.
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-594 A proof page for every claim (v2 Must, G14, size S)
+
+Extends REQ-484. Decisions D-1732 and D-1733. Builds on REQ-592's drills and REQ-492's threat model.
+
+- `apps/site/src/claims.json` lists every claim on the landing page and in the README, and the proofs it rests on. A proof is one of three things: a set of tests named by the REQ ids whose traceability rows list them, a result in `measured.json` (REQ-484), or a record or document such as the verification report or the threat model.
+- The landing page marks each claim with `data-claim` and links it to `/proof.html#claim-<id>`. The README marks each one with `<!-- claim: <id> -->` and links it to `docs/proof.md#claim-<id>`.
+- The proof page (`apps/site/proof.html`, built beside the landing page) and `docs/proof.md` are generated from the same list. Each proof shows the test or drill, the command to repeat it, the last result, the commit and the date. Security claims cite `docs/architecture/threat-model.md` (D-730).
+- `pnpm proof:update` runs the test files behind every tests proof (browser tests aside, which need `--mode browser` and run in ci:local) and records each one's pass count, today's date and HEAD. A file that fails, is never reported, or a run that exits non-zero records `FAILED`. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
+- The claims lint (`test/unit/tooling/claims.test.ts`, every PR) fails any of these:
+  - a claim marked on the page or in the README with no entry, or an entry not marked or not linked;
+  - a claim with no proof, or with no proof that has a recorded result;
+  - a claim with any dated result older than the last release in CHANGELOG.md;
+  - a tests proof whose last run wasn't a full pass, covered a different number of files than it names now, or whose REQ has no done traceability row;
+  - a security claim without the threat model;
+  - a recorded commit missing from history or dated after its result;
+  - a proof page or `docs/proof.md` that drifted from the list.
 
 ### REQ-620 Workflow usage contract (v2 Should, G2)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
@@ -3982,8 +4001,10 @@ Part three (D-1756), the console's Tests page, production profile only:
 - `#/workflows/:id/tests`, linked from the workflow page, lists the saved cases by name with what each expects in words (the end status: "succeeded or stopped" with no `expect`, any end when `expect` names no status; the steps that succeed; what it sends; which outputs it checks) and when it was saved. With no cases it says how to add one.
 - "Run all tests" runs every case once on the simulator and shows the counts as a status ("2 passed, 1 failed, 1 couldn't run"; failed and couldn't-run only when there are some), then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
 - Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
+- A failed delete shows its error on that case's card until the next run or delete; a viewer or approver sees no Delete. With no cases the page points to Save as a test case in the builder, `relay test`, and the API's `PUT` with a `{case, revision}` body (D-1817).
 - Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
 - The builder's Simulation panel saves the result on screen as a test case (D-1757): a name (1 to 100 letters, digits, `_` or `-`, checked before any call) and "Save as a test case" store the fixtures that run used (no definition) with an `expect` of its end status, the steps that succeeded in order, and the sends it tried by the api's rule (left out when the catalog hasn't loaded). Saves create only: a name already taken says so and changes nothing. The form shows only under the production profile and only for a whole or up-to-a-step run whose draft hasn't changed since. Saved cases run against the definition the server holds, so when the draft differs from it the panel says to publish first and offers no form. A saved case links to the Tests page.
+- A case over 64 KiB is refused with what to trim (big pins or the trigger body), not the raw `payload_too_large`. A "Saved the sample." note clears when the next run or sample save starts (D-1817).
 
 ### REQ-378 Git sync via the CLI (v2 Should, G12, size M)
 

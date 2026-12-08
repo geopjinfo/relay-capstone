@@ -22,7 +22,12 @@ const POPUP =
  * An id in mono (REQ-242): shortened in the middle on screen, whole for screen readers, in a
  * tooltip on hover or focus, and in the link's accessible name, with a copy button beside it.
  */
-export function IdCell(props: { id: string; href?: string }): JSX.Element {
+export function IdCell(props: {
+  id: string;
+  href?: string;
+  /** The copy button's name; a hash gets a short one so a screen reader doesn't read 64 digits. */
+  copyLabel?: string;
+}): JSX.Element {
   const { id, href } = props;
   const short = middleTruncate(id);
   const text = (
@@ -56,7 +61,7 @@ export function IdCell(props: { id: string; href?: string }): JSX.Element {
           </Tooltip.Portal>
         </Tooltip.Root>
       )}
-      <CopyButton value={id} label={`Copy ${id}`} />
+      <CopyButton value={id} label={props.copyLabel ?? `Copy ${id}`} />
     </span>
   );
 }

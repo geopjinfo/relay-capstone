@@ -118,6 +118,48 @@ describe('save a simulation as a test case (REQ-337)', () => {
     expect(within(panel).queryByRole('link', { name: 'Open the Tests page' })).toBeNull();
   });
 
+  it('REQ-337: a case over the size limit says what to trim instead of the raw error', async () => {
+    const { panel, user } = await openBuilder({
+      routes: {
+        [`PUT ${CASES}/huge`]: () =>
+          apiError(413, 'payload_too_large', 'Body is over the 64 KiB limit'),
+      },
+    });
+    await user.type(within(panel).getByLabelText('Test case name'), 'huge');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a test case' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /over 64 KiB.*Unpin big outputs or trim the trigger/,
+    );
+    expect(within(panel).queryByText(/payload_too_large/)).toBeNull();
+  });
+
+  it('REQ-337: a saved-sample note goes once the next sample save fails', async () => {
+    let fail = false;
+    const { panel, user } = await openBuilder({
+      routes: {
+        [`POST /workflows/${WF}/samples`]: () =>
+          fail
+            ? apiError(500, 'internal_error', 'Sample store down')
+            : json(201, {
+                id: 'smp_1',
+                name: 'one',
+                data: {},
+                contains_personal_data: false,
+                created_at: 'x',
+              }),
+      },
+    });
+    const name = within(panel).getByLabelText(/Sample name/);
+    await user.type(name, 'one');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a sample' }));
+    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+    fail = true;
+    await user.type(name, 'two');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a sample' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Sample store down');
+    expect(within(panel).queryByText('Saved the sample.')).toBeNull();
+  });
+
   it('REQ-337: a run up to a step saves its stop and expects it to stop there', async () => {
     const stopped = [PATH[0], { type: 'end', status: 'stopped', steps_executed: 1, at_ms: 2 }];
     const { panel, canvas, calls, user } = await openBuilder({

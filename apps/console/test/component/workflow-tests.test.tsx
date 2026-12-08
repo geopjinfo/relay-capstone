@@ -7,7 +7,7 @@ import type { TestCase, TestCaseRunResponse } from '@relay/contract';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
-import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
+import { pageHeading, renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const WF = workflowFor('wf_support_triage');
 const BASE = `/workflows/${WF.id}/test-cases`;
@@ -220,11 +220,45 @@ describe('workflow Tests page (REQ-337)', () => {
     expect(await screen.findByText(`Deleted test case ${PLAIN.name}`)).toBeInTheDocument();
   });
 
+  it('REQ-337: a failed delete shows its error on that case, and the next run clears it', async () => {
+    openTests({
+      [`DELETE ${BASE}/${REFUND.name}`]: () => apiError(500, 'internal_error', 'Delete broke'),
+      [`POST ${BASE}/run`]: () => json(200, RUN),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: /^Delete ?refund-goes-to-approval$/ }),
+    );
+    expect(await within(card(REFUND.name)).findByRole('alert')).toHaveTextContent('Delete broke');
+    expect(within(card(PLAIN.name)).queryByRole('alert')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Run all tests' }));
+    await waitFor(() => {
+      expect(within(card(REFUND.name)).queryByRole('alert')).toBeNull();
+    });
+  });
+
+  it.each(['viewer', 'approver'] as const)(
+    'REQ-337: a %s sees the cases and can run them, with no Delete',
+    async (role) => {
+      openTests({
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: role }),
+      });
+      await pageHeading(`Tests: ${WF.name}`);
+      await screen.findByRole('listitem', { name: REFUND.name });
+      expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Run all tests' })).toBeInTheDocument();
+    },
+  );
+
   it('REQ-337: no saved cases shows how to add some', async () => {
     openTests({ [`GET ${BASE}`]: () => json(200, { test_cases: [] }) });
     await pageHeading(`Tests: ${WF.name}`);
     const empty = await screen.findByRole('region', { name: 'No test cases yet' });
     expect(empty).toHaveTextContent(`relay/tests/${WF.id}/`);
+    expect(empty).toHaveTextContent('Save as a test case');
+    expect(empty).toHaveTextContent(`PUT /workflows/${WF.id}/test-cases/<name>`);
+    expect(empty).toHaveTextContent('{case, revision}');
     expect(screen.queryByRole('button', { name: 'Run all tests' })).toBeNull();
   });
 

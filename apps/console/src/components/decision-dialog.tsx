@@ -2,6 +2,7 @@ import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 import type { Approval } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
+import { useView } from '../app/view.js';
 import { buttonClass } from './button.js';
 
 /** The api's bound on a decision comment (REQ-214, `MAX_DECISION_COMMENT`); a test holds them equal. */
@@ -15,6 +16,18 @@ const COPY: Readonly<Record<Decision, { verb: string; consequence: string }>> = 
   reject: {
     verb: 'Reject',
     consequence: 'The run stops here and ends as cancelled. A decision can’t be changed.',
+  },
+};
+
+// The Simple view (REQ-359) names the request, not its ids, and says when without the worker.
+const SIMPLE: Readonly<Record<Decision, { title: string; consequence: string }>> = {
+  approve: {
+    title: 'Approve this request?',
+    consequence: 'The run carries on past this step in a moment.',
+  },
+  reject: {
+    title: 'Reject this request?',
+    consequence: COPY.reject.consequence,
   },
 };
 
@@ -42,6 +55,7 @@ export function DecisionDialog<R extends DecisionRequest>(props: {
     if (request !== null) confirmed.current = false;
   }, [request]);
   const copy = request === null ? null : COPY[request.decision];
+  const simple = useView() === 'simple';
 
   const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
     e.preventDefault();
@@ -70,12 +84,29 @@ export function DecisionDialog<R extends DecisionRequest>(props: {
         >
           {request !== null && copy !== null && (
             <form onSubmit={submit} className="grid gap-3">
-              <AlertDialog.Title className="m-0 text-base">
-                {copy.verb} {request.approval.id}?
-              </AlertDialog.Title>
-              <AlertDialog.Description className="m-0 text-sm text-fg-muted">
-                {copy.consequence} Run {request.approval.run_id}, gate {request.approval.node_id}.
-              </AlertDialog.Description>
+              {simple ? (
+                <>
+                  <AlertDialog.Title className="m-0 text-base">
+                    {SIMPLE[request.decision].title}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="m-0 grid gap-1 text-sm text-fg-muted">
+                    {request.approval.message !== '' && (
+                      <q className="text-fg">{request.approval.message}</q>
+                    )}
+                    <span>{SIMPLE[request.decision].consequence}</span>
+                  </AlertDialog.Description>
+                </>
+              ) : (
+                <>
+                  <AlertDialog.Title className="m-0 text-base">
+                    {copy.verb} {request.approval.id}?
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="m-0 text-sm text-fg-muted">
+                    {copy.consequence} Run {request.approval.run_id}, gate{' '}
+                    {request.approval.node_id}.
+                  </AlertDialog.Description>
+                </>
+              )}
               <label className="grid gap-1 text-sm">
                 Comment (optional)
                 <textarea

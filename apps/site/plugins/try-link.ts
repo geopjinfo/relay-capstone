@@ -40,6 +40,10 @@ export function withTryLink(html: string, url: string | null): string {
 export function tryLink(url: string | null): Plugin {
   return {
     name: 'relay-site-try-link',
-    transformIndexHtml: { order: 'pre', handler: (html) => withTryLink(html, url) },
+    // Only the landing page carries the "Try it" marker; the proof page has none (REQ-594).
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html, ctx) => (ctx.path === '/index.html' ? withTryLink(html, url) : html),
+    },
   };
 }

@@ -1,12 +1,14 @@
 import { lazy, Suspense, type JSX } from 'react';
-import type { NodeDefinition, Workflow } from '@relay/contract';
+import type { NodeDefinition, Workflow, WorkspaceRole } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
-import { useSignedIn } from '../app/use-signed-in.js';
+import { useSignedIn, useWorkspaceRole } from '../app/use-signed-in.js';
+import { buttonClass } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
+import { TechnicalDetails } from '../components/technical-details.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
 // v2 only, so a lazy chunk: token tabs never load the audit table (REQ-244 budget).
@@ -37,13 +39,31 @@ function edges(node: NodeDefinition): string {
   return parts.length === 0 ? 'end' : parts.join(', ');
 }
 
-function Detail(props: { workflow: Workflow }): JSX.Element {
-  const { workflow } = props;
+// Approvers and viewers can't save a draft. This is the workspace role: the console doesn't know
+// the per-workflow role (project caps, workflow grants), so the api still decides on save, and
+// "Open in builder" below stays for everyone (D-1818).
+const READ_ONLY_ROLES: ReadonlySet<WorkspaceRole> = new Set<WorkspaceRole>(['approver', 'viewer']);
+
+function Detail(props: { workflow: Workflow; signedIn: boolean; canEdit: boolean }): JSX.Element {
+  const { workflow, signedIn } = props;
   const { definition } = workflow;
+  const json = (
+    <>
+      <h2>Definition</h2>
+      <JsonView value={definition} label="Workflow definition" />
+    </>
+  );
   return (
     <>
       <h1 id="workflow-title">{workflow.name}</h1>
       {workflow.description !== null && <p>{workflow.description}</p>}
+      {signedIn && props.canEdit && (
+        <p>
+          <a href={hrefFor({ name: 'builder', workflowId: workflow.id })} className={buttonClass()}>
+            Edit in builder
+          </a>
+        </p>
+      )}
       <dl>
         <dt>Id</dt>
         <dd>{workflow.id}</dd>
@@ -94,8 +114,8 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
           </tbody>
         </table>
       </div>
-      <h2>Definition</h2>
-      <JsonView value={definition} label="Workflow definition" />
+      {/* A token tab keeps v1's markup (REQ-029); a signed-in Simple view tucks the JSON away. */}
+      {signedIn ? <TechnicalDetails about="workflow definition">{json}</TechnicalDetails> : json}
     </>
   );
 }
@@ -125,12 +145,16 @@ export function WorkflowDetailPage(props: {
 }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   const signedIn = useSignedIn();
+  const role = useWorkspaceRole();
+  const canEdit = role === null || !READ_ONLY_ROLES.has(role);
   return (
     <section aria-labelledby="workflow-title">
       {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.data !== undefined && <Detail workflow={masked(workflow.data)} />}
+      {workflow.data !== undefined && (
+        <Detail workflow={masked(workflow.data)} signedIn={signedIn} canEdit={canEdit} />
+      )}
       {/* v2, for a signed-in session only: a token tab keeps v1's page and calls (REQ-257). */}
       {signedIn && workflow.data !== undefined && (
         <>
