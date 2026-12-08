@@ -4,6 +4,7 @@ import { ApiError } from '../api/api-fetch.js';
 import type { RouteVersion } from '../api/ai-settings.js';
 import {
   checkDraft,
+  connectionNamer,
   describeChanges,
   describeRequires,
   draftOf,
@@ -53,19 +54,6 @@ import {
 
 const HINT = 'm-0 text-sm text-fg-muted';
 const PROBLEM = 'm-0 text-sm text-danger-text';
-
-/**
- * Names a connection by provider when this page can list them, adding the key's last four when
- * two share a provider, else by the id's start.
- */
-function namer(connections: readonly ProviderConnection[] | undefined): ConnectionName {
-  return (connectionId) => {
-    const found = connections?.find((c) => c.id === connectionId);
-    if (found === undefined) return `connection ${connectionId.slice(0, 8)}`;
-    const shared = (connections ?? []).filter((c) => c.provider === found.provider).length > 1;
-    return shared ? `${found.provider} (key …${found.keyLastFour})` : found.provider;
-  };
-}
 
 const fieldId = (base: string, part: StepPart) => `${base}-${part}`;
 
@@ -783,7 +771,7 @@ function RouteList(props: {
   const [said, setSaid] = useState<string[]>([]);
   const statusId = useId();
   const newButton = useRef<HTMLButtonElement>(null);
-  const name = namer(props.connections);
+  const name = connectionNamer(props.connections);
   // Saving and retiring remove the control that had focus; the status line takes it once the
   // line has rendered (a mutation callback commits later than a click would).
   const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);

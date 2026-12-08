@@ -4224,6 +4224,11 @@ Part one (D-1787):
 - It answers `{alias, ok: true, status, latencyMs, connectionId, model, fallback, answer}` (the answer cut to 200 characters) or, when the call fails, still 200 with `{alias, ok: false, status, latencyMs, error: {code, message}}`; the schema is `RouteTestResult` in packages/clients.
 - Relay's `POST /ai/routes/{alias}/test` (admin session, `provider_connections:manage`) proxies it for the session's workspace: 409 `run_key_missing`, 404 for an unknown route, and an answer about another route is a 500. Each test that ran, answered or failed, writes one `ai_route_tested` audit row with the route, outcome, status, latency and the answering connection or the error code, never the answer text.
 
+Part two (D-1788), Admin > AI:
+- An admin with provider connections on sees "Getting started" first, with a "Set up AI" card listing three steps, each marked Done, Next or Later: 1 add a provider key (done when a connection is on), 2 pick a default route (done when the default route is set and live); a stored default that is retired says so, 3 run a test prompt (done when the default route's last test from this browser answered). Only the first open step is Next.
+- Step 3 has "Send a test prompt" once a default route is set. It calls part one's test and says in one line what came back: the connection and model, the time, whether an earlier step failed first, and the answer, or the route's error message and code. A refusal such as `run_key_missing` shows its message. A failed test leaves the step open.
+- Each step reads the same data as its own section below, so finishing a step there ticks it here. The card waits for the route list before judging the default. A failed test reopens step 3 only for the route it tested, and the result line names that route. Members who can't manage connections don't see the card. Which route last answered is kept in this browser only.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
