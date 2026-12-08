@@ -37,6 +37,7 @@ const captureStubs = () => ({
   setCapture: vi.fn(),
   getContent: vi.fn(),
   route: vi.fn<GatewayAdmin['route']>(),
+  mintRunKey: vi.fn<GatewayAdmin['mintRunKey']>(),
 });
 
 const ENV = {
@@ -861,6 +862,108 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-416: any member reads the run key, only an admin mints one, never an API key, and only with secrets on', async () => {
+    const base = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const secrets = {
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
+    };
+    let role: 'viewer' | 'admin' = 'viewer';
+    const session = {
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId: 'ws_run_key',
+        accessOf: () => Promise.resolve({ role, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    };
+    const mintRunKey = vi.fn<GatewayAdmin['mintRunKey']>();
+    const gateway = { connection: vi.fn(), listRequests: vi.fn(), ...captureStubs(), mintRunKey };
+    const on = await platformRoutesFor({ ...base, ...secrets }, session, gateway);
+    const noSecrets = await platformRoutesFor(base, session, gateway);
+    const noConnections = await platformRoutesFor(
+      { ...base, ...secrets, RELAY_PROVIDER_CONNECTIONS: 'false' },
+      session,
+      gateway,
+    );
+    // Connections need the gateway flag, so gateway off means both off.
+    const noGateway = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        ...secrets,
+        RELAY_AI_GATEWAY: 'false',
+        RELAY_PROVIDER_CONNECTIONS: 'false',
+      },
+      session,
+      gateway,
+    );
+    const withKey = await platformRoutesFor(
+      { ...base, ...secrets, RELAY_DEMO_TOKEN_DISABLED: 'false', RELAY_RATE_LIMITS: 'false' },
+      {
+        apiKeys: {
+          env: 'test',
+          servedWorkspaceId: 'ws_default',
+          find: () =>
+            Promise.resolve({
+              id: 'key_1',
+              workspaceId: 'ws_default',
+              scopes: [...API_KEY_SCOPES],
+            }),
+          touch: () => undefined,
+        },
+      },
+      gateway,
+    );
+    const cookie = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const bearer = { authorization: `Bearer ${mintApiKey('test').key}` };
+    try {
+      expect(on.routes).toEqual(expect.arrayContaining(['GET /ai/run-key', 'POST /ai/run-key']));
+      expect((await on.inject({ url: '/ai/run-key' })).statusCode).toBe(401);
+      // The pool never connects: a read gets as far as the database.
+      const read = await on.inject({ url: '/ai/run-key', headers: cookie });
+      expect([500, 503]).toContain(read.statusCode);
+      expect(read.headers['cache-control']).toBe('no-store');
+      const viewerMint = await on.inject({ method: 'POST', url: '/ai/run-key', headers: cookie });
+      expect(viewerMint.statusCode).toBe(403);
+      role = 'admin';
+      const adminMint = await on.inject({ method: 'POST', url: '/ai/run-key', headers: cookie });
+      expect([500, 503]).toContain(adminMint.statusCode);
+      for (const method of ['GET', 'POST'] as const) {
+        expect(
+          (await withKey.inject({ method, url: '/ai/run-key', headers: bearer })).statusCode,
+        ).toBe(403);
+        expect(
+          (await noSecrets.inject({ method, url: '/ai/run-key', headers: cookie })).statusCode,
+        ).toBe(404);
+      }
+      for (const api of [noSecrets, noConnections, noGateway]) {
+        expect(api.routes.filter((r) => r.includes('/ai/run-key'))).toEqual([]);
+        expect((await api.inject({ url: '/ai/run-key', headers: cookie })).statusCode).toBe(404);
+      }
+      // Nothing reached the gateway: a mint claims its lease in the database first.
+      expect(mintRunKey).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([
+        on.close(),
+        noSecrets.close(),
+        noConnections.close(),
+        noGateway.close(),
+        withKey.close(),
+      ]);
+    }
+  });
+
   it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
     const env = {
       RELAY_PROFILE: 'production',
@@ -900,6 +1003,7 @@ describe('route scopes', () => {
     const gateway: GatewayAdmin = {
       connection: vi.fn(),
       listRequests: vi.fn(),
+      mintRunKey: vi.fn(),
       getCapture,
       setCapture,
       getContent,
@@ -991,6 +1095,7 @@ describe('route scopes', () => {
       'GET /stats/failures': 'runs:read',
       'GET /stats/ai-spend': 'runs:read',
       'GET /stats/ai-spend/breakdown': 'runs:read',
+      'GET /stats/ai-spend/forecast': 'runs:read',
       'GET /ai/budgets': 'runs:read',
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
@@ -1088,6 +1193,8 @@ describe('route scopes', () => {
       'GET /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias/retire': 'no_key',
+      'GET /ai/run-key': 'no_key',
+      'POST /ai/run-key': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -1258,6 +1365,8 @@ describe('route scopes', () => {
         'GET /ai/routes/:alias',
         'POST /ai/routes/:alias',
         'POST /ai/routes/:alias/retire',
+        'GET /ai/run-key',
+        'POST /ai/run-key',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

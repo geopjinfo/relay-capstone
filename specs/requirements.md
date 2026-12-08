@@ -1899,7 +1899,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a nightly reset, where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the Render and Railway templates and the nightly reset.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -1917,6 +1917,12 @@ Part two, the console page and the landing link:
 - The page lists the allowed workflows, each with its sample input from the pack (editable; anything but a JSON object is refused before a call), starts one, lists the visitor's runs, and shows a chosen run's steps, polling until it ends. A run waiting on a gate shows Approve and Reject.
 - A 404 from `POST /demo/visitors` says the trial isn't open on this server; 429 and 503 answers are shown in words, not codes.
 - The landing page shows "Try it" between "See it run" and "Read the docs" only when the build sets `RELAY_SITE_TRY_URL` (an https URL ending in `#/try`, a Docker build argument of the site image); otherwise the hero is unchanged.
+
+Part three, the reset:
+- With the trial on and a purge login (`DATABASE_PURGE_URL`), every api sweeps every `RELAY_DEMO_SWEEP_SECONDS` (default 300, 10 to 86,400): up to 100 runs of expired visitors, oldest first. Each live one is cancelled through the run cancel path, once (a run already asked to stop isn't asked again, and one a worker holds is flagged now and erased on a later pass once it ends); finished ones are erased through the purge login; a visitor expired over ten minutes ago with no runs left is deleted. The purge login is used whether or not retention is on. A pass that cancelled, erased or deleted something leaves one audit row, `demo_sweep`, as the system; a pass with nothing to do leaves none. A live visitor's runs are never touched.
+- `POST /demo/visitors` deletes only visitors expired over ten minutes ago with no runs left, so no run loses its link before the sweep clears it, including one whose start passed the token check just before expiry.
+- With the trial on and no purge login, the api starts and logs an error naming `DATABASE_PURGE_URL`; nothing is swept.
+- With the trial on, `POST /hooks/{workflowId}` answers 404 `not_found` before any lookup, whatever the secret; the route stays documented, so the production OpenAPI document doesn't change. With it off, webhooks are unchanged.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
@@ -2908,6 +2914,17 @@ Part three (the message and the console link page, D-1354):
 - `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
 - `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
+### REQ-449 Organization admin (v2 Must, G9, size M)
+
+Dependencies REQ-448, REQ-436 and REQ-438. Decisions D-1427 onward. Org settings (name, SSO/OIDC, MFA policy, default BYOK connections and gateway policy, default retention), org admins and an org-wide audit view; workspace settings inherit and may override where the org allows. Built in parts: the console over the org routes on main (name and the runtime defaults workspaces inherit, MFA policy among them); then org admins and org audit, SSO/OIDC, and the BYOK and retention defaults as their apis land.
+
+Part one, name and inherited defaults (D-1427):
+
+- Admin's Workspace group gets "Organization" at `#/settings/admin/organization`, shown in production with `RELAY_WORKSPACE_PROJECTS` on (the flag the organization routes need). Elsewhere the address says it is off and calls nothing.
+- Anyone in Admin sees the organization's name and id from `GET /organization`. Workspace owners and admins get a rename form (1 to 120 characters, trimmed) that sends `PATCH /organization`; the api's refusal for someone who isn't an organization owner or admin shows as it came.
+- Workspace owners and admins see every runtime setting an organization can set (its `levels` include `org`): the organization's value or "Not set", whether workspaces can override it, the value in effect here and where it comes from (an environment variable wins over both levels), and who changed the organization value and when. The MFA policy (require TOTP for admins and owners) is one of them.
+- Each has a form that sets the organization value with `PUT /settings/org/{key}` at the read `org_version`, and Clear sends `null`. A 409 rereads and says someone changed it first; any other refusal shows the api's message. Members who aren't admins see no defaults and the console asks for none.
+
 ### REQ-462 Microsoft Teams interactive approvals (v2 Must, G10, size M, GR)
 
 Depends on REQ-461. Decisions D-1355 onward. Production profile only, behind `RELAY_TEAMS_APPROVALS` (off by default, refused under graded), which needs `RELAY_TEAMS_APP_ID` and `RELAY_TEAMS_TENANT_ID` (Entra GUIDs), `RELAY_TEAMS_APP_PASSWORD` (or its `_FILE`), an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in and `RELAY_WEBHOOKS`. A card posted through a Teams incoming webhook can't send a button press anywhere, so Teams approvals run through a registered Bot Framework bot. Part two posts the approval card from the worker through the bot; part three links Teams users and takes Approve and Reject presses.
@@ -3311,6 +3328,9 @@ Depends on REQ-414. Decisions D-1525 onward. Built in three parts: versioned rou
 Depends on REQ-415 and REQ-313. Decisions D-1528 onward and [ADR-0006](../docs/adr/0006-ai-gateway.md). The worker reaches a workspace's routes with that workspace's own gateway key, so a leaked key spends one workspace and nothing else. Built in four parts: the workspace run key in the gateway (part one), minting and storing it from the api (part two), the worker calling a node's route with it and pinning the version (part three), then the builder picker, the workspace default and the simulator (part four).
 
 - Part one: the gateway serves `POST /admin/workspaces/{workspaceId}/run-key` under the admin token. It mints a random virtual key bound to the workspace, answers it once with its id, and stores only its hash. Each workspace has at most one run key: minting again replaces it at once, and the old key stops working on the next call. A run key may call any route of its own workspace by name and nothing else (no `connectionId/model` selector, no built-in alias), keeps Relay's one-pass policy, and can't stream. Its RPM limit and monthly budget come from `PRISM_RUN_KEY_RPM` and `PRISM_RUN_KEY_BUDGET_MICROS`. With connections off the route doesn't exist.
+- Part two: with `RELAY_AI_GATEWAY`, `RELAY_PROVIDER_CONNECTIONS` and `RELAY_SECRETS` on, the api serves `GET /ai/run-key` to any signed-in member and `POST /ai/run-key` to a workspace admin, for the session's workspace; an API key gets 403, and with any of the three flags off both routes are 404. Neither answer ever holds the key: only its gateway id (`run:<workspaceId>`), its generation and when it was minted, with `cache-control: no-store`. Before the first mint `GET` is 404.
+- A mint takes the workspace's mint lease in one statement, checks that the workspace key opens, calls the gateway's run key route with no transaction open, then seals the key under the workspace key, bound to the workspace, the name `@run_key` and the next generation, and stores it fenced on the lease. A second mint while one holds the lease is 409 `run_key_mint_in_progress` and calls nothing; a gateway 409 is 409 `run_key_taken` and leaves the stored key alone. An answer for another workspace's key id or of the wrong shape is never stored. A lost gateway answer is a 500 logged as `ai run key mint outcome unknown`, and a key the store couldn't keep is a 500 logged as `ai run key minted unstored`; both give the lease back. With the workspace key out of reach the mint is 503 `secrets_unavailable` before any gateway call.
+- Each stored mint writes one `ai_run_key_minted` audit row in its workspace with the key id and generation, never the key. Migration `ai_run_keys` holds one row per workspace: the api inserts it and changes it through column grants, workers only read it, nothing deletes it, and the api sees only its own workspace's row.
 
 ### REQ-419 Request log (v2 Must, G8, size S)
 
@@ -3419,6 +3439,26 @@ Part one, connections and budgets (D-1426):
 - Each connection has Test, which shows whether the stored key worked, and Turn on or Turn off. A failed call shows the api's message beside that connection and leaves the rest of the page alone. A member without the permission sees a line saying only owners and admins manage connections, and no form.
 - Budgets, with `RELAY_AI_BUDGETS` on: anyone who reads runs sees the workspace budget, each workflow budget and the run caps, with this month's spend for the workspace and workflow budgets as exact dollars. Owners and admins set one (scope, workflow for a workflow budget or an optional one for a run cap, a dollar amount up to six decimal places) and remove one after confirming. A dollar amount is turned into micro-dollars without floating point. The api's 422 `budget_not_nested` message shows in the form as it came.
 - Either half with its flag off says which flag it needs and calls nothing for that half.
+
+### REQ-429 Spend forecast (v2 Should, G8, size S)
+
+Dependencies REQ-281, REQ-417 and REQ-418. Decisions D-1500 onward. Month-to-date AI spend and a projection to month end, with the day each budget is hit. Built in parts: the api forecast, then its panels on the usage page and the overview.
+
+Part one, the forecast in the api (D-1500, D-1501):
+
+- With `RELAY_COST_LEDGER` on, `GET /stats/ai-spend/forecast` (`runs:read`) answers, for the UTC calendar month holding `as_of` (default now; a later `asOf`, one before 1970 or a malformed one is 400 `invalid_request`): month to date, and a projected month-end total with a low and high band, for the workspace, each workflow and each model that answered. Amounts are digits in micro-dollars. Workflows and models are the dearest 100 by spend in the read, plus every other workflow with a budget, ordered by projection.
+- The projection learns from up to 28 whole UTC days before today, from the workspace's first ledger day if that is later; a day with no call in that span counts as zero. Each remaining day of the month, today included, is expected to cost the trailing average of its weekday; today counts only what it has left of that, never below zero. The band is one standard deviation of daily spend over those days, times the square root of the days left, and its low end is never under month to date.
+- Under 7 days of history there is no projection: month to date is still given, the projection and band are null, and `history_days` says how many days there were.
+- Each workspace and workflow budget (REQ-417) comes back with its limit, what is spent this month, and a status: `hit` with the UTC day it was reached, `will_hit` with the day the forecast reaches it, `within` when the forecast stays under it this month, or `not_enough_history`. Run caps have no month and are left out.
+- The numbers are plain statistics over one read-only snapshot of the ledger, so the same ledger and `as_of` always give the same answer. The ledger has no route column, so a per-route forecast waits on REQ-415's routes.
+- With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+
+Part two, the panels (D-1507):
+
+- The `#/ai/usage` page opens with "This month, UTC": spent this month, the projection to the month's last day with its likely range, a line saying how many of the 7 days of history there are when there is no projection yet, every monthly budget (reached first, then the soonest to be reached) with spent, limit and what the forecast says, and the month-end forecast of the top 10 workflows, each linking to its workflow, and the top 10 answering models. It reads the forecast once and keeps it for a minute.
+- The overview shows "AI spend this month" with the same totals and only the budgets reached or projected to be reached, and a link to the usage page, for a signed-in session in production with `RELAY_COST_LEDGER` on. Anywhere else it shows nothing and makes no call.
+- A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
+- A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
@@ -3549,6 +3589,18 @@ Depends on part one and the notification channels of REQ-440 (Slack, Teams) and 
 - A notice goes as a `run.waiting_approval` delivery to every enabled endpoint subscribed to that event type and matching the workflow filter, so the same Slack, Teams, Teams bot, email and standard senders deliver it, with the same Approve and Reject buttons and signed links. Its body is the gate's waiting event again with `data.notice` set to `{"kind": "reminder", "number": N}` or `{"kind": "escalated"}`, and its event id is `1-<notice id>`, which no run event can have. Chat and email text starts with "Reminder N:" or "Escalated:", and an escalation adds "Backup approvers can now decide it."
 - A notice owed while no endpoint is subscribed is still recorded, so it is not sent later when one appears.
 - Under `graded`, routes, responses, the graded OpenAPI document and deliveries are unchanged, and the sweep never runs.
+
+### REQ-488 part three: approvers chosen from run data (v2 Should, G11, GR)
+
+Depends on parts one and two. Decision D-1573.
+
+- A policy version may set `assignee_input_path`: dot-separated keys or array indexes into the run's trigger input, 1 to 8 segments of `[A-Za-z0-9_]`, at most 64 characters each (for example `manager.email` or `items.0.owner_email`). It is a lookup path, never an expression. Anything else is 400 and stores nothing. Migration `0083_approval_assignees.sql` adds the column with the same check.
+- The assignee is the active workspace member whose email equals the text at that path, compared without case. It is read under the job lock at each decision. The run's input never changes, so the same member is found each time unless their account changes. A missing value, a non-text value, an email nobody in the workspace has, or a disabled user finds nobody.
+- The assignee decides and votes as one more named approver. `required_approvals` may be at most the named approvers plus one. A decision or vote only the assignee rule allowed records `assigned: true` in its audit.
+- A version with a path is never open to everyone, even when the input names nobody. It therefore needs `approver_user_ids` or `escalation_user_ids` as a fallback, and an assignee counts as someone to escalate from. A `required_approvals` above the named approvers' count also needs `escalation_user_ids` or `expires_after_seconds`, so a gate the input names nobody for can still end. Only a JSON string at the path names anyone.
+- No-self-approval still applies: an assignee who started the run is refused.
+- `GET /approvals/{id}/votes` shows `assignee_user_id`, or null. `GET` and `PUT` policy answers and the `policy_changed` audit show the path.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 

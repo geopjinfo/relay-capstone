@@ -318,6 +318,12 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createAiRunKeyRepository,
+  type AiRunKeyRepository,
+  type RunKeyRecord,
+  type SealedRunKey,
+} from './repositories/ai-run-key-repository.js';
+export {
   createAiBudgetHoldRepository,
   type AiBudgetHoldRepository,
   type BudgetShortfall,
@@ -365,6 +371,7 @@ export {
   createDemoRepository,
   type DemoRepository,
   type DemoRunRecord,
+  type ExpiredDemoRun,
   type DemoVisitorRecord,
   type NewDemoVisitor,
 } from './repositories/demo-repository.js';
@@ -462,6 +469,9 @@ export {
   RUN_STATUS_COLUMNS,
   type AiSpend,
   type AiSpendBreakdown,
+  type AiSpendDays,
+  type AiSpendDaysQuery,
+  type SpendDay,
   type AiSpendQuery,
   type FailureGroup,
   type SpendTotals,

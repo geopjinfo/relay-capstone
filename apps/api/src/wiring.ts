@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -22,6 +23,7 @@ import {
   createAuditRepository,
   createApprovalPolicyRepository,
   createApprovalRepository,
+  createAiRunKeyRepository,
   createSecretRepository,
   createConnectionGrantRepository,
   createConnectionRepository,
@@ -108,6 +110,7 @@ import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
@@ -127,6 +130,7 @@ import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.
 import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
 import {
+  aiSpendForecastRoutes,
   aiSpendRoutes,
   failureStatsRoutes,
   statsRoutes,
@@ -220,6 +224,7 @@ import { createGitSourceController } from './controllers/git-source-controller.j
 import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
+import { createDemoSweep, type DemoSweep } from './services/demo-sweep-service.js';
 import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
@@ -235,6 +240,7 @@ import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
+import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
@@ -296,6 +302,13 @@ import { createScheduleService, type ScheduleService } from './services/schedule
 import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { aiRouteRoutes } from './routes/ai-route-routes.js';
+import { aiRunKeyRoutes } from './routes/ai-run-key-routes.js';
+import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
+import {
+  createAiRunKeyService,
+  RUN_KEY_LEASE_SECONDS,
+  type AiRunKeyService,
+} from './services/ai-run-key-service.js';
 import { createAiRouteController } from './controllers/ai-route-controller.js';
 import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
@@ -589,6 +602,43 @@ export function wireRetentionJob(w: {
 }
 
 /**
+ * The hosted trial's sweep (REQ-486 part three, D-1457): reads the trial's tables and audits
+ * through the api's scoped unit of work, cancels through the run cancel path, and erases through
+ * the purge role's pool. main.ts starts it only with the trial on and a purge login set.
+ */
+export function wireDemoSweep(w: {
+  readonly db: Kysely<Database>;
+  readonly purgeDb: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
+  readonly everyMs: number;
+}): DemoSweep {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    apiHooks(w.logger),
+  );
+  return createDemoSweep({
+    apiUow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        demo: createDemoRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      apiHooks(w.logger),
+    ),
+    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
+      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+    })),
+    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    batch: 100,
+    everyMs: w.everyMs,
+    log: w.logger,
+  });
+}
+
+/**
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
@@ -736,6 +786,31 @@ export function createConnectionTokenProbe(
       };
     }
   };
+}
+
+function runKeyService(
+  w: Wiring,
+  gateway: GatewayAdmin,
+  cipher: SecretCipher,
+  hooks: ReturnType<typeof apiHooks>,
+): AiRunKeyService {
+  return createAiRunKeyService({
+    gateway,
+    uow: (workspaceId) =>
+      createUnitOfWork(
+        w.db,
+        (ex) => ({
+          runKeys: createAiRunKeyRepository(ex, { workspaceId }),
+          secrets: createSecretRepository(ex, { workspaceId }),
+          audit: createAuditRepository(ex, { workspaceId }),
+        }),
+        { ...hooks, workspaceId },
+      ),
+    cipher,
+    leaseSeconds: RUN_KEY_LEASE_SECONDS,
+    newOwner: randomUUID,
+    logger: w.logger,
+  });
 }
 
 function connectionRoutesFor(
@@ -1082,6 +1157,16 @@ export function wireApi(w: Wiring): WiredApi {
                     }),
                   ),
                 ),
+                // The run key is sealed under the workspace key, so it needs the secrets store.
+                ...(w.secretCipher === undefined || !flagOn(flags.flags, 'RELAY_SECRETS')
+                  ? []
+                  : [
+                      aiRunKeyRoutes(
+                        createAiRunKeyController(
+                          runKeyService(w, w.aiGateway, w.secretCipher, hooks),
+                        ),
+                      ),
+                    ]),
                 aiRouteRoutes(
                   createAiRouteController(
                     createAiRouteService({
@@ -1433,7 +1518,14 @@ export function wireApi(w: Wiring): WiredApi {
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
-          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER') ? [aiSpendRoutes(statsController)] : []),
+          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER')
+            ? [
+                aiSpendRoutes(statsController),
+                aiSpendForecastRoutes(
+                  createAiSpendForecastController(createAiSpendForecastService({ uow })),
+                ),
+              ]
+            : []),
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
@@ -1568,8 +1660,9 @@ export function wireApi(w: Wiring): WiredApi {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     ...chatDeps,
   });
+  const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
   const demo = demoRoutesFor(w, hooks, {
-    on: flagOn(flags.flags, 'RELAY_HOSTED_DEMO'),
+    on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
   });
@@ -1587,12 +1680,15 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
     publicRoutes: [
       opsRoutes(ops),
+      // A hosted trial takes no webhooks (D-1457): the seeded secrets are public, and a re-seed
+      // or a missing proxy rule would otherwise reopen a way in past every demo limit.
       webhookRoutes(triggers, {
         signing: secretsOn,
         inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
         inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
+        closed: demoOn,
         ...eventsDep,
       }),
       ...loginRoutes,

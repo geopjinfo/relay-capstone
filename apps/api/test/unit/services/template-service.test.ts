@@ -26,14 +26,20 @@ function template(id: string) {
 describe('template drafts (REQ-341)', () => {
   it('REQ-341: loads the checked-in templates in id order', () => {
     expect(store.list().map((t) => t.manifest.id)).toEqual([
+      'content_moderation',
       'damaged_item_replacement',
       'deploy_approval',
+      'discount_approval',
       'github_issue_triage',
       'incident_alert_triage',
       'invoice_approval',
       'lead_qualification',
+      'new_hire_onboarding',
+      'order_fraud_hold',
       'refund_risk_check',
+      'signup_enrichment',
       'stripe_dispute_review',
+      'support_agent_guardrails',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',

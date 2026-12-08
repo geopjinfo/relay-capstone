@@ -54,6 +54,25 @@ const RemindEvery = z
       `${String(MAX_APPROVAL_REMINDERS)} per gate. Null sends none.`,
   );
 
+/** A lookup path into the run's input, dot-separated keys or array indexes, at most 8 deep. */
+const ASSIGNEE_INPUT_PATH_PATTERN = /^[A-Za-z0-9_]{1,64}(\.[A-Za-z0-9_]{1,64}){0,7}$/;
+
+const AssigneeInputPath = z
+  .string()
+  .regex(ASSIGNEE_INPUT_PATH_PATTERN)
+  .nullable()
+  .describe(
+    "A path into the run's trigger input, such as manager_email or employee.manager.email, " +
+      'whose text is an email (REQ-488). The workspace member with that email decides the gate ' +
+      'alongside approver_user_ids. Null for none.',
+  );
+
+/** How many people a policy could ever count: its named approvers plus the assignee. */
+const reachable = (v: {
+  approver_user_ids: readonly string[];
+  assignee_input_path: string | null;
+}): number => v.approver_user_ids.length + (v.assignee_input_path === null ? 0 : 1);
+
 const FORM_SCHEMA_NOTE =
   'The form each approve or reject must fill in, in the same grammar as usage.input_schema ' +
   '(root type object, at most 8 KB). Omit or null for no form.';
@@ -76,23 +95,45 @@ export const PutApprovalPolicyRequest = z
     escalate_after_seconds: EscalateAfter.default(null),
     escalation_user_ids: EscalationUsers.default([]),
     remind_every_seconds: RemindEvery.default(null),
+    assignee_input_path: AssigneeInputPath.default(null),
   })
-  .refine(
-    (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
-    {
-      error: 'required_approvals can be at most the number of approver_user_ids',
-      path: ['required_approvals'],
-    },
-  )
+  .refine((v) => reachable(v) === 0 || v.required_approvals <= reachable(v), {
+    error:
+      'required_approvals can be at most the number of approver_user_ids, plus one with assignee_input_path',
+    path: ['required_approvals'],
+  })
   .refine((v) => (v.escalate_after_seconds === null) === (v.escalation_user_ids.length === 0), {
     error: 'escalate_after_seconds and escalation_user_ids are set together',
     path: ['escalation_user_ids'],
   })
   // With no named approvers anyone may already decide, so there is nobody to escalate past.
-  .refine((v) => v.escalate_after_seconds === null || v.approver_user_ids.length > 0, {
-    error: 'escalation needs approver_user_ids to escalate from',
+  .refine((v) => v.escalate_after_seconds === null || reachable(v) > 0, {
+    error: 'escalation needs approver_user_ids or assignee_input_path to escalate from',
     path: ['escalate_after_seconds'],
   })
+  // The input may name nobody here; someone else must still be able to decide.
+  .refine(
+    (v) =>
+      v.assignee_input_path === null ||
+      v.approver_user_ids.length > 0 ||
+      v.escalation_user_ids.length > 0,
+    {
+      error: 'assignee_input_path needs approver_user_ids or escalation_user_ids as a fallback',
+      path: ['assignee_input_path'],
+    },
+  )
+  .refine(
+    (v) =>
+      v.assignee_input_path === null ||
+      v.required_approvals <= v.approver_user_ids.length ||
+      v.escalation_user_ids.length > 0 ||
+      v.expires_after_seconds !== null,
+    {
+      error:
+        'a count that needs the assignee also needs escalation_user_ids or expires_after_seconds, in case the input names nobody',
+      path: ['required_approvals'],
+    },
+  )
   .refine(
     (v) =>
       v.escalate_after_seconds === null ||
@@ -118,6 +159,7 @@ export const ApprovalPolicy = z.strictObject({
   escalate_after_seconds: EscalateAfter,
   escalation_user_ids: z.array(z.string()).describe('Empty when the gate never escalates'),
   remind_every_seconds: RemindEvery,
+  assignee_input_path: AssigneeInputPath,
 });
 export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
 
@@ -150,6 +192,10 @@ export const ApprovalAnswer = z.strictObject({
 /** A gate's votes and the policy version its run follows; no policy means one decision decides. */
 export const ApprovalVotes = z.strictObject({
   policy_version: z.int().positive().nullable(),
+  assignee_user_id: z
+    .string()
+    .nullable()
+    .describe("The member the run's input names under assignee_input_path; null for none"),
   required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
   form_schema: JsonObject.nullable(),
   votes: z.array(ApprovalVote),

@@ -66,12 +66,18 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
+      'content_moderation',
       'damaged_item_replacement',
       'deploy_approval',
+      'discount_approval',
       'incident_alert_triage',
       'invoice_approval',
       'lead_qualification',
+      'new_hire_onboarding',
+      'order_fraud_hold',
       'refund_risk_check',
+      'signup_enrichment',
+      'support_agent_guardrails',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
@@ -79,16 +85,25 @@ describe('template APIs (REQ-341)', () => {
     ]);
     expect(await ids('?q=TRIAGE')).toEqual(['incident_alert_triage', 'wf_support_triage']);
     expect(await ids('?trigger=webhook')).toEqual([
+      'content_moderation',
       'damaged_item_replacement',
       'deploy_approval',
+      'discount_approval',
       'incident_alert_triage',
       'invoice_approval',
       'lead_qualification',
+      'order_fraud_hold',
       'refund_risk_check',
+      'signup_enrichment',
+      'support_agent_guardrails',
       'wf_expense_approval',
       'wf_support_triage',
     ]);
-    expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
+    expect(await ids('?uses=delay&trigger=manual')).toEqual([
+      'new_hire_onboarding',
+      'wf_runaway',
+      'wf_slow_fulfillment',
+    ]);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);
     const bad = await call(prod, 'GET', '/templates?trigger=Not%20a%20type');

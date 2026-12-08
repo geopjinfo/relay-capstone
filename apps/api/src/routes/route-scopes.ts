@@ -103,6 +103,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // AI spend (REQ-281): viewers see usage, as they see runs.
   'GET /stats/ai-spend': on('runs:read'),
   'GET /stats/ai-spend/breakdown': on('runs:read'),
+  'GET /stats/ai-spend/forecast': on('runs:read'),
   // AI budgets (REQ-417): viewers see them beside the spend; owners and admins change them.
   'GET /ai/budgets': on('runs:read'),
   'PUT /ai/budgets': on('ai:manage'),
@@ -221,6 +222,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/routes/:alias': on('ai:read'),
   'POST /ai/routes/:alias': on('provider_connections:manage'),
   'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
+  'GET /ai/run-key': on('ai:read'),
+  'POST /ai/run-key': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),
