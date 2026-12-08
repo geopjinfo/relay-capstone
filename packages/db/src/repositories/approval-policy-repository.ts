@@ -40,7 +40,6 @@ export interface DueExpiry {
   readonly createdAt: Date;
 }
 
-/** One decider's answers to a gate's form (REQ-287 part two). */
 /** The most reminders one gate gets; matches the contract's MAX_APPROVAL_REMINDERS. */
 export const MAX_GATE_REMINDERS = 20;
 
@@ -65,6 +64,7 @@ export interface NoticeRun {
   readonly approvalStatus: string;
 }
 
+/** One decider's answers to a gate's form (REQ-287 part two). */
 export interface ApprovalAnswer {
   readonly author: string;
   readonly decision: 'approved' | 'rejected';
@@ -433,8 +433,11 @@ export function createApprovalPolicyRepository(
                          ${MAX_GATE_REMINDERS}::integer) AS number
              WHERE pin.remind IS NOT NULL
             UNION ALL
+            -- Only a version that opted into reminders announces its escalation, so a part-one
+            -- policy doesn't start posting to channels when this ships.
             SELECT 'escalated'::text, 1
-             WHERE pin.escalate IS NOT NULL
+             WHERE pin.remind IS NOT NULL
+               AND pin.escalate IS NOT NULL
                AND a.created_at + make_interval(secs => pin.escalate) <= now()
           ) n
          WHERE a.workspace_id = ${ws}

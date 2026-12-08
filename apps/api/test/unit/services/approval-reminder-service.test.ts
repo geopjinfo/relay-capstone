@@ -158,6 +158,7 @@ describe('approval reminder sweeper', () => {
     );
     expect(await sweeper.sweep()).toBe(1);
     expect([...recorded]).toEqual(['apr_ok:escalated:1']);
+    expect(inserted).toHaveLength(2);
     expect(inserted.every((d) => d.eventId === noticeEventIdOf('12'))).toBe(true);
   });
 

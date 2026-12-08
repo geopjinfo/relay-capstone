@@ -140,6 +140,22 @@ describe('approval reminders (production, RELAY_APPROVAL_POLICIES + RELAY_WEBHOO
   it('REQ-488: a reminder goes once per interval to each subscribed endpoint as run.waiting_approval', async () => {
     const saved = await policy({ remind_every_seconds: 300 });
     expect(saved.remind_every_seconds).toBe(300);
+    const listed = await h.app.inject({
+      method: 'GET',
+      url: `/workflows/${EXPENSE}/approval-policies`,
+      headers: AUTH,
+    });
+    expect(
+      ApprovalPolicyList.parse(JSON.parse(listed.body)).policies.find((p) => p.node_id === GATE),
+    ).toMatchObject({ version: saved.version, remind_every_seconds: 300 });
+    const audit = await h.db
+      .selectFrom('audit_events')
+      .select('summary')
+      .where('action', '=', 'policy_changed')
+      .where('target_id', '=', EXPENSE)
+      .orderBy('id', 'desc')
+      .executeTakeFirstOrThrow();
+    expect(audit.summary).toMatchObject({ version: saved.version, remind_every_seconds: 300 });
     const { approvalId, runId } = await pendingGate();
 
     await openedAgo(approvalId, 200);
@@ -211,6 +227,18 @@ describe('approval reminders (production, RELAY_APPROVAL_POLICIES + RELAY_WEBHOO
         { kind: 'escalated' },
       ]),
     );
+  });
+
+  it('REQ-488: a policy that escalates without reminders sends no escalation notice', async () => {
+    await policy({
+      approver_user_ids: ['usr_named_rem'],
+      escalate_after_seconds: 600,
+      escalation_user_ids: ['usr_backup_rem'],
+    });
+    const { approvalId, runId } = await pendingGate();
+    await openedAgo(approvalId, 700);
+    await sweeper().sweep();
+    expect(await deliveriesOf(runId)).toEqual([]);
   });
 
   it('REQ-488: nothing is sent once the gate is decided, past its expiry, or without a reminder policy', async () => {
@@ -286,5 +314,18 @@ describe('approval reminders (production, RELAY_APPROVAL_POLICIES + RELAY_WEBHOO
       2_592_000,
     );
     expect((await policy({})).remind_every_seconds).toBeNull();
+  });
+});
+
+describe('approval reminders under graded', () => {
+  // Graded refuses RELAY_WEBHOOKS and RELAY_APPROVAL_POLICIES at config load (flag registry).
+  it('REQ-488: under graded the reminder sweep is never built', async () => {
+    const g = await startApi({ env: { RELAY_PROFILE: 'graded' } });
+    try {
+      expect(g.approvalReminders).toBeUndefined();
+      expect(g.approvalExpiry).toBeUndefined();
+    } finally {
+      await g.close();
+    }
   });
 });
