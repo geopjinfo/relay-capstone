@@ -167,6 +167,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
   'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // Lists members and their roles on the workflow, so the same right as setting the policy.
+  'POST /workflows/:workflowId/approval-policies/:nodeId/preview': on(
+    'workflows:publish',
+    'workflow',
+  ),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),

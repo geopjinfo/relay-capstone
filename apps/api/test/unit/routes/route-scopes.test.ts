@@ -1132,6 +1132,7 @@ describe('route scopes', () => {
       'GET /approvals/:approvalId/votes': 'approvals:read',
       'GET /workflows/:workflowId/approval-policies': 'workflows:read',
       'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
+      'POST /workflows/:workflowId/approval-policies/:nodeId/preview': 'workflows:write',
       'GET /workflows/:workflowId/retry-policies': 'workflows:read',
       'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
       'GET /workflows/:workflowId/git-source': 'workflows:read',

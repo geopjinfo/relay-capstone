@@ -7,12 +7,19 @@ type Role = WorkspaceRoleColumn;
 type Member = { user_id: string; email: string; role: Role };
 type Invite = { id: string; email: string; role: Role; expires_at: Date };
 type NewInvite = Omit<Invite, 'expires_at'> & { token_sha256: Buffer };
+/** A member as an approval preview needs them (REQ-439). */
+export type MemberStatus = { user_id: string; email: string; role: Role; disabled: boolean };
 
 export interface MembersRepository {
   lock(): Promise<void>;
   list(): Promise<Member[]>;
   member(userId: string): Promise<Member | undefined>;
   memberByEmail(email: string): Promise<Member | undefined>;
+  /**
+   * Members with whether their account is disabled, by email: those of `userIds`, or every member
+   * when null. At most `limit` rows.
+   */
+  statuses(userIds: readonly string[] | null, limit: number): Promise<MemberStatus[]>;
   ownerCount(): Promise<number>;
   changeRole(userId: string, role: Role): Promise<void>;
   add(userId: string, role: Role): Promise<boolean>;
@@ -43,6 +50,21 @@ export function createMembersRepository(
       roster()
         .where(sql<string>`lower(u.email)`, '=', email)
         .executeTakeFirst(),
+    async statuses(userIds, limit) {
+      if (userIds !== null && userIds.length === 0) return [];
+      let q = db
+        .selectFrom('workspace_memberships as m')
+        .innerJoin('users as u', 'u.id', 'm.user_id')
+        .select([
+          'm.user_id',
+          'u.email',
+          'm.role',
+          sql<boolean>`u.disabled_at IS NOT NULL`.as('disabled'),
+        ])
+        .where('m.workspace_id', '=', workspaceId);
+      if (userIds !== null) q = q.where('m.user_id', 'in', [...userIds]);
+      return q.orderBy('u.email').orderBy('m.user_id').limit(limit).execute();
+    },
     async ownerCount() {
       const count = await db
         .selectFrom('workspace_memberships')

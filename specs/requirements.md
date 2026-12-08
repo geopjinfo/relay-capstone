@@ -3693,6 +3693,17 @@ Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part 
 - Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
+### REQ-439 Approval policies (v2 Should, G9)
+
+Depends on REQ-287 and REQ-322. Decision D-1578. The settings screen is the console's.
+
+- Versioned policies keyed by workflow and gate, pinned per run, with who approves, N-of-M and expiry are REQ-287's; escalation, reminders and assignees from run data are REQ-488's; no-self-approval is `RELAY_NO_SELF_APPROVAL` (REQ-214). This requirement adds the preview of who would be asked.
+- `POST /workflows/{workflowId}/approval-policies/{nodeId}/preview` (production with `RELAY_APPROVAL_POLICIES`, `workflows:publish` on that workflow, so the same people who set a policy) answers who the gate's newest policy version would ask if a run reached it now. It writes nothing. An unknown workflow, or a step that is not an approval step of the current definition, is 404.
+- The body may carry a sample `input`, which resolves `assignee_input_path` the way the decision reads the run's input: keys and array indexes, only a JSON string, matched to a workspace member by email without case. It may also carry `started_by_user_id`, which marks that member `self_approval` when no-self-approval is on.
+- Each person has a `source`: `named` (in `approver_user_ids`), `assignee` (named by the sample input), `member` (the policy names nobody, so whoever may decide on the workflow), or `escalation` (joins once the gate escalates). Each also has their role on the workflow after workflow grants and project caps, and `excluded`: `not_member`, `disabled`, `role` (can't decide approvals on this workflow) or `self_approval`, or null when they could decide. Under `member`, people who can't decide are left out, since they wouldn't be asked.
+- `can_decide` counts people outside escalation who could decide, and `enough` says whether that reaches `required_approvals`, so a policy that can never pass shows before a run waits on it. At most 200 people are listed; past that the response sets `truncated`.
+- Under `graded` the route doesn't exist, and the graded OpenAPI document is unchanged.
+
 ### REQ-488 Approval due dates, reminders and escalation, part one: escalation (v2 Should, G11, GR)
 
 Depends on REQ-287 (policies and expiry). Decision D-1571. Part two sends reminders and escalation notices on the gate's channels (Slack, Teams, email); part three assigns approvers from run data.

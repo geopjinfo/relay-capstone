@@ -73,6 +73,7 @@ import {
   DECISION_LOG_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
+  MAX_PREVIEW_PEOPLE,
   MAX_WAIT_EVENT_DELIVERIES,
   mcpToolNames,
   resolveProfile,
@@ -216,7 +217,9 @@ import { createAccessService } from './services/access-service.js';
 import { createApprovalService, type ApprovalService } from './services/approval-service.js';
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
-import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
+import { approvalPolicyRoutes, approvalPreviewRoutes } from './routes/approval-policy-routes.js';
+import { createApprovalPreviewService } from './services/approval-preview-service.js';
+import { createApprovalPreviewController } from './controllers/approval-preview-controller.js';
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
@@ -1497,6 +1500,8 @@ export function wireApi(w: Wiring): WiredApi {
           (ex) => ({
             ...createRepositories(ex, DEFAULT_SCOPE),
             policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+            members: createMembersRepository(ex, DEFAULT_SCOPE),
+            access: createAccessRepository(ex, DEFAULT_SCOPE),
           }),
           hooks,
         )
@@ -1828,6 +1833,15 @@ export function wireApi(w: Wiring): WiredApi {
         : [
             approvalPolicyRoutes(
               createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
+            ),
+            approvalPreviewRoutes(
+              createApprovalPreviewController(
+                createApprovalPreviewService({
+                  uow: approvalUow,
+                  noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+                  maxPeople: MAX_PREVIEW_PEOPLE,
+                }),
+              ),
             ),
           ]),
       ...(retryUow === undefined
