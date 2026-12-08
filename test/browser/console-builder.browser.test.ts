@@ -3,9 +3,21 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SESSION_COOKIE, TemplateDetail, Workflow } from '@relay/contract';
+import { TemplateDetail, Workflow } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession } from './support/console-session.js';
+import {
+  expectClean,
+  expectKeyboardOnly,
+  focused,
+  openConsole as openSignedIn,
+  press,
+  tabTo,
+  typeText,
+  type OpenOptions,
+  type Opened,
+  type Theme,
+} from './support/builder-page.js';
 
 // The builder in a real browser (REQ-332): keyboard-only flows from blank and from a template,
 // axe in both themes, the console CSP with motion on, and a 200-step workflow. The flow from plain
@@ -14,9 +26,7 @@ const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.met
 const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
 const axeSource = readFileSync(consoleRequire.resolve('axe-core/axe.min.js'), 'utf8');
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
-const themes = ['light', 'dark'] as const;
-type Theme = (typeof themes)[number];
-const desktop = { width: 1280, height: 1024 };
+const themes: readonly Theme[] = ['light', 'dark'];
 const LIMITS = { max_steps: 10, timeout_seconds: 60, max_ai_tokens: 0 };
 const LARGE = 200;
 
@@ -24,13 +34,6 @@ let harness: ApiHarness | undefined;
 let browser: Browser | undefined;
 let origin = '';
 let session = '';
-
-declare global {
-  interface Window {
-    __pointers?: number;
-    __cspViolations?: string[];
-  }
-}
 
 function h(): ApiHarness {
   if (harness === undefined) throw new Error('api not started');
@@ -118,14 +121,6 @@ afterAll(async () => {
   }
 });
 
-interface Opened {
-  page: Page;
-  /** Page errors and CSP or other console errors seen since the builder opened. */
-  problems: string[];
-}
-
-type OpenOptions = { theme?: Theme; motion?: 'reduce' | 'no-preference' };
-
 async function openBuilder(id: string, options: OpenOptions = {}): Promise<Opened> {
   const opened = await openConsole(`#/workflows/${id}/builder`, options);
   await opened.page.getByRole('heading', { level: 1, name: /^Builder:/ }).waitFor();
@@ -133,95 +128,9 @@ async function openBuilder(id: string, options: OpenOptions = {}): Promise<Opene
   return opened;
 }
 
-/** A console page signed in, watching for trusted pointers, CSP violations and errors. */
-async function openConsole(hash: string, options: OpenOptions = {}): Promise<Opened> {
+function openConsole(hash: string, options: OpenOptions = {}): Promise<Opened> {
   if (browser === undefined) throw new Error('browser not started');
-  const page = await browser.newPage({ viewport: desktop });
-  const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() === 'error') problems.push(`console: ${m.text()}`);
-  });
-  await page.addInitScript(() => {
-    window.__pointers = 0;
-    window.__cspViolations = [];
-    // Trusted pointer input only: a key press that clicks a button fires no pointerdown.
-    document.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (e.isTrusted) window.__pointers = (window.__pointers ?? 0) + 1;
-      },
-      true,
-    );
-    document.addEventListener('securitypolicyviolation', (e) => {
-      window.__cspViolations?.push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
-  await page.emulateMedia({
-    colorScheme: options.theme ?? 'light',
-    reducedMotion: options.motion ?? 'no-preference',
-  });
-  await page.context().addCookies([
-    {
-      name: SESSION_COOKIE,
-      value: session,
-      url: origin.replace('http:', 'https:'),
-      secure: true,
-      httpOnly: true,
-    },
-  ]);
-  await page.goto(`${origin}/console/${hash}`);
-  await page.locator('h1').first().waitFor();
-  // Motion is on unless asked otherwise: neither the system nor the in-app setting cuts it.
-  expect(
-    await page.evaluate(
-      () =>
-        document.documentElement.dataset.motion !== 'reduced' &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    ),
-  ).toBe(options.motion !== 'reduce');
-  return { page, problems };
-}
-
-/** The focused element as its accessibility snapshot line, such as `button "Publish…"`. */
-async function focused(page: Page): Promise<string> {
-  const at = page.locator(':focus');
-  if ((await at.count()) === 0) return '(nothing focused)';
-  const snapshot = await at.ariaSnapshot({ timeout: 2_000 });
-  return (snapshot.split('\n')[0] ?? '').replace(/^- /, '').replace(/:$/, '');
-}
-
-// Paced like a person: Base UI's focus guards move focus on the next task, not synchronously.
-async function press(page: Page, key: string): Promise<void> {
-  await page.keyboard.press(key);
-  await page.waitForTimeout(40);
-}
-
-async function tabTo(page: Page, want: RegExp, limit = 120): Promise<void> {
-  const trail: string[] = [];
-  for (let i = 0; i < limit; i++) {
-    await press(page, 'Tab');
-    const now = await focused(page);
-    if (want.test(now)) return;
-    trail.push(now);
-  }
-  throw new Error(`Tab never reached ${String(want)}; it went ${trail.join(' | ')}`);
-}
-
-async function typeText(page: Page, text: string): Promise<void> {
-  await page.keyboard.type(text, { delay: 10 });
-}
-
-async function expectClean(opened: Opened): Promise<void> {
-  const { page, problems } = opened;
-  expect(
-    await page.evaluate(() => window.__cspViolations ?? ['the CSP listener never ran']),
-  ).toEqual([]);
-  expect(problems).toEqual([]);
-}
-
-async function expectKeyboardOnly(page: Page): Promise<void> {
-  expect(await page.evaluate(() => window.__pointers ?? -1)).toBe(0);
+  return openSignedIn({ browser, origin, session }, hash, options);
 }
 
 describe('builder keyboard flows (REQ-332)', () => {

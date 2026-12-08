@@ -103,7 +103,7 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
       </dl>
       {diff.length > 0 ? (
         <div className="table-scroll" role="region" aria-label="Audit changes" tabIndex={0}>
-          <table>
+          <table className="break-words">
             <caption className="text-left text-sm font-semibold">Before and after</caption>
             <thead>
               <tr>

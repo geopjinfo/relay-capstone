@@ -1731,6 +1731,7 @@ Depends on REQ-301. Decision D-1508.
 - Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
 - The glossary gives each plain term one sentence and, where there is one, the developer term.
 - A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+- The landing page passes the same check: every text node, readable attribute (alt, aria-label, title, placeholder) and its title, description and Open Graph copy (D-1858).
 
 ### REQ-308 Error catalogue (v2 Must, G7a)
 - `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
@@ -1888,6 +1889,7 @@ Decision D-1629.
 - Choices: each top-level output field whose schema has an `enum`, with the value picked and the values it could pick from. A step with no output or no enum fields has none.
 - Way taken: the first later condition step that reads this step's output (its params name `nodes.<id>.output`), with its result and where it went, read from the snapshot; otherwise the step that ran next, or that nothing ran after it. The search stops at the next run of the same node, so a loop never borrows a later pass.
 - Repair diff: when a repair call ran, call 1's output against call 2's, one row per field, as the attempt comparison shows it (REQ-245). One surrounding ```json fence is unwrapped first, as the engine does; text that isn't JSON compares as one value.
+- Field names in the repair diff, the choices table and the audit before-and-after stay whole on one line in a narrow panel; long values wrap inside their cells instead (D-1870).
 - Final JSON and the step's tokens. Model text is shown escaped, never as HTML (REQ-040). A prompt can't hold a stored secret, since publish refuses a `$secret` reference outside a sending step's allowed params (D-311).
 
 ### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
@@ -1975,6 +1977,7 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)
 - `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- With JavaScript off, with motion on or reduced, every section reads fully in a real browser: each heading, paragraph, list item and caption in `main` has a box and is not faded once scrolled to, the demo says it needs the script and leaves its transcript, and every template card shows. Only the controls the script drives (the demo's tabs and controls, the template filter) stay hidden (D-1858).
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
@@ -2868,6 +2871,12 @@ Part two (D-1632):
 - From a template: on `#/templates`, the search narrows the gallery to the expense approval template, its preview keeps Tab inside and Escape gives focus back to its button, "Use this template" opens the form, the name, id and approval threshold are typed, "Create draft" moves focus to "Draft created", and the draft opens in the builder and publishes through the publish dialog, all by keyboard with motion on and no CSP violation, page error or console error. The stored definition is the template's with only the threshold changed.
 - Axe reports no WCAG 2.2 A or AA violation in light or dark on the gallery, the preview, the use form and the use form showing its problems.
 - The flow from plain English joins with the describe flow (REQ-328).
+
+Part three, the G7b exit checks (D-1737):
+
+- From blank in the Simple view: "Start blank" on `#/new`, then the expense approval and support triage seeds are rebuilt by keyboard alone (the step picker, settings fields, native selects moved by arrow keys, the data picker, the Ask AI composer's inputs and answers, a saved trigger sample, and the webhook trigger), published, and compared with the pack seeds step for step once step ids are renamed in walk order. The AI step is compared by what its schema allows (the same answer keys, choices, length cap and required list) and by its prompt fencing the same inputs, since the composer writes its own prompt.
+- On the canvas, under the console's own CSP (`default-src 'self'`, no `unsafe-inline`): dragging a card with the mouse, Tidy, and copying a step with Ctrl+C and pasting it with Ctrl+V add no CSP violation, page error or console error, with motion on.
+- With 200 steps, panning by mouse and zooming by wheel hold about 60 fps: the median frame gap is at most 17.5 ms and the average rate at least 55 fps, measured from `requestAnimationFrame`. Letting go of a pan, which redraws the cards now in view, stays within one 200 ms frame.
 
 ### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
 Decision D-1483.
