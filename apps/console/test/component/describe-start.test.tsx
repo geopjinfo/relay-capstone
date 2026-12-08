@@ -47,6 +47,7 @@ const summary = (
   name,
   description,
   why: null,
+  showcase: null,
   trigger_type: 'webhook',
   step_count: steps.length,
   step_types: steps,
