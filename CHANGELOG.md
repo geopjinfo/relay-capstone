@@ -628,6 +628,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Step comments under concurrent requests (#618, D-1799): the 1,000-comment cap holds when many comments arrive at once, two resolves of one thread no longer overwrite who resolved it, a list returns at most 1,100 comments, and mentioned users are read in one query.
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
 - The RUNBOOK's knowledge base recovery step pointed `psql -f` at `0096_knowledge_bases.sql`, a pre-renumber name; it is `0105_knowledge_bases.sql`.
 - The site analytics test that checks Caddy's log holds no client address now looks for whole IPv4 addresses, so an epoch timestamp such as 1796733172.38 no longer fails it (REQ-403).

@@ -292,6 +292,64 @@ describe('review comments on steps (REQ-331)', () => {
     expect(errorOf(refused.body).code).toBe('comment_limit_reached');
   });
 
+  it('REQ-331: concurrent comments at the cap count one after another, so the cap holds', async () => {
+    await workflow('wf_cmt_race');
+    const root = thread((await comment('wf_cmt_race', { node_id: 'say', body: 'first' })).body);
+    await h.tdb.pool.query(
+      `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, thread_id, body, author, author_label)
+       SELECT 'ws_default', 'wf_cmt_race', 'cmt_' || lpad(to_hex(g), 24, '0'), 'say', $1, 'filler', 'demo_token', 'Demo token'
+       FROM generate_series(1, 997) g`,
+      [root.id],
+    );
+    // 998 stored, so two more fit; eight at once must leave exactly 1,000.
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        comment('wf_cmt_race', { node_id: 'say', body: `racer ${String(i)}` }),
+      ),
+    );
+    expect(answers.filter((r) => r.statusCode === 201)).toHaveLength(2);
+    expect(answers.filter((r) => r.statusCode === 409)).toHaveLength(6);
+    const n = await h.tdb.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM workflow_comments WHERE workflow_id = 'wf_cmt_race'`,
+    );
+    expect(n.rows[0]?.n).toBe(1000);
+  });
+
+  it('REQ-331: two resolves at once both answer the first one to land, never overwriting it', async () => {
+    await workflow('wf_cmt_twice');
+    const [ana, bo] = await Promise.all([member('editor', 'ana'), member('editor', 'bo')]);
+    for (let i = 0; i < 5; i += 1) {
+      const root = thread(
+        (await comment('wf_cmt_twice', { node_id: 'say', body: `t${String(i)}` })).body,
+      );
+      const url = `/workflows/wf_cmt_twice/comments/${root.id}/resolve`;
+      const [a, b] = await Promise.all([post(url, {}, ana.auth), post(url, {}, bo.auth)]);
+      expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+      const [ta, tb] = [thread(a.body), thread(b.body)];
+      expect(ta.resolved_by).toBe(tb.resolved_by);
+      expect(ta.resolved_at).toBe(tb.resolved_at);
+      const stored = await h.tdb.pool.query<{ by: string }>(
+        `SELECT resolved_by_label AS by FROM workflow_comments WHERE id = $1`,
+        [root.id],
+      );
+      expect(stored.rows[0]?.by).toBe(ta.resolved_by);
+    }
+  });
+
+  it('REQ-331: one list returns at most 1,100 comments', async () => {
+    await workflow('wf_cmt_long');
+    const root = thread((await comment('wf_cmt_long', { node_id: 'say', body: 'first' })).body);
+    await h.tdb.pool.query(
+      `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, thread_id, body, author, author_label)
+       SELECT 'ws_default', 'wf_cmt_long', 'cmt_' || lpad(to_hex(g), 24, '0'), 'say', $1, 'filler', 'demo_token', 'Demo token'
+       FROM generate_series(1, 1200) g`,
+      [root.id],
+    );
+    const threads = StepThreadList.parse(JSON.parse((await list('wf_cmt_long')).body)).threads;
+    expect(threads).toHaveLength(1);
+    expect(threads[0]?.replies).toHaveLength(1099);
+  });
+
   it('REQ-331: an API key comments under its name, and no answer carries a principal id', async () => {
     await workflow('wf_cmt_key');
     const key = CreatedApiKey.parse(
