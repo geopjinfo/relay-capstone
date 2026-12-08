@@ -68,7 +68,7 @@ export function wordingMessages(i: AiInsights): readonly ChatMessage[] {
       role: 'system',
       content: [
         'You write the weekly AI spend summary for an engineering team, as one short plain paragraph.',
-        'Use only the facts in the JSON the user sends. Write every amount, percentage, count and date exactly as it appears there, and no other number.',
+        'Use only the facts in the JSON the user sends. Write every amount, percentage, count and date exactly as it appears there, in digits, and no other number. Never write a number, fraction or multiple as a word (such as two, half, double, a third or tenfold).',
         'Mention the spend and its change, the workflow that spent the most, and each suggestion. Do not add advice, links, lists or formatting.',
         `Stay under ${String(MAX_WORDED_CHARS)} characters.`,
       ].join(' '),
@@ -93,12 +93,11 @@ function names(i: AiInsights): string[] {
   }
   // Longest first, so a name that contains another is taken out whole.
   // Only names with a letter: a bare number as a name would hide a figure.
-  // A name that itself holds markup, a link, a number word or a non-ASCII digit stays in the text,
-  // so the checks below still see it: workflow ids are free text.
+  // Workflow ids are free text: a name holding a link, a tag or a non-ASCII digit stays in the
+  // text, so the checks below still see it. A number word in a name ("two-step-checkout") is the
+  // workspace's own wording, not the model's, so that name is still taken out.
   return [...out]
-    .filter(
-      (n) => /[A-Za-z]/.test(n) && !MARKUP.test(n) && !NUMBER_WORD.test(n) && !OTHER_DIGIT.test(n),
-    )
+    .filter((n) => /[A-Za-z]/.test(n) && !LINK.test(n) && !OTHER_DIGIT.test(n))
     .sort((a, b) => b.length - a.length);
 }
 
@@ -120,14 +119,15 @@ const normalise = (figure: string): string => figure.replace(/[\s,]/g, '');
 
 // Shown as plain text everywhere, but a link or markup in it would still read as one: tags,
 // emphasis, a scheme, www., or a domain followed by a path or a common top-level domain.
-const MARKUP =
-  /[<>*`#[\]]|:\/\/|\bwww\.|\b_|_\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/|\.(?:com|net|org|io|ai|dev|app|co|me|xyz)\b/i;
+const LINK =
+  /[<>]|:\/\/|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/|\.(?:com|net|org|io|ai|dev|app|co|me|xyz|ru|ly)\b|@[a-z0-9-]+\./i;
+const MARKUP = new RegExp(`${LINK.source}|[*\`#[\\]~]|\\b_|_\\b`, 'i');
 // A digit outside 0-9 (full-width, Arabic-Indic, superscript...) is a figure FIGURE can't read.
 const OTHER_DIGIT = /(?![0-9])\p{N}/u;
 // Figures spelled as words can't be checked against the facts, so they are refused. "one" stays
 // allowed: "one workflow" is ordinary wording and every count in the facts is a digit anyway.
 const NUMBER_WORD =
-  /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?|half|halved|double[sd]?|twice|triple[sd]?|quadruple[sd]?|percent|quarter)\b/i;
+  /\b(?:zero|nil|\w+fold|thirds?|fourths?|fifths?|sixths?|sevenths?|eighths?|ninths?|tenths?|hundredths?|thousandths?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?|half|halved|double[sd]?|twice|triple[sd]?|quadruple[sd]?|percent|quarter)\b/i;
 
 /** The gateway answered but stopped at the token cap; a cut answer may have lost a figure. */
 export class WordingCutOffError extends Error {

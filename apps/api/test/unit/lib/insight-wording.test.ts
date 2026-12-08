@@ -92,7 +92,13 @@ describe('insight wording check', () => {
     ]) {
       expect(checkWording(insights, text), text).toEqual({ ok: false, reason: 'markup' });
     }
-    for (const text of [`${GOOD} Costs could rise fifty percent.`, `${GOOD} That is double.`]) {
+    for (const text of [
+      `${GOOD} Costs could rise fifty percent.`,
+      `${GOOD} That is double.`,
+      `${GOOD} Spend rose tenfold.`,
+      `${GOOD} It could fall by a third.`,
+      `${GOOD} Repairs cost zero last month.`,
+    ]) {
       expect(checkWording(insights, text), text).toEqual({ ok: false, reason: 'number_word' });
     }
     // A workflow id is free text: one holding a link or a figure word is checked like any text.
@@ -106,6 +112,14 @@ describe('insight wording check', () => {
     expect(checkWording(named, `${GOOD} cut 90% at https://x.example`)).toEqual({
       ok: false,
       reason: 'markup',
+    });
+    // A number word in the workspace's own name is not the model's figure.
+    const twoStep = {
+      ...insights,
+      workflows: insights.workflows.map((w) => ({ ...w, workflow_id: 'two-step-checkout' })),
+    };
+    expect(checkWording(twoStep, `${GOOD} two-step-checkout ran as usual.`)).toMatchObject({
+      ok: true,
     });
     expect(checkWording(insights, 'Spend went up 23% this week.')).toEqual({
       ok: false,

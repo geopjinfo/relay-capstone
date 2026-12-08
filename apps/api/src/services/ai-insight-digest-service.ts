@@ -153,7 +153,20 @@ export function createInsightDigestSweeper(
     const facts = insightsWire(computed.value);
     // The call happens before any transaction opens; a refused or failed one keeps the template.
     const worded =
-      opts.worder === undefined ? null : await opts.worder.word(facts).catch(() => null);
+      opts.worder === undefined
+        ? null
+        : await Promise.resolve()
+            .then(() => opts.worder?.word(facts))
+            .catch((err: unknown) => {
+              opts.log.warn(
+                {
+                  workspace_id: opts.workspaceId,
+                  error: err instanceof Error ? err.name : 'unknown',
+                },
+                'ai insight digest wording failed, template kept',
+              );
+              return null;
+            });
     const insights =
       worded?.kind === 'worded'
         ? {
