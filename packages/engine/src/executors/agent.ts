@@ -10,6 +10,7 @@ import type { AiCallRecord, StepResult } from '../types.js';
 import { check, repairMessage, sum, type AiExecutorDeps, type Checked } from './ai.js';
 import { readAgentParams, type AgentTool } from './agent-params.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
+import { modelNotAllowed, stepModel } from './node-models.js';
 import { upstreamFailure } from './upstream-failure.js';
 
 /** Version of the agent wrapper below; a wording change bumps it (REQ-078). */
@@ -295,6 +296,10 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
         };
       }
       const validate: ValidateFunction = compiled.validate;
+      const chosen = stepModel(deps.allowedModels, deps.model, step, ctx.nodeModels);
+      // Refused before any call, as in the ai node, so an unvetted model is never billed.
+      if (!chosen.ok) return modelNotAllowed(step.node.id, chosen.model);
+      const model = chosen.model;
       const calls: AiCallRecord[] = [];
       const stepKey = keyFor(step.runId, step.stepSeq);
       // REQ-234, as in the ai node: a call starts only while the run has budget left.
@@ -313,7 +318,7 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
       const call = async (n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> => {
         const response = await deps.provider.complete(
           {
-            model: deps.model,
+            model,
             messages,
             temperature: TEMPERATURE,
             maxTokens: deps.maxTokens,
@@ -329,7 +334,7 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
           kind: 'ai_call',
           call: n,
           promptVersion: AGENT_PROMPT_VERSION,
-          modelRequested: deps.model,
+          modelRequested: model,
           modelReturned: response.model,
           messages,
           rawText: response.text,
