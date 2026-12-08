@@ -2584,6 +2584,19 @@ Part five, folding a group (D-1639):
 - The card's Expand unfolds the group; from the keyboard, focus goes to the group's first step. Finding a step a folded group hides with Find a step unfolds the group first.
 - The fold is stored as the group's `collapsed` and saved like any layout change; a group stored folded opens folded. Steps a folded condition branch already hides aren't counted on the group's card.
 
+### REQ-518 Multi-select, group and keyboard move, part one (v2 Should, G7b)
+
+Moves are edits (D-1759):
+
+- Moving cards or notes on the builder canvas is an undo step like any step edit. Undo and Redo (the buttons, Ctrl/Cmd+Z, Shift+Z and Y, and the palette's commands) step through moves and step edits in the order they happened.
+- Several selected cards and notes dragged together are one undo step. Tidy is one undo step too, so Undo after Tidy puts every hand-placed card back.
+- With a selected card or note focused on the canvas, each arrow key moves every selected card and note 16 px (WCAG 2.5.7), Shift with an arrow 64 px, and the status line says what moved ("Moved the card right.", "Moved 2 cards down."). The focused card keeps focus and the selection, so presses repeat. Arrow keys on a card that isn't selected still move focus between cards (REQ-326).
+- A run of arrow presses on the same cards is one undo step, ended by any other edit or move.
+- Adding, deleting and writing notes are undo steps; writing one note without another edit in between is one step.
+- A step that comes back under an id a deleted step had starts on the layout, not where the old card was left; undoing the edit that added it gives the old card its place back.
+- Moves still save the layout as in REQ-326 part three, and so does an undone or redone move.
+- Not in part one: notes anchored to a step, so a note moves with it (part two).
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.

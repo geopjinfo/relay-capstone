@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Undoable moves in the builder (REQ-518 part one, D-1759): moving cards and notes, Tidy, and adding, deleting or writing notes are undo steps alongside step edits; a drag of several selected cards is one step, and arrow keys move the selected cards and notes 16 px a press (Shift 64 px), a run of presses being one step.
 - The builder keeps its layout (REQ-326 part three, D-1636): in production it opens with the stored step names, branch names and hand-placed cards, and saves the layout 800 ms after a change with the revision check; a card moved by hand stays put through edits until Tidy.
 - Notes on the builder canvas (REQ-326 part four A, D-1637): in production a Notes list beside the canvas adds, writes and deletes plain-text notes, drawn as cards that move like steps and stay put on Tidy; they are saved in the layout, and a conflicting save keeps notes another tab added.
 - Groups on the builder canvas (REQ-326 part four B, D-1638): in production, Group puts the selected steps in a named group drawn as a frame behind their cards; a Groups list renames, selects and ungroups them, and groups are saved in the layout.
