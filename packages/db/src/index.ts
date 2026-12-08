@@ -128,7 +128,9 @@ export {
 } from './repositories/waitpoint-repository.js';
 export {
   createJobRepository,
+  type ClaimContended,
   type ClaimOutcome,
+  type JobConcurrency,
   type JobRepository,
   type LockedJob,
   type QueueDepth,

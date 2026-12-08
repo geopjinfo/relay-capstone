@@ -61,6 +61,8 @@ export {
   USAGE_JSON_MAX_DEPTH,
 } from './schema/json-schema.js';
 export {
+  CONCURRENCY_KEY_MAX_CHARS,
+  CONCURRENCY_LIMIT_MAX,
   MAX_CODE_SOURCE_BYTES,
   operationKey,
   pinnedOperationOf,
@@ -162,6 +164,7 @@ export {
   type TemplateScope,
 } from './templates/resolve.js';
 export { DEFAULT_REDACTION } from './templates/redaction.js';
+export { concurrencyKeyText } from './queue/concurrency-key.js';
 export {
   assertRunTransition,
   assertStepTransition,

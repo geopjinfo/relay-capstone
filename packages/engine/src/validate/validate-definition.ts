@@ -293,6 +293,55 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
+export const CONCURRENCY_LIMIT_MAX = 1000;
+export const CONCURRENCY_KEY_MAX_CHARS = 200;
+
+// REQ-264, D-1694: a concurrency key is a queue rule, so it needs the flag, and under graded it is
+// off. The key is read once when the run starts, before any step has run, so only trigger.body
+// paths can be in it.
+function checkConcurrency(
+  def: WorkflowDefinition,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const { concurrency } = def.trigger;
+  if (concurrency === undefined) return;
+  if (options.concurrencyKeys !== true) {
+    issues.error(
+      'unknown_trigger_config',
+      'trigger.concurrency',
+      'concurrency needs RELAY_CONCURRENCY_KEYS',
+    );
+    return;
+  }
+  const { key, limit } = concurrency;
+  if (!Number.isInteger(limit) || limit < 1 || limit > CONCURRENCY_LIMIT_MAX) {
+    issues.error(
+      'invalid_param_type',
+      'trigger.concurrency.limit',
+      `limit must be an integer from 1 to ${String(CONCURRENCY_LIMIT_MAX)}`,
+    );
+  }
+  if (key.trim() === '' || key.length > CONCURRENCY_KEY_MAX_CHARS) {
+    issues.error(
+      'invalid_param_type',
+      'trigger.concurrency.key',
+      `key must be 1 to ${String(CONCURRENCY_KEY_MAX_CHARS)} characters`,
+    );
+    return;
+  }
+  for (const ref of templateReferences(key)) {
+    if (ref.kind === 'trigger') continue;
+    issues.error(
+      'invalid_template',
+      'trigger.concurrency.key',
+      ref.kind === 'not_a_path'
+        ? `template ${ref.raw} is not a path lookup`
+        : `template ${ref.raw} must start with trigger.body: the key is read before any step runs`,
+    );
+  }
+}
+
 /** An ai step's masking rules (REQ-571): real paths under the template roots, known patterns. */
 function checkRedaction(def: WorkflowDefinition, issues: IssueList): void {
   if (def.redaction === undefined) return;
@@ -1391,6 +1440,8 @@ export interface ValidateOptions {
   readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>> | 'unread';
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: a trigger may set `concurrency` (REQ-264). */
+  readonly concurrencyKeys?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -1443,6 +1494,7 @@ export function validateDefinition(
     checkSigning(def, options, issues);
     checkSchedule(def, options, issues);
     checkPriority(def, options, issues);
+    checkConcurrency(def, options, issues);
   }
 
   const byId = new Map<string, number>();

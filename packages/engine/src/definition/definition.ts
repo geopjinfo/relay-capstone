@@ -33,6 +33,8 @@ const triggerSchema = z.strictObject({
   catch_up: z.string().optional(),
   // v2 (REQ-265, D-404): `high` or `normal`; high runs get a run_at credit in the queue.
   priority: z.string().optional(),
+  // v2 (REQ-264, D-1694): at most `limit` runs sharing `key` hold a lease at once.
+  concurrency: z.strictObject({ key: z.string(), limit: z.number() }).optional(),
 });
 
 const limitsSchema = z.strictObject({

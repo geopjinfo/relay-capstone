@@ -13,6 +13,7 @@ import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
 import { planRecovery, recoveryRefusal } from './recovery-plan.js';
+import { jobConcurrency } from './concurrency-key.js';
 type RecoveryRepositories = Pick<
   Repositories,
   'runs' | 'steps' | 'jobs' | 'approvals' | 'audit'
@@ -32,6 +33,8 @@ interface RecoveryDeps {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
+  /** RELAY_CONCURRENCY_KEYS (REQ-264): the child's job carries the source run's key. */
+  readonly concurrencyKeys?: boolean;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
@@ -115,6 +118,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
       }
       const priorityMs =
         run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
+      const keyed =
+        deps.concurrencyKeys === true ? jobConcurrency(run.snapshot.trigger, run.input) : undefined;
       const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
       // The pins carry over, so a pinned oauth2 version's need does too (REQ-466).
       const carried = (await repos.recovery.sourceFeatures(run.id)).filter(
@@ -122,7 +127,12 @@ export function createRecoveryService(deps: RecoveryDeps) {
       );
       const features = [
         ...new Set([
-          ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
+          ...requiredFeatures({
+            ...run,
+            recovery: true,
+            priorityCredit: priorityMs > 0,
+            concurrencyKey: keyed !== undefined,
+          }),
           ...carried,
           ceilingFeature,
         ]),
@@ -156,7 +166,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
         if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
         await repos.recovery.link(run.id, childId, plan.restart.step_seq);
         await repos.recovery.copyPrefix(run.id, childId);
-        await repos.jobs.enqueue(childId, priorityMs);
+        await repos.jobs.enqueue(childId, priorityMs, keyed);
         await recordAudit(repos.audit, operation.actor, {
           area: 'runs',
           action: 'recovered',

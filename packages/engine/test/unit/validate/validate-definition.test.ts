@@ -388,6 +388,45 @@ describe('validateDefinition', () => {
     ]);
   });
 
+  it('REQ-264: concurrency needs RELAY_CONCURRENCY_KEYS, a limit of 1 to 1000 and a key from trigger.body only', () => {
+    const issues = (concurrency: unknown, options: ValidateOptions) => {
+      const result = validateDefinition(
+        definition({ trigger: { type: 'manual', concurrency } }),
+        catalog,
+        options,
+      );
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    const on = { concurrencyKeys: true };
+    expect(issues({ key: '{{trigger.body.tenant_id}}', limit: 3 }, on)).toEqual([]);
+    expect(issues({ key: 'all-refunds', limit: 1 }, on)).toEqual([]);
+    expect(
+      issues({ key: 'org-{{trigger.body.org}}-{{trigger.body.region}}', limit: 1000 }, on),
+    ).toEqual([]);
+    for (const limit of [0, 1001, 2.5, -1]) {
+      expect(issues({ key: 'k', limit }, on)).toEqual([
+        ['invalid_param_type', 'trigger.concurrency.limit'],
+      ]);
+    }
+    expect(issues({ key: ' ', limit: 1 }, on)).toEqual([
+      ['invalid_param_type', 'trigger.concurrency.key'],
+    ]);
+    expect(issues({ key: 'k'.repeat(201), limit: 1 }, on)).toEqual([
+      ['invalid_param_type', 'trigger.concurrency.key'],
+    ]);
+    // Read before any step runs, so a node's output can't be in it; no expressions either.
+    expect(issues({ key: '{{nodes.n1.output.id}}', limit: 1 }, on)).toEqual([
+      ['invalid_template', 'trigger.concurrency.key'],
+    ]);
+    expect(issues({ key: '{{trigger.body.a || trigger.body.b}}', limit: 1 }, on)).toEqual([
+      ['invalid_template', 'trigger.concurrency.key'],
+    ]);
+    // Off (and so under graded), a v1 definition can't carry it.
+    expect(issues({ key: 'k', limit: 1 }, {})).toEqual([
+      ['unknown_trigger_config', 'trigger.concurrency'],
+    ]);
+  });
+
   it('REQ-571: a redaction block publishes with real paths and known patterns, and is refused otherwise', () => {
     const issues = (redaction: unknown) => {
       const result = validateDefinition(definition({ redaction }), catalog, {});
