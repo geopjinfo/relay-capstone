@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { SHOTS, shotFile, THEMES } from '../../src/shots.js';
+import { SHOT_MAX_BYTES, SHOTS, shotFile, THEMES } from '../../src/shots.js';
 
 const html = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
 const shotsDir = fileURLToPath(new URL('../../public/shots/', import.meta.url));
@@ -52,7 +52,7 @@ describe('console screenshots on the landing page (REQ-398)', () => {
           // Taken at twice the CSS size, for sharp text on high-density screens.
           expect([meta.width, meta.height], file).toEqual([width * 2, height * 2]);
           // Lazy and below the fold, but still kept small.
-          expect(readFileSync(file).length, file).toBeLessThan(120 * 1024);
+          expect(readFileSync(file).length, file).toBeLessThan(SHOT_MAX_BYTES);
         }
       }
     }
