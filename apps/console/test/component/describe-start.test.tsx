@@ -2,10 +2,16 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import type { TemplateSummary, ValidateResponse } from '@relay/contract';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  COMPILE_DESCRIPTION_MAX,
+  type CatalogNode,
+  type TemplateSummary,
+  type ValidateResponse,
+} from '@relay/contract';
+import { dropHandoff } from '../../src/builder/drafted-steps.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -58,6 +64,7 @@ const TEMPLATES = [
 
 const COMPILED = {
   draft: drafted,
+  recorded: 'Recorded on gpt-test, 2026-12-01',
   explanation: 'Triages each support ticket and asks a person before refunds.',
   warnings: ['Assumed refunds over $100 need an approval'],
 };
@@ -66,6 +73,7 @@ const REFUSED = {
     reason: 'The catalog has no step that renders PDF invoices.',
     missing_capabilities: ['render PDF invoices'],
   },
+  recorded: 'Recorded on gpt-test, 2026-12-01',
 };
 
 function open(
@@ -88,6 +96,43 @@ function open(
     },
   });
   return { ...view, user: userEvent.setup() };
+}
+
+afterEach(() => {
+  dropHandoff(WF);
+});
+
+const notify: CatalogNode = {
+  type: 'notify',
+  source: 'pack',
+  description: null,
+  side_effect: true,
+  requires_approval: false,
+  branches: [],
+  params_schema: {
+    type: 'object',
+    properties: { message: { type: 'string' } },
+    required: ['message'],
+    additionalProperties: true,
+  },
+  templatable: [],
+  output_schema: null,
+  output_schema_param: null,
+  ui: {
+    name: 'Send a message',
+    description: 'Send a message.',
+    icon: 'box',
+    category: 'app',
+    fields: { message: { label: 'Message', widget: 'textarea' } },
+  },
+};
+
+function card(root: ParentNode, id: string): HTMLElement {
+  const found = [...root.querySelectorAll<HTMLElement>('.react-flow__node')].find(
+    (n) => n.dataset['id'] === id && n.getAttribute('tabindex') !== null,
+  );
+  if (found === undefined) throw new Error(`no card ${id}`);
+  return found;
 }
 
 const field = () => screen.findByLabelText('What should the workflow do?');
@@ -139,6 +184,7 @@ describe('start from plain English', () => {
     expect(
       within(note).getByText(/Not published\. Nothing runs until you publish it/),
     ).toBeTruthy();
+    expect(within(note).getByText(COMPILED.recorded)).toBeTruthy();
 
     const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
     await within(canvas).findByText('refund_gate');
@@ -192,6 +238,7 @@ describe('start from plain English', () => {
     });
     expect(within(card).getByText(REFUSED.refusal.reason)).toBeTruthy();
     expect(within(card).getByText('Missing: render PDF invoices.')).toBeTruthy();
+    expect(within(card).getByText(REFUSED.recorded)).toBeTruthy();
     await within(card).findByRole('heading', { name: 'Templates that come close' });
     const links = within(within(card).getByRole('list')).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
@@ -229,7 +276,72 @@ describe('start from plain English', () => {
     await user.type(await field(), 'Triage tickets');
     await user.click(screen.getByRole('button', { name: 'Draft it' }));
     expect(await screen.findByText(/The model call failed/)).toBeTruthy();
-    expect((await field()).textContent).toBe('Triage tickets');
+    expect(await field()).toHaveValue('Triage tickets');
+    expect(screen.getByText(/the draft may still have been made/)).toBeTruthy();
+    expect((await field()).getAttribute('maxlength')).toBe(String(COMPILE_DESCRIPTION_MAX));
     expect(window.location.hash).toBe('#/describe');
+  });
+  it('REQ-328: without Got it, leaving the builder and coming back shows no note and no marks', async () => {
+    const { user } = open({ 'POST /workflows/compile': () => json(201, COMPILED) });
+    await user.type(await field(), 'Triage tickets');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    await screen.findByRole('region', { name: 'Drafted from your description' });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findAllByText('AI drafted');
+
+    act(() => {
+      window.location.hash = '#/describe';
+    });
+    await pageHeading('Start from plain English');
+    act(() => {
+      window.location.hash = `#/workflows/${WF}/builder`;
+    });
+    const again = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(again).findByText('refund_gate');
+    expect(screen.queryByRole('region', { name: 'Drafted from your description' })).toBeNull();
+    expect(within(again).queryByText('AI drafted')).toBeNull();
+  });
+
+  it('REQ-328: editing a step removes its mark without moving a card placed by hand, and undo brings the mark back', async () => {
+    const { user } = open({
+      'POST /workflows/compile': () => json(201, COMPILED),
+      'GET /catalog': () => json(200, { nodes: [notify], triggers: [] }),
+    });
+    await user.type(await field(), 'Triage tickets');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    const moved = card(canvas, 'notify_support');
+    await waitFor(() => {
+      expect(moved.style.transform).not.toBe('');
+    });
+    expect(within(moved).getByText('AI drafted')).toBeTruthy();
+    const home = moved.style.transform;
+    act(() => {
+      moved.focus();
+    });
+    fireEvent.keyDown(moved, { key: 'Enter' });
+    fireEvent.keyDown(moved, { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => {
+      expect(card(canvas, 'notify_support').style.transform).not.toBe(home);
+    });
+    const placed = card(canvas, 'notify_support').style.transform;
+
+    await user.type(await screen.findByRole('textbox', { name: /^Message/ }), ' Thanks.');
+    await waitFor(() => {
+      expect(within(card(canvas, 'notify_support')).queryByText('AI drafted')).toBeNull();
+    });
+    expect(card(canvas, 'notify_support').getAttribute('aria-label')).not.toMatch(/AI drafted/);
+    expect(card(canvas, 'notify_support').style.transform).toBe(placed);
+    expect(within(card(canvas, 'refund_gate')).getByText('AI drafted')).toBeTruthy();
+
+    // Typing is one history entry per pause; undo until the step is back to what was drafted.
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    await waitFor(async () => {
+      if (within(card(canvas, 'notify_support')).queryByText('AI drafted') === null) {
+        await user.click(undo);
+      }
+      expect(within(card(canvas, 'notify_support')).getByText('AI drafted')).toBeTruthy();
+    });
   });
 });

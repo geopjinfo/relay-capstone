@@ -51,6 +51,14 @@ function DescribeForm(props: { templates: boolean }): JSX.Element {
   const [text, setText] = useState('');
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'idle' });
   const busy = outcome.kind === 'busy';
+  // A compile can take a minute; if the person has gone elsewhere by then, it doesn't pull them back.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const draft = async () => {
     if (busy) return;
@@ -61,6 +69,7 @@ function DescribeForm(props: { templates: boolean }): JSX.Element {
     }
     setOutcome({ kind: 'busy' });
     const res = await start(description);
+    if (!mounted.current) return;
     if (res.kind === 'drafted') {
       void router.navigate({
         to: '/workflows/$workflowId/builder',
@@ -108,7 +117,15 @@ function DescribeForm(props: { templates: boolean }): JSX.Element {
       {outcome.kind === 'refused' && (
         <RefusalCard key={outcome.description} outcome={outcome} templates={props.templates} />
       )}
-      {outcome.kind === 'failed' && <ErrorBanner error={outcome.error} />}
+      {outcome.kind === 'failed' && (
+        <>
+          <ErrorBanner error={outcome.error} />
+          <p className="m-0 text-sm">
+            If the request timed out, the draft may still have been made: check{' '}
+            <a href={hrefFor({ name: 'workflows' })}>Workflows</a> before trying again.
+          </p>
+        </>
+      )}
     </div>
   );
 }

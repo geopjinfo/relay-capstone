@@ -263,6 +263,10 @@ export function BuilderEditor(props: {
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
+  useEffect(() => {
+    dropHandoff(props.workflowId);
+  }, [props.workflowId]);
   const described = review.described;
   // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
   // canvas doesn't lay itself out again (a card moved by hand stays put).
@@ -627,7 +631,6 @@ export function BuilderEditor(props: {
         <DraftedNote
           handoff={fromDescription}
           onDismiss={() => {
-            dropHandoff(props.workflowId);
             setNoteOpen(false);
             toHeading();
           }}

@@ -239,8 +239,8 @@ export function DraftedNote(props: {
         <>
           <h3 className="m-0 text-sm">What it assumed</h3>
           <ul className="m-0 grid gap-1 pl-5 text-sm">
-            {h.warnings.map((w) => (
-              <li key={w}>{w}</li>
+            {h.warnings.map((w, i) => (
+              <li key={`${String(i)}:${w}`}>{w}</li>
             ))}
           </ul>
         </>

@@ -334,18 +334,22 @@ export function Canvas(props: CanvasProps): JSX.Element {
       : (nodes.find((n) => n.selected === true && drawnIds.has(n.id))?.id ?? TRIGGER_ID);
   // Two steps, so moving the stop gives React Flow two changed cards, not two hundred.
   const untabbed = useMemo(() => (editing ? offTabOrder(nodes) : nodes), [nodes, editing]);
+  // Marked after the layout, so a step losing its mark doesn't move cards placed by hand; its own
+  // memo, so moving the tab stop still changes two cards, not every marked one.
+  const marked = useMemo(
+    () =>
+      drafted.size === 0
+        ? untabbed
+        : untabbed.map((node) =>
+            node.data.kind === 'step' && drafted.has(node.id)
+              ? { ...node, ariaLabel: `${node.ariaLabel ?? node.id}, AI drafted` }
+              : node,
+          ),
+    [untabbed, drafted],
+  );
   const { arriving } = props;
   const shownNodes = useMemo(() => {
-    const tabbed = editing ? withTabStop(untabbed, stop) : untabbed;
-    // Marked after the layout, so a step losing its mark doesn't move cards placed by hand.
-    const shown =
-      drafted.size === 0
-        ? tabbed
-        : tabbed.map((node) =>
-            node.data.kind === 'step' && drafted.has(node.id)
-              ? { ...node, ariaLabel: `${node.ariaLabel ?? ''}, AI drafted` }
-              : node,
-          );
+    const shown = editing ? withTabStop(marked, stop) : marked;
     if (arriving === undefined || arriving.size === 0) return shown;
     // Order of arrival is the drawn order, so the fade reads top to bottom.
     let n = 0;
@@ -357,7 +361,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         : node,
     );
-  }, [untabbed, stop, editing, arriving, drafted]);
+  }, [marked, stop, editing, arriving]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
