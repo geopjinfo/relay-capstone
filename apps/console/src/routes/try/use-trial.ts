@@ -118,11 +118,17 @@ export function useChaosStats(client: ApiClient) {
     queryKey: key('chaos'),
     queryFn: ({ signal }) => getChaosStats(client, signal),
     retry: false,
-    refetchInterval: (q) =>
-      q.state.error instanceof ApiError && q.state.error.status === 404
-        ? false
-        : trialPoll(CHAOS_POLL_MS, q.state, false),
+    refetchInterval: (q) => chaosPoll(q.state),
   });
+}
+
+/** Every 5 s, backing off while failing; never again once the server says it has no demo. */
+export function chaosPoll(state: {
+  status: 'pending' | 'error' | 'success';
+  error: unknown;
+}): number | false {
+  if (state.error instanceof ApiError && state.error.status === 404) return false;
+  return trialPoll(CHAOS_POLL_MS, state, false);
 }
 
 export function useKillWorker(client: ApiClient, runId: string) {

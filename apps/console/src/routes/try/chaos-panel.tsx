@@ -74,19 +74,24 @@ export function KillWorker(props: {
 }): JSX.Element {
   const kill = useKillWorker(props.client, props.runId);
   const refused = refusal(kill.error);
+  const noteId = useId();
   return (
     <div className="flex flex-col gap-2">
       <div>
+        {/* aria-disabled while a press is in flight, so focus stays on the button. */}
         <Button
           variant="secondary"
-          disabled={!props.running || kill.isPending}
+          disabled={!props.running}
+          aria-disabled={kill.isPending}
+          aria-describedby={props.running ? undefined : noteId}
           onClick={() => {
-            kill.mutate();
+            if (!kill.isPending) kill.mutate();
           }}
         >
           {kill.isPending ? 'Killing…' : 'Kill worker'}
         </Button>
       </div>
+      {!props.running && <p id={noteId}>You can kill a worker only while the run is running.</p>}
       <p aria-live="polite">
         {kill.isSuccess
           ? 'Worker killed. Another worker takes this run over in about 10 seconds and repeats the step with the same key.'

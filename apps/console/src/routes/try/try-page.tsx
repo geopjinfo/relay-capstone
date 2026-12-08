@@ -204,7 +204,13 @@ function Trial(props: { client: ApiClient }): JSX.Element {
         <RunList client={client} selected={selected} onSelect={setSelected} />
       </section>
       {selected !== null && (
-        <RunPanel client={client} runId={selected} chaos={chaos.data !== undefined} />
+        // Keyed, so a kill's message and state never carry over to another run.
+        <RunPanel
+          key={selected}
+          client={client}
+          runId={selected}
+          chaos={chaos.data !== undefined}
+        />
       )}
       {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
     </div>

@@ -3,8 +3,10 @@ import '../support/dom.js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DemoRunList, DemoWorkflowList, Run } from '@relay/contract';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createApiClient } from '../../src/api/api-fetch.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createApiClient } from '../../src/api/api-fetch.js';
+import { MAX_BACKOFF_MS } from '../../src/hooks/polling.js';
+import { CHAOS_POLL_MS, chaosPoll } from '../../src/routes/try/use-trial.js';
 import { createVisitorStore } from '../../src/api/demo-visitor-store.js';
 import { createTokenStore } from '../../src/api/token-store.js';
 import { App } from '../../src/app/app.js';
@@ -71,6 +73,9 @@ async function openRun(user: ReturnType<typeof userEvent.setup>): Promise<void> 
 beforeEach(() => {
   window.sessionStorage.clear();
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('#/try chaos demo (REQ-490)', () => {
   it('REQ-490: shows the counters and kills the worker of a running run with the visitor token', async () => {
@@ -105,9 +110,89 @@ describe('#/try chaos demo (REQ-490)', () => {
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Kill worker' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Crash test' })).not.toBeInTheDocument();
-    // A 404 is an answer: the page asks once and stops.
-    await new Promise((r) => setTimeout(r, 50));
     expect(calls.filter((c) => c.path === '/chaos/demo/stats')).toHaveLength(1);
+  });
+
+  it('REQ-490: the counters refresh every 5 s, back off while failing, and stop on a 404', () => {
+    const httpError = (status: number) =>
+      new ApiError({ kind: 'http', status, message: 'x', requestId: 'r' });
+    expect(chaosPoll({ status: 'success', error: null })).toBe(CHAOS_POLL_MS);
+    expect(CHAOS_POLL_MS).toBe(5_000);
+    expect(chaosPoll({ status: 'error', error: httpError(503) })).toBe(
+      Math.min(CHAOS_POLL_MS * 4, MAX_BACKOFF_MS),
+    );
+    expect(chaosPoll({ status: 'error', error: httpError(404) })).toBe(false);
+  });
+
+  it('REQ-490: shows new counts after the next poll', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let executed = 3;
+    renderTry({ 'GET /chaos/demo/stats': () => json(200, { ...STATS, executed }) });
+    const counters = await screen.findByRole('region', { name: 'Crash test' });
+    expect(counters).toHaveTextContent('Side effects carried out3');
+    executed = 4;
+    await vi.advanceTimersByTimeAsync(CHAOS_POLL_MS + 100);
+    await waitFor(() => {
+      expect(counters).toHaveTextContent('Side effects carried out4');
+    });
+  });
+
+  it('REQ-490: a lapsed token on the chaos routes ends the visit like the trial api', async () => {
+    const user = userEvent.setup();
+    renderTry({
+      'GET /chaos/demo/stats': () => json(200, STATS),
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('running')),
+      [`POST /chaos/demo/runs/${RUN_ID}/kill-worker`]: () =>
+        apiError(401, 'unauthorized', 'This trial visit has ended; start a new one'),
+    });
+    await openRun(user);
+    await user.click(await screen.findByRole('button', { name: 'Kill worker' }));
+    expect(await screen.findByRole('button', { name: 'Start the trial' })).toBeInTheDocument();
+    expect(window.sessionStorage.getItem('relay.demo.visitor')).toBeNull();
+  });
+
+  it('REQ-490: any other failure shows the usual error banner, not a refusal sentence', async () => {
+    const user = userEvent.setup();
+    renderTry({
+      'GET /chaos/demo/stats': () => json(200, STATS),
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('running')),
+      [`POST /chaos/demo/runs/${RUN_ID}/kill-worker`]: () =>
+        apiError(502, 'gate_failed', 'The kill switch failed'),
+    });
+    await openRun(user);
+    await user.click(await screen.findByRole('button', { name: 'Kill worker' }));
+    expect(await screen.findByText(/The kill switch failed/)).toBeInTheDocument();
+    expect(screen.queryByText(/No worker is holding/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-490: a kill message stays with its run, and focus stays on the button', async () => {
+    const user = userEvent.setup();
+    const other = 'run_c2';
+    renderTry({
+      'GET /chaos/demo/stats': () => json(200, STATS),
+      'GET /demo/runs': () =>
+        json(200, {
+          runs: [RUN_ID, other].map((run_id) => ({
+            run_id,
+            workflow_id: SLOW,
+            status: 'running' as const,
+            created_at: '2026-12-08T00:00:00.000Z',
+            finished_at: null,
+          })),
+        } satisfies DemoRunList),
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('running')),
+      [`GET /demo/runs/${other}`]: () => json(200, { ...runAs('running'), run_id: other }),
+      [`POST /chaos/demo/runs/${RUN_ID}/kill-worker`]: () => json(202, { run_id: RUN_ID }),
+    });
+    await openRun(user);
+    const button = await screen.findByRole('button', { name: 'Kill worker' });
+    await user.click(button);
+    expect(await screen.findByText(/Worker killed\./)).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Kill worker' }));
+    await user.click(screen.getByRole('button', { name: new RegExp(other) }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Worker killed\./)).not.toBeInTheDocument();
+    });
   });
 
   it('REQ-490: the button is off unless the run is running', async () => {
@@ -117,7 +202,11 @@ describe('#/try chaos demo (REQ-490)', () => {
       [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('succeeded')),
     });
     await openRun(user);
-    expect(await screen.findByRole('button', { name: 'Kill worker' })).toBeDisabled();
+    const button = await screen.findByRole('button', { name: 'Kill worker' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      'You can kill a worker only while the run is running.',
+    );
   });
 
   it('REQ-490: explains each refusal in plain words', async () => {
