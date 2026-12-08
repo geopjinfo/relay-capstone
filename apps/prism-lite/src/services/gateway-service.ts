@@ -29,6 +29,7 @@ import type {
   UpstreamStreamResult,
 } from './ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
+import type { SemanticEntry } from '../domain/cache/semantic.js';
 import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
 import type { ProviderConnections } from './provider-connections.js';
 
@@ -65,6 +66,7 @@ export interface StreamSink {
 
 /** The client stopped reading: a write waited longer than the idle limit. */
 class ClientStalled extends Error {}
+class ClientLeft extends Error {}
 
 export interface StreamPipe {
   /** Writes the stream, then settles and logs the call; resolves once all of that is done. */
@@ -219,6 +221,91 @@ function deltaText(data: Readonly<Record<string, unknown>>): string {
   const d = first.delta;
   if (typeof d !== 'object' || d === null || !('content' in d)) return '';
   return typeof d.content === 'string' ? d.content : '';
+}
+
+/** Whether a stream chunk's first choice carries a tool call, and its finish reason if set. */
+function choiceShape(data: Readonly<Record<string, unknown>>): {
+  readonly toolCall: boolean;
+  readonly finishReason: string | null;
+} {
+  const choices = data['choices'];
+  if (!Array.isArray(choices)) return { toolCall: false, finishReason: null };
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null) return { toolCall: false, finishReason: null };
+  const reason = 'finish_reason' in first ? first.finish_reason : null;
+  const d = 'delta' in first ? first.delta : null;
+  // Some providers send an empty or null tool_calls on every delta; only a real one counts.
+  const toolCall =
+    typeof d === 'object' &&
+    d !== null &&
+    (('tool_calls' in d && Array.isArray(d.tool_calls) && d.tool_calls.length > 0) ||
+      ('function_call' in d && typeof d.function_call === 'object' && d.function_call !== null));
+  return { toolCall, finishReason: typeof reason === 'string' ? reason : null };
+}
+
+/** What a streamed answer is stored as: the body a plain call would have returned. */
+export type StreamedAnswer = Omit<SemanticEntry, 'promptHash' | 'embedding'>;
+
+function completionOf(
+  id: string,
+  model: string,
+  text: string,
+  finishReason: string | null,
+  usage: { prompt: number; completion: number } | undefined,
+): Record<string, unknown> {
+  return {
+    id: `chatcmpl-${id}`,
+    object: 'chat.completion',
+    model,
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: text },
+        finish_reason: finishReason ?? 'stop',
+      },
+    ],
+    ...(usage === undefined
+      ? {}
+      : {
+          usage: {
+            prompt_tokens: usage.prompt,
+            completion_tokens: usage.completion,
+            total_tokens: usage.prompt + usage.completion,
+          },
+        }),
+  };
+}
+
+/** A stored answer as one stream chunk: the whole message as the first choice's delta. */
+function chunkOf(
+  id: string,
+  model: string,
+  body: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const choices = body['choices'];
+  const first: unknown = Array.isArray(choices) ? choices[0] : undefined;
+  const message =
+    typeof first === 'object' && first !== null && 'message' in first ? first.message : undefined;
+  const reason =
+    typeof first === 'object' && first !== null && 'finish_reason' in first
+      ? first.finish_reason
+      : null;
+  const delta: Record<string, unknown> = { role: 'assistant' };
+  if (typeof message === 'object' && message !== null) {
+    if ('content' in message) delta['content'] = message.content;
+    // A streamed tool call names its place in the list; a plain answer's doesn't.
+    if ('tool_calls' in message && Array.isArray(message.tool_calls)) {
+      delta['tool_calls'] = message.tool_calls.map((call: unknown, index) =>
+        typeof call === 'object' && call !== null ? { index, ...call } : call,
+      );
+    }
+  }
+  return {
+    id: `chatcmpl-${id}`,
+    object: 'chat.completion.chunk',
+    model,
+    choices: [{ index: 0, delta, finish_reason: typeof reason === 'string' ? reason : 'stop' }],
+  };
 }
 
 // Every line of a multi-line payload needs its own data: prefix, or the client loses all but
@@ -646,14 +733,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
     }
     // Showcase keys that opted in only, never Relay traffic (REQ-524), and only deterministic
-    // calls, as for the exact-match cache.
+    // calls, as for the exact-match cache. Streamed calls take part: a hit is replayed as SSE.
     const semanticQuery =
       deps.semantic !== undefined &&
       ttlMs > 0 &&
       !viaConnection &&
       key.policy.origin === 'showcase' &&
       key.policy.semanticCache &&
-      req.stream !== true &&
       req.body['temperature'] === 0
         ? deps.semantic.query({
             keyId: key.id,
@@ -724,16 +810,41 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.completionTokens = hit.completionTokens;
           row.cacheHit = true;
           row.cache = 'hit';
-          return {
-            status: 200,
-            headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
-            body: hit.body,
-          };
+          const headers = prismHeaders(
+            { provider: hit.provider, model: hit.model },
+            false,
+            0n,
+            'hit',
+          );
+          // A streamed hit is written as SSE; it holds nothing, so the finally settles it at 0 now.
+          return req.stream === true
+            ? {
+                status: 200,
+                headers,
+                body: undefined,
+                stream: { pipe: (sink) => replay(req, row, hit, sink, started) },
+              }
+            : { status: 200, headers, body: hit.body };
         }
       }
       const body = { ...req.body, max_tokens: maxTokens };
       if (req.stream === true) {
-        const reply = await openStream(req, row, chain, body, budgetMs, started, hold, retries);
+        const probe = semanticProbe;
+        const keep =
+          probe === undefined || deps.semantic === undefined
+            ? undefined
+            : (answer: StreamedAnswer) => deps.semantic?.keep(probe, answer, ttlMs);
+        const reply = await openStream(
+          req,
+          row,
+          chain,
+          body,
+          budgetMs,
+          started,
+          hold,
+          retries,
+          keep,
+        );
         handedOver = reply.stream !== undefined;
         return reply;
       }
@@ -908,6 +1019,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     started: number,
     hold: bigint,
     retries: number,
+    keep?: (answer: StreamedAnswer) => Promise<void> | undefined,
   ): Promise<ChatReply> {
     const streamer = deps.streamer;
     if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
@@ -946,7 +1058,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             // The final cost isn't known yet: the header carries the most it can be.
             headers: prismHeaders(target, i > 0, hold, 'miss'),
             body: undefined,
-            stream: { pipe: (sink) => pump(req, row, target, result, sink, signal, started, hold) },
+            stream: {
+              pipe: (sink) => pump(req, row, target, result, sink, signal, started, hold, keep),
+            },
           };
         }
         last = new PrismError(
@@ -969,14 +1083,26 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     signal: AbortSignal,
     started: number,
     hold: bigint,
+    keep?: (answer: StreamedAnswer) => Promise<void> | undefined,
   ): Promise<void> {
     let text = '';
+    // Only a plain text answer can be stored and replayed; a tool call's deltas are not kept.
+    const seen: { toolCall: boolean; finishReason: string | null } = {
+      toolCall: false,
+      finishReason: null,
+    };
     let usage: { prompt: number; completion: number } | undefined;
     let errorCode: string | null = null;
     let surface: unknown;
     let stalled = false;
+    let finished = false;
+    // Read through a call: the signal can flip during any write.
+    const gone = () => signal.aborted;
     const take = (e: StreamEvent) => {
       text += deltaText(e.data);
+      const shape = choiceShape(e.data);
+      if (shape.toolCall) seen.toolCall = true;
+      if (shape.finishReason !== null) seen.finishReason = shape.finishReason;
       const u = e.data['usage'];
       if (typeof u === 'object' && u !== null && 'prompt_tokens' in u && 'completion_tokens' in u) {
         const p = u.prompt_tokens;
@@ -991,23 +1117,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         }
       }
     };
-    // A client that stays connected but stops reading would hold the stream, and its charge,
-    // open forever; each write gets the idle limit.
-    const send = async (chunk: string): Promise<void> => {
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([
-          sink.write(chunk),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              reject(new ClientStalled());
-            }, streamIdleMs);
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    };
+    const send = sender(sink);
     const errorEvent = (code: string, message: string) =>
       send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
     const onAbort = () => {
@@ -1039,6 +1149,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           ),
         );
         await send(sse('[DONE]'));
+        // The route's sink resolves quietly once the client has gone; the signal says so.
+        finished = !gone();
+        if (!finished) errorCode = 'client_closed';
       }
     } catch (err) {
       charged = costOf(target, req, usage, text, hold);
@@ -1072,6 +1185,89 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     if (surface !== undefined) {
       throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });
+    }
+    if (finished && keep !== undefined && !seen.toolCall && text !== '') {
+      // Stored as the answer a plain call would have had, so either kind of call can hit it.
+      // Not awaited: the write logs its own failure, and the response mustn't wait on it.
+      void keep({
+        provider: target.provider,
+        model: target.model,
+        body: completionOf(row.id, target.model, text, seen.finishReason, usage),
+        promptTokens: usage?.prompt ?? null,
+        completionTokens: usage?.completion ?? null,
+      });
+    }
+  }
+
+  /**
+   * Writes to a stream's client. A client that stays connected but stops reading would hold the
+   * stream, and its charge, open forever; each write gets the idle limit.
+   */
+  function sender(sink: StreamSink): (chunk: string) => Promise<void> {
+    return async (chunk) => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          sink.write(chunk),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new ClientStalled());
+            }, streamIdleMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+  }
+
+  /** A semantic cache hit written as a stream: one chunk, the usage at no cost, then done (REQ-524). */
+  async function replay(
+    req: ChatRequest,
+    row: MutableRow,
+    hit: SemanticEntry,
+    sink: StreamSink,
+    started: number,
+  ): Promise<void> {
+    const write = sender(sink);
+    const left = () => req.signal?.aborted === true;
+    // The route's sink resolves quietly once the client has gone, so the signal is checked first.
+    const send = async (chunk: string) => {
+      if (left()) throw new ClientLeft();
+      await write(chunk);
+    };
+    let errorCode: string | null = null;
+    try {
+      await send(sse(JSON.stringify(chunkOf(row.id, hit.model, hit.body))));
+      await send(
+        sse(
+          JSON.stringify({
+            prompt_tokens: hit.promptTokens ?? estimatePromptTokens(req.messages),
+            completion_tokens:
+              hit.completionTokens ?? estimatePromptTokens([{ content: answerOf(hit.body) ?? '' }]),
+            cost_usd: formatUsd(0n),
+            estimated: hit.promptTokens === null || hit.completionTokens === null,
+          }),
+          'prism.usage',
+        ),
+      );
+      await send(sse('[DONE]'));
+      if (left()) errorCode = 'client_closed';
+    } catch (err) {
+      if (err instanceof ClientLeft || left()) errorCode = 'client_closed';
+      else if (err instanceof ClientStalled) {
+        errorCode = 'client_stalled';
+        sink.close();
+      } else {
+        // A gateway bug: the row records it, then the error goes to the route, as in pump.
+        errorCode = 'internal';
+        throw err;
+      }
+    } finally {
+      row.status = 200;
+      row.errorCode = errorCode;
+      row.latencyMs = Math.max(0, Math.round(deps.now() - started));
+      if (await writeRow(row)) await capture(row, req, answerOf(hit.body));
     }
   }
 

@@ -10,6 +10,7 @@ import type { VirtualKey } from '../../src/domain/keys.js';
 import { RELAY_KEY_POLICY } from '../../src/domain/keys.js';
 import {
   createGatewayService,
+  type ChatReply,
   type ChatRequest,
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
@@ -27,8 +28,12 @@ import {
   KEY,
   memoryLog,
   ok,
+  delta,
+  scriptedStreamer,
   scriptedUpstream,
+  usageChunk,
   VKEY,
+  type StreamScript,
 } from '../support/fakes.js';
 
 const TTL = 60_000;
@@ -63,6 +68,47 @@ function ask(content: string, over: Partial<ChatRequest> = {}): ChatRequest {
     otelTraceId: undefined,
     ...over,
   };
+}
+
+function streamed(content: string, signal = new AbortController().signal): ChatRequest {
+  const base = ask(content);
+  // The controller strips stream from the body; it is kept here to show the scope ignores it.
+  return { ...base, stream: true, signal, body: { ...base.body, stream: true } };
+}
+
+const finish = (reason: string): Record<string, unknown> => ({
+  choices: [{ index: 0, delta: {}, finish_reason: reason }],
+});
+
+/** Lets a store that the stream doesn't wait for finish. */
+const drained = () => new Promise<void>((r) => setImmediate(r));
+
+/** The data line of one SSE write. */
+function dataOf(write: string | undefined): string {
+  const line = (write ?? '').split('\n').find((l) => l.startsWith('data: '));
+  return (line ?? '').slice('data: '.length);
+}
+
+/** Pipes a stream reply into memory; see gateway-stream.test.ts. */
+async function pipe(
+  reply: ChatReply,
+  opts: { ctl?: AbortController; abortAfter?: number; stallAfter?: number } = {},
+) {
+  const writes: string[] = [];
+  let closed = 0;
+  if (reply.stream === undefined) throw new Error(`not a stream: ${String(reply.status)}`);
+  await reply.stream.pipe({
+    write: (chunk) => {
+      if (writes.length >= (opts.stallAfter ?? Infinity)) return new Promise(() => undefined);
+      writes.push(chunk);
+      if (writes.length >= (opts.abortAfter ?? Infinity)) opts.ctl?.abort();
+      return Promise.resolve();
+    },
+    close: () => {
+      closed += 1;
+    },
+  });
+  return Object.assign(writes, { closed });
 }
 
 interface Stored {
@@ -135,6 +181,8 @@ function setup(
     ttl?: number;
     meter?: ReturnType<typeof fakeMeter>;
     cache?: ReturnType<typeof fakeCache>;
+    streams?: readonly StreamScript[];
+    streamIdleMs?: number;
   } = {},
 ) {
   const { store, rows, vectorReads } = memoryStore(
@@ -153,9 +201,15 @@ function setup(
   );
   const requests = memoryLog();
   const meter = opts.meter ?? fakeMeter();
+  const streamer = scriptedStreamer(opts.streams ?? []);
   const gateway = createGatewayService(
-    { ...CONFIG, cacheTtlMs: opts.ttl ?? TTL },
     {
+      ...CONFIG,
+      cacheTtlMs: opts.ttl ?? TTL,
+      ...(opts.streamIdleMs === undefined ? {} : { streamIdleMs: opts.streamIdleMs }),
+    },
+    {
+      streamer,
       keys: fakeKeys(opts.keys ?? { [KEY]: SHOWCASE }),
       meter,
       upstream: up,
@@ -167,7 +221,7 @@ function setup(
       now: () => 0,
     },
   );
-  return { gateway, rows, texts, warnings, infos, requests, meter, vectorReads };
+  return { gateway, rows, texts, warnings, infos, requests, meter, vectorReads, streamer };
 }
 
 describe('REQ-524: semantic cache', () => {
@@ -309,13 +363,246 @@ describe('REQ-524: semantic cache', () => {
     },
   );
 
-  it('REQ-524: a streamed call never reads or writes the semantic cache', async () => {
-    const up = scriptedUpstream([]);
-    const { gateway, texts, rows } = setup(up);
-    await gateway.chat(ask('Where is my order?', { stream: true }));
-    expect(texts).toEqual([]);
+  it('REQ-524: a streamed miss stores its answer and a streamed paraphrase is replayed as SSE at no cost', async () => {
+    const { gateway, rows, streamer, requests, meter } = setup(scriptedUpstream([]), {
+      streams: [
+        { events: [delta('it ships'), delta(' today'), finish('stop'), usageChunk(12, 4)] },
+      ],
+    });
+    const first = await gateway.chat(streamed('Where is my order right now?'));
+    expect(first.headers['x-prism-cache']).toBe('miss');
+    await pipe(first);
+    await drained();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.entry).toMatchObject({
+      provider: 'alpha',
+      body: {
+        object: 'chat.completion',
+        choices: [
+          { message: { role: 'assistant', content: 'it ships today' }, finish_reason: 'stop' },
+        ],
+        usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 },
+      },
+      promptTokens: 12,
+      completionTokens: 4,
+    });
+
+    const second = await gateway.chat(streamed('where is my order now?'));
+    expect(second.headers).toMatchObject({
+      'x-prism-cache': 'hit',
+      'x-prism-cost-usd': '0.000000',
+    });
+    const writes = await pipe(second);
+    expect(streamer.calls).toHaveLength(1);
+    expect(writes).toHaveLength(3);
+    expect(JSON.parse(dataOf(writes[0]))).toMatchObject({
+      object: 'chat.completion.chunk',
+      choices: [
+        {
+          index: 0,
+          delta: { role: 'assistant', content: 'it ships today' },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+    expect(writes[1]).toContain('event: prism.usage');
+    expect(JSON.parse(dataOf(writes[1]))).toEqual({
+      prompt_tokens: 12,
+      completion_tokens: 4,
+      cost_usd: '0.000000',
+      estimated: false,
+    });
+    expect(writes[2]).toBe('data: [DONE]\n\n');
+    // The hit was admitted, settled at 0 before the replay, and logged once it was written.
+    expect(meter.settles.map((x) => x.actualMicros)).toEqual([expect.any(BigInt), 0n]);
+    expect(requests.rows.map((r) => [r.status, r.cache, r.cacheHit, r.errorCode])).toEqual([
+      [200, 'miss', false, null],
+      [200, 'hit', true, null],
+    ]);
+  });
+
+  it('REQ-524: a streamed and a plain call share entries both ways', async () => {
+    const up = scriptedUpstream([ok('plain answer', 9, 2)]);
+    const { gateway, streamer } = setup(up, {
+      streams: [{ events: [delta('streamed answer'), finish('stop')] }],
+    });
+    await pipe(await gateway.chat(streamed('Where is my order right now?')));
+    await drained();
+    const plain = await gateway.chat(ask('where is my order now?'));
+    expect(plain.headers['x-prism-cache']).toBe('hit');
+    expect(plain.body).toMatchObject({
+      choices: [{ message: { content: 'streamed answer' } }],
+    });
+    expect(plain.body).not.toHaveProperty('usage');
+
+    await gateway.chat(ask('Can I change the delivery address?'));
+    const replayed = await pipe(await gateway.chat(streamed('can I change my delivery address?')));
+    expect(JSON.parse(dataOf(replayed[0]))).toMatchObject({
+      choices: [{ delta: { content: 'plain answer' } }],
+    });
+    expect(JSON.parse(dataOf(replayed[1]))).toMatchObject({
+      prompt_tokens: 9,
+      cost_usd: '0.000000',
+    });
+    expect([up.calls.length, streamer.calls.length]).toEqual([1, 1]);
+  });
+
+  it.each<[string, StreamScript, { abortAfter?: number }]>([
+    [
+      'a tool call',
+      {
+        events: [
+          { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1' }] } }] },
+          delta('and text'),
+          finish('tool_calls'),
+        ],
+      },
+      {},
+    ],
+    ['a broken stream', { events: [delta('it ships')], breakWith: 'unavailable' }, {}],
+    [
+      'a client that left',
+      { events: [delta('it'), delta(' ships'), finish('stop')] },
+      { abortAfter: 1 },
+    ],
+    [
+      'a client that left during the usage event',
+      { events: [delta('it'), delta(' ships'), finish('stop')] },
+      { abortAfter: 4 },
+    ],
+    ['an empty answer', { events: [finish('stop')] }, {}],
+  ])('REQ-524: a streamed answer with %s is not stored', async (_name, script, opts) => {
+    const { gateway, rows } = setup(scriptedUpstream([]), { streams: [script] });
+    const ctl = new AbortController();
+    const reply = await gateway.chat(streamed('Where is my order?', ctl.signal));
+    await pipe(reply, { ctl, ...opts });
+    await drained();
     expect(rows).toEqual([]);
   });
+
+  it('REQ-524: a client that stops reading a replayed hit is closed and logged as client_stalled', async () => {
+    const { gateway, requests, meter } = setup(scriptedUpstream([]), {
+      streams: [{ events: [delta('it ships today'), finish('stop')] }],
+      streamIdleMs: 20,
+    });
+    await pipe(await gateway.chat(streamed('Where is my order right now?')));
+    await drained();
+    const writes = await pipe(await gateway.chat(streamed('where is my order now?')), {
+      stallAfter: 1,
+    });
+    expect(writes.closed).toBe(1);
+    // One row and one settle for the hit, whatever the client did.
+    expect(requests.rows).toHaveLength(2);
+    expect(meter.settles.map((x) => x.actualMicros)).toEqual([expect.any(BigInt), 0n]);
+    expect(requests.rows.at(-1)).toMatchObject({ cache: 'hit', errorCode: 'client_stalled' });
+  });
+
+  it.each([
+    ['before the replay starts', 0],
+    ['after the first chunk', 1],
+  ])(
+    'REQ-524: a client that leaves a replayed hit %s is logged as client_closed',
+    async (_n, after) => {
+      const { gateway, requests, meter } = setup(scriptedUpstream([]), {
+        streams: [{ events: [delta('it ships today'), finish('stop')] }],
+      });
+      await pipe(await gateway.chat(streamed('Where is my order right now?')));
+      await drained();
+      const ctl = new AbortController();
+      const reply = await gateway.chat(streamed('where is my order now?', ctl.signal));
+      expect(reply.headers['x-prism-cache']).toBe('hit');
+      if (after === 0) ctl.abort();
+      // The route's sink resolves quietly after a disconnect, as this one does.
+      const writes = await pipe(reply, after === 0 ? {} : { ctl, abortAfter: after });
+      expect(writes).toHaveLength(after);
+      expect(requests.rows).toHaveLength(2);
+      expect(requests.rows.at(-1)).toMatchObject({ cache: 'hit', errorCode: 'client_closed' });
+      expect(meter.settles.map((x) => x.actualMicros)).toEqual([expect.any(BigInt), 0n]);
+    },
+  );
+
+  it('REQ-524: a replay whose sink fails is logged as internal and the error goes to the route', async () => {
+    const { gateway, requests } = setup(scriptedUpstream([]), {
+      streams: [{ events: [delta('it ships today'), finish('stop')] }],
+    });
+    await pipe(await gateway.chat(streamed('Where is my order right now?')));
+    await drained();
+    const reply = await gateway.chat(streamed('where is my order now?'));
+    await expect(
+      reply.stream?.pipe({
+        write: () => Promise.reject(new Error('socket bug')),
+        close: () => undefined,
+      }),
+    ).rejects.toThrow('socket bug');
+    expect(requests.rows.at(-1)).toMatchObject({ cache: 'hit', errorCode: 'internal' });
+  });
+
+  it('REQ-524: a stored tool call is replayed with its index, and missing token counts are marked estimated', async () => {
+    const toolCall = { id: 'c1', type: 'function', function: { name: 'track', arguments: '{}' } };
+    const up = scriptedUpstream([
+      {
+        kind: 'ok',
+        body: {
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: null, tool_calls: [toolCall] },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        },
+        usage: undefined,
+      },
+    ]);
+    const { gateway } = setup(up);
+    await gateway.chat(ask('Where is my order right now?'));
+    const writes = await pipe(await gateway.chat(streamed('where is my order now?')));
+    expect(JSON.parse(dataOf(writes[0]))).toMatchObject({
+      choices: [
+        {
+          delta: { role: 'assistant', content: null, tool_calls: [{ index: 0, ...toolCall }] },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    });
+    expect(JSON.parse(dataOf(writes[1]))).toMatchObject({ estimated: true, cost_usd: '0.000000' });
+  });
+
+  it('REQ-524: an empty tool_calls list on every delta still stores the text', async () => {
+    const empty = (content: string) => ({
+      choices: [{ index: 0, delta: { content, tool_calls: [] } }],
+    });
+    const { gateway, rows } = setup(scriptedUpstream([]), {
+      streams: [{ events: [empty('it ships'), empty(' today'), finish('stop')] }],
+    });
+    await pipe(await gateway.chat(streamed('Where is my order?')));
+    await drained();
+    expect(rows).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<ChatRequest>, Record<string, VirtualKey> | undefined]>([
+    [
+      'a showcase key without the semantic cache',
+      {},
+      { [KEY]: { ...SHOWCASE, policy: { ...SHOWCASE.policy, semanticCache: false } } },
+    ],
+    ['temperature above 0', { body: { temperature: 0.7, stream: true } }, undefined],
+  ])(
+    'REQ-524: a streamed call with %s never reads or writes the semantic cache',
+    async (_n, over, keys) => {
+      const script: StreamScript = { events: [delta('it ships today'), finish('stop')] };
+      const { gateway, rows, texts, streamer } = setup(scriptedUpstream([]), {
+        streams: [script, script],
+        ...(keys === undefined ? {} : { keys }),
+      });
+      for (const text of ['Where is my order right now?', 'where is my order now?']) {
+        await pipe(await gateway.chat({ ...streamed(text), ...over }));
+      }
+      await drained();
+      expect(streamer.calls).toHaveLength(2);
+      expect([rows, texts]).toEqual([[], []]);
+    },
+  );
 
   it('REQ-524: the exact-match cache answers first; a paraphrase it misses goes to the semantic cache', async () => {
     const up = scriptedUpstream([ok('it ships today')]);
