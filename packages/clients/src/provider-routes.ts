@@ -43,6 +43,11 @@ export const RouteInput = z.strictObject({
   steps: Steps,
   /** Absent or empty: any connection of the workspace may serve the route. */
   requires: RouteRequires.optional(),
+  /**
+   * Answers at temperature 0 may come from the gateway's exact-match cache when the caller asks
+   * for it too (REQ-422). Absent: never cached.
+   */
+  cache: z.literal(true).optional(),
   /** The version this edit was made from; a newer one answers 409 instead of being overwritten. */
   expectedVersion: z.int().min(0).optional(),
 });
@@ -61,6 +66,8 @@ export const RouteVersion = z.strictObject({
   steps: z.array(RouteStep).max(ROUTE_MAX_STEPS),
   /** Set only on a version saved with requirements (REQ-420). */
   requires: RouteRequires.optional(),
+  /** Set only on a version saved with the cache on (REQ-422). */
+  cache: z.literal(true).optional(),
   retired: z.boolean(),
   createdAt: Timestamp,
 });

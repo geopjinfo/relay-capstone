@@ -2026,6 +2026,7 @@ Depends on REQ-392 and REQ-507. Decision D-1580.
 - The run shows each fact its caption names: the AI step's repair call, the refund step's 503 on attempt 1 and 200 on attempt 2 under one idempotency key (the order service is down for the first send), the approval card on a phone while the run waits, and the finished run page.
 - Each screen is taken in the light and dark themes at twice its CSS size and checked in under `apps/site/public/shots/` as AVIF and WebP. The page picks the theme with `prefers-color-scheme`, falls back to WebP, loads them lazily, and gives every image its width and height so nothing shifts.
 - Every browser test run takes the shots again and fails when a screen no longer shows the facts its caption needs. `pnpm --filter @relay/site shots:record` takes them and writes the images and the page's sizes.
+- GitHub CI keeps the PNGs its browser run took as the `console-shots` artifact (light and dark, kept 14 days), also when the run fails, so a reviewer can compare the rendered screens with the checked-in images (D-1859).
 
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
@@ -4216,6 +4217,7 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 - The call goes to the first server that is an absolute http or https URL with no `{variable}`, query or fragment, or fails `invalid_url`; path values are percent-encoded. It uses the worker's client, so the SSRF guard, timeout and response cap apply. GET, HEAD and OPTIONS are reads with no step key; any other method is a side effect with the `{run_id}:{step_seq}` key and the dispatching checkpoint. The client now sends PATCH, HEAD and OPTIONS.
 - A 2xx body must pass the output check, or the step fails `output_mismatch` with the send recorded; a 2xx with an empty body is not checked. The output is `{status, body}`. A non-2xx fails as an `http_request` does.
 - Compiled checks are cached by their content, 64 at most, so a large one compiles once per worker.
+- Publish compiles the checks of every operation it pins before its transaction and hands validation that set (D-1795), so other publishes evicting them from the shared cache can't make it compile while the transaction is open.
 - A run with a `call_operation` node needs `call_operation_step`. A worker declares it, and registers the step, only with `RELAY_OPENAPI_IMPORT` on; with that flag on the api starts only when every live worker declares it, and without it the api's catalog has no `call_operation`, so publish refuses one.
 - Credential headers in `header` are redacted in stored step inputs and in served definitions, and restored on a PUT only for the same pinned operation, as `headers` are (REQ-045).
 
@@ -4590,6 +4592,14 @@ Part two, the hit rate (D-1775):
 - `GET /stats/ai-spend` and `GET /stats/ai-spend/breakdown` add `cache_hits` beside `calls` on the total and on every row (workflow, run, model, step, day), from the same snapshot, so a split's hits sum to the total's while it isn't cut.
 - The AI usage page shows a "Cache hits" tile, the count and its whole-percent share of the window's calls (rounded down, so 100% means every call), only when the window has at least one hit. The CSV is unchanged.
 
+Part three, per route (D-1776):
+
+- A workspace route version may set `cache: true` (`POST /ai/routes/{alias}` and the gateway's admin route both take it; `false` is refused, absent means off). Prism migration `route_cache` adds `workspace_routes.cache`, false for every version saved before it. A retirement never keeps it.
+- A call to a route name is answered from the exact-match cache only when the version that serves it set `cache: true` and the call meets every rule a non-route call does: `x-prism-cache: allow`, temperature 0, `PRISM_CACHE_TTL_SECONDS` above 0, not a stream, never `x-relay-call-phase: repair`. The key adds the route version, so a new version's steps never get an older version's answers, and a pinned version keeps its own. A hit names the version in `x-prism-route-version`. A stored answer is served only while its connection and model are still one of the version's usable steps, and only to the key that stored it.
+- A workspace model called by `connectionId/model` outside a route is never cached.
+- Relay sends `x-prism-cache: allow` on a routed `ai` step's first call too, when its workflow set `ai_cache`; both the workflow and the route have to opt in.
+- The route's audit row records `cache: true` when the version has it. The console's route editor has an "Answer repeat calls from the cache" checkbox, the route card says when a route caches, and a save that turns it on or off says so.
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).
@@ -4694,6 +4704,12 @@ Part two, the weekly digest (D-1742):
 - With `RELAY_WEBHOOKS` on, a new digest goes out as an `ai.spend_digest` delivery to every enabled endpoint that subscribes to it and isn't for one workflow. A standard endpoint gets the week, its spend and the week before's, the change, the open flags and the suggestions in the signed body; a Slack, Teams or email channel gets one line with the week, the spend, the change and how many suggestions there are, built from numbers and days only. Subscribing to `ai.spend_digest` without `RELAY_AI_INSIGHTS` is 400 `invalid_request`, and the console offers it only with the flag on.
 - `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
 - The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
+
+Part three, the worded summary (D-1744):
+
+- With `RELAY_AI_INSIGHTS_WORDING` on (production only, off by default, refused without `RELAY_AI_INSIGHTS`, `RELAY_AI_GATEWAY`, `RELAY_PROVIDER_CONNECTIONS` and `RELAY_SECRETS`), the weekly digest job asks the workspace's default route, called with the workspace's run key at temperature 0, to word the summary. The route sees only the computed facts, each figure already written out, and no ids of the workspace's own beyond workflow and model names; no link and no raw amount is sent.
+- The worded text is kept only when it is plain text of at most 1,200 characters with no link, names the week's spend, writes no number as a word ("one" aside) and no digit outside 0-9, and every figure in it (amounts, percentages, days and other numbers) is one of the facts. Then the digest's `summary.source` is `model` with the route's name. Otherwise, and when there is no default route, no run key, the key can't be opened, the call fails, the answer is cut off or anything else goes wrong, the template summary is stored and the reason is logged without the text; the week's digest is never lost to the wording.
+- The digest is stored once either way; `GET /ai/insights` keeps the template summary. The run key never appears in the digest or the log.
 
 Part four, the panel on the usage page (D-1743):
 

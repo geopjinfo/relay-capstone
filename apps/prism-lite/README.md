@@ -115,7 +115,7 @@ There are three caches, and none crosses virtual keys.
 
 | Cache | On when | Keyed by | A hit |
 |---|---|---|---|
-| Exact match (REQ-280, D-593) | `PRISM_CACHE_TTL_SECONDS` > 0 and the call sends `x-prism-cache: allow` at temperature 0 | SHA-256 of key id, alias, `max_tokens` and the sorted body | costs 0, spends no hold or rate slot |
+| Exact match (REQ-280, D-593) | `PRISM_CACHE_TTL_SECONDS` > 0 and the call sends `x-prism-cache: allow` at temperature 0 | SHA-256 of key id, alias (with the version on a workspace route, which must have `cache: true`), `max_tokens` and the sorted body | costs 0, spends no hold or rate slot |
 | Answer replay (REQ-570, D-1545) | `PRISM_ANSWER_REPLAY=true` and the call carries Relay's step key and call phase | key id, workspace, step key, phase, alias, `max_tokens` and body | returns the step's earlier answer with `x-prism-replay: true`, so a retried step isn't paid twice |
 | Semantic (REQ-524, D-1723, D-1724) | `PRISM_EMBEDDER=onnx`, a TTL and `PRISM_SEMANTIC_CACHE_THRESHOLD`; showcase keys only, temperature 0 | the key, plus a scope hash over the alias, `max_tokens`, every parameter and every message before the last | the closest of the scope's newest `PRISM_SEMANTIC_CACHE_CANDIDATES` entries at or above the threshold, by cosine similarity of the last user message |
 

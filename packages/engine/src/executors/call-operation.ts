@@ -38,12 +38,17 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/;
 type Validate = Extract<ReturnType<typeof compileInputSchema>, { ok: true }>['validate'];
 type Compiled = { readonly ok: true; readonly validate: Validate } | { readonly ok: false };
 
+/** Looks up a stored check's compiled form. */
+export interface CheckLookup {
+  get(check: unknown): Compiled;
+}
+
 /**
  * Compiled checks by their JSON text. A recursive schema's check takes most of a second to
  * compile (issue #466), and the same pinned operation runs again and again; keying by content
  * means a deleted and re-imported integration can never reuse a stale entry.
  */
-export class CheckCache {
+export class CheckCache implements CheckLookup {
   private readonly entries = new Map<string, Compiled>();
 
   constructor(private readonly size = 64) {}
@@ -63,6 +68,18 @@ export class CheckCache {
       if (oldest.done !== true) this.entries.delete(oldest.value);
     }
     return compiled;
+  }
+
+  /**
+   * These checks compiled now, held for one caller whatever this cache evicts later: publish
+   * compiles before its transaction, and other publishes may push its entries out meanwhile
+   * (issue #538). A check outside the set falls back to the cache, so a caller that pinned too
+   * little is only slower, never wrong.
+   */
+  pin(checks: readonly unknown[]): CheckLookup {
+    const own = new Map<string, Compiled>();
+    for (const check of checks) own.set(JSON.stringify(check), this.get(check));
+    return { get: (check) => own.get(JSON.stringify(check)) ?? this.get(check) };
   }
 }
 
@@ -116,7 +133,7 @@ export function checkedParams(input: Readonly<Record<string, unknown>>): Checked
  * Publish runs it on literal values (D-1517); the executor checks rendered ones.
  */
 export function paramsProblem(
-  checks: CheckCache,
+  checks: CheckLookup,
   paramsCheck: unknown,
   input: Readonly<Record<string, unknown>>,
 ): ParamsVerdict {

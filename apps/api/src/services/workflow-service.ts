@@ -446,6 +446,8 @@ export function createWorkflowService(deps: {
    * workspace (REQ-475, D-1665). Publish refuses a missing one.
    */
   readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
+  /** The compiled-check cache publishes share; the process-wide one unless a test passes its own. */
+  readonly operationCheckCache?: CheckCache;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -539,14 +541,15 @@ export function createWorkflowService(deps: {
     }
     if (pins.size === 0) return withMcp;
     const operations = await reads([...pins.values()]);
-    // Compile here, outside publish's transaction: a large check takes most of a second (#466),
-    // and the cache holds every one this publish read, so validation then only looks them up.
+    // Compile here, outside publish's transaction: a large check takes most of a second (#466).
+    // Validation gets this publish's own compiled set, so another publish evicting them from the
+    // shared cache meanwhile can't make it compile inside the transaction (#538).
+    const checks: unknown[] = [];
     for (const op of operations.values()) {
-      if (op === null) continue;
-      operationChecks.get(op.paramsCheck);
-      operationChecks.get(op.outputCheck);
+      if (op !== null) checks.push(op.paramsCheck, op.outputCheck);
     }
-    return { ...withMcp, operations, operationChecks };
+    const shared = deps.operationCheckCache ?? operationChecks;
+    return { ...withMcp, operations, operationChecks: shared.pin(checks) };
   };
 
   /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */

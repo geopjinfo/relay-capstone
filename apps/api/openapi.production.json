@@ -123847,8 +123847,12 @@
                         "text": { "type": "string" },
                         "source": {
                           "type": "string",
-                          "enum": ["template"],
-                          "description": "Written from the facts above by a fixed template"
+                          "enum": ["template", "model"],
+                          "description": "template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts"
+                        },
+                        "route": {
+                          "description": "The route that worded it, with source model",
+                          "type": "string"
                         }
                       },
                       "required": ["text", "source"],
@@ -125021,8 +125025,12 @@
                                   "text": { "type": "string" },
                                   "source": {
                                     "type": "string",
-                                    "enum": ["template"],
-                                    "description": "Written from the facts above by a fixed template"
+                                    "enum": ["template", "model"],
+                                    "description": "template: written from the facts above by a fixed template. model: a weekly digest's summary worded by the workspace's default route, kept only because every figure in it is one of the facts"
+                                  },
+                                  "route": {
+                                    "description": "The route that worded it, with source model",
+                                    "type": "string"
                                   }
                                 },
                                 "required": ["text", "source"],
@@ -177448,7 +177456,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -180396,7 +180405,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -182324,7 +182334,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_AI_INSIGHTS_WORDING"
                             ]
                           }
                         }
@@ -318710,6 +318721,7 @@
                         },
                         "additionalProperties": false
                       },
+                      "cache": { "type": "boolean", "enum": [true] },
                       "retired": { "type": "boolean" },
                       "createdAt": {
                         "type": "string",
@@ -319584,6 +319596,7 @@
                             },
                             "additionalProperties": false
                           },
+                          "cache": { "type": "boolean", "enum": [true] },
                           "retired": { "type": "boolean" },
                           "createdAt": {
                             "type": "string",
@@ -320591,6 +320604,7 @@
                     },
                     "additionalProperties": false
                   },
+                  "cache": { "type": "boolean", "enum": [true] },
                   "expectedVersion": {
                     "type": "integer",
                     "minimum": 0,
@@ -320693,6 +320707,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",
@@ -322409,6 +322424,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",

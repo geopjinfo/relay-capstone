@@ -913,3 +913,49 @@ describe('REQ-420: data requirements on routes', () => {
     ]);
   });
 });
+
+describe('REQ-422: the exact-match cache on routes', () => {
+  it('REQ-422: shows a cached route, and an edit can turn the cache off with a line that says so', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [{ ...fast, cache: true }]),
+      'POST /ai/routes/fast': () =>
+        json(200, { route: { ...fast, version: 3 }, previousVersion: 2, changes: [] }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText('Repeat calls may be answered from the cache.')).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    const toggle = form.getByRole('checkbox', { name: 'Answer repeat calls from the cache' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+    expect(screen.getByText('Cache: turned off.')).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      { path: '/ai/routes/fast', body: { steps: [first, second], expectedVersion: 2 } },
+    ]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-422: turning the cache on saves it with the version', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [fast]),
+      'POST /ai/routes/fast': () =>
+        json(200, { route: { ...fast, version: 3, cache: true }, previousVersion: 2, changes: [] }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('checkbox', { name: 'Answer repeat calls from the cache' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Cache: now answers repeat calls.')).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first, second], cache: true, expectedVersion: 2 },
+      },
+    ]);
+  });
+});

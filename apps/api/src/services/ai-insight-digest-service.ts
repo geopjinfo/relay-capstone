@@ -12,6 +12,7 @@ import type {
   WebhookDeriveRepository,
 } from '@relay/db';
 import { insightsWire } from '../lib/ai-insights-wire.js';
+import type { InsightWorder } from '../lib/insight-wording.js';
 import type { Logger } from '../observability/logger.js';
 import type { AiInsightService } from './ai-insight-service.js';
 import { ok, type Result } from './result.js';
@@ -103,6 +104,8 @@ export interface InsightDigestSweeperOptions {
     readonly webhookDerive: WebhookDeriveRepository;
   }>;
   readonly insights: AiInsightService;
+  /** RELAY_AI_INSIGHTS_WORDING: the summary is worded through the default route (part three). */
+  readonly worder?: InsightWorder;
   readonly workspaceId: string;
   readonly everyMs: number;
   /** Whether a digest goes out as deliveries: only with RELAY_WEBHOOKS on. */
@@ -147,7 +150,30 @@ export function createInsightDigestSweeper(
     if (done.value) return null;
     const computed = await opts.insights.insights(monday);
     if (!computed.ok) throw new Error(`insights for ${weekFrom}: ${computed.error.message}`);
-    const insights = insightsWire(computed.value);
+    const facts = insightsWire(computed.value);
+    // The call happens before any transaction opens; a refused or failed one keeps the template.
+    const worded =
+      opts.worder === undefined
+        ? null
+        : await Promise.resolve()
+            .then(() => opts.worder?.word(facts))
+            .catch((err: unknown) => {
+              opts.log.warn(
+                {
+                  workspace_id: opts.workspaceId,
+                  error: err instanceof Error ? err.name : 'unknown',
+                },
+                'ai insight digest wording failed, template kept',
+              );
+              return null;
+            });
+    const insights =
+      worded?.kind === 'worded'
+        ? {
+            ...facts,
+            summary: { text: worded.text, source: 'model' as const, route: worded.route },
+          }
+        : facts;
     const res = await opts.uow.transaction(async ({ aiInsightDigests, webhookDerive }) => {
       const digest = await aiInsightDigests.store({
         id: `aid_${randomBytes(16).toString('hex')}`,

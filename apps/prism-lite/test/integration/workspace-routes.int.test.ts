@@ -170,4 +170,34 @@ describe('workspace routes in Postgres (REQ-415)', () => {
       await db.drop();
     }
   });
+
+  it('REQ-422: a version keeps its cache opt-in, a version without it and a retirement store false, and older rows read as off', async () => {
+    const db = await createPrismDb();
+    try {
+      const repo = createRouteRepository(db.pool);
+      const saved = await repo.add('ws_c', 'cached', [step()], 0, undefined, true);
+      expect(saved).toMatchObject({ route: { version: 1, cache: true } });
+      expect((await repo.find('ws_c', 'cached'))?.cache).toBe(true);
+      const plain = await repo.add('ws_c', 'cached', [step()], 1);
+      expect(plain.kind === 'ok' ? plain.route : undefined).not.toHaveProperty('cache');
+      const retired = await repo.add('ws_c', 'cached', [], 2, undefined, true);
+      expect(retired.kind === 'ok' ? retired.route : undefined).not.toHaveProperty('cache');
+      const stored = await db.pool.query<{ version: number; cache: boolean }>(
+        `SELECT version, cache FROM prism.workspace_routes
+          WHERE workspace_id = 'ws_c' ORDER BY version`,
+      );
+      expect(stored.rows).toEqual([
+        { version: 1, cache: true },
+        { version: 2, cache: false },
+        { version: 3, cache: false },
+      ]);
+      expect((await repo.history('ws_c', 'cached'))?.map((v) => v.cache)).toEqual([
+        undefined,
+        undefined,
+        true,
+      ]);
+    } finally {
+      await db.drop();
+    }
+  });
 });

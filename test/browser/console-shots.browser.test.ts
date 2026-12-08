@@ -18,6 +18,8 @@ import { adminSession } from './support/console-session.js';
 // `pnpm --filter @relay/site shots:record` also writes them to the site as AVIF and WebP.
 
 const RECORD = process.env['RELAY_RECORD_SHOTS'] === '1';
+// CI keeps the shots it took as a build artifact (G7h), so a reviewer sees the screens as rendered.
+const OUT = process.env['RELAY_SHOTS_OUT'];
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const CONSOLE_DIST = `${REPO}apps/console/dist/`;
 const SHOTS_DIR = `${REPO}apps/site/public/shots/`;
@@ -402,6 +404,10 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
       expect(sizes[0]?.width, id).toBeGreaterThan(300 * SCALE);
     }
     if (RECORD) await record(shots);
+    if (OUT !== undefined && OUT !== '') {
+      mkdirSync(OUT, { recursive: true });
+      for (const [key, png] of shots) writeFileSync(`${OUT}/${key}.png`, png);
+    }
   } finally {
     for (const cleanup of cleanups.reverse()) {
       try {

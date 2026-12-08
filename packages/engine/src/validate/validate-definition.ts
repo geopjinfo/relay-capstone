@@ -6,7 +6,7 @@ import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import { agentTurnSchema } from '../executors/agent.js';
 import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
-import { CheckCache, paramsProblem } from '../executors/call-operation.js';
+import { CheckCache, paramsProblem, type CheckLookup } from '../executors/call-operation.js';
 import { KNOWLEDGE_BASE_NAME, retrieveParamsProblem } from '../executors/retrieve.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import {
@@ -1476,8 +1476,8 @@ export interface ValidateOptions {
    * read nothing (graded, the flag off, the simulator) changes nothing.
    */
   readonly knowledgeBases?: ReadonlyMap<string, boolean>;
-  /** Compiled params checks, shared across publishes; a new cache per call without it. */
-  readonly operationChecks?: CheckCache;
+  /** Compiled checks for this call's operations; a new cache per call without it. */
+  readonly operationChecks?: CheckLookup;
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
