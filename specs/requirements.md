@@ -2923,6 +2923,18 @@ Depends on REQ-600 and REQ-215. Decision D-1577. The console's accept and revoke
 - `REQ-581: copies a nonempty prefix under the production API role`. Run recovery through an API connection logged in as a member of `relay_api`. Verify the carried rows and ready job commit together. Verify the operation rejects a source or child outside the transaction workspace and an unrelated destination, and that direct `steps` inserts remain denied.
 - `REQ-581: queue admission refuses a new child and returns an existing child at capacity`. At the due-ready cap, an eligible source without a child returns 503 `queue_full` with `Retry-After: 30` and leaves all recovery records and the queue unchanged. A confirmed retry of a different source with an existing child returns 200 with that child without reading queue depth or adding a job or audit event.
 
+### REQ-585 Recovery showcase (v2 Must, G14)
+The chaos demo's refund run fails after the refund, while the email provider is down. The visitor opens the recovery preview and presses Recover. They see the refund carried (sent once, on the ledger) and the email sent once. Built in parts on the hosted trial (REQ-486) and the chaos demo (REQ-490).
+
+Part one (D-1602, D-1603) lets a visitor recover their own runs:
+- With `RELAY_HOSTED_DEMO` and `RELAY_RECOVERY` both on, `GET /demo/runs/{runId}/recover` returns the platform's recovery plan (REQ-581) and impact lists (REQ-582) for one of the visitor's runs.
+- `POST /demo/runs/{runId}/recover` with `{"confirm": true}` recovers it through the same service, recorded as the system with the request id. The answers are the platform route's: 202 with the new child, 200 with an existing one, 409 with the refusal reason, 400 for a missing confirmation.
+- The child is linked to the visitor in `demo_runs`, once, however many times the request is retried. The visitor can then read it on `/demo/runs` and `/demo/runs/{id}`, and the trial sweep ends it with the visitor.
+- Another visitor's run, or a missing one, answers the same 404 as the other trial routes. A lapsed token answers 401.
+- A new child counts as one of the visitor's starts for the hourly limit (429 `rate_limited`) and against the trial's pool of queued and running runs (503 `queue_full` with `Retry-After: 60`); either refusal creates no child. An existing child and a refusal answer as the platform route does, whatever the limits.
+- Without `RELAY_RECOVERY`, the routes don't exist and both answer 404 before reading a body.
+- `GET /demo/runs/{runId}` answers in the production run shape, so a recovered child's carried steps keep `carried_from`. The graded OpenAPI document is unchanged.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.
