@@ -3657,13 +3657,13 @@ Part one, the suite store (D-1671):
 
 Part two, eval runs in the api (D-1672):
 
-- With `RELAY_EVAL_SUITES` on, `POST /ai/eval-suites/{name}/runs` with `{"version": n}` (optional, default the newest) queues an eval run of that suite version and answers 202 with the run. The run's id is `evr_` and a UUID, and its state is `queued`. Its model is the suite's, or null for the worker's default. An unknown suite or version is 404. A workspace has at most 3 runs `queued` or `running` at once, and a fourth is 409 `eval_run_limit_reached`. Starting takes `workflows:write`, and each start is audited as `eval_run_started` with the suite, version and run id.
+- With `RELAY_EVAL_SUITES` on, `POST /ai/eval-suites/{name}/runs` with a JSON body, `{}` for the newest version or `{"version": n}`, queues an eval run of that suite version and answers 202 with the run. The run's id is `evr_` and a UUID, and its state is `queued`. Its model is the suite's, or null for the worker's default. An unknown suite or version is 404. A workspace has at most 3 runs `queued` or `running` at once, and a fourth is 409 `eval_run_limit_reached`. Starting takes `workflows:write`, and each start is audited as `eval_run_started` with the suite, version and run id.
 - `GET /ai/eval-runs` lists the workspace's runs, newest first, at most 100, optionally narrowed with `?suite=`. `GET /ai/eval-runs/{id}` answers the run with its summary and its case results, in case order. An unknown id is 404. Both take `workflows:read`.
 - The summary is computed from the stored results:
   - `done` and `total` count cases.
   - `passed`, `failed` and `errored` count outcomes. `pass_rate` is passed over done, or null with none done.
-  - `confusion` holds, for each expected field whose `output_schema` property has an `enum`, a matrix of expected value by answered value, counting each scored case that expects that field. An answer outside the enum, or a missing one, counts under `null`.
-  - `tokens` holds the prompt and completion sums. `cost_micros` sums the priced cases, and `unpriced` counts the cases with no price.
+  - `confusion` holds, for each expected field whose `output_schema` property has an `enum`, a matrix of expected value by answered value, counting each scored case that expects that field. An answer outside the enum, a missing one, or no answer (an errored case) counts under `null`.
+  - `tokens` holds the prompt and completion sums. `cost_micros` sums the priced cases, and `unpriced` counts the cases that called the model and got no price (a case refused before any call costs nothing and isn't counted).
   - `latency_ms` holds `p50` and `p95` over the cases that called the model, or null with none.
 - A case result holds:
   - the case id
@@ -3671,7 +3671,7 @@ Part two, eval runs in the api (D-1672):
   - the answer (`output`)
   - the model that answered, the tokens, the cost in micro-dollars or null, and the latency
 - `POST /ai/eval-runs/{id}/cancel` moves a `queued` or `running` run to `cancelled` (200) and audits `eval_run_cancelled`. Results already stored stay. A finished run is 409 `eval_run_finished`. Cancelling takes `workflows:write`.
-- Migration `0112_eval_runs.sql` adds `eval_runs` and `eval_results`. Results are only inserted, one per run and case. The worker role may read suites, claim and update runs, and insert results. The worker that runs the cases is part two (b).
+- Migration `0112_eval_runs.sql` adds `eval_runs` and `eval_results`. Results are only inserted, one per run and case, and always in their run's workspace. An answer stored with a result is at most 64 KiB of JSON text. The worker role may read suites, claim and update runs, and insert results. The worker that runs the cases is part two (b).
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

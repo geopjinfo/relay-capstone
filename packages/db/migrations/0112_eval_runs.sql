@@ -25,24 +25,30 @@ CREATE TABLE eval_runs (
   finished_at      timestamptz,
   FOREIGN KEY (workspace_id, suite_name, suite_version)
     REFERENCES eval_suites (workspace_id, name, version),
+  -- Results name their run with its workspace, so a result can't land under another one.
+  UNIQUE (id, workspace_id),
   CHECK ((state IN ('succeeded', 'failed', 'cancelled')) = (finished_at IS NOT NULL)),
   CHECK (state = 'running' OR lease_owner IS NULL),
+  -- An owner with no expiry could never be reclaimed and would hold an active slot for good.
+  CHECK ((lease_owner IS NULL) = (lease_expires_at IS NULL)),
   CHECK ((error_code IS NULL) = (error_message IS NULL))
 );
 
--- The active-run count and the worker's claim both read only unfinished runs.
+-- The api's active-run count per workspace.
 CREATE INDEX eval_runs_active ON eval_runs (workspace_id, created_at)
   WHERE state IN ('queued', 'running');
+-- The worker's claim across every workspace, oldest first.
+CREATE INDEX eval_runs_claim ON eval_runs (created_at) WHERE state IN ('queued', 'running');
 CREATE INDEX eval_runs_listed ON eval_runs (workspace_id, created_at DESC, id DESC);
 
 CREATE TABLE eval_results (
-  run_id            text NOT NULL REFERENCES eval_runs (id) ON DELETE CASCADE,
+  run_id            text NOT NULL,
   workspace_id      text NOT NULL,
   case_index        integer NOT NULL CHECK (case_index BETWEEN 0 AND 199),
   case_id           text NOT NULL CHECK (char_length(case_id) BETWEEN 1 AND 64),
   outcome           text NOT NULL CHECK (outcome IN ('pass', 'fail', 'error')),
   -- The answer that validated; NULL when none did.
-  output            jsonb,
+  output            jsonb CHECK (octet_length(output::text) <= 65536),
   mismatched        text[] NOT NULL DEFAULT '{}',
   error_code        text CHECK (char_length(error_code) BETWEEN 1 AND 100),
   model_returned    text CHECK (char_length(model_returned) BETWEEN 1 AND 200),
@@ -53,13 +59,18 @@ CREATE TABLE eval_results (
   latency_ms        integer CHECK (latency_ms >= 0),
   created_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (run_id, case_index),
+  FOREIGN KEY (run_id, workspace_id) REFERENCES eval_runs (id, workspace_id) ON DELETE CASCADE,
   CHECK ((outcome = 'error') = (error_code IS NOT NULL)),
   CHECK (outcome = 'error' OR output IS NOT NULL),
   CHECK (outcome = 'fail' OR cardinality(mismatched) = 0)
 );
 
--- The api queues and cancels runs and reads results; nothing deletes a run but purge.
-GRANT SELECT, INSERT ON eval_runs TO relay_api;
+-- The api queues and cancels runs and reads results. Nothing deletes runs yet: retention for
+-- them is a follow-up (D-1672). A new run is always queued with no lease, so the api inserts
+-- only the columns that say what to run.
+GRANT SELECT ON eval_runs TO relay_api;
+GRANT INSERT (id, workspace_id, suite_name, suite_version, model, cases_total, created_by)
+  ON eval_runs TO relay_api;
 GRANT UPDATE (state, finished_at, lease_owner, lease_expires_at) ON eval_runs TO relay_api;
 GRANT SELECT ON eval_results TO relay_api;
 -- The worker reads the version it runs, leases and finishes runs, and stores each result once.

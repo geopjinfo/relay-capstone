@@ -77,7 +77,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Append-only suite versions (REQ-283): nothing changes or deletes a version.
     eval_suites: ['INSERT', 'SELECT'],
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
-    eval_runs: ['INSERT', 'SELECT'],
+    eval_runs: ['SELECT'],
     eval_results: ['SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
@@ -257,7 +257,7 @@ describe('database roles', () => {
     }
   });
 
-  it('REQ-218, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
+  it('REQ-218, REQ-283, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants
@@ -317,6 +317,37 @@ describe('database roles', () => {
          AND table_name = 'waitpoints' ORDER BY 1`,
     );
     expect(settle.rows.map((r) => r.column_name)).toEqual(['settled_at', 'status']);
+    // REQ-283: the api queues a run with no state or lease of its own choosing, and the worker
+    // moves a run's state and lease but never what it runs or who started it.
+    const evalCols = await db.pool.query<{
+      grantee: string;
+      privilege_type: string;
+      column_name: string;
+    }>(
+      `SELECT grantee, privilege_type, column_name FROM information_schema.role_column_grants
+       WHERE grantee IN ('relay_api', 'relay_worker') AND table_schema = current_schema()
+         AND table_name = 'eval_runs' AND privilege_type IN ('INSERT', 'UPDATE') ORDER BY 1, 2, 3`,
+    );
+    expect(evalCols.rows.map((r) => `${r.grantee} ${r.privilege_type} ${r.column_name}`)).toEqual([
+      'relay_api INSERT cases_total',
+      'relay_api INSERT created_by',
+      'relay_api INSERT id',
+      'relay_api INSERT model',
+      'relay_api INSERT suite_name',
+      'relay_api INSERT suite_version',
+      'relay_api INSERT workspace_id',
+      'relay_api UPDATE finished_at',
+      'relay_api UPDATE lease_expires_at',
+      'relay_api UPDATE lease_owner',
+      'relay_api UPDATE state',
+      'relay_worker UPDATE error_code',
+      'relay_worker UPDATE error_message',
+      'relay_worker UPDATE finished_at',
+      'relay_worker UPDATE lease_expires_at',
+      'relay_worker UPDATE lease_owner',
+      'relay_worker UPDATE started_at',
+      'relay_worker UPDATE state',
+    ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants

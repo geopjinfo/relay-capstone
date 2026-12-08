@@ -245,6 +245,81 @@ describe('eval runs (REQ-283)', () => {
     await cancel(run.id);
   });
 
+  it('REQ-283: five starts at once queue exactly three runs', async () => {
+    const all = await Promise.all(
+      Array.from({ length: 5 }, () => post('/ai/eval-suites/triage/runs', {})),
+    );
+    expect(all.map((r) => r.statusCode).sort()).toEqual([202, 202, 202, 409, 409]);
+    for (const r of all.filter((x) => x.statusCode === 202))
+      await cancel(EvalRun.parse(r.json()).id);
+  });
+
+  it('REQ-283: an answer outside the enum, or missing, counts in the outside column like an error', async () => {
+    const run = await start('triage');
+    await result(run.id, 0, {
+      outcome: 'fail',
+      output: { category: 'refund' },
+      mismatched: ['category'],
+    });
+    await result(run.id, 1, {
+      outcome: 'fail',
+      output: { urgent: true },
+      mismatched: ['category'],
+    });
+    const detail = EvalRunDetail.parse((await get(`/ai/eval-runs/${run.id}`)).json());
+    expect(detail.summary.confusion).toEqual([
+      {
+        field: 'category',
+        labels: ['"billing"', '"bug"', null],
+        counts: [
+          [0, 0, 1],
+          [0, 0, 1],
+          [0, 0, 0],
+        ],
+      },
+    ]);
+    await cancel(run.id);
+  });
+
+  it("REQ-283: another workspace's run is 404 to read or cancel and absent from the list", async () => {
+    await prod.tdb.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_evals_other', $1, 'Other')
+       ON CONFLICT DO NOTHING`,
+      [DEFAULT_ORG_ID],
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       VALUES ('ws_evals_other', 'theirs', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')`,
+    );
+    const theirs = 'evr_00000000-0000-4000-8000-0000000000aa';
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total)
+       VALUES ($1, 'ws_evals_other', 'theirs', 1, 1)`,
+      [theirs],
+    );
+    expect((await get(`/ai/eval-runs/${theirs}`)).statusCode).toBe(404);
+    expect((await cancel(theirs)).statusCode).toBe(404);
+    const listed = EvalRunList.parse((await get('/ai/eval-runs')).json()).runs;
+    expect(listed.some((r) => r.id === theirs)).toBe(false);
+    const { rows } = await prod.tdb.pool.query<{ state: string }>(
+      'SELECT state FROM eval_runs WHERE id = $1',
+      [theirs],
+    );
+    expect(rows).toEqual([{ state: 'queued' }]);
+  });
+
+  it("REQ-283: a result can only be stored in its run's workspace", async () => {
+    const run = await start('other');
+    await expect(
+      prod.tdb.pool.query(
+        `INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output)
+         VALUES ($1, 'ws_evals_other', 0, 'a', 'pass', '{}')`,
+        [run.id],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await cancel(run.id);
+  });
+
   it('REQ-283: a run with no results has no pass rate and no latency', async () => {
     const run = await start('other');
     const detail = EvalRunDetail.parse((await get(`/ai/eval-runs/${run.id}`)).json());
