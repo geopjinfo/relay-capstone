@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { OpenAiCompatibleProvider } from '@relay/clients';
-import { loadCatalog, type AiProvider } from '@relay/engine';
+import { OpenAiCompatibleProvider, type OpenAiCompatibleConfig } from '@relay/clients';
+import { loadCatalog } from '@relay/engine';
 import {
   compile,
   PROMPT_VERSION,
@@ -9,6 +9,8 @@ import {
   runEval,
   type CompileResult,
 } from '@relay/nl-compiler';
+import { nlPromptSha256 } from '../evals/nl.js';
+import { providerConfig, recordingModels, routingFrom } from './endpoint.js';
 import {
   readAdversarialSuite,
   readScoredSuite,
@@ -70,38 +72,18 @@ try {
   process.stderr.write(`eval:nl: ${err.message}\n`);
   process.exit(2);
 }
-// OpenRouter's provider pin (REQ-288), sent like the worker sends it and copied to the report,
-// so a published run shows the pin the answers actually came through.
-const routingText = process.env.AI_PROVIDER_ROUTING ?? '';
-let routing: Readonly<Record<string, unknown>> | null = null;
-if (routingText.trim() !== '') {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(routingText);
-  } catch {
-    parsed = null;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    process.stderr.write('eval:nl: AI_PROVIDER_ROUTING must be a JSON object\n');
-    process.exit(2);
-  }
-  routing = Object.fromEntries(Object.entries(parsed));
+// OpenRouter's provider pin (REQ-288), sent like the worker sends it; the report copies the
+// config the requests went out with, so a published run shows the pin they really carried.
+let config: OpenAiCompatibleConfig;
+try {
+  config = providerConfig(baseUrl, apiKey, routingFrom(process.env));
+} catch (err) {
+  if (!(err instanceof SuiteError)) throw err;
+  process.stderr.write(`eval:nl: ${err.message}\n`);
+  process.exit(2);
 }
-const provider = new OpenAiCompatibleProvider({
-  baseUrl,
-  apiKey,
-  maxResponseBytes: 1_048_576,
-  ...(routing === null ? {} : { routing }),
-});
 // Every model the endpoint said answered: a published run is refused unless they are the pin.
-const modelsReturned = new Set<string>();
-const ai: AiProvider = {
-  async complete(request, signal) {
-    const response = await provider.complete(request, signal);
-    modelsReturned.add(response.model);
-    return response;
-  },
-};
+const { ai, models } = recordingModels(new OpenAiCompatibleProvider(config));
 
 let n = 0;
 function compileOne(description: string): Promise<CompileResult> {
@@ -127,10 +109,11 @@ const result = {
     ? { adversarial: await runAdversarial(adversarialCases, compileOne, catalog) }
     : {}),
   model,
-  models_returned: [...modelsReturned].sort(),
+  models_returned: models(),
   base_url: baseUrl,
-  routing,
+  routing: config.routing ?? null,
   prompt_version: PROMPT_VERSION,
+  prompt_sha256: nlPromptSha256(catalog),
   suite_sha256: suiteSha256,
   date: new Date().toISOString(),
   duration_ms: Date.now() - started,

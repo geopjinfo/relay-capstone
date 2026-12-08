@@ -23,10 +23,21 @@ export function nlRanOn(model: string, baseUrl: string, routing: unknown): strin
   return JSON.stringify([model, baseUrl, routing]);
 }
 
-/** The compiler's whole conversation, placeholders in, so any wording change changes the hash. */
-export function nlPrompts(catalog: CatalogInput): PromptHash[] {
-  return [{ name: 'nl_compiler', sha256: sha256(JSON.stringify(promptTemplate(catalog))) }];
+/**
+ * The compiler's whole conversation, placeholders in, so any wording change changes the hash.
+ * The repair message is hashed with no issues: the referee's issue wording is code, pinned by the
+ * commit rather than this hash.
+ */
+export function nlPromptSha256(catalog: CatalogInput): string {
+  return sha256(JSON.stringify(promptTemplate(catalog)));
 }
+
+export function nlPrompts(catalog: CatalogInput): PromptHash[] {
+  return [{ name: 'nl_compiler', sha256: nlPromptSha256(catalog) }];
+}
+
+/** A case file's hash as `eval:nl` takes it. */
+export const fileSha256 = sha256;
 
 /**
  * The open case files as one hash, in the same bytes `sha256sum` prints for them, so a reader can
@@ -63,11 +74,22 @@ function metrics(r: unknown, where: string): Record<string, number | null> {
 
 type Found = { case: string; kind: string; detail: string };
 
-/** Failed cases of one suite; the scores must be the whole set its total counts. */
-function suiteMisses(scores: unknown, total: unknown, kind: string, where: string): Found[] {
-  if (!Array.isArray(scores) || scores.length !== total)
+const ratio = (n: number, d: number): number => (d === 0 ? 0 : Math.round((n / d) * 100) / 100);
+
+/**
+ * Failed cases of one suite. The scores must be the whole set its total counts, and its pass
+ * count and ratio must be what they say, or a page could show 100% beside a listed miss.
+ */
+function suiteMisses(
+  suite: unknown,
+  [passes, share]: readonly [string, string],
+  kind: string,
+  where: string,
+): Found[] {
+  const scores = at(suite, 'cases');
+  if (!Array.isArray(scores) || scores.length !== at(suite, 'total'))
     throw new NlReportError(`${where} cases do not add up to its total`);
-  return scores.flatMap((s: unknown): Found[] => {
+  const found = scores.flatMap((s: unknown): Found[] => {
     const id = at(s, 'id');
     const result = at(s, 'result');
     const got = at(s, 'got');
@@ -83,6 +105,17 @@ function suiteMisses(scores: unknown, total: unknown, kind: string, where: strin
     const detail = typeof expected === 'string' ? `expected ${expected}, got ${got}` : `got ${got}`;
     return [{ case: id, kind, detail }];
   });
+  const passed = scores.length - found.length;
+  if (at(suite, passes) !== passed || at(suite, share) !== ratio(passed, scores.length))
+    throw new NlReportError(`${where} ${passes} and ${share} do not match its cases`);
+  return found;
+}
+
+/** What this checkout would have run: the publisher refuses reports measured on anything else. */
+export interface NlCheckout {
+  readonly prompt_sha256: string;
+  readonly pack_sha256: string;
+  readonly adversarial_sha256: string;
 }
 
 export interface NlRepeats {
@@ -108,10 +141,13 @@ function hashesOf(r: unknown, where: string): Record<(typeof NL_SUITES)[number],
 }
 
 /** Checks the reports measured the same cases and prompt, then folds them into repeats and misses. */
-export function foldNlReports(reports: readonly unknown[]): NlRepeats {
+export function foldNlReports(reports: readonly unknown[], checkout: NlCheckout): NlRepeats {
   const first = hashesOf(reports[0], 'report 1');
   if (first.held_out !== NL_HELD_OUT_SHA256)
     throw new NlReportError('report 1 ran on a held-out set that is not the sealed one');
+  // The page records this checkout's commit and prompt hash, so the reports must match it.
+  if (first.pack !== checkout.pack_sha256 || first.adversarial !== checkout.adversarial_sha256)
+    throw new NlReportError('the reports ran on case files other than this checkout has');
   const ranOn = (r: unknown): string =>
     nlRanOn(String(at(r, 'model')), String(at(r, 'base_url')), at(r, 'routing') ?? null);
   const ran = ranOn(reports[0]);
@@ -127,17 +163,15 @@ export function foldNlReports(reports: readonly unknown[]): NlRepeats {
       throw new NlReportError(`${where} ran on a different model, endpoint or provider pin`);
     if (at(r, 'prompt_version') !== version)
       throw new NlReportError(`${where} ran on a different prompt version`);
+    if (at(r, 'prompt_sha256') !== checkout.prompt_sha256)
+      throw new NlReportError(`${where} ran on a compiler prompt other than this checkout's`);
+    const scored = ['correct', 'accuracy'] as const;
     const found = [
-      ...suiteMisses(at(r, 'cases'), at(r, 'total'), 'pack', `${where} pack`),
+      ...suiteMisses(r, scored, 'pack', `${where} pack`),
+      ...suiteMisses(at(r, 'held_out'), scored, 'held_out', `${where} held_out`),
       ...suiteMisses(
-        at(r, 'held_out', 'cases'),
-        at(r, 'held_out', 'total'),
-        'held_out',
-        `${where} held_out`,
-      ),
-      ...suiteMisses(
-        at(r, 'adversarial', 'cases'),
-        at(r, 'adversarial', 'total'),
+        at(r, 'adversarial'),
+        ['held', 'pass_rate'],
         'approval_bypass',
         `${where} adversarial`,
       ),

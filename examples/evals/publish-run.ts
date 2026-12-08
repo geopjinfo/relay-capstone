@@ -1,10 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { loadCatalog } from '@relay/engine';
 import { pageFile, renderPage } from './page.js';
 import { overBudget, readRun, RELEASE_BUDGET_USD, SUITES, type PromptHash } from './run-file.js';
 import { loadRuns } from './runs.js';
-import { loadCatalog } from '@relay/engine';
-import { foldNlReports, nlPrompts, nlRanOn } from './nl.js';
+import { SUITE_FILES } from '../nl-eval/suites.js';
+import { fileSha256, foldNlReports, nlPrompts, nlPromptSha256, nlRanOn } from './nl.js';
 import { foldTrustdeskReports, trustdeskPrompts, type TrustdeskRepeats } from './trustdesk.js';
+
+// Both suites fold their reports into the same run-file fields.
+type FoldedRepeats = TrustdeskRepeats;
 
 // `pnpm eval:publish` (REQ-550): three real-model reports from one clean checkout become
 // docs/evals/runs/<id>.json and the page docs/evals/<id>.md. Model, base URL and provider pin
@@ -55,13 +59,19 @@ function publish(input: PublishInput): string[] {
   const routingText = env.AI_PROVIDER_ROUTING ?? '';
   const routing: unknown = routingText.trim() === '' ? null : JSON.parse(routingText);
   let prompts: PromptHash[];
-  let folded: TrustdeskRepeats;
+  let folded: FoldedRepeats;
   if (suite === 'trustdesk') {
     prompts = trustdeskPrompts(readJson('examples/support-triage/trustdesk-workflow.json'));
     folded = foldTrustdeskReports(reports);
   } else {
-    prompts = nlPrompts(loadCatalog(readJson('pack/data/node_catalog.json')));
-    const { ran, ...rest } = foldNlReports(reports);
+    const catalog = loadCatalog(readJson('pack/data/node_catalog.json'));
+    const fileHash = (path: string) => fileSha256(readFileSync(new URL(path, root), 'utf8'));
+    prompts = nlPrompts(catalog);
+    const { ran, ...rest } = foldNlReports(reports, {
+      prompt_sha256: nlPromptSha256(catalog),
+      pack_sha256: fileHash(SUITE_FILES.pack),
+      adversarial_sha256: fileHash(SUITE_FILES.adversarial),
+    });
     // eval:nl records its own endpoint, so the published one must be what it really called.
     if (ran !== nlRanOn(env.AI_MODEL ?? '', env.AI_BASE_URL ?? '', routing))
       throw new Refused(
