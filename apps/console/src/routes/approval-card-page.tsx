@@ -291,7 +291,7 @@ function ApprovalCard(props: {
           <li className={FACT}>
             <span className={TERM}>Context hash</span>
             <span className="text-sm">
-              <IdCell id={approval.context_sha256} />
+              <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
             </span>
           </li>
         )}

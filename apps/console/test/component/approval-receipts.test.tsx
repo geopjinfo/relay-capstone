@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
+import { openRun, renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const HASH = 'ab12cd34'.repeat(8);
 const OTHER = '0f'.repeat(32);
@@ -429,5 +429,107 @@ describe('approval receipts in the console', () => {
     await within(section).findByText('Chain consistent');
     expect(await axeViolations(section)).toEqual([]);
     view.unmount();
+  });
+
+  it('REQ-383: a broken chain with no link named says only that the chain is broken', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...receiptsOn,
+        'GET /runs/run_1': () => json(200, finished),
+        'GET /runs/run_1/approval-receipts': () =>
+          json(200, chain({ chain_consistent: false, broken_at: null })),
+      },
+    });
+    await openRun('run_1');
+    const section = await screen.findByRole('region', { name: 'Approval receipts' });
+    expect(await within(section).findByText('Chain broken')).toBeVisible();
+    expect(within(section).queryByText(/Chain broken at link/)).toBeNull();
+  });
+
+  it('REQ-383: hash copy buttons have short names, not the 64-character hash', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...receiptsOn,
+        'GET /runs/run_1': () => json(200, finished),
+        'GET /runs/run_1/approval-receipts': () => json(200, chain()),
+      },
+    });
+    await openRun('run_1');
+    const section = await screen.findByRole('region', { name: 'Approval receipts' });
+    expect(
+      await within(section).findByRole('button', { name: 'Copy receipt hash, link 1' }),
+    ).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: `Copy ${OTHER}` })).toBeNull();
+  });
+
+  it('REQ-383: the approval card names its context hash copy button', async () => {
+    const a1 = approval('apr_1');
+    renderSignedIn({
+      hash: '#/approve/apr_1',
+      routes: {
+        'GET /approvals?status=pending&limit=50': () =>
+          json(200, { approvals: [a1], next_cursor: null }),
+        'GET /approvals/apr_1': () => json(200, a1),
+      },
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Approval apr_1' });
+    const facts = screen.getByRole('list', { name: 'Key facts' });
+    expect(within(facts).getByRole('button', { name: 'Copy context hash' })).toBeInTheDocument();
+  });
+
+  it('REQ-383: an admin sees who decided by email, with the user id on hover', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...receiptsOn,
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'admin' }),
+        'GET /workspace/members': () =>
+          json(200, {
+            current_user_id: 'usr_2',
+            members: [{ user_id: 'usr_1', email: 'ana@example.com', role: 'approver' }],
+          }),
+        'GET /runs/run_1': () => json(200, finished),
+        'GET /runs/run_1/approval-receipts': () => json(200, chain()),
+      },
+    });
+    await openRun('run_1');
+    const section = await screen.findByRole('region', { name: 'Approval receipts' });
+    const cell = await within(section).findByText('ana@example.com');
+    expect(cell).toHaveAttribute('title', 'usr_1');
+    expect(calls.some((c) => c.path === '/workspace/members')).toBe(true);
+  });
+
+  it('REQ-383: an editor sees the user id and the roster is never asked for', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...receiptsOn,
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'editor' }),
+        'GET /runs/run_1': () => json(200, finished),
+        'GET /runs/run_1/approval-receipts': () => json(200, chain()),
+      },
+    });
+    await openRun('run_1');
+    const section = await screen.findByRole('region', { name: 'Approval receipts' });
+    expect(await within(section).findByText('usr_1')).toBeVisible();
+    expect(calls.some((c) => c.path === '/workspace/members')).toBe(false);
+  });
+
+  it('REQ-383: a changed context on the token tab list is an error, not already decided', async () => {
+    const user = userEvent.setup();
+    const a1 = approval('apr_1');
+    renderConsole({
+      hash: '#/approvals',
+      routes: {
+        'GET /approvals?status=pending': () => json(200, [a1]),
+        'POST /approvals/apr_1/approve': mismatch,
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('approval_context_mismatch');
+    expect(screen.queryByText(/already decided/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve apr_1' })).toBeInTheDocument();
   });
 });

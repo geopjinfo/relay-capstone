@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
 import type { Run } from '@relay/contract';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
 import { useApprovalReceipts } from '../hooks/use-approval-receipts.js';
+import { useMembers } from '../hooks/use-members.js';
 import { ErrorBanner } from './error-banner.js';
 import { IdCell } from './id-cell.js';
 import { Loading } from './loading.js';
@@ -15,6 +17,17 @@ const VIA: Record<string, string> = {
   teams: 'Teams',
 };
 
+/** A member's email when the roster has it, with the user id as its hover; else the id. */
+function DecidedBy(props: { id: string; email: string | undefined }): JSX.Element {
+  if (props.email === undefined)
+    return <td className={`${CELL} font-mono text-xs break-all`}>{props.id}</td>;
+  return (
+    <td className={`${CELL} break-all`} title={props.id}>
+      {props.email}
+    </td>
+  );
+}
+
 /**
  * The run's approval receipts (REQ-383): each decision as a link of the hash chain, with the
  * api's verdict on the chain (the console doesn't recompute it). Only for a run with a gate, so
@@ -24,6 +37,10 @@ export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Ele
   const { run } = props;
   const shown = props.enabled && run.steps.some((s) => s.approval_id !== null);
   const chain = useApprovalReceipts(run, shown);
+  // Only admins and owners can read the roster (REQ-435); anyone else sees the user id.
+  const role = useWorkspaceRole();
+  const roster = useMembers(shown && (role === 'admin' || role === 'owner'));
+  const emailOf = new Map((roster.data?.members ?? []).map((m) => [m.user_id, m.email]));
   if (!shown) return null;
   return (
     <section aria-labelledby="approval-receipts-title" className="grid gap-2">
@@ -87,7 +104,7 @@ export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Ele
                       {r.node_id}, step {r.step_seq}
                     </td>
                     <td className={CELL}>{r.decision === 'approved' ? 'Approved' : 'Rejected'}</td>
-                    <td className={`${CELL} font-mono text-xs break-all`}>{r.decided_by}</td>
+                    <DecidedBy id={r.decided_by} email={emailOf.get(r.decided_by)} />
                     <td className={CELL}>
                       {r.decided_via === null ? 'System' : (VIA[r.decided_via] ?? r.decided_via)}
                     </td>
@@ -96,7 +113,10 @@ export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Ele
                     </td>
                     <td className={CELL}>{r.context_verified ? 'Matched' : 'Not sent'}</td>
                     <td className={`${CELL} text-xs`}>
-                      <IdCell id={r.receipt_sha256} />
+                      <IdCell
+                        id={r.receipt_sha256}
+                        copyLabel={`Copy receipt hash, link ${String(r.chain_index)}`}
+                      />
                     </td>
                   </tr>
                 ))}
