@@ -183,7 +183,7 @@ describe('use-template credentials (REQ-344)', () => {
   });
 
   it('REQ-344: a pasted token is sent as is, and a stored secret as a $secret reference', () => {
-    const token = requestOf(keyed, withCredential('Bearer abc', 'token'));
+    const token = requestOf(keyed, withCredential('Bearer abc\n', 'token'));
     expect(token.ok && token.body.values).toEqual({ [TOKEN]: 'Bearer abc' });
     const secret = requestOf(keyed, withCredential(' CRM_TOKEN ', 'secret'));
     expect(secret.ok && secret.body.values).toEqual({ [TOKEN]: { $secret: 'CRM_TOKEN' } });
@@ -200,6 +200,9 @@ describe('use-template credentials (REQ-344)', () => {
     expect(credentialSummary(token)).toBe('Set (hidden)');
     expect(credentialSummary(secret)).toBe('Stored secret CRM_TOKEN');
     expect(credentialSummary(unset)).toBe('Not set');
+    const [blank] = withCredential('   ', 'token').fields;
+    if (blank === undefined) throw new Error('no field');
+    expect(credentialSummary(blank)).toBe('Not set');
     expect(beforePublish(keyed, false)).toContain(
       'A stored secret is checked when you publish, and needs RELAY_SECRETS on. A pasted token is kept in the workflow and shown as [Redacted].',
     );

@@ -367,7 +367,14 @@ describe('template content', () => {
     expect(find(id).why, id).toEqual(expect.any(String));
   });
 
-  it.each(CATALOGUE)(
+  // Every shipped template, catalogue or not: the gallery's tests-pass badge rests on these.
+  const SHIPPED = readTemplates().map(({ directory }) => directory);
+
+  it('REQ-344: the catalogue names shipped templates only', () => {
+    expect(SHIPPED).toEqual(expect.arrayContaining(CATALOGUE));
+  });
+
+  it.each(SHIPPED)(
     'REQ-344: each %s sample tries exactly the sends it names, in order',
     async (id) => {
       const manifest = find(id);
@@ -431,7 +438,7 @@ describe('template content', () => {
   });
 
   it('REQ-344: a condition that compares an AI answer for equality reads an enum', () => {
-    for (const id of CATALOGUE) {
+    for (const id of SHIPPED) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
         if (node.type !== 'condition') continue;
@@ -451,8 +458,8 @@ describe('template content', () => {
     }
   });
 
-  it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
-    for (const id of CATALOGUE) {
+  it('REQ-344: a template that sends to a vendor has a sample where the vendor refuses', () => {
+    for (const id of SHIPPED) {
       const { definition, samples } = find(id);
       const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
       if (vendorSends.length === 0) continue;

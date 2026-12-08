@@ -101,7 +101,8 @@ export function requestOf(
     else if (f.kind === 'credential') {
       const problem = credentialProblem(f);
       if (problem !== null) problems[f.pointer] = problem;
-      else values[f.pointer] = f.source === 'secret' ? { $secret: f.text.trim() } : f.text;
+      // A paste often carries a trailing newline, which would end up inside the header.
+      else values[f.pointer] = f.source === 'secret' ? { $secret: f.text.trim() } : f.text.trim();
     } else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
     else if (f.kind === 'number') {
       // What a number box accepts; Number() alone would also take '0x10' and 'Infinity'.
@@ -154,7 +155,7 @@ export function credentialSummary(f: FieldDraft): string {
     const name = f.text.trim();
     return name === '' ? 'Not set' : `Stored secret ${name}`;
   }
-  return f.text === '' ? 'Not set' : 'Set (hidden)';
+  return f.text.trim() === '' ? 'Not set' : 'Set (hidden)';
 }
 
 /** The "Before you publish" list for a new draft. */

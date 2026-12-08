@@ -165,12 +165,21 @@ describe('REQ-342: template gallery', () => {
   it('REQ-344: each card with samples carries the tests-pass badge with its sample count', async () => {
     await openGallery();
     const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
-    const n = TRIAGE.samples.length;
     expect(
-      within(triage).getByText(
-        `Tests pass: ${String(n)} ${n === 1 ? 'sample' : 'samples'} end as expected in the simulator`,
-      ),
+      within(triage).getByText('Tests pass: 3 samples end as expected in the simulator'),
     ).toBeInTheDocument();
+    const runaway = screen.getByRole('article', { name: RUNAWAY.definition.name });
+    expect(
+      within(runaway).getByText('Tests pass: 1 sample end as expected in the simulator'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-344: a card without samples has no tests-pass badge', async () => {
+    await openGallery({
+      'GET /templates': () => json(200, { templates: [{ ...summaryOf(TRIAGE), samples: [] }] }),
+    });
+    const triage = await screen.findByRole('article', { name: TRIAGE.definition.name });
+    expect(within(triage).queryByText(/Tests pass/)).toBeNull();
   });
 
   it('REQ-342: a template this deployment cannot run is disabled and says why', async () => {

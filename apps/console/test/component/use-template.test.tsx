@@ -368,6 +368,17 @@ describe('REQ-344: credential fields in the use-template form', () => {
         return json(201, made(SECRET));
       },
     });
+    // A token typed first is dropped on switching, so it can't ride along as a secret name.
+    await user.type(screen.getByLabelText(/Header value/), 'Bearer typed-first');
+    await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
+    const name = screen.getByRole('textbox', { name: 'Stored secret name' });
+    expect(name).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'Paste the token' }));
+    expect(screen.getByLabelText(/Header value/)).toHaveValue('');
+    expect(screen.getByLabelText(/Header value/)).toHaveAttribute('aria-invalid', 'false');
     await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
     await user.type(screen.getByRole('textbox', { name: 'Stored secret name' }), 'CRM_TOKEN');
     const review = screen.getByRole('region', { name: 'Review' });

@@ -438,7 +438,16 @@ function CredentialInput(props: {
       ) : (
         <label className={LABEL}>
           Header value (hidden as you type)
-          <input {...input} type="password" autoComplete="new-password" />
+          {/* A vendor's token, not a console password: keep password managers from saving or
+          generating one. */}
+          <input
+            {...input}
+            type="password"
+            autoComplete="off"
+            data-1p-ignore="true"
+            data-lpignore="true"
+            data-bwignore="true"
+          />
         </label>
       )}
       <span id={hint} className="text-xs font-normal text-fg-muted">
