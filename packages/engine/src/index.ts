@@ -272,6 +272,7 @@ export {
   CALL_OPERATION_METHODS,
   callOperationExecutor,
   CheckCache,
+  type CheckLookup,
   operationOrigin,
   READ_METHODS,
 } from './executors/call-operation.js';
