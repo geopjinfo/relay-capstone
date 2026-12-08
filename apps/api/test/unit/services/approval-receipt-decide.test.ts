@@ -1,7 +1,7 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import type {
-  ApprovalPolicy,
+  StoredApprovalPolicy as ApprovalPolicy,
   ApprovalReceipt,
   ListedApproval,
   NewAuditEvent,
