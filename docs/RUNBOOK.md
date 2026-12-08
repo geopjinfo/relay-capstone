@@ -1599,6 +1599,8 @@ To turn it off, unset the flag on the api first, so new runs carry no key, and w
 
 Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a large `jobs` table, apply it, then prebuild the index before 0120, as in Indexes on a large table: `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_concurrency_leased_idx ON jobs (workspace_id, concurrency_key) INCLUDE (run_id, concurrency_limit) WHERE state = 'leased' AND concurrency_key IS NOT NULL;`. Without the prebuild, 0120's build blocks claims until it finishes.
 
+With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
+
 ## Tracing
 
 Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):

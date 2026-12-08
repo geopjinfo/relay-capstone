@@ -1440,6 +1440,7 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Fair claim: a key at its limit holds back only its own jobs. The probe skips them and takes the next due job of another key or with no key, so a full key never blocks other work. Within a key, jobs go oldest first, as REQ-263's claim orders them. Walking past 10,000 due jobs of five full keys stays inside the 10 ms claim budget at limit 1 and at limit 1,000 (E-029).
 - A keyed job is leased only under its key's transaction-scoped try lock (`pg_try_advisory_xact_lock`) after a recount in a separate statement, one candidate per transaction; a claim that loses the lock, or finds the key filled since the probe, is `contended`, and the worker polls again at once, up to three times (D-1695). Lock order: the job row, the key lock, the run.
 - A keyed run requires the `concurrency_keys` engine feature, which a worker declares only with the flag on, so a worker without the keyed claim never takes one; with the flag on the api refuses to start while a live worker lacks it.
+- With `RELAY_INTAKE_HOLD` on (REQ-385), a held run's job keeps its key and limit while parked, is never one of its key's leases, and is claimed under its key once released. A hold racing a keyed claim leaves either the lease or a parked job with its key (D-1764, D-1765).
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: the claim statements are REQ-263/265's byte for byte, pinned by a test.
 
 ### REQ-261 Queue admission (v2 Should, G5)
