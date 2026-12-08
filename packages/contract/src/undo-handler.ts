@@ -323,7 +323,13 @@ export function readUndoHandler(handler: UndoHandlerInput): UndoHandlerRead {
     } catch {
       return refuse(at);
     }
-    if (typeof nodeId !== 'string' || Object.hasOwn(undos, nodeId)) return refuse(at);
+    if (
+      typeof nodeId !== 'string' ||
+      right !== JSON.stringify(nodeId) ||
+      Object.hasOwn(undos, nodeId)
+    ) {
+      return refuse(at);
+    }
     const names = undoNodeIds(nodeId);
     if (check.id !== names.check) return refuse(at);
     let approval: UndoAction['approval'];

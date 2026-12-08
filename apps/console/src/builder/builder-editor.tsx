@@ -176,15 +176,35 @@ export function BuilderEditor(props: {
     boot?.flags.some((f) => f.name === 'RELAY_FAILURE_ROUTING' && f.value) ?? false;
   const undoHandlerId = handlerIdFor(props.workflowId);
   const handlerRead = useUndoHandler(failureRouting ? undoHandlerId : null);
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323) and
+  // the undo handler check (REQ-583).
+  const [saved, setSaved] = useState(props.definition);
   const present = history.present;
-  const undoMode = undoModeOf(present, failureRouting, handlerRead);
+  const catalog = useCatalog();
+  const catalogNodes = catalog.data?.nodes;
+  const requiresApproval = useMemo(
+    () =>
+      catalogNodes === undefined
+        ? null
+        : (type: string) => catalogNodes.find((n) => n.type === type)?.requires_approval ?? true,
+    [catalogNodes],
+  );
+  const routedTo = present.on_failure?.workflow_id;
+  const undoMode = useMemo(
+    () => undoModeOf(saved, routedTo, failureRouting, handlerRead, requiresApproval),
+    [saved, routedTo, failureRouting, handlerRead, requiresApproval],
+  );
   const [undoEdits, setUndoEdits] = useState<Readonly<Record<string, UndoAction>> | null>(null);
   const undos = useMemo(() => {
     const all = undoEdits ?? (undoMode.kind === 'ours' ? undoMode.saved : {});
-    // A deleted step takes its undo with it.
-    const ids = new Set(present.nodes.map((n) => n.id));
-    return Object.fromEntries(Object.entries(all).filter(([id]) => ids.has(id)));
-  }, [undoEdits, undoMode, present]);
+    // A deleted step, or one whose type no longer sends anything, takes its undo with it.
+    const outbound = new Set(
+      present.nodes
+        .filter((n) => catalogNodes?.find((c) => c.type === n.type)?.side_effect === true)
+        .map((n) => n.id),
+    );
+    return Object.fromEntries(Object.entries(all).filter(([id]) => outbound.has(id)));
+  }, [undoEdits, undoMode, present, catalogNodes]);
   const hasUndos = Object.keys(undos).length > 0;
   const routedHandler = undoMode.kind === 'ours' ? undoMode.handlerId : null;
   const definition = useMemo(
@@ -211,7 +231,6 @@ export function BuilderEditor(props: {
   const [palette, setPalette] = useState<EdgeRef | null>(null);
   const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
-  const catalog = useCatalog();
   const badges = useStepIdempotency(definition);
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
@@ -264,8 +283,6 @@ export function BuilderEditor(props: {
         : null,
     [simulation, definition],
   );
-  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
-  const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
@@ -412,15 +429,18 @@ export function BuilderEditor(props: {
         ? null
         : {
             handlerId: undoMode.handlerId,
-            save: undoSaveOf(
-              definition,
-              undos,
-              undoMode.handlerId,
-              (type) => catalog.data?.nodes.find((n) => n.type === type)?.requires_approval ?? true,
-              undoMode.handler,
-            ),
+            save:
+              requiresApproval === null
+                ? { kind: 'refused' as const, message: 'Loading the step types…' }
+                : undoSaveOf(
+                    definition,
+                    undos,
+                    undoMode.handlerId,
+                    requiresApproval,
+                    undoMode.handler,
+                  ),
           },
-    [undoMode, definition, undos, catalog.data],
+    [undoMode, definition, undos, requiresApproval],
   );
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }

@@ -954,10 +954,10 @@ Part one, the handler input and the compiler (D-1546, D-1547):
 Part two, "Undo with" in the builder (D-1690):
 
 - With `RELAY_FAILURE_ROUTING` on, the step panel of a node whose type has `side_effect` shows **Undo with**: pick an outbound step type, fill its params as if it came right after the node, and optionally ask a person first (always on when the undo's type needs approval). Remove undo drops it.
-- The undos live only in the compiled handler workflow `<id>_undo`; nothing new is stored. `readUndoHandler` in `@relay/contract` reads a compiled handler back into undos (the inverse of `compileUndoHandler`, so recompiling gives the same handler), and refuses a handler whose shape the compiler couldn't have produced.
+- The undos live only in the compiled handler workflow `<id>_undo`; nothing new is stored. `readUndoHandler` in `@relay/contract` reads a compiled handler back into undos (the inverse of `compileUndoHandler`, so recompiling gives the same handler), and refuses a handler whose shape the compiler couldn't have produced. The builder also compiles what it read against the saved source and treats any difference (keys compared sorted, the name ignored) as a hand edit.
 - The builder reads the handler when the source routes to it or no handler exists yet. A source routed to another workflow, or a handler changed by hand, shows why undos aren't offered and changes nothing.
 - While any undo is set the edited definition carries `on_failure: {workflow_id: "<id>_undo"}`, so checks, the canvas and the publish diff all see it; removing the last undo drops it, and the idle handler stays as it was.
-- Publish saves and publishes the handler first (created on its first save), then saves and publishes the source. An undo the compiler refuses blocks publish with its reason. A retry after the source's publish failed doesn't send the handler again.
+- Publish saves and publishes the handler first (created on its first save), then saves and publishes the source; a stored handler that already matches is not sent again, and a matching draft is only published. An undo the compiler refuses, or an approval with an empty message, blocks publish with its reason. A retry never sends what already went out.
 
 ## v2 G2 lifecycle and security baseline
 

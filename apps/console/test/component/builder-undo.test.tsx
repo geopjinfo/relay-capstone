@@ -19,13 +19,14 @@ function entry(
   type: string,
   properties: Record<string, unknown>,
   sideEffect: boolean,
+  requiresApproval = false,
 ): CatalogNode {
   return {
     type,
     source: 'pack',
     description: null,
     side_effect: sideEffect,
-    requires_approval: false,
+    requires_approval: requiresApproval,
     branches: [],
     params_schema: { type: 'object', properties, required: [], additionalProperties: false },
     templatable: [],
@@ -39,6 +40,7 @@ const CATALOG = {
     entry('order_action', { action: { type: 'string' }, order_id: { type: 'string' } }, true),
     entry('approval', { message: { type: 'string' } }, false),
     entry('notify', { message: { type: 'string' } }, true),
+    entry('payment_hold', { order_id: { type: 'string' } }, true, true),
   ],
   triggers: [],
 };
@@ -176,6 +178,93 @@ describe('builder Undo with (REQ-583 part two)', () => {
       `POST /workflows/${WF}/publish`,
     ]);
     expect(bodyOf(writes[0]).on_failure).toBeUndefined();
+  });
+
+  it('REQ-583: a retry after the handler publish failed publishes it without creating it again', async () => {
+    let handlerPublishes = 0;
+    const { user, section, calls } = await openRefund({
+      [`GET /workflows/${HANDLER}`]: () => apiError(404, 'not_found', 'no workflow'),
+      'POST /workflows': (call) => json(201, asWorkflow(bodyOf(call), 'draft')),
+      [`POST /workflows/${HANDLER}/publish`]: () => {
+        handlerPublishes += 1;
+        return handlerPublishes === 1
+          ? apiError(503, 'unavailable', 'Try again.')
+          : json(200, { ...workflow, id: HANDLER });
+      },
+      [`PUT /workflows/${WF}`]: (call) => json(200, asWorkflow(bodyOf(call), 'draft')),
+      [`POST /workflows/${WF}/publish`]: () => json(200, workflow),
+    });
+    await within(section).findByText(/this step can be reversed, newest first/);
+    await user.selectOptions(
+      within(section).getByRole('combobox', { name: 'Step that undoes this' }),
+      'order_action',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Add undo' }));
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    const send = within(dialog).getByRole('button', { name: 'Publish' });
+    await waitFor(() => {
+      expect(send).toBeEnabled();
+    });
+    await user.click(send);
+    await waitFor(() => {
+      expect(handlerPublishes).toBe(1);
+    });
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled();
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    const writes = calls.filter((c) => c.method !== 'GET' && c.path !== '/workflows/validate');
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /workflows',
+      `POST /workflows/${HANDLER}/publish`,
+      `POST /workflows/${HANDLER}/publish`,
+      `PUT /workflows/${WF}`,
+      `POST /workflows/${WF}/publish`,
+    ]);
+  });
+
+  it('REQ-583: an undo whose type always asks first keeps its approval on', async () => {
+    const { user, section } = await openRefund({
+      [`GET /workflows/${HANDLER}`]: () => apiError(404, 'not_found', 'no workflow'),
+    });
+    await within(section).findByText(/this step can be reversed, newest first/);
+    await user.selectOptions(
+      within(section).getByRole('combobox', { name: 'Step that undoes this' }),
+      'payment_hold',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Add undo' }));
+    const ask = within(section).getByRole('checkbox', { name: 'Ask a person before undoing' });
+    expect(ask).toBeChecked();
+    expect(ask).toBeDisabled();
+    expect(within(section).getByText(/always asks a person first/)).toBeVisible();
+  });
+
+  it('REQ-583: an undo the handler can’t hold blocks publish with its reason', async () => {
+    const { user, section } = await openRefund({
+      [`GET /workflows/${HANDLER}`]: () => apiError(404, 'not_found', 'no workflow'),
+    });
+    await within(section).findByText(/this step can be reversed, newest first/);
+    await user.selectOptions(
+      within(section).getByRole('combobox', { name: 'Step that undoes this' }),
+      'order_action',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Add undo' }));
+    await user.click(
+      within(section).getByRole('checkbox', { name: 'Ask a person before undoing' }),
+    );
+    await user.clear(within(section).getByRole('textbox', { name: 'What the person is asked' }));
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(
+      within(dialog).getByText(
+        'The undo of issue_refund can’t be saved: its approval needs a message for the person asked.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
   });
 
   it('REQ-583: a workflow already routed to another handler is not offered undos', async () => {

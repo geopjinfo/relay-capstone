@@ -10,7 +10,7 @@ import type { StepNames } from '../narrator/narrate.js';
 import { IdempotencySummary } from './idempotency-badge.js';
 import { whereOf } from './issues-panel.js';
 import { useSaveDraft } from './use-save-draft.js';
-import { useSendUndoHandler } from './use-undo-handler.js';
+import { useUndoHandlerWrites } from './use-undo-handler.js';
 import type { UndoSave } from './undo-model.js';
 import type { Checks } from './use-validation.js';
 
@@ -57,10 +57,14 @@ export function PublishDialog(props: {
   const { checks, definition, workflowId } = props;
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
-  const sendHandler = useSendUndoHandler();
+  const handlerWrites = useUndoHandlerWrites();
   const undo = props.undoSave ?? null;
-  // A retry after the handler went out doesn't send it again.
-  const [handlerSent, setHandlerSent] = useState<UndoSave | null>(null);
+  // How far the handler got, by its content: a retry never creates it twice, and a definition
+  // already stored is only published.
+  const [handlerDone, setHandlerDone] = useState<{
+    key: string;
+    stage: 'stored' | 'published';
+  } | null>(null);
   const [state, setState] = useState<
     | { kind: 'idle' | 'sending' }
     | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
@@ -84,9 +88,22 @@ export function PublishDialog(props: {
     let offline = state.kind === 'failed' && state.offline;
     try {
       // The handler goes first, so failures never route to a workflow that isn't there yet.
-      if (undo !== null && undo.save.kind === 'save' && handlerSent !== undo.save) {
-        await sendHandler(undo.handlerId, undo.save);
-        setHandlerSent(undo.save);
+      if (undo !== null && undo.save.kind === 'save') {
+        const { key, write, handler } = undo.save;
+        const done = handlerDone?.key === key ? handlerDone.stage : null;
+        if (done === null && write !== 'none') {
+          // A create that went out earlier in this dialog left a workflow to update instead.
+          await handlerWrites.save(
+            undo.handlerId,
+            handler,
+            write === 'create' && handlerDone === null,
+          );
+          setHandlerDone({ key, stage: 'stored' });
+        }
+        if (done !== 'published') {
+          await handlerWrites.publish(undo.handlerId);
+          setHandlerDone({ key, stage: 'published' });
+        }
       }
       if (changes.length > 0) {
         const workflow = await saveDraft.mutateAsync(definition);
@@ -158,7 +175,11 @@ export function PublishDialog(props: {
         </p>
       )}
       {changes.length === 0 ? (
-        <p className="m-0 text-sm">No changes since the saved definition.</p>
+        <p className="m-0 text-sm">
+          {undo?.save.kind === 'save'
+            ? 'No other changes since the saved definition.'
+            : 'No changes since the saved definition.'}
+        </p>
       ) : (
         <div className="max-h-48 overflow-auto">
           <JsonDiff
