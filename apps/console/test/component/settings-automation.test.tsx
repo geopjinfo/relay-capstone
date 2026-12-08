@@ -13,7 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
-import { renderSignedIn, TEST_SESSION } from '../support/render.js';
+import { pageHeading, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const DATE = '2026-11-29T10:00:00Z';
 const SECRET_VERSION = {
@@ -165,6 +165,8 @@ it.each(['light', 'dark'])(
         },
       },
     });
+    // The page first, then its form: two lazy reveals can outlast one findBy under load (#440).
+    await pageHeading('Secrets');
     await user.type(await screen.findByLabelText('Secret name'), 'DEPLOY');
     const value = screen.getByLabelText('Secret value');
     expect(value).toHaveAttribute('type', 'password');
@@ -515,6 +517,91 @@ it('REQ-440: creates a Teams channel with its kind', async () => {
   });
 });
 
+it('REQ-462: with the Teams bot installed, a create picks a conversation and sends its bot URL', async () => {
+  const user = userEvent.setup();
+  const botUrl =
+    'https://smba.trafficmanager.net/emea/v3/conversations/19%3Ageneral%40thread.tacv2/activities';
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /teams/conversations': () =>
+        json(200, {
+          conversations: [
+            {
+              conversation_id: '19:general@thread.tacv2',
+              conversation_type: 'channel',
+              name: 'Finance / General',
+              bot_url: botUrl,
+              installed_at: DATE,
+            },
+          ],
+        }),
+      'POST /webhooks': () =>
+        json(201, {
+          ...WEBHOOK,
+          kind: 'teams_bot',
+          url: 'https://smba.trafficmanager.net/…',
+          secret: 'whsec_creation_fixture',
+        }),
+    },
+  });
+  const sendAs = await screen.findByLabelText('Send as');
+  // The kind is offered once the api has listed where the bot is.
+  await within(sendAs).findByRole('option', { name: 'Teams (Relay bot)' });
+  await user.selectOptions(sendAs, 'Teams (Relay bot)');
+  expect(screen.queryByLabelText('Endpoint URL')).toBeNull();
+  await user.click(screen.getByLabelText('run.waiting_approval'));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Choose the Teams conversation to post to.',
+  );
+  await user.selectOptions(
+    screen.getByLabelText('Teams conversation'),
+    'Finance / General (channel)',
+  );
+  expect(await axeViolations(screen.getByRole('form', { name: 'Create webhook' }))).toEqual([]);
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+      JSON.stringify({
+        url: botUrl,
+        description: '',
+        event_types: ['run.waiting_approval'],
+        workflow_id: null,
+        kind: 'teams_bot',
+      }),
+    ]);
+  });
+});
+
+it('REQ-462: without Teams approvals, or before the bot is installed anywhere, the form says what to do', async () => {
+  const user = userEvent.setup();
+  const off = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [] }) },
+  });
+  const kinds = await screen.findByLabelText('Send as');
+  await waitFor(() => {
+    expect(off.calls.some((c) => c.path === '/teams/conversations')).toBe(true);
+  });
+  expect(within(kinds).queryByRole('option', { name: 'Teams (Relay bot)' })).toBeNull();
+  off.unmount();
+
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /teams/conversations': () => json(200, { conversations: [] }),
+    },
+  });
+  const sendAs = await screen.findByLabelText('Send as');
+  // The kind is offered once the api has listed where the bot is.
+  await within(sendAs).findByRole('option', { name: 'Teams (Relay bot)' });
+  await user.selectOptions(sendAs, 'Teams (Relay bot)');
+  expect(screen.getByText(/The Relay bot isn’t in any Teams conversation yet/)).toBeVisible();
+});
+
 it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test message', async () => {
   const user = userEvent.setup();
   const teams = {
@@ -637,6 +724,26 @@ it('REQ-440: editing a chat channel leaves its masked URL out of the PATCH', asy
       '{"description":"Ops channel","event_types":["run.failed"],"workflow_id":null}',
     ]);
   });
+});
+
+it('REQ-462: editing a Teams bot endpoint keeps its kind and hidden address, with its own hint', async () => {
+  const user = userEvent.setup();
+  const bot = {
+    ...WEBHOOK,
+    kind: 'teams_bot',
+    url: 'https://smba.trafficmanager.net/…',
+  } satisfies Webhook;
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [bot] }) },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  expect(edit.queryByLabelText('Send as')).toBeNull();
+  expect(edit.queryByLabelText('Teams conversation')).toBeNull();
+  expect(edit.getByLabelText('Endpoint URL')).toHaveAccessibleDescription(
+    /to post to another conversation, create a new endpoint/,
+  );
 });
 
 it('REQ-467: selects lifecycle events on create and preserves the subscription on edit', async () => {

@@ -157,6 +157,7 @@ export const API_ENV_SCHEMA = z
       .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
@@ -220,6 +221,25 @@ export const API_ENV_SCHEMA = z
     RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     // Open GET /events streams one api process holds (REQ-235); past it a new one gets 429.
     RELAY_EVENTS_MAX_STREAMS: int(1, 10_000).default(500),
+    // The hosted trial (REQ-486, D-1454); read only with RELAY_HOSTED_DEMO on. The workflows a
+    // visitor may start, comma-separated ids, and the limits that keep one visitor or one
+    // address from filling the pool.
+    RELAY_DEMO_WORKFLOWS: z
+      .string()
+      .default('wf_support_triage,wf_expense_approval,wf_slow_fulfillment')
+      .transform((v) => [
+        ...new Set(
+          v
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id !== ''),
+        ),
+      ])
+      .refine((ids) => ids.length > 0 && ids.length <= 50, 'must name 1 to 50 workflow ids'),
+    RELAY_DEMO_STARTS_PER_HOUR: int(1, 1_000).default(20),
+    RELAY_DEMO_ACTIVE_RUNS: int(1, 10_000).default(50),
+    RELAY_DEMO_VISITORS_PER_HOUR: int(1, 1_000).default(10),
+    RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -359,6 +379,8 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
+  /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
+  readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
   readonly nlCompilerEnabled: boolean;
@@ -389,6 +411,8 @@ export interface ApiConfig {
     /** SSE streams per process (REQ-235 part two). */
     readonly maxStreams: number;
   };
+  /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
+  readonly demo: DemoSettings | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
@@ -415,6 +439,18 @@ export interface ApiConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+}
+
+export interface DemoSettings {
+  /** The only workflows a visitor may start or see. */
+  readonly workflowIds: readonly string[];
+  /** Runs one visitor may start in an hour. */
+  readonly startsPerHour: number;
+  /** Queued or running demo runs across every visitor; past it a start gets 503 queue_full. */
+  readonly activeRuns: number;
+  /** New visitors one address may get in an hour. */
+  readonly visitorsPerAddressHour: number;
+  readonly visitorSeconds: number;
 }
 
 export class ConfigError extends Error {
@@ -449,6 +485,7 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
+  'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
   'RELAY_REDIS_URL',
@@ -600,6 +637,9 @@ export function loadApiConfig(
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
+      ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
@@ -763,6 +803,10 @@ export function loadApiConfig(
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
           }
         : null,
+    emailApprovals:
+      flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
+        ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
+        : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
     changeFeed: {
@@ -770,6 +814,15 @@ export function loadApiConfig(
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
+      ? {
+          workflowIds: e.RELAY_DEMO_WORKFLOWS,
+          startsPerHour: e.RELAY_DEMO_STARTS_PER_HOUR,
+          activeRuns: e.RELAY_DEMO_ACTIVE_RUNS,
+          visitorsPerAddressHour: e.RELAY_DEMO_VISITORS_PER_HOUR,
+          visitorSeconds: e.RELAY_DEMO_VISITOR_HOURS * 3_600,
+        }
+      : null,
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
       ? {
           queueTtlSeconds: e.RELAY_QUEUE_TTL_SECONDS,
@@ -863,6 +916,27 @@ const PUBLIC_URL_ISSUE = {
 /** https, or http on a loopback host only, for a provider or callback on the same machine. */
 function secureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+}
+
+/** Email approval links (REQ-464) are confirmed by a signed-in person, checked by a shared secret. */
+function emailApprovalIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (e.RELAY_APPROVAL_LINK_SECRET === undefined) {
+    issues.push({
+      path: 'RELAY_APPROVAL_LINK_SECRET',
+      message: 'is required when RELAY_EMAIL_APPROVALS=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+    issues.push({
+      path: 'RELAY_EMAIL_APPROVALS',
+      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+    });
+  }
+  return issues;
 }
 
 /**

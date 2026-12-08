@@ -45,6 +45,12 @@ export function notificationText(payload: unknown): string {
   }
 }
 
+/** The run and gate node a waiting-for-approval event names, for an email's links (REQ-464). */
+export function approvalGateOf(payload: unknown): { runId: string; nodeId: string } | null {
+  const gate = gateOf(payload);
+  return gate === null ? null : { runId: gate.r, nodeId: gate.n };
+}
+
 /** The run and gate a waiting-for-approval event names, when both are usable as a button value. */
 function gateOf(payload: unknown): SlackButtonValue | null {
   const body = record(payload);

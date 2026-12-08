@@ -7,6 +7,7 @@ import type {
 export { READ_METHODS } from '../ports/operation-source.js';
 import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-client.js';
 import { DatabaseFailureError } from '../lease.js';
+import { signBody } from '../secrets/connection-header.js';
 import { compileInputSchema } from '../schema/json-schema.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
@@ -109,6 +110,11 @@ function serverOf(op: PinnedOperation): URL | null {
   return null;
 }
 
+/** The origin a pinned operation is sent to, which a connection in `auth` must allow (D-1516). */
+export function operationOrigin(op: PinnedOperation): string | null {
+  return serverOf(op)?.origin ?? null;
+}
+
 type Built =
   { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string };
 
@@ -157,7 +163,7 @@ type Headers =
   | { readonly ok: false; readonly message: string };
 
 /** The spec's header params, then the credentials the worker opened for `auth`, which win. */
-function buildHeaders(header: unknown, auth: unknown): Headers {
+function buildHeaders(header: unknown, auth: unknown, signed: string | null): Headers {
   const headers: Record<string, string> = {};
   for (const [group, values] of [
     ['header', header],
@@ -173,6 +179,8 @@ function buildHeaders(header: unknown, auth: unknown): Headers {
       }
       if (seen.has(name)) return { ok: false, message: `${group} names ${name} twice` };
       seen.add(name);
+      // The hmac connection's header holds its reference until the body is signed into it.
+      if (group === 'auth' && name === signed) continue;
       // A credential is a string once the worker opened it; anything else never resolved.
       if (group === 'auth' ? typeof value !== 'string' : !isScalar(value)) {
         return {
@@ -264,17 +272,31 @@ export function callOperationExecutor(deps: {
       }
       const built = buildUrl(op, server, value['path'], value['query']);
       if (!built.ok) return fail('invalid_params', `${label}: ${built.message}`);
-      const headers = buildHeaders(value['header'], step.input['auth']);
+      const signed = ctx.signing?.header.toLowerCase() ?? null;
+      const headers = buildHeaders(value['header'], step.input['auth'], signed);
       if (!headers.ok) return fail('invalid_params', `${label}: ${headers.message}`);
       const body = value['body'];
       if (body !== undefined && (op.method === 'GET' || op.method === 'HEAD')) {
         return fail('invalid_params', `${label}: a ${op.method} request sends no body`);
       }
+      let payload: Pick<OutboundRequest, 'body' | 'rawBody'> = body === undefined ? {} : { body };
+      const signing = ctx.signing;
+      if (signing !== undefined) {
+        // An hmac connection in auth signs the bytes that go out, as http_request does (REQ-465).
+        const raw = body === undefined ? '' : JSON.stringify(body);
+        headers.headers[signing.header.toLowerCase()] = await signBody(
+          raw,
+          signing.key,
+          signing.algorithm,
+          signing.encoding,
+        );
+        payload = body === undefined ? {} : { rawBody: raw };
+      }
       const request: OutboundRequest = {
         method: op.method,
         url: built.url,
         headers: headers.headers,
-        ...(body === undefined ? {} : { body }),
+        ...payload,
         ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
       };
       try {

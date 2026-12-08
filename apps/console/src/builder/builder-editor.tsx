@@ -52,7 +52,11 @@ import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
 import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
+import { BuilderPalette, builderCommands, type BuilderDialog } from './builder-palette.js';
+import { isPaletteKey } from '../app/shortcuts.js';
+import { takesText } from '../app/view.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
+import { rememberStep } from './recent-steps.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
@@ -84,6 +88,13 @@ function whereOf(edge: EdgeRef): string {
   return 'port' in edge
     ? `The new step goes after ${edge.from}${edge.port === 'next' ? '' : `, on its ${PORT_NAMES[edge.port]} branch`}.`
     : 'The new step goes first, right after the trigger.';
+}
+
+/** Where a palette-added step lands, short enough for the palette's hint column. */
+function shortWhere(edge: EdgeRef): string {
+  return 'port' in edge
+    ? `after ${edge.from}${edge.port === 'next' ? '' : ` (${PORT_NAMES[edge.port]})`}`
+    : 'at the start';
 }
 
 /** One way out of the selected step: where it goes, Connect to…, and a step added on it. */
@@ -169,6 +180,7 @@ export function BuilderEditor(props: {
   // Cancel returns focus to what opened a dialog; a submit sends it to the heading instead.
   const [dialogReturn, setDialogReturn] = useState(true);
   const [palette, setPalette] = useState<EdgeRef | null>(null);
+  const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const catalog = useCatalog();
   const badges = useStepIdempotency(definition);
@@ -412,13 +424,16 @@ export function BuilderEditor(props: {
       setDeleting(Object.fromEntries(conditions.map((id) => [id, 'keep_yes' as const])));
     }
   };
-  const pasteTarget = (): EdgeRef | null => {
-    if (picked.length === 0) return { trigger: true };
-    const port = only === undefined ? undefined : portsOf(only)[0];
-    return only === undefined || port === undefined ? null : { from: only.id, port };
-  };
+  // Where a paste or a palette-added step lands: after the one selected step, or first.
+  const onlyPort = only === undefined ? undefined : portsOf(only)[0];
+  const addTarget: EdgeRef | null =
+    picked.length === 0
+      ? { trigger: true }
+      : only === undefined || onlyPort === undefined
+        ? null
+        : { from: only.id, port: onlyPort };
   const paste = (text: string): void => {
-    const target = pasteTarget();
+    const target = addTarget;
     if (target === null) {
       setStatus('Select one step to paste after, or none to paste at the start.');
       return;
@@ -447,8 +462,54 @@ export function BuilderEditor(props: {
     e.preventDefault();
   };
 
+  // The builder's own palette and key list (REQ-514). Ctrl/Cmd+K works anywhere in the editor,
+  // as the console's does elsewhere; `?` only on the canvas or a Steps row, so it never takes a
+  // character typed into a field (WCAG 2.1.4). Taking the key here stops the console's own.
+  const onBuilderKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // Keys from a portalled dialog (the step picker, Publish) bubble here through React; that
+    // dialog has the keys while it is open, as the console's own listener does.
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return;
+    if (isPaletteKey(e.nativeEvent)) {
+      e.preventDefault();
+      if (catalog.isError) void catalog.refetch();
+      setBuilderDialog('palette');
+    } else if (
+      e.key === '?' &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !takesText(e.target) &&
+      e.target.closest('.graph-canvas, [data-step-row]') !== null
+    ) {
+      e.preventDefault();
+      setBuilderDialog('help');
+    }
+  };
+  // True when the command places focus itself (a new step's heading, the step it deleted from),
+  // so the palette leaves focus alone; otherwise it goes back to where the palette was opened.
+  const runCommand = (id: string): boolean => {
+    if (id === 'undo') step(undo, 'Undo');
+    else if (id === 'redo') step(redo, 'Redo');
+    else if (id === 'publish') setPublishing(true);
+    else if (id === 'delete') {
+      const direct = !picked.some((p) =>
+        definition.nodes.some((n) => n.id === p && isCondition(n)),
+      );
+      startDelete();
+      return direct;
+    } else if (id.startsWith('add:') && addTarget !== null) {
+      const type = id.slice('add:'.length);
+      rememberStep(type);
+      insert(addTarget, type);
+      toHeading();
+      return true;
+    }
+    return false;
+  };
+
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3" onKeyDown={onBuilderKey}>
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
@@ -766,6 +827,23 @@ export function BuilderEditor(props: {
           setPublishing(false);
           setStatus('Published. Triggers and hooks now run this definition.');
         }}
+      />
+      <BuilderPalette
+        open={builderDialog}
+        commands={
+          builderDialog === 'palette'
+            ? builderCommands({
+                steps,
+                where: addTarget === null ? null : shortWhere(addTarget),
+                canUndo: canUndo(history),
+                canRedo: canRedo(history),
+                selected: picked.length,
+              })
+            : []
+        }
+        notice={paletteNotice}
+        onOpenChange={setBuilderDialog}
+        onRun={runCommand}
       />
       <StepPalette
         open={palette !== null}

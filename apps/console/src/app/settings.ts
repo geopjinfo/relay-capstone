@@ -22,6 +22,17 @@ export function confirmLeavingDuringWebhookIssuance(cache: QueryClient): boolean
   );
 }
 
+export const TEMPLATE_DRAFT_CREATION = { mutationKey: ['templates', 'instantiate'] } as const;
+
+export function confirmLeavingDuringDraftCreation(cache: QueryClient): boolean {
+  return (
+    cache.isMutating(TEMPLATE_DRAFT_CREATION) === 0 ||
+    window.confirm(
+      'The draft is still being created. If you leave now, it may be made without you seeing its webhook secret. Leave anyway?',
+    )
+  );
+}
+
 const LEGACY_SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',
@@ -41,6 +52,7 @@ export const SETTINGS_PAGES = {
   security: 'Security',
   system: 'System',
   features: 'Features',
+  ai: 'AI providers and budgets',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
@@ -61,6 +73,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'security' ||
     value === 'system' ||
     value === 'features' ||
+    value === 'ai' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );
 }

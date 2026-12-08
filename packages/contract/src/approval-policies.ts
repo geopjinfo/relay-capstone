@@ -24,6 +24,21 @@ const ExpiresAfter = z
       'cancelled with reason approval_expired. Null waits for good.',
   );
 
+const EscalateAfter = z
+  .int()
+  .min(MIN_APPROVAL_EXPIRY_SECONDS)
+  .max(MAX_APPROVAL_EXPIRY_SECONDS)
+  .nullable()
+  .describe(
+    'Seconds a gate waits after it opens before escalation_user_ids may decide it too ' +
+      '(REQ-488); shorter than expires_after_seconds when both are set. Null never escalates.',
+  );
+const EscalationUsers = z
+  .array(UserId)
+  .max(MAX_POLICY_APPROVERS)
+  .refine((ids) => new Set(ids).size === ids.length, 'escalation_user_ids must be unique')
+  .describe('Backup approvers who join approver_user_ids once the gate escalates');
+
 const FORM_SCHEMA_NOTE =
   'The form each approve or reject must fill in, in the same grammar as usage.input_schema ' +
   '(root type object, at most 8 KB). Omit or null for no form.';
@@ -43,12 +58,33 @@ export const PutApprovalPolicyRequest = z
       .default([]),
     form_schema: JsonObject.nullable().default(null).describe(FORM_SCHEMA_NOTE),
     expires_after_seconds: ExpiresAfter.default(null),
+    escalate_after_seconds: EscalateAfter.default(null),
+    escalation_user_ids: EscalationUsers.default([]),
   })
   .refine(
     (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
     {
       error: 'required_approvals can be at most the number of approver_user_ids',
       path: ['required_approvals'],
+    },
+  )
+  .refine((v) => (v.escalate_after_seconds === null) === (v.escalation_user_ids.length === 0), {
+    error: 'escalate_after_seconds and escalation_user_ids are set together',
+    path: ['escalation_user_ids'],
+  })
+  // With no named approvers anyone may already decide, so there is nobody to escalate past.
+  .refine((v) => v.escalate_after_seconds === null || v.approver_user_ids.length > 0, {
+    error: 'escalation needs approver_user_ids to escalate from',
+    path: ['escalate_after_seconds'],
+  })
+  .refine(
+    (v) =>
+      v.escalate_after_seconds === null ||
+      v.expires_after_seconds === null ||
+      v.escalate_after_seconds < v.expires_after_seconds,
+    {
+      error: 'escalate_after_seconds must be shorter than expires_after_seconds',
+      path: ['escalate_after_seconds'],
     },
   );
 export type PutApprovalPolicyRequest = z.infer<typeof PutApprovalPolicyRequest>;
@@ -63,6 +99,8 @@ export const ApprovalPolicy = z.strictObject({
   created_at: Timestamp,
   form_schema: JsonObject.nullable().describe(FORM_SCHEMA_NOTE),
   expires_after_seconds: ExpiresAfter,
+  escalate_after_seconds: EscalateAfter,
+  escalation_user_ids: z.array(z.string()).describe('Empty when the gate never escalates'),
 });
 export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
 

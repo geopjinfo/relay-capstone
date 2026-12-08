@@ -87,6 +87,11 @@ export interface DecisionInput {
    * session is, and the decision is recorded as made from that chat.
    */
   readonly via?: 'slack' | 'teams';
+  /**
+   * The person confirmed a link from an approval email (REQ-464). They decided in a signed-in
+   * session, so the row says `session`; the audit row says where they came from.
+   */
+  readonly link?: 'email';
 }
 
 /**
@@ -124,19 +129,37 @@ export interface ApprovalRepositories {
   /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
   readonly policies?: Pick<
     ApprovalPolicyRepository,
-    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer' | 'isExpired'
+    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer' | 'isExpired' | 'isEscalated'
   >;
 }
 
 type Policy = NonNullable<Awaited<ReturnType<ApprovalPolicyRepository['pinnedFor']>>>;
 
-/** Why a policy refuses this decider before anything is written, or null (REQ-287). */
-function policyRefusal(policy: Policy, decider: Decider, decision: Decision): string | null {
+/**
+ * Whether only the escalation lets this decider in (REQ-488): a backup approver who is not also
+ * a named one, on a gate past its escalation wait.
+ */
+const byEscalation = (policy: Policy, decider: Decider, escalated: boolean): boolean =>
+  escalated &&
+  decider.userId !== undefined &&
+  !policy.approverUserIds.includes(decider.userId) &&
+  policy.escalationUserIds.includes(decider.userId);
+
+/** Why a policy refuses this decider before anything is written, or null (REQ-287, REQ-488). */
+function policyRefusal(
+  policy: Policy,
+  decider: Decider,
+  decision: Decision,
+  escalated: boolean,
+): string | null {
   if (
     policy.approverUserIds.length > 0 &&
-    (decider.userId === undefined || !policy.approverUserIds.includes(decider.userId))
+    (decider.userId === undefined || !policy.approverUserIds.includes(decider.userId)) &&
+    !byEscalation(policy, decider, escalated)
   )
-    return "Only this gate's named approvers can decide it";
+    return decider.userId !== undefined && policy.escalationUserIds.includes(decider.userId)
+      ? "Only this gate's named approvers can decide it until it escalates"
+      : "Only this gate's named approvers can decide it";
   // A vote needs a person to count; a key or the demo token has none.
   if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId === undefined)
     return `This gate needs ${String(policy.requiredApprovals)} approvals from signed-in people`;
@@ -275,6 +298,8 @@ export function createApprovalService(deps: {
       const before = await repos.runs.load(runId);
       if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
       const decider = expiry ? EXPIRY_DECIDER : deciderFor(request, before.workflowId);
+      // Set when a backup approver decides through the escalation; the audit says so (REQ-488).
+      let escalatedDecider = false;
       // Only the policy sweep expires a gate, and only with policies on.
       if (expiry && repos.policies === undefined)
         throw new ApprovalInvariantError('an expiry ran without approval policies');
@@ -293,7 +318,14 @@ export function createApprovalService(deps: {
         const unasked = () => fail('invalid_request', `Approval ${id} has no form to fill in`);
         if (policy === null && request.form !== undefined) return unasked();
         if (policy !== null && !expiry) {
-          const refused = policyRefusal(policy, decider, decision);
+          // Read only when it could matter: a policy with backup approvers, a decider not named.
+          escalatedDecider =
+            policy.escalationUserIds.length > 0 &&
+            decider.userId !== undefined &&
+            !policy.approverUserIds.includes(decider.userId) &&
+            policy.escalationUserIds.includes(decider.userId) &&
+            (await repos.policies.isEscalated(id));
+          const refused = policyRefusal(policy, decider, decision, escalatedDecider);
           if (refused !== null) return fail('forbidden', refused);
           if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
           // Votes rely on the job lock to count, so the same invariant as a decision holds first.
@@ -346,6 +378,8 @@ export function createApprovalService(deps: {
                   ...(decider.via === 'slack' || decider.via === 'teams'
                     ? { decided_via: decider.via }
                     : {}),
+                  ...(request.link === undefined ? {} : { link: request.link }),
+                  ...(escalatedDecider ? { escalated: true } : {}),
                 },
               });
               log.info(
@@ -410,6 +444,8 @@ export function createApprovalService(deps: {
           ...(decider.via === 'slack' || decider.via === 'teams'
             ? { decided_via: decider.via }
             : {}),
+          ...(request.link === undefined ? {} : { link: request.link }),
+          ...(escalatedDecider ? { escalated: true } : {}),
           after: { run_status: run.status },
         },
       });

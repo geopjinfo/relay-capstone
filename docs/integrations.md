@@ -158,6 +158,8 @@ To make a send safe to repeat across runs, check before you send:
 2. Before the send, add an `http_request` GET that asks the target whether that key already has an effect (a refund for this order, a note on this ticket). The lookup must answer 2xx whether or not it finds one: any other status fails the step, and the run with it, before anything can branch. A search endpoint that returns a list or a count fits; a `GET /refunds/{id}` that answers 404 for "none" doesn't.
 3. Add a `condition` on a field the lookup always returns, such as `{{nodes.lookup.output.body.count}}` equals `0`, so the send runs only when nothing was found. Templates are path lookups, and a path that doesn't resolve fails the step, so don't branch on a field that exists only when something was found.
 
+`addCheckFirst` in `@relay/contract` builds steps 2 and 3 for you: give it the send's node id, the lookup's URL, the field and the comparison under which the send should run (such as `body.count` `equals` `0`), and it adds `<send>_lookup` and `<send>_check` in front of the send. Validate's lint `unprotected_send` lists every send whose badge isn't "Sent once" and has no such lookup in front of it.
+
 Within one run, the step's own badge still applies: a "Sent once" step is safe to retry or resume after a crash, because the key doesn't change. Check-before-send covers the case the key can't: a second run.
 
 ## Examples

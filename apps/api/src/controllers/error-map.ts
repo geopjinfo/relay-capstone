@@ -38,6 +38,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
+  workflow_managed_in_git: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -69,11 +70,16 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   consent_unavailable: 503,
   teams_unavailable: 503,
   slack_link_invalid: 422,
+  approval_link_invalid: 422,
   teams_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
+  invalid_route_step: 400,
+  route_version_conflict: 409,
+  route_limit_reached: 409,
+  route_version_limit_reached: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -123,6 +129,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
+  workflow_managed_in_git:
+    'Workflow update, publish, rollback or builder commit: the workflow is managed in Git and the request sent no Relay-Git-Commit header; change the file and deploy it, or detach it at DELETE /workflows/{id}/git-source (REQ-504, production profile)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
@@ -179,6 +187,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Connection consent: RELAY_PUBLIC_URL is not set, so there is no address for the provider to send the person back to (REQ-466, production profile)',
   teams_unavailable:
     "Teams activity: the Bot Framework signing keys could not be loaded, so the token can't be checked; the Bot Connector retries (REQ-462, production profile)",
+  approval_link_invalid:
+    'Email approval link: the link is malformed, not signed by this deployment or past its expiry; open the approval in Relay instead (REQ-464, production profile)',
   teams_link_invalid:
     'Teams link: the code is unknown, already used, past its 10 minutes, or for another Teams account than the one confirmed; press a button in Teams again for a new link (REQ-462, production profile)',
   slack_link_invalid:
@@ -191,6 +201,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
     'Provider key rotation: the connection holds 50 keys, revoked ones included (REQ-412, production profile)',
+  invalid_route_step:
+    "AI route: a step names a connection this workspace doesn't have, a model outside its catalog, or a model without structured output; details name the step (REQ-415, production profile)",
+  route_version_conflict:
+    'AI route: the route changed since the version this edit was made from; details carry the latest version to reload (REQ-415, production profile)',
+  route_limit_reached:
+    'AI route: the workspace holds 100 route names, retired ones included (REQ-415, production profile)',
+  route_version_limit_reached:
+    'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

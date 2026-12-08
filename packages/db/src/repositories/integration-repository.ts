@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -92,6 +92,33 @@ export interface NewIntegrationVersion {
   readonly operations: readonly NewIntegrationOperation[];
 }
 
+/** One operation of a version as a diff reads it; `schemas` only when it may have changed. */
+export interface IntegrationDiffOperationRecord extends IntegrationOperationSummaryRecord {
+  readonly schemas: { readonly params: unknown; readonly output: unknown } | null;
+  /** The operation's security alternatives as stored (REQ-494); JSON comes back unparsed. */
+  readonly security: unknown;
+}
+
+export interface IntegrationDiffSideRecord {
+  /** False for a version imported before security schemes were kept, whose security is unknown. */
+  readonly authKnown: boolean;
+  /** Every operation of the version, in spec order. */
+  readonly operations: readonly IntegrationDiffOperationRecord[];
+  /** The defs the loaded schemas reach. */
+  readonly defs: ReadonlyMap<string, unknown>;
+}
+
+/** One `call_operation` step of a published workflow's serving version (REQ-495). */
+export interface IntegrationPinnedStepRecord {
+  readonly workflowId: string;
+  readonly workflowName: string;
+  readonly workflowVersion: number;
+  /** True when any of the workflow's pinned steps, listed or not, is on a breaking operation. */
+  readonly workflowBreaking: boolean;
+  readonly nodeId: string;
+  readonly operation: string;
+}
+
 /** How many versions a detail read lists; older ones stay stored for steps that named them. */
 export const INTEGRATION_VERSIONS_LISTED = 50;
 
@@ -129,9 +156,42 @@ export interface IntegrationRepository {
     operationId: string,
     version?: number,
   ): Promise<IntegrationOperationRecord | null>;
+  /** The integration's current version number; null when there is no such integration. */
+  currentVersion(name: string): Promise<number | null>;
+  /**
+   * Both versions' operations for a diff (REQ-495). Schemas are loaded only for operations kept
+   * in both whose stored schemas, endpoint or reached defs differ; null when a version is missing.
+   */
+  diffSides(
+    name: string,
+    from: number,
+    to: number,
+  ): Promise<{
+    readonly before: IntegrationDiffSideRecord;
+    readonly after: IntegrationDiffSideRecord;
+  } | null>;
+  /**
+   * The `call_operation` steps of published workflows' serving versions that pin `version` of
+   * the integration on one of `operationIds` (REQ-495), by workflow id then node order, at most
+   * `limit` rows; `breakingIds` (a subset) marks the operations that break a step.
+   */
+  pinnedSteps(
+    name: string,
+    version: number,
+    operationIds: readonly string[],
+    breakingIds: readonly string[],
+    limit: number,
+  ): Promise<readonly IntegrationPinnedStepRecord[]>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
+
+/** How many characters of a workflow name or node id a diff lists before cutting it with `…`. */
+export const PINNED_NAME_MAX = 200;
+
+const clipped = (text: RawBuilder<string>): RawBuilder<string> =>
+  sql<string>`CASE WHEN length(${text}) > ${PINNED_NAME_MAX}
+                   THEN left(${text}, ${PINNED_NAME_MAX - 1}) || '…' ELSE ${text} END`;
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -406,6 +466,194 @@ export function createIntegrationRepository(
         outputCheck: op.output_check,
         defs: new Map(defs.map((d) => [d.def_name, d.schema])),
       };
+    },
+
+    async currentVersion(name) {
+      const row = await db
+        .selectFrom('integrations')
+        .select('current_version')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      return row?.current_version ?? null;
+    },
+
+    async diffSides(name, from, to) {
+      const found = await db
+        .selectFrom('integration_versions')
+        .select(['version', sql<boolean>`auth_schemes IS NOT NULL`.as('auth_known')])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .execute();
+      if (found.length !== new Set([from, to]).size) return null;
+
+      // Defs whose stored schema differs or that only one version has. jsonb compares by value,
+      // so key order in what was stored doesn't matter.
+      const changedDefs = new Set(
+        (
+          await sql<{ def_name: string }>`
+            SELECT coalesce(a.def_name, b.def_name) AS def_name
+            FROM (SELECT def_name, schema FROM integration_defs
+                  WHERE workspace_id = ${ws} AND name = ${name} AND version = ${from}) a
+            FULL JOIN (SELECT def_name, schema FROM integration_defs
+                       WHERE workspace_id = ${ws} AND name = ${name} AND version = ${to}) b
+              ON a.def_name = b.def_name
+            WHERE a.schema IS DISTINCT FROM b.schema`.execute(db)
+        ).rows.map((r) => r.def_name),
+      );
+
+      // md5 of jsonb's canonical text stands in for the schemas, so unchanged operations never
+      // leave the database.
+      const listed = await db
+        .selectFrom('integration_operations')
+        .select([
+          'version',
+          'operation_id',
+          'title',
+          'description',
+          'method',
+          'path',
+          'tags',
+          'security',
+          'def_names',
+          sql<string>`md5(params_schema::text) || md5(output_schema::text)`.as('shape'),
+        ])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .orderBy('version')
+        .orderBy('seq')
+        .execute();
+      const fromRows = listed.filter((r) => r.version === from);
+      const toRows = listed.filter((r) => r.version === to);
+      const fromById = new Map(fromRows.map((r) => [r.operation_id, r]));
+      const candidates = new Set<string>();
+      for (const r of toRows) {
+        const was = fromById.get(r.operation_id);
+        if (was === undefined) continue;
+        if (
+          was.shape !== r.shape ||
+          was.method !== r.method ||
+          was.path !== r.path ||
+          JSON.stringify(was.security) !== JSON.stringify(r.security) ||
+          was.def_names.some((d) => changedDefs.has(d)) ||
+          r.def_names.some((d) => changedDefs.has(d))
+        )
+          candidates.add(r.operation_id);
+      }
+
+      const schemas = new Map<string, { params: unknown; output: unknown }>();
+      if (candidates.size > 0) {
+        const rows = await db
+          .selectFrom('integration_operations')
+          .select(['version', 'operation_id', 'params_schema', 'output_schema'])
+          .where('workspace_id', '=', ws)
+          .where('name', '=', name)
+          .where('version', 'in', [from, to])
+          .where('operation_id', 'in', [...candidates])
+          .execute();
+        for (const r of rows)
+          schemas.set(`${String(r.version)}:${r.operation_id}`, {
+            params: r.params_schema,
+            output: r.output_schema,
+          });
+      }
+
+      const side = async (
+        version: number,
+        rows: typeof listed,
+      ): Promise<IntegrationDiffSideRecord> => {
+        const reached = new Set<string>();
+        for (const r of rows)
+          if (candidates.has(r.operation_id)) for (const d of r.def_names) reached.add(d);
+        const defs =
+          reached.size === 0
+            ? []
+            : await db
+                .selectFrom('integration_defs')
+                .select(['def_name', 'schema'])
+                .where('workspace_id', '=', ws)
+                .where('name', '=', name)
+                .where('version', '=', version)
+                .where('def_name', 'in', [...reached])
+                .execute();
+        return {
+          authKnown: found.find((f) => f.version === version)?.auth_known ?? false,
+          operations: rows.map((r) => ({
+            id: r.operation_id,
+            name: r.title,
+            description: r.description,
+            method: r.method,
+            path: r.path,
+            tags: r.tags,
+            security: r.security,
+            schemas: candidates.has(r.operation_id)
+              ? (schemas.get(`${String(version)}:${r.operation_id}`) ?? null)
+              : null,
+          })),
+          defs: new Map(defs.map((d) => [d.def_name, d.schema])),
+        };
+      };
+      return { before: await side(from, fromRows), after: await side(to, toRows) };
+    },
+
+    async pinnedSteps(name, version, operationIds, breakingIds, limit) {
+      if (operationIds.length === 0) return [];
+      // Only what publish accepts pins a step: a literal integration, version and operation. A
+      // published workflow always has its serving version row (REQ-220). The workflow's flag is
+      // taken over all its pinned steps before the limit, so a cut list never under-reports it,
+      // and long names are cut so the row limit also bounds the bytes.
+      const rows = await sql<{
+        workflow_id: string;
+        workflow_name: string;
+        workflow_version: number;
+        workflow_breaking: boolean;
+        node_id: string;
+        operation: string;
+      }>`
+        SELECT workflow_id, workflow_name, workflow_version, workflow_breaking, node_id, operation
+          FROM (
+            SELECT workflow_id, workflow_name, workflow_version, node_id, operation, ord,
+                   bool_or(operation = ANY(${[...breakingIds]}::text[]))
+                     OVER (PARTITION BY workflow_id) AS workflow_breaking
+              FROM (
+                -- Narrow rows first (OFFSET 0 keeps them apart), so the window sorts no jsonb.
+                SELECT w.id AS workflow_id,
+                       ${clipped(sql`w.name`)} AS workflow_name,
+                       w.published_version AS workflow_version,
+                       ${clipped(sql`n.node ->> 'id'`)} AS node_id,
+                       n.node #>> '{params,operation}' AS operation,
+                       n.ord
+                  FROM workflows w
+                  JOIN workflow_versions v
+                    ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+                   AND v.version = w.published_version
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                         CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
+                              THEN v.definition -> 'nodes' ELSE '[]'::jsonb END)
+                       WITH ORDINALITY AS n(node, ord)
+                 WHERE w.workspace_id = ${ws}
+                   AND w.status = 'published'
+                   AND jsonb_typeof(n.node) = 'object'
+                   AND n.node ->> 'type' = 'call_operation'
+                   AND jsonb_typeof(n.node -> 'id') = 'string'
+                   AND n.node #>> '{params,integration}' = ${name}
+                   AND n.node #> '{params,version}' = to_jsonb(${version}::int)
+                   AND n.node #>> '{params,operation}' = ANY(${[...operationIds]}::text[])
+                OFFSET 0
+              ) AS pinned
+          ) AS steps
+         ORDER BY workflow_id, ord
+         LIMIT ${limit}`.execute(db);
+      return rows.rows.map((r) => ({
+        workflowId: r.workflow_id,
+        workflowName: r.workflow_name,
+        workflowVersion: r.workflow_version,
+        workflowBreaking: r.workflow_breaking,
+        nodeId: r.node_id,
+        operation: r.operation,
+      }));
     },
   };
 }

@@ -16,6 +16,7 @@ export {
 } from './ai/recorded-provider.js';
 export { loadRecordedProvider, openRecordingFile } from './ai/recordings-file.js';
 export {
+  callListedMcpTool,
   callMcpTool,
   listMcpTools,
   MCP_LIST_MAX,
@@ -63,6 +64,14 @@ export {
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
 export {
+  APPROVAL_LINK_MAX_CHARS,
+  APPROVAL_LINK_MAX_SECONDS,
+  signApprovalLink,
+  verifyApprovalLink,
+  type ApprovalLinkCheck,
+  type ApprovalLinkClaims,
+} from './approval-link.js';
+export {
   createLocalKeyWrapper,
   dataKeyAad,
   KeyUnavailableError,
@@ -108,5 +117,22 @@ export {
   ProviderKey,
   ProviderKeyInput,
   ProviderKeyList,
+  ProviderModel,
+  ProviderModelList,
   ProviderKeyParams,
 } from './provider-connections.js';
+export {
+  ROUTE_MAX_STEPS,
+  ROUTE_MAX_STEP_TIMEOUT_MS,
+  ROUTE_MIN_STEP_TIMEOUT_MS,
+  RouteAlias,
+  RouteChange,
+  RouteHistory,
+  RouteInput,
+  RouteList,
+  RouteParams,
+  RouteRetire,
+  RouteStep,
+  RouteStepChange,
+  RouteVersion,
+} from './provider-routes.js';

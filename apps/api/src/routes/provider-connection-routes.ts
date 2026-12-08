@@ -12,6 +12,7 @@ import {
   ProviderConnectionList,
   ProviderConnectionParams,
   ProviderConnectionTest,
+  ProviderModelList,
 } from '../lib/gateway-admin-client.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -115,6 +116,21 @@ export function providerConnectionRoutes(
       },
       async (req, reply) =>
         proxy(req, reply, { operation: 'register', input: req.body }, ProviderConnection),
+    );
+
+    app.get(
+      '/ai/connections/:connectionId/models',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "List a provider connection's models with structured-output support, context size and price.",
+          params: ProviderConnectionParams,
+          response: { 200: ProviderModelList, ...lookupErrors },
+        },
+      },
+      async (req, reply) =>
+        proxy(req, reply, { operation: 'models', id: req.params.connectionId }, ProviderModelList),
     );
 
     app.post(
