@@ -135,7 +135,7 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
       {last === 'load' && load.isError && <ErrorBanner error={load.error} />}
       {last === 'remove' && remove.isError && <ErrorBanner error={remove.error} />}
       {/* Mounted from the start, so a screen reader hears the summary when it lands. */}
-      <div ref={summary} tabIndex={-1} aria-live="polite" className="empty:hidden">
+      <div ref={summary} tabIndex={-1} aria-live="polite">
         {result?.kind === 'load' && <Loaded result={result.data} />}
         {result?.kind === 'remove' && <Removed result={result.data} />}
       </div>
