@@ -3,7 +3,7 @@
 // model, with reasoning off, so the switch can be made on recorded numbers.
 
 export interface ModelPin {
-  readonly name: 'pinned' | 'candidate';
+  readonly name: 'pinned' | 'candidate' | 'mock';
   readonly baseUrl: string;
   readonly model: string;
   /** Sent as `reasoning_effort` only when set (REQ-288). */
@@ -23,4 +23,14 @@ export const CANDIDATE_MODEL: ModelPin = {
   baseUrl: OPENAI_BASE_URL,
   model: 'gpt-6-luna',
   reasoningEffort: 'none',
+};
+
+/**
+ * The pack's mock provider as compose publishes it, for `eval:real --mock` (D-1777): a dry run of
+ * every step without a key. Its answers are not a result.
+ */
+export const MOCK_MODEL: ModelPin = {
+  name: 'mock',
+  baseUrl: 'http://127.0.0.1:9001/v1',
+  model: 'alpha-small',
 };
