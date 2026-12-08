@@ -372,6 +372,7 @@ describe('route scopes', () => {
       RELAY_RETRY_POLICIES: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
+      RELAY_CONCURRENCY_KEYS: 'true',
       RELAY_TEMPLATES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
@@ -1040,7 +1041,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-382, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -1122,6 +1123,7 @@ describe('route scopes', () => {
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
+      'GET /runs/:runId/wait-reason': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',

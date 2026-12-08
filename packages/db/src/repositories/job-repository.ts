@@ -52,6 +52,15 @@ export interface LockedJob {
   readonly runAt: Date;
 }
 
+/** A due job held back by its full concurrency key (REQ-382). */
+export interface JobWaitReason {
+  readonly kind: 'concurrency_key';
+  readonly key: string;
+  readonly limit: number;
+  /** The key's other jobs that hold a lease, expired or not, as the recount counts them. */
+  readonly leased: number;
+}
+
 export interface JobRepository {
   /**
    * The queue entry for a new run: `ready` and due now, in the trigger's transaction.
@@ -108,6 +117,12 @@ export interface JobRepository {
    * remove once there are several (D-400). Without a scope it counts every workspace.
    */
   dueReadyUpTo(cap: number): Promise<number>;
+  /**
+   * Why a due job isn't claimed (REQ-382), read with no locks: its concurrency key's other jobs
+   * hold every lease the limit allows, by the keyed claim's recount rule. Null when the job isn't
+   * ready and due, has no key, or its key has room; `not_found` when the scope has no such job.
+   */
+  waitReason(runId: string): Promise<JobWaitReason | null | 'not_found'>;
   /**
    * First statement of every checkpoint: renews the lease, takes the job row lock and clears
    * `last_error`, which stays cleared only if the checkpoint commits.
@@ -680,6 +695,34 @@ export function createJobRepository(
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .executeTakeFirstOrThrow();
       return toSafeInt(row.n, 'count(due ready jobs)');
+    },
+    async waitReason(runId) {
+      // The job by its key, then the key's leases through jobs_concurrency_leased_idx; both
+      // plain reads, so a run page never waits on a claim.
+      const job = await db
+        .selectFrom('jobs')
+        .select([
+          'concurrency_key',
+          'concurrency_limit',
+          'workspace_id',
+          sql<boolean>`state = 'ready' AND ${dueWithCredit}`.as('due'),
+        ])
+        .where('run_id', '=', runId)
+        .$if(ws !== undefined, (q) => q.where('workspace_id', '=', ws ?? ''))
+        .executeTakeFirst();
+      if (job === undefined) return 'not_found';
+      const { concurrency_key: key, concurrency_limit: limit } = job;
+      if (!job.due || key === null || limit === null) return null;
+      const row = await db
+        .selectFrom('jobs')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('workspace_id', '=', job.workspace_id)
+        .where('concurrency_key', '=', key)
+        .where(sql<boolean>`state = 'leased'`)
+        .where('run_id', '<>', runId)
+        .executeTakeFirstOrThrow();
+      const leased = toSafeInt(row.n, 'count(leased keyed jobs)');
+      return leased >= limit ? { kind: 'concurrency_key', key, limit, leased } : null;
     },
     fence: (lease) => renew(lease, true),
     heartbeat: (lease) => renew(lease, false),

@@ -111,6 +111,9 @@ import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createHealthController, createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
+import { createWaitReasonController } from './controllers/wait-reason-controller.js';
+import { createWaitReasonService } from './services/wait-reason-service.js';
+import { waitReasonRoutes } from './routes/wait-reason-routes.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
@@ -2078,6 +2081,10 @@ export function wireApi(w: Wiring): WiredApi {
         createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
         production,
       ),
+      // REQ-382: only where keyed claims exist, so graded and flag-off apis have no such route.
+      ...(production && concurrencyKeysOn
+        ? [waitReasonRoutes(createWaitReasonController(createWaitReasonService({ uow })))]
+        : []),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
       // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
       ...(production && w.extension?.nodeTypes.includes('wait_event') === true

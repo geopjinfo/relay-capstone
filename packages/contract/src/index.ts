@@ -536,6 +536,7 @@ export {
   RecoveryImpact,
   RecoveryPreview,
 } from './recovery.js';
+export { RunWaitReason } from './wait-reason.js';
 export {
   HierarchyNameWrite,
   Organization,

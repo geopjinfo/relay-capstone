@@ -133,6 +133,7 @@ export {
   type JobConcurrency,
   type JobThrottle,
   type JobRepository,
+  type JobWaitReason,
   type LockedJob,
   type QueueDepth,
 } from './repositories/job-repository.js';
