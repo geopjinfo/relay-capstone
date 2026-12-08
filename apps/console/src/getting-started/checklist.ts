@@ -20,22 +20,27 @@ export interface GettingStartedPrefs {
   readonly builderOpened: boolean;
 }
 
+// What this tab set, for when storage is off (private mode, quota): the change still holds for
+// the session and is forgotten on reload.
+const memory = new Map<string, boolean>();
+
 // Kept in this browser only: the list is a nudge, not account state, and storing it server-side
 // would be a write the graded profile must not make.
 function read(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === 'true';
   } catch {
-    return false;
+    return memory.get(key) ?? false;
   }
 }
 
 function write(key: string, value: boolean): void {
+  memory.set(key, value);
   try {
     if (value) window.localStorage.setItem(key, 'true');
     else window.localStorage.removeItem(key);
   } catch {
-    // Storage off (private mode, quota): the list just forgets on reload.
+    // Storage off: `memory` carries it.
   }
 }
 
@@ -57,11 +62,9 @@ function current(): GettingStartedPrefs {
   return snapshot;
 }
 
-function update(next: Partial<GettingStartedPrefs>): void {
-  const merged = { ...current(), ...next };
-  write(DISMISSED, merged.dismissed);
-  write(SAMPLE_SEEN, merged.sampleSeen);
-  write(BUILDER_OPENED, merged.builderOpened);
+// Writes only the one key, so it can't undo another tab's change to the others.
+function update(key: string, value: boolean): void {
+  write(key, value);
   for (const listener of listeners) listener();
 }
 
@@ -84,14 +87,14 @@ export function useGettingStartedPrefs(): GettingStartedPrefs {
 }
 
 export const hideGettingStarted = (): void => {
-  update({ dismissed: true });
+  update(DISMISSED, true);
 };
 export const showGettingStarted = (): void => {
-  update({ dismissed: false });
+  update(DISMISSED, false);
 };
 export const markSampleRunSeen = (): void => {
-  update({ sampleSeen: true });
+  update(SAMPLE_SEEN, true);
 };
 export const markBuilderOpened = (): void => {
-  update({ builderOpened: true });
+  update(BUILDER_OPENED, true);
 };

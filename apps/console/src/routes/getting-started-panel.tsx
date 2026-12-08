@@ -43,13 +43,13 @@ const MARK: Readonly<Record<ItemState, { glyph: string; spoken: string }>> = {
  * The overview's getting-started list (REQ-365). Hidden by its own button and shown again from
  * the Help menu; while hidden it reads nothing, so a dismissed list costs no requests.
  */
-export function GettingStartedPanel(): JSX.Element | null {
+export function GettingStartedPanel(props: { onHidden: () => void }): JSX.Element | null {
   const { dismissed } = useGettingStartedPrefs();
   if (dismissed) return null;
-  return <Checklist />;
+  return <Checklist onHidden={props.onHidden} />;
 }
 
-function Checklist(): JSX.Element {
+function Checklist(props: { onHidden: () => void }): JSX.Element {
   const { items, done, total } = useGettingStarted();
   const announce = useAnnounce();
   return (
@@ -65,6 +65,8 @@ function Checklist(): JSX.Element {
           variant="ghost"
           onClick={() => {
             hideGettingStarted();
+            // The focused button is gone; the page's heading takes focus so Tab carries on here.
+            props.onHidden();
             announce(
               'getting-started',
               'Getting started hidden. Open it again from the Help menu.',

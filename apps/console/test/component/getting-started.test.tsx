@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { Approval, ApprovalPage, RunList } from '@relay/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json, type Responder } from '../support/fake-api.js';
+import { apiError, json, type Responder } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
 
@@ -121,6 +121,38 @@ describe('getting started (REQ-365)', () => {
       expect(within(region).getByText(/0 of 4 done/)).toBeInTheDocument();
     });
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    // The overview keeps off the workflows list (REQ-248), and so does the list.
+    expect(calls.some((c) => c.path.startsWith('/workflows'))).toBe(false);
+  });
+
+  it('REQ-365: a read that fails counts as not done', async () => {
+    renderSignedIn({
+      hash: '#/',
+      routes: {
+        'GET /runs': () => apiError(500, 'internal', 'down'),
+        [`GET ${APPROVED}`]: () => apiError(500, 'internal', 'down'),
+        [`GET ${REJECTED}`]: () => apiError(500, 'internal', 'down'),
+      },
+    });
+    await waitFor(async () => {
+      const states = await itemStates();
+      expect(states[1]).toMatch(/To do: Start a run/);
+      expect(states[2]).toMatch(/To do: Approve or reject a step/);
+    });
+  });
+
+  it('REQ-365: with every item done the list says so', async () => {
+    window.localStorage.setItem('relay.gettingStarted.builderOpened', 'true');
+    window.localStorage.setItem('relay.gettingStarted.sampleSeen', 'true');
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({
+        runs: { runs: [summaryOf(runOf('wf_expense_approval'))], next_cursor: null },
+        approved: [decided],
+      }),
+    });
+    const region = await panel();
+    expect(await within(region).findByText(/All done/)).toBeInTheDocument();
   });
 
   it('REQ-365: Hide dismisses the list for good and the Help menu brings it back', async () => {
@@ -129,6 +161,10 @@ describe('getting started (REQ-365)', () => {
     const region = await panel();
     await user.click(within(region).getByRole('button', { name: 'Hide' }));
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
+    // Focus lands on the page heading, not the document body.
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { level: 1, name: 'Overview' }),
+    );
     first.unmount();
 
     // Still hidden after a reload, and a hidden list reads nothing.
@@ -136,9 +172,14 @@ describe('getting started (REQ-365)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
     expect(second.calls.some((c) => c.path.startsWith('/approvals?status=approved'))).toBe(false);
+    second.unmount();
 
+    // From another page, Help > Getting started opens the overview with the list.
+    renderSignedIn({ hash: '#/getting-started/sample-run', routes: routes() });
+    await screen.findByRole('heading', { level: 1, name: 'Sample run' });
     await user.click(await screen.findByRole('button', { name: 'Help' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Getting started' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
     expect(await panel()).toBeInTheDocument();
   });
 

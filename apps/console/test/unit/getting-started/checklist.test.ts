@@ -57,5 +57,11 @@ describe('getting-started prefs', () => {
         hideGettingStarted();
       });
     }).not.toThrow();
+    // Held in memory for the session, so Hide still hides.
+    expect(result.current.dismissed).toBe(true);
+    act(() => {
+      showGettingStarted();
+    });
+    expect(result.current.dismissed).toBe(false);
   });
 });
