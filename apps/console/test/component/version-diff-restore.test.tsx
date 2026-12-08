@@ -4,7 +4,7 @@ import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { VersionDetail, VersionList, WorkflowDefinition } from '@relay/contract';
+import type { RedactedDefinition, VersionDetail, VersionList } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
@@ -15,7 +15,7 @@ const WF = 'wf_support_triage';
 const NOW = workflowFor(WF);
 const DRAFT = NOW.definition;
 // Version 1 opened with a note step the draft has since dropped.
-const V1: WorkflowDefinition = {
+const V1: RedactedDefinition = {
   ...DRAFT,
   entry: 'old_note',
   nodes: [

@@ -16,6 +16,7 @@ export {
 } from './ai/recorded-provider.js';
 export { loadRecordedProvider, openRecordingFile } from './ai/recordings-file.js';
 export {
+  callListedMcpTool,
   callMcpTool,
   listMcpTools,
   MCP_LIST_MAX,

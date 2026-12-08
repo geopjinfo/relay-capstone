@@ -13,13 +13,14 @@ import {
   UsageError,
   type ExitCode,
 } from './common.js';
-import type { DiscoveredWorkflow } from '@relay/contract';
+import { GIT_COMMIT_HEADER, type DiscoveredWorkflow } from '@relay/contract';
 import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
 import { cliPackageJson } from './embedded.js';
 import { testCommand } from './test-command.js';
-import { deploy, diff, login, logout, pull } from './workflow-commands.js';
+import { gitDeployOf } from './git-repo.js';
+import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
 
 export { EXIT, type ExitCode } from './common.js';
 
@@ -72,8 +73,10 @@ Commands:
   login [--url <url>]             Check the token piped on stdin and save it with the url
   logout                          Delete the saved login
   pull <workflowId>               Write the serving version as stable JSON
-      --out <file>                Where (default relay/workflows/<id>.json)
+      --out <file>                Where (default relay/workflows/<id>.json, or the
+                                  repository's folder in relay/relay.config.json)
       --draft                     The stored draft instead
+  pull --all                      Every workflow into that folder (exit 1 if any is skipped)
   diff <file.json>                Compare a file with the serving version
       --exit-code                 Exit 4 when there are changes
   test <file.json>                Simulate the definition here, with no server (exit 0 on success)
@@ -81,6 +84,10 @@ Commands:
       --stop-after <nodeId>       End after this node succeeds
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
+      --ref <branch>              The branch a detached checkout deploys (Git link)
+      --no-git                    Don't send the commit or set the Git link
+                                  (a file in a repository with relay/relay.config.json
+                                  must be committed; the server records its commit)
   settings export                 Print the workspace's own runtime settings as YAML
       --out <file>                Write them to a file instead
   settings import <file>          Show what a settings file would change (YAML or JSON)
@@ -381,11 +388,14 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
   if (io.config.loginProblem !== undefined && command !== 'logout') {
     io.err(`relay: ${io.config.loginProblem}`);
   }
-  const client = createRelayClient({
-    baseUrl: io.config.url,
-    ...(io.config.token === undefined ? {} : { token: io.config.token }),
-    ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
-  });
+  const clientWith = (headers?: Readonly<Record<string, string>>) =>
+    createRelayClient({
+      baseUrl: io.config.url,
+      ...(io.config.token === undefined ? {} : { token: io.config.token }),
+      ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
+      ...(headers === undefined ? {} : { headers }),
+    });
+  const client = clientWith();
   try {
     const { values, positionals } = parseArgs({
       args: [...rest],
@@ -408,6 +418,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         strict: { type: 'boolean' },
         json: { type: 'boolean' },
         apply: { type: 'boolean' },
+        all: { type: 'boolean' },
+        ref: { type: 'string' },
+        'no-git': { type: 'boolean' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -435,6 +448,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       case 'logout':
         return logout(io);
       case 'pull':
+        if (values.all === true) {
+          if (positionals.length > 0 || values.out !== undefined) {
+            throw new UsageError('pull --all takes no workflow id and no --out');
+          }
+          return await pullAll(client, io, { draft: values.draft === true });
+        }
         return await pull(client, io, one(positionals, 'workflow id'), {
           out: values.out,
           draft: values.draft === true,
@@ -451,8 +470,19 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           fixtures: values.fixtures,
           stopAfter: values['stop-after'],
         });
-      case 'deploy':
-        return await deploy(client, io, one(positionals, 'definition file'), values.force === true);
+      case 'deploy': {
+        const file = one(positionals, 'definition file');
+        if (values['no-git'] === true && values.ref !== undefined) {
+          throw new UsageError('--ref names the branch of a Git deploy; drop it with --no-git');
+        }
+        const git = values['no-git'] === true ? null : gitDeployOf(file, values.ref);
+        if (git === null && values.ref !== undefined) {
+          throw new UsageError(`--ref needs ${file} in a repository with relay/relay.config.json`);
+        }
+        // Every write of a Git deploy names its commit, so a workflow managed in Git takes it.
+        const writer = git === null ? client : clientWith({ [GIT_COMMIT_HEADER]: git.commit });
+        return await deploy(writer, io, file, values.force === true, git);
+      }
       case 'discover': {
         if (positionals.length > 1) throw new UsageError('expected at most one workflow id');
         return await discover(client, io, positionals[0]);

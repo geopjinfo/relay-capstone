@@ -39,6 +39,7 @@ import {
   setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
+  type ConnectionRepository,
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
@@ -69,6 +70,7 @@ import {
   AUDIT_VERIFY_MAX,
   flagOn,
   MAX_WAIT_EVENT_DELIVERIES,
+  mcpToolNames,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
@@ -83,6 +85,7 @@ import {
   PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
+  type McpConnectionView,
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
@@ -209,6 +212,9 @@ import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
+import { createGitSourceService } from './services/git-source-service.js';
+import { createGitSourceController } from './controllers/git-source-controller.js';
+import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import {
@@ -664,6 +670,29 @@ export function createMcpToolsProbe(
   };
 }
 
+/**
+ * What publish needs of each connection an agent's MCP tools name (REQ-470): its type and tool
+ * allowlist now, or null when it's missing or disabled. Never its credentials.
+ */
+export function mcpConnectionViews(
+  uow: UnitOfWork<{ connections: Pick<ConnectionRepository, 'current'> }>,
+): (names: readonly string[]) => Promise<Record<string, McpConnectionView | null>> {
+  return async (names) => {
+    const res = await uow.transaction(async ({ connections }) => {
+      const views: Record<string, McpConnectionView | null> = {};
+      for (const name of names) {
+        const c = await connections.current(name);
+        views[name] =
+          c === null || c.status === 'disabled'
+            ? null
+            : { type: c.type, tools: mcpToolNames(c.config['tools']) };
+      }
+      return { ok: true, views };
+    });
+    return res.views;
+  };
+}
+
 /** A check's token call (REQ-466): the same guard and budget as the check's own GET. */
 export function createConnectionTokenProbe(
   dispatcher: ExchangeOptions['dispatcher'],
@@ -776,6 +805,7 @@ export function wireApi(w: Wiring): WiredApi {
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
   const publishFlags = {
     secrets: secretsOn,
     connections: connectionsOn,
@@ -786,6 +816,9 @@ export function wireApi(w: Wiring): WiredApi {
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
+    // The config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS (REQ-470). Publish derives its
+    // own from the connection read below; this one lets the simulator accept such a definition.
+    mcpTools: mcpOn,
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -802,6 +835,8 @@ export function wireApi(w: Wiring): WiredApi {
         ),
       )
     : undefined;
+  // Workflows kept in Git (REQ-504): production only; the guard reads a link only with it on.
+  const gitWorkflows = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_GIT_WORKFLOWS');
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -813,6 +848,17 @@ export function wireApi(w: Wiring): WiredApi {
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,
+    ...(mcpOn
+      ? {
+          mcpConnections: mcpConnectionViews(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+          ),
+        }
+      : {}),
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     // A failed read leaves every connection's support unknown, so the send lint can only warn
     // more, and validate's errors and warnings still come back (REQ-481).
@@ -828,6 +874,7 @@ export function wireApi(w: Wiring): WiredApi {
             }
           },
         }),
+    gitWorkflows,
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -1326,7 +1373,11 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(
             createBuilderController(
-              createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
+              createBuilderService({
+                uow,
+                liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+                gitWorkflows,
+              }),
             ),
           ),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
@@ -1470,6 +1521,7 @@ export function wireApi(w: Wiring): WiredApi {
         inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
+        inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
         ...eventsDep,
       }),
       ...loginRoutes,
@@ -1593,6 +1645,9 @@ export function wireApi(w: Wiring): WiredApi {
               createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
             ),
           ]),
+      ...(gitWorkflows
+        ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
       approvalRoutes(
         createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.

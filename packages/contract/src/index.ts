@@ -283,6 +283,14 @@ export {
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
 export {
+  INBOUND_EMAIL_BODY_BYTES,
+  INBOUND_EMAIL_FIELD_CHARS,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  InboundEmail,
+  PostmarkInbound,
+} from './inbound-email.js';
+export {
   PutRetryPolicyRequest,
   RETRY_POLICY_MAX_ATTEMPTS,
   RETRY_POLICY_MAX_BASE_MS,
@@ -293,6 +301,13 @@ export {
   RetryPolicyList,
   RetryPolicyParams,
 } from './retry-policies.js';
+export {
+  GIT_COMMIT_HEADER,
+  GIT_COMMIT_PATTERN,
+  GitSource,
+  GitSourceResponse,
+  PutGitSourceRequest,
+} from './git-sources.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,

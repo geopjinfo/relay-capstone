@@ -1,3 +1,4 @@
+import { agentMcpConnections } from '../executors/agent-params.js';
 import { usesHttpRequestParams } from '../executors/http-request-params.js';
 import { usesSendEmailRich } from '../executors/send-email-params.js';
 import {
@@ -39,7 +40,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * version (REQ-466), and `oauth2_consent` by one that pinned an `oauth2_authorization_code` one
  * (part two): an older worker fails the step as `connection_unusable`.
  * `agent_step` is needed by a run whose snapshot holds an `agent` node and guards
- * RELAY_AGENT_NODE (REQ-286). The insert derives them
+ * RELAY_AGENT_NODE (REQ-286).
+ * `mcp_tools` is needed by a run whose snapshot has an `agent` tool on an MCP server and guards
+ * RELAY_MCP_CLIENT (REQ-470): an older worker would refuse the call. The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
@@ -67,6 +70,7 @@ export const ENGINE_FEATURES = [
   'agent_step',
   'retry_policies',
   'call_operation_step',
+  'mcp_tools',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -142,6 +146,12 @@ export function requiredFeatures(run: {
     needs.push('connection_refs');
   }
   if (run.snapshot?.nodes?.some(usesHttpRequestParams) === true) needs.push('http_request_params');
+  if (
+    run.snapshot?.nodes?.some(
+      (n) => n.type === 'agent' && agentMcpConnections(n.params ?? {}).length > 0,
+    ) === true
+  )
+    needs.push('mcp_tools');
   if (run.snapshot?.nodes?.some(usesSendEmailRich) === true) needs.push('send_email_rich');
   return needs.sort();
 }
