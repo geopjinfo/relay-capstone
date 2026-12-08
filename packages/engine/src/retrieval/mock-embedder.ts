@@ -19,7 +19,12 @@ function fnv1a(text: string): number {
  */
 export function mockEmbed(text: string): number[] {
   const v = new Array<number>(EMBEDDING_DIMS).fill(0);
-  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // NFC first, so a pasted "cafe\u0301" and a typed "caf\u00e9" are the same word.
+  const words =
+    text
+      .normalize('NFC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
   for (const w of words) {
     const h = fnv1a(w);
     const at = h % EMBEDDING_DIMS;
@@ -38,7 +43,8 @@ export function createMockEmbedder(): Embedder {
   return {
     model: MOCK_EMBEDDING_MODEL,
     embed(texts, signal) {
-      if (signal.aborted) return Promise.reject(new Error('embedding was aborted'));
+      if (signal.aborted)
+        return Promise.reject(new DOMException('embedding was aborted', 'AbortError'));
       return Promise.resolve(texts.map(mockEmbed));
     },
   };

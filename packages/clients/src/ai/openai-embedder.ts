@@ -3,8 +3,11 @@ import type { Dispatcher } from 'undici';
 import { z } from 'zod';
 import { exchange } from '../http/exchange.js';
 
-/** Texts per request: well under OpenAI's 2,048 inputs and 300,000 tokens per call. */
-export const EMBED_BATCH = 64;
+/**
+ * Texts per request: 16 chunks of up to 3,200 characters stay under OpenAI's 300,000 tokens per
+ * call even where a character is several tokens.
+ */
+export const EMBED_BATCH = 16;
 
 export interface OpenAiEmbedderConfig {
   /** EMBEDDINGS_BASE_URL, up to and including `/v1`. */

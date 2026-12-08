@@ -83784,7 +83784,7 @@
             "description": "1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit"
           },
           {
-            "schema": { "type": "string", "pattern": "^[1-9]\\d{0,18}$" },
+            "schema": { "type": "string", "pattern": "^[1-9]\\d{0,17}$" },
             "in": "path",
             "name": "id",
             "required": true,

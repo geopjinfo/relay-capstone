@@ -383,6 +383,6 @@ export {
   SecretsUnavailableError,
   type WrappedKey,
 } from './ports/secret-cipher.js';
-export { EMBEDDING_DIMS, type Embedder } from './ports/embedder.js';
+export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';
 export { createMockEmbedder, mockEmbed, MOCK_EMBEDDING_MODEL } from './retrieval/mock-embedder.js';
 export { chunkText, CHUNK_CHARS, CHUNK_OVERLAP_CHARS, MAX_CHUNKS } from './retrieval/chunk.js';

@@ -26,7 +26,7 @@ export const KbDocumentParams = z.strictObject({
   name: KnowledgeBaseName,
   id: z
     .string()
-    .regex(/^[1-9]\d{0,18}$/)
+    .regex(/^[1-9]\d{0,17}$/)
     .describe('The document id'),
 });
 

@@ -970,6 +970,17 @@ describe('knowledge base embeddings config (REQ-475)', () => {
     expect(
       loadApiConfig({ ...READY, RELAY_KNOWLEDGE_BASE: 'false', EMBEDDINGS_MODEL: 'm' }).embeddings,
     ).toBeNull();
+    // Off, malformed values are inert too, so a stale .env line can't stop the api starting.
+    expect(
+      loadApiConfig({
+        ...READY,
+        RELAY_KNOWLEDGE_BASE: 'false',
+        EMBEDDINGS_PROVIDER: 'nope',
+        EMBEDDINGS_TIMEOUT_MS: 'ten',
+        EMBEDDINGS_SEND_DIMENSIONS: 'maybe',
+        EMBEDDINGS_BASE_URL: 'not a url',
+      }).embeddings,
+    ).toBeNull();
   });
 
   it('REQ-475: openai needs its base URL, model and key; mock refuses them; graded refuses the flag', () => {
@@ -989,6 +1000,10 @@ describe('knowledge base embeddings config (REQ-475)', () => {
     expect(errorFor({ ...OPENAI, EMBEDDINGS_TIMEOUT_MS: '10' }).variables).toEqual([
       'EMBEDDINGS_TIMEOUT_MS',
     ]);
+    // The key travels in a header, so plain http is refused.
+    expect(
+      errorFor({ ...OPENAI, EMBEDDINGS_BASE_URL: 'http://embeddings.example.com/v1' }).variables,
+    ).toEqual(['EMBEDDINGS_BASE_URL']);
     expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain(
       'RELAY_KNOWLEDGE_BASE',
     );

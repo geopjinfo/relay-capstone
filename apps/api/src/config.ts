@@ -15,7 +15,7 @@ import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   EMBEDDINGS_ENV_SHAPE,
-  embeddingsIssues,
+  embeddingsSettings,
   type EmbeddingsEnv,
   loadLocalKeks,
   type KekConfigResult,
@@ -689,7 +689,7 @@ export function loadApiConfig(
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
-      ? embeddingsIssues(parsed.data)
+      ? embeddingIssuesOf(parsed.data)
       : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
@@ -866,16 +866,7 @@ export function loadApiConfig(
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
         : null,
-    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
-      ? {
-          EMBEDDINGS_PROVIDER: e.EMBEDDINGS_PROVIDER,
-          EMBEDDINGS_BASE_URL: e.EMBEDDINGS_BASE_URL,
-          EMBEDDINGS_MODEL: e.EMBEDDINGS_MODEL,
-          EMBEDDINGS_API_KEY: e.EMBEDDINGS_API_KEY,
-          EMBEDDINGS_SEND_DIMENSIONS: e.EMBEDDINGS_SEND_DIMENSIONS,
-          EMBEDDINGS_TIMEOUT_MS: e.EMBEDDINGS_TIMEOUT_MS,
-        }
-      : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
     changeFeed: {
@@ -924,6 +915,17 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
+function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: ApiEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
+}
 
 /** The compiler's model, or null when the compiler is off; load refused anything missing. */
 function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {

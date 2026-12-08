@@ -35,11 +35,15 @@ let editorId: string;
 let viewer: Record<string, string>;
 
 /** What the embedder does next: the mock's vectors, a provider error, or a timeout. */
-let mode: 'mock' | 'upstream' | 'timeout' | 'crash' = 'mock';
+let mode: 'mock' | 'upstream' | 'timeout' | 'crash' | 'unusable' = 'mock';
+/** Runs while the upload is embedding, outside any transaction, like a second request would. */
+let during: (() => Promise<void>) | null = null;
 const mock = createMockEmbedder();
 const embedder: Embedder = {
   model: mock.model,
-  embed(texts, signal) {
+  async embed(texts, signal) {
+    if (during !== null) await during();
+    if (mode === 'unusable') return texts.map(() => Array.from({ length: 1536 }, () => Number.NaN));
     if (mode === 'upstream')
       return Promise.reject(new UpstreamError('upstream_http', 'transient', 'provider said 503'));
     if (mode === 'timeout')
@@ -183,15 +187,21 @@ describe('knowledge bases (REQ-475)', () => {
 
   it('REQ-475: a provider failure or timeout is 502 embedding_upstream_failed and stores nothing; any other error is a 500', async () => {
     await create('flaky');
-    for (const m of ['upstream', 'timeout'] as const) {
-      mode = m;
-      const res = await upload('flaky', { title: 'T', text: HANDBOOK });
-      expect(res.statusCode, res.body).toBe(502);
-      expect(ErrorBody.parse(res.json()).error.code).toBe('embedding_upstream_failed');
+    try {
+      for (const m of ['upstream', 'timeout', 'unusable'] as const) {
+        mode = m;
+        const res = await upload('flaky', { title: 'T', text: HANDBOOK });
+        expect(res.statusCode, res.body).toBe(502);
+        const body = ErrorBody.parse(res.json());
+        expect(body.error.code).toBe('embedding_upstream_failed');
+        // The provider's own words stay in the api log, never in the response.
+        expect(body.error.message).not.toMatch(/provider said/);
+      }
+      mode = 'crash';
+      expect((await upload('flaky', { title: 'T', text: HANDBOOK })).statusCode).toBe(500);
+    } finally {
+      mode = 'mock';
     }
-    mode = 'crash';
-    expect((await upload('flaky', { title: 'T', text: HANDBOOK })).statusCode).toBe(500);
-    mode = 'mock';
     expect(await chunkCount('flaky')).toBe('0');
     const docs = KbDocumentList.parse((await get('/knowledge-bases/flaky/documents')).json());
     expect(docs.documents).toEqual([]);
@@ -211,6 +221,8 @@ describe('knowledge bases (REQ-475)', () => {
     for (const payload of [
       { title: 'T', text: '   ' },
       { title: 'T', text: 'a\u0000b' },
+      { title: 'T', text: 'lone \ud800 surrogate' },
+      { title: 'T\udc00', text: 'ok' },
       { title: 'T', text: 'x'.repeat(1024 * 1024 + 1) },
       { title: '', text: 'ok' },
       { title: 'T', text: 'ok', extra: 1 },
@@ -301,6 +313,97 @@ describe('knowledge bases (REQ-475)', () => {
     for (const h of [noFlag, graded]) {
       expect((await get('/knowledge-bases', {}, h)).statusCode).toBe(404);
       expect((await create('x', {}, h)).statusCode).toBe(404);
+    }
+  });
+
+  it('REQ-475: a body past the upload limit is 413 before anything is read', async () => {
+    await create('huge');
+    const res = await prod.app.inject({
+      method: 'POST',
+      url: '/knowledge-bases/huge/documents',
+      headers: { ...editor, 'content-type': 'application/json' },
+      payload: JSON.stringify({ title: 'T', text: 'x'.repeat(7 * 1024 * 1024) }),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(await chunkCount('huge')).toBe('0');
+  });
+
+  it('REQ-475: documents list newest first', async () => {
+    await create('ordered');
+    const titles = ['first', 'second', 'third'];
+    for (const title of titles) await upload('ordered', { title, text: `${title} text` });
+    const listed = KbDocumentList.parse((await get('/knowledge-bases/ordered/documents')).json());
+    expect(listed.documents.map((d) => d.title)).toEqual([...titles].reverse());
+  });
+
+  it('REQ-475: across several uploaded passages the nearest chunk is the one sharing the query words', async () => {
+    await create('ranked');
+    const passages = HANDBOOK.split('\n\n');
+    for (const [i, text] of passages.entries())
+      await upload('ranked', { title: `P${String(i)}`, text });
+    const repo = createKnowledgeBaseRepository(prod.db, DEFAULT_SCOPE);
+    const hits = await repo.nearest(
+      'ranked',
+      mockEmbed('how long does shipping delivery to canada take'),
+      3,
+    );
+    expect(hits).toHaveLength(3);
+    expect(hits[0]?.text).toMatch(/^Shipping/);
+    const refund = await repo.nearest(
+      'ranked',
+      mockEmbed('when does a refund reach the customer'),
+      1,
+    );
+    expect(refund[0]?.text).toMatch(/^Refunds/);
+  });
+
+  it('REQ-475: a base removed, or removed and made again, while the upload embedded is 404 and stores nothing', async () => {
+    const drop = () =>
+      prod.app.inject({ method: 'DELETE', url: '/knowledge-bases/moving', headers: editor });
+    try {
+      await create('moving');
+      during = async () => {
+        during = null;
+        await drop();
+      };
+      const gone = await upload('moving', { title: 'T', text: HANDBOOK });
+      expect(gone.statusCode, gone.body).toBe(404);
+
+      await create('moving');
+      during = async () => {
+        during = null;
+        await drop();
+        await create('moving');
+      };
+      const remade = await upload('moving', { title: 'T', text: HANDBOOK });
+      expect(remade.statusCode, remade.body).toBe(404);
+      expect(ErrorBody.parse(remade.json()).error.message).toMatch(/removed while/);
+      expect(await chunkCount('moving')).toBe('0');
+      const docs = KbDocumentList.parse((await get('/knowledge-bases/moving/documents')).json());
+      expect(docs.documents).toEqual([]);
+    } finally {
+      during = null;
+    }
+  });
+
+  it('REQ-475: a workspace holds at most 50 bases; the 51st is 409 knowledge_base_limit_reached', async () => {
+    const { rows } = await prod.tdb.pool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM knowledge_bases WHERE workspace_id = 'ws_default'`,
+    );
+    const fill = 50 - Number(rows[0]?.n);
+    await prod.tdb.pool.query(
+      `INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
+       SELECT 'ws_default', 'fill-' || g, $1 FROM generate_series(1, $2::int) g`,
+      [mock.model, fill],
+    );
+    try {
+      const res = await create('one-too-many');
+      expect(res.statusCode, res.body).toBe(409);
+      expect(ErrorBody.parse(res.json()).error.code).toBe('knowledge_base_limit_reached');
+    } finally {
+      await prod.tdb.pool.query(
+        `DELETE FROM knowledge_bases WHERE workspace_id = 'ws_default' AND name LIKE 'fill-%'`,
+      );
     }
   });
 });

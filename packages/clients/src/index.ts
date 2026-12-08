@@ -12,8 +12,9 @@ export {
 export {
   EMBEDDINGS_ENV_SHAPE,
   embedderFor,
-  embeddingsIssues,
+  embeddingsSettings,
   type EmbeddingsEnv,
+  type EmbeddingsRawEnv,
 } from './ai/embeddings-env.js';
 export {
   parseRecordings,

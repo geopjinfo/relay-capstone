@@ -6,7 +6,13 @@ import type {
   KnowledgeBaseRepository,
   UnitOfWork,
 } from '@relay/db';
-import { chunkText, MAX_CHUNKS, UpstreamError, type Embedder } from '@relay/engine';
+import {
+  chunkText,
+  isUsableEmbedding,
+  MAX_CHUNKS,
+  UpstreamError,
+  type Embedder,
+} from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -55,6 +61,8 @@ export function createKnowledgeBaseService(deps: {
   readonly embedder: Embedder;
   /** Tests shorten it. */
   readonly embedDeadlineMs?: number;
+  /** Told of every failed embedding with the provider's own error, which the caller never sees. */
+  readonly onEmbedFailure?: (err: unknown, base: string) => void;
 }): KnowledgeBaseService {
   const model = deps.embedder.model;
   return {
@@ -145,16 +153,28 @@ export function createKnowledgeBaseService(deps: {
         );
       } catch (err) {
         if (!(err instanceof UpstreamError) && !isAbort(err)) throw err;
+        deps.onEmbedFailure?.(err, name);
+        return embedFailed(err);
+      }
+      // A provider that answered but not with one usable vector per chunk is the provider's fault.
+      const usable = vectors.length === chunks.length && vectors.every(isUsableEmbedding);
+      if (!usable) {
+        deps.onEmbedFailure?.(new Error('the embedder returned unusable vectors'), name);
         return fail(
           'embedding_upstream_failed',
-          `embedding the document failed: ${err instanceof Error ? err.message.slice(0, 200) : 'timed out'}`,
+          'the embeddings provider returned vectors that are missing, the wrong size, all zeros or not finite',
         );
       }
       return deps.uow.transaction(
         async ({ knowledgeBases, audit }): Promise<Result<KbDocument>> => {
-          // The base may have been removed, or remade with another model, while we embedded.
-          const base = await knowledgeBases.get(name);
-          if (base === null) return notFound(name);
+          // Share-locked, so the base can't be removed before the insert. A base removed, or removed
+          // and made again, while we embedded is not the one the caller uploaded to.
+          const base = await knowledgeBases.getForWrite(name);
+          if (base === null || base.createdAt.getTime() !== before.createdAt.getTime())
+            return fail(
+              'not_found',
+              `knowledge base ${name} was removed while the document was embedded`,
+            );
           if (base.embeddingModel !== model) return modelMismatch(base, model);
           const stored = await knowledgeBases.addDocument(
             name,
@@ -199,6 +219,20 @@ export function createKnowledgeBaseService(deps: {
       });
     },
   };
+}
+
+/** What the caller learns: the kind of failure and the status, never the provider's text. */
+function embedFailed<T>(err: unknown): Result<T> {
+  const why =
+    err instanceof UpstreamError
+      ? err.status === undefined
+        ? err.code
+        : `${err.code}, status ${String(err.status)}`
+      : 'timed out';
+  return fail(
+    'embedding_upstream_failed',
+    `embedding the document failed (${why}); nothing was stored`,
+  );
 }
 
 function isAbort(err: unknown): boolean {

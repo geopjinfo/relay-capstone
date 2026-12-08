@@ -5,16 +5,31 @@ export const CHUNK_OVERLAP_CHARS = 400;
 /** The most chunks one document may make (the kb_documents check). */
 export const MAX_CHUNKS = 2000;
 
+const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+/** `at`, moved back one if it would split a surrogate pair (an emoji, CJK Extension B). */
+function safe(text: string, at: number): number {
+  return at > 0 && at < text.length && isLow(text.charCodeAt(at)) && isHigh(text.charCodeAt(at - 1))
+    ? at - 1
+    : at;
+}
+
+// Strongest first; the CJK full stop, question and exclamation marks end sentences with no space.
+const BREAKS = ['\n\n', '\n', '. ', '? ', '! ', '\u3002', '\uff1f', '\uff01', ' '];
+
 /** Where to cut at or before `end`: a paragraph break, then a line, a sentence end, a space. */
 function cutAt(text: string, start: number, end: number): number {
   if (end >= text.length) return text.length;
   // Never cut in the first half, so chunks stay near their size.
   const floor = start + Math.floor((end - start) / 2);
-  for (const sep of ['\n\n', '\n', '. ', ' ']) {
+  for (const sep of BREAKS) {
     const at = text.lastIndexOf(sep, end - sep.length);
     if (at >= floor) return at + sep.length;
   }
-  return end;
+  // No break: cut at the size, but never inside a surrogate pair.
+  const hard = safe(text, end);
+  return hard > start ? hard : end;
 }
 
 /**
@@ -39,9 +54,9 @@ export function chunkText(
     }
     if (end >= text.length) break;
     // Step back by the overlap to the start of a word, but always forward from the last start.
-    const back = Math.max(end - overlap, start + 1);
+    const back = safe(text, Math.max(end - overlap, start + 1));
     const word = text.slice(back, end).search(/\s\S/);
-    start = word === -1 ? back : back + word + 1;
+    start = word === -1 ? (back > start ? back : start + 2) : back + word + 1;
   }
   return chunks;
 }

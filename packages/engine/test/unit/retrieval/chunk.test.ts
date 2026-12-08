@@ -38,6 +38,19 @@ describe('chunkText', () => {
     expect(chunkText('aaaa aaaa\nbbbb bbbb\ncccc', 14, 2)?.[0]).toBe('aaaa aaaa');
   });
 
+  it('REQ-475: a hard cut never splits a surrogate pair, and CJK sentence ends are breaks', () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    for (const size of [99, 100, 101]) {
+      const chunks = chunkText('\u{1F600}'.repeat(300), size, 31) ?? [];
+      expect(chunks.length).toBeGreaterThan(1);
+      for (const c of chunks) expect(lone.test(c), `size ${String(size)}`).toBe(false);
+    }
+    const cjk = '\u4f60\u597d\u4e16\u754c\u3002'.repeat(10);
+    expect(chunkText(cjk, 12, 2)?.[0]).toBe(
+      '\u4f60\u597d\u4e16\u754c\u3002\u4f60\u597d\u4e16\u754c\u3002',
+    );
+  });
+
   it('REQ-475: a document that would make more than 2,000 chunks is refused, and a bad overlap throws', () => {
     expect(chunkText('ab '.repeat(MAX_CHUNKS * 2), 4, 1)).toBeNull();
     expect(() => chunkText('text', 10, 10)).toThrow(/overlap/);

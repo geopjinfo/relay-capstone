@@ -930,6 +930,9 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
       hooks,
     ),
     embedder: w.embedder,
+    onEmbedFailure: (err, base) => {
+      w.logger.warn({ err, knowledge_base: base }, 'knowledge base embedding failed');
+    },
   });
 }
 
