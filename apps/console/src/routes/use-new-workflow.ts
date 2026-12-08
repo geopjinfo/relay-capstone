@@ -1,5 +1,6 @@
-import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
+import { useCallback, useRef } from 'react';
 import type { Workflow, WorkflowDefinition } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { createWorkflow } from '../api/endpoints.js';
@@ -17,19 +18,42 @@ function blankDefinition(): WorkflowDefinition {
   };
 }
 
+export interface StartBlank {
+  readonly start: () => void;
+  readonly pending: boolean;
+  readonly error: unknown;
+}
+
 /** Stores an empty draft workflow and opens its builder (REQ-519). Nothing here publishes. */
-export function useStartBlank(): UseMutationResult<Workflow, unknown, void> {
+export function useStartBlank(): StartBlank {
   const { client } = useApi();
   const queryClient = useQueryClient();
   const router = useRouter();
-  return useMutation({
+  // A ref, not isPending: two clicks in one render would both see isPending false.
+  const inFlight = useRef(false);
+  const create = useMutation({
     mutationFn: () => createWorkflow(client, blankDefinition()),
-    onSuccess: (workflow) => {
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows() });
-      void router.navigate({
-        to: '/workflows/$workflowId/builder',
-        params: { workflowId: workflow.id },
-      });
+    },
+    onSettled: () => {
+      inFlight.current = false;
     },
   });
+  const { mutate } = create;
+  const start = useCallback(() => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    // mutate's own onSuccess is dropped once the page unmounts, so a person who has left
+    // isn't pulled into the builder when the create lands.
+    mutate(undefined, {
+      onSuccess: (workflow: Workflow) => {
+        void router.navigate({
+          to: '/workflows/$workflowId/builder',
+          params: { workflowId: workflow.id },
+        });
+      },
+    });
+  }, [mutate, router]);
+  return { start, pending: create.isPending, error: create.isError ? create.error : null };
 }

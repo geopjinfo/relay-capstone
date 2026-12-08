@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -210,7 +210,9 @@ describe('new workflow start screen', () => {
     await user.click(within(blank).getByRole('button', { name: 'Start blank' }));
     await within(blank).findByText(/Editors and above can create workflows/);
     expect(window.location.hash).toBe('#/new');
-    expect(within(blank).getByRole('button', { name: 'Start blank' })).toBeEnabled();
+    expect(
+      within(blank).getByRole('button', { name: 'Start blank' }).getAttribute('aria-disabled'),
+    ).toBe('false');
     expect(writes(calls)).toHaveLength(1);
   });
 
@@ -231,6 +233,52 @@ describe('new workflow start screen', () => {
     fail = false;
     await user.click(retry);
     await within(templates).findByRole('link', { name: 'Refund with no double charge' });
+  });
+
+  it('REQ-519: leaving the page before the create lands keeps the person where they went', async () => {
+    let land: (() => void) | undefined;
+    const { calls, user } = open({
+      'POST /workflows': (call) =>
+        new Promise<Response>((resolve) => {
+          land = () => {
+            resolve(json(201, stored(call)));
+          };
+        }),
+    });
+    const blank = await section('Blank');
+    const button = within(blank).getByRole('button', { name: 'Start blank' });
+    await user.click(button);
+    await waitFor(() => {
+      expect(land).toBeDefined();
+    });
+    // Busy, still focused, and a second press stores nothing more.
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.textContent).toBe('Starting…');
+    expect(document.activeElement).toBe(button);
+    await user.click(button);
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/workflows')).toHaveLength(1);
+    const page = screen.getByRole('region', { name: 'New workflow' });
+    await user.click(within(page).getByRole('link', { name: 'Workflows' }));
+    await pageHeading('Workflows');
+    await act(async () => {
+      land?.();
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(window.location.hash).toBe('#/workflows');
+  });
+
+  it('REQ-519: with no showcase the deployment can run, the section says so and still links the gallery', async () => {
+    open({
+      'GET /templates': () =>
+        json(200, { templates: [summary('wf_expense', 'Expense approval', null)] }),
+    });
+    const templates = await section('From a template');
+    await within(templates).findByText('No showcase template can run on this deployment.');
+    expect(
+      within(templates)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Browse all templates']);
   });
 
   it('REQ-519: a token tab gets Page not found', async () => {

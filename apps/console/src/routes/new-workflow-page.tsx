@@ -57,7 +57,9 @@ function Showcases(): JSX.Element {
   const showcases = groupTemplates(list.data.templates).find((g) => g.showcase)?.templates ?? [];
   return (
     <>
-      {showcases.length > 0 && (
+      {showcases.length === 0 ? (
+        <p className="m-0">No showcase template can run on this deployment.</p>
+      ) : (
         <ul className="m-0 grid list-none gap-2 p-0">
           {showcases.map((t) => (
             <li key={t.id} className="grid gap-1">
@@ -102,18 +104,15 @@ function Blank(): JSX.Element {
       <h2 id="new-blank">Blank</h2>
       <p className="m-0">An empty workflow with a manual trigger, stored as a draft.</p>
       <div>
-        <Button
-          variant="secondary"
-          disabled={create.isPending}
-          onClick={() => {
-            // A second press while the first is in flight would store a second workflow.
-            if (!create.isPending) create.mutate();
-          }}
-        >
-          Start blank
+        {/* Never disabled: a button disabled under focus drops focus to the page. */}
+        <Button variant="secondary" aria-disabled={create.pending} onClick={create.start}>
+          {create.pending ? 'Starting…' : 'Start blank'}
         </Button>
       </div>
-      {create.isError && <ErrorBanner error={create.error} />}
+      <p role="status" className="m-0 text-sm">
+        {create.pending && 'Creating the workflow.'}
+      </p>
+      {create.error !== null && <ErrorBanner error={create.error} />}
     </section>
   );
 }
