@@ -278,6 +278,11 @@ export {
   airtableUpdateRecordExecutor,
 } from './executors/airtable-find-update.js';
 export {
+  NOTION_MATCH_TYPES,
+  notionQueryPagesExecutor,
+  notionUpdatePageExecutor,
+} from './executors/notion-query-update.js';
+export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
   notionCreatePageExecutor,

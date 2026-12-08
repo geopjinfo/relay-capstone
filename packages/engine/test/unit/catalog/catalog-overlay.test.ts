@@ -141,6 +141,8 @@ describe('catalog overlay', () => {
       'notion_create_page',
       'airtable_find_records',
       'airtable_update_record',
+      'notion_query_pages',
+      'notion_update_page',
     ]);
     expect(on.extension?.triggerTypes).toEqual([]);
     // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
@@ -187,6 +189,8 @@ describe('catalog overlay', () => {
       'notion_create_page',
       'airtable_find_records',
       'airtable_update_record',
+      'notion_query_pages',
+      'notion_update_page',
     ]);
     expect(loaded.extension?.has('call_operation')).toBe(false);
   });

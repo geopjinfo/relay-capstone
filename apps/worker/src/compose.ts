@@ -63,6 +63,8 @@ import {
   notionCreatePageExecutor,
   airtableFindRecordsExecutor,
   airtableUpdateRecordExecutor,
+  notionQueryPagesExecutor,
+  notionUpdatePageExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -422,6 +424,12 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('airtable_update_record') === true
       ? { airtable_update_record: airtableUpdateRecordExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('notion_query_pages') === true
+      ? { notion_query_pages: notionQueryPagesExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('notion_update_page') === true
+      ? { notion_update_page: notionUpdatePageExecutor({ client }) }
       : {}),
   };
 }

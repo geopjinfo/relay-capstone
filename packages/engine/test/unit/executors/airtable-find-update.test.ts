@@ -123,8 +123,8 @@ describe('airtable_find_records step', () => {
   });
 
   it('REQ-473: a value is quoted in the formula, and a record that is not an exact match is dropped', async () => {
-    expect(matchFormula({ Name: 'a"),TRUE(),("\\' })).toBe('{Name}="a\\"),TRUE(),(\\"\\\\"');
-    expect(matchFormula({ Done: false })).toBe('{Done}=FALSE()');
+    expect(matchFormula([['Name', 'a"),TRUE(),("\\']])).toBe('{Name}="a\\"),TRUE(),(\\"\\\\"');
+    expect(matchFormula([['Done', false]])).toBe('{Done}=FALSE()');
     // Even if a crafted value widened Airtable's filter, only exact matches come back.
     const client = new FakeSideEffectClient().answer(
       listed([
@@ -337,6 +337,100 @@ describe('airtable_update_record step', () => {
     );
     expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
     expect(client.requests).toEqual([]);
+  });
+});
+
+describe('airtable find and update edge cases', () => {
+  const answered = (body: unknown) =>
+    new FakeSideEffectClient().answer({ status: 200, body, replayed: false });
+
+  it('REQ-473: every bad input to a find fails before the send', async () => {
+    for (const [p, message] of [
+      [find('Email'), 'match is not an object'],
+      [
+        find(Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`F${String(i)}`, 'a']))),
+        'more than 10',
+      ],
+      [find({ A: 'x'.repeat(1001) }), 'over 1000'],
+      [find({ A: 'a' }, { base_id: '{{trigger.body.obj}}' }), 'base_id'],
+      [find({ A: 'a' }, { base_id: 'appShort' }), 'base_id'],
+      [find({ A: 'a' }, { table: '{{trigger.body.ctl}}' }), 'table'],
+    ] as const) {
+      const client = new FakeSideEffectClient();
+      const result = await airtableFindRecordsExecutor({ client }).execute(
+        opened(planned(p, { obj: { a: 1 }, ctl: 'a\u0001b' })),
+        ctx,
+      );
+      expect(result, message).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
+      expect(result.kind === 'failed' ? result.error.message : '').toContain(message);
+      expect(client.requests).toEqual([]);
+    }
+    const client = new FakeSideEffectClient();
+    expect(
+      await airtableFindRecordsExecutor({ client }).execute(planned(find({ A: 'a' })), ctx),
+    ).toMatchObject({ kind: 'failed', error: { code: 'connection_unusable' } });
+    // Params render to text; a list reaching the step anyway is refused by name, not as empty.
+    const step = opened(planned(find({ A: 'a' })));
+    for (const key of ['base_id', 'table'])
+      expect(
+        await airtableFindRecordsExecutor({ client }).execute(
+          { ...step, input: { ...step.input, [key]: [] } },
+          ctx,
+        ),
+      ).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-473: true matches only a ticked box, and malformed records or answers never match', async () => {
+    expect(matchFormula([['Done', true]])).toBe('{Done}=TRUE()');
+    const result = await airtableFindRecordsExecutor({
+      client: answered({
+        records: [
+          'x',
+          { fields: { Done: true } },
+          { id: 'recAAAAAAAAAAAAAA', fields: 'x' },
+          rec('recBBBBBBBBBBBBBB', { Done: 'true' }),
+          { id: 'recCCCCCCCCCCCCCC', fields: { Done: true } },
+        ],
+      }),
+    }).execute(opened(planned(find({ Done: true }))), ctx);
+    expect(result).toMatchObject({
+      kind: 'succeeded',
+      output: { count: 1, records: [{ id: 'recCCCCCCCCCCCCCC', created_time: '' }] },
+    });
+    expect(
+      await airtableFindRecordsExecutor({ client: answered('x') }).execute(
+        opened(planned(find({ A: 'a' }))),
+        ctx,
+      ),
+    ).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+  });
+
+  it('REQ-473: every bad input to an update fails before the send, and a bad answer fails loudly', async () => {
+    const step = planned(update({ A: 1 }), {}, 'airtable_update_record');
+    for (const input of [{ record_id: [] }, { table: 'a\u0001b' }, { fields: {} }]) {
+      const client = new FakeSideEffectClient();
+      const result = await airtableUpdateRecordExecutor({ client }).execute(
+        { ...opened(step), input: { ...opened(step).input, ...input } },
+        ctx,
+      );
+      expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
+      expect(client.requests).toEqual([]);
+    }
+    expect(
+      await airtableUpdateRecordExecutor({ client: new FakeSideEffectClient() }).execute(step, ctx),
+    ).toMatchObject({ kind: 'failed', error: { code: 'connection_unusable' } });
+    for (const body of ['x', { id: '' }])
+      expect(
+        await airtableUpdateRecordExecutor({ client: answered(body) }).execute(opened(step), ctx),
+      ).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+    // A step planned without a key sends none rather than "null".
+    const keyless = answered({ id: REC });
+    await airtableUpdateRecordExecutor({ client: keyless }).execute(
+      { ...opened(step), idempotencyKey: null },
+      ctx,
+    );
+    expect(keyless.requests[0]?.idempotencyKey).toBeUndefined();
   });
 });
 
