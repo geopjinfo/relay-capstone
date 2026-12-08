@@ -731,6 +731,21 @@ export function wireDemoSweep(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
+/**
+ * Per-tenant secret bindings (REQ-384): production only, on top of the secrets store. One test
+ * for the api and main.ts's change feed, so a failure handler's repositories can't drift from it.
+ */
+export function secretBindingsEnabled(
+  profile: string,
+  flags: Parameters<typeof flagOn>[0],
+): boolean {
+  return (
+    profile === 'production' &&
+    flagOn(flags, 'RELAY_SECRETS') &&
+    flagOn(flags, 'RELAY_SECRET_BINDINGS')
+  );
+}
+
 export function changeFeedRepositories(opts: {
   readonly secrets: boolean;
   readonly connections?: boolean;
@@ -1031,9 +1046,7 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
-  // Per-tenant secret bindings (REQ-384): production only, on top of the secrets store.
-  const secretBindingsOn =
-    flags.profile === 'production' && secretsOn && flagOn(flags.flags, 'RELAY_SECRET_BINDINGS');
+  const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');

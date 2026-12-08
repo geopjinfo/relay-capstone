@@ -75,6 +75,7 @@ function setup(opts: {
   readonly flag?: boolean;
   /** An Idempotency-Key claim already holding this request digest. */
   readonly claimed?: Buffer;
+  readonly target?: TriggerTarget;
 }) {
   const created: NewRun[] = [];
   const asked: string[][] = [];
@@ -83,7 +84,7 @@ function setup(opts: {
   const repos: TriggerRepositories & {
     runs: { findChildRunId: () => Promise<null>; findFailureHandlerRunId: () => Promise<null> };
   } = {
-    workflows: { getTriggerTarget: () => Promise.resolve(workflow) },
+    workflows: { getTriggerTarget: () => Promise.resolve(opts.target ?? workflow) },
     runs: {
       findChildRunId: () => Promise.resolve(null),
       findFailureHandlerRunId: () => Promise.resolve(null),
@@ -255,7 +256,11 @@ describe('per-tenant secret bindings at trigger', () => {
       aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
     });
 
-    const handlerTarget = setup({ bindings: [acme, globex], original: parent });
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const handlerTarget = setup({ bindings: [acme, globex], original: parent, target: handler });
     const failed = await handlerTarget.service.failureIn(
       handlerTarget.repos,
       {
@@ -270,8 +275,12 @@ describe('per-tenant secret bindings at trigger', () => {
       },
       log,
     );
-    // wf_pay has no on_failure trigger, so the handler is refused; the tenant read must not throw.
-    expect(failed).toMatchObject({ ok: false, error: { code: 'workflow_not_published' } });
+    expect(failed.ok).toBe(true);
+    expect(handlerTarget.created[0]?.secretBinding).toEqual({
+      tenant: 'acme',
+      aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+    });
+    expect(handlerTarget.created[0]?.secretPins).toEqual({ STRIPE_KEY: 7 });
   });
 
   it('REQ-384: a child of an untenanted run sends the shared secret, as an untenanted trigger does', async () => {

@@ -55,6 +55,7 @@ import { describeRefusals, featureRefusals } from './services/feature-guard-serv
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
 import {
   changeFeedRepositories,
+  secretBindingsEnabled,
   wireApi,
   wireDemoSweep,
   wireLimitsSweeper,
@@ -316,10 +317,7 @@ const app = buildApi(config, {
 const feedRepositories = changeFeedRepositories({
   secrets: flagOn(config.flags, 'RELAY_SECRETS'),
   connections: flagOn(config.flags, 'RELAY_CONNECTIONS'),
-  secretBindings:
-    config.profile === 'production' &&
-    flagOn(config.flags, 'RELAY_SECRETS') &&
-    flagOn(config.flags, 'RELAY_SECRET_BINDINGS'),
+  secretBindings: secretBindingsEnabled(config.profile, config.flags),
 });
 const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
