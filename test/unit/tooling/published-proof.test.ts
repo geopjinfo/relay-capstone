@@ -137,6 +137,19 @@ function readmeRow(cells: string): string[] {
     .map((c) => c.trim());
 }
 
+function git(args: readonly string[]): string {
+  return execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' });
+}
+
+function gitOk(args: readonly string[]): boolean {
+  try {
+    execFileSync('git', args, { cwd: repoDir, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe('published proof (REQ-484)', () => {
   it('REQ-484: a measured result carries its date, commit and command; a waiting one has neither date nor commit', () => {
     for (const r of proof.results) {
@@ -178,14 +191,23 @@ describe('published proof (REQ-484)', () => {
   });
 
   it('REQ-484: every measured commit is in the history and no later than the date it claims', () => {
+    // A clone made with --depth can lack an older cited commit; say so instead of a bare git error.
+    const shallow = git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+    const fix = shallow
+      ? 'this clone is shallow and needs full history: run `git fetch --unshallow origin`'
+      : 'fetch origin main, which holds it';
     for (const r of proof.results) {
       if (r.commit === null || r.date === null) continue;
-      const committed = execFileSync('git', ['log', '-1', '--format=%cs', r.commit], {
-        cwd: repoDir,
-        encoding: 'utf8',
-      }).trim();
+      expect(
+        gitOk(['cat-file', '-e', `${r.commit}^{commit}`]),
+        `${r.id}: ${r.commit} isn't in this clone; ${fix}`,
+      ).toBe(true);
+      const committed = git(['log', '-1', '--format=%cs', r.commit]).trim();
       expect(committed <= r.date, `${r.id}: ${r.commit} is from ${committed}`).toBe(true);
-      execFileSync('git', ['merge-base', '--is-ancestor', r.commit, 'HEAD'], { cwd: repoDir });
+      expect(
+        gitOk(['merge-base', '--is-ancestor', r.commit, 'HEAD']),
+        `${r.id}: ${r.commit} is in this clone but not an ancestor of HEAD; ${fix}`,
+      ).toBe(true);
     }
   });
 
