@@ -22,6 +22,7 @@ import {
 } from '../executors/airtable-find-update.js';
 import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
 import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
+import { NOTION_QUERY_MAX, notionMatchShapeProblem } from '../executors/notion-query-update.js';
 import {
   badTabName,
   SHEETS_COLUMN,
@@ -880,6 +881,10 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'airtable_find_records sends one credential, as auth.authorization from a bearer connection holding a personal access token',
   airtable_update_record:
     'airtable_update_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  notion_query_pages:
+    'notion_query_pages sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
+  notion_update_page:
+    'notion_update_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -1004,6 +1009,37 @@ function checkNotionPage(node: NodeDef, base: string, issues: IssueList): void {
   if (!isJsonObject(properties)) return;
   const problem = propertiesShapeProblem(properties);
   if (problem !== null) issues.error('invalid_param_type', `${base}.params.properties`, problem);
+}
+
+// A Notion query's literal source id, match shape and limit, and an update's literal page id and
+// property shorthand, are checked now (REQ-473 part four, D-1660); values may be templates.
+function checkNotionQueryUpdate(node: NodeDef, base: string, issues: IssueList): void {
+  const key = node.type === 'notion_query_pages' ? 'data_source_id' : 'page_id';
+  const id = node.params?.[key];
+  if (typeof id === 'string' && !id.includes('{{') && !NOTION_ID.test(id.trim()))
+    issues.error('invalid_param_type', `${base}.params.${key}`, `${key} is not a Notion id`);
+  if (node.type === 'notion_update_page') {
+    const properties = node.params?.['properties'];
+    if (!isJsonObject(properties)) return;
+    const problem = propertiesShapeProblem(properties);
+    if (problem !== null) issues.error('invalid_param_type', `${base}.params.properties`, problem);
+    return;
+  }
+  const match = node.params?.['match'];
+  if (isJsonObject(match)) {
+    const problem = notionMatchShapeProblem(match);
+    if (problem !== null) issues.error('invalid_param_type', `${base}.params.match`, problem);
+  }
+  const limit = node.params?.['limit'];
+  if (
+    typeof limit === 'number' &&
+    (!Number.isInteger(limit) || limit < 1 || limit > NOTION_QUERY_MAX)
+  )
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.limit`,
+      `limit is a whole number from 1 to ${String(NOTION_QUERY_MAX)}`,
+    );
 }
 
 // A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
@@ -1446,6 +1482,8 @@ export function validateDefinition(
       if (spec.type === 'airtable_find_records') checkAirtableMatch(node, base, issues);
       if (spec.type === 'airtable_update_record') checkAirtableRecordId(node, base, issues);
       if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
+      if (spec.type === 'notion_query_pages' || spec.type === 'notion_update_page')
+        checkNotionQueryUpdate(node, base, issues);
       if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);

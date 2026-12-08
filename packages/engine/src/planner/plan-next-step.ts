@@ -154,26 +154,7 @@ function buildStep(
     };
   }
   const params = node.params ?? {};
-  // A code step's input keeps its values' types (D-955), and so do an operation call's values,
-  // which its typed params check reads (D-1514), a Sheets row's cells, an Airtable record's
-  // fields and a Notion page's properties, so a number lands as a number (D-1536 to D-1538);
-  // every pack node renders text as in v1.
-  const typed =
-    nodeType === 'code'
-      ? ['input']
-      : nodeType === 'call_operation'
-        ? ['path', 'query', 'header', 'body']
-        : nodeType === 'sheets_append_row'
-          ? ['columns']
-          : nodeType === 'airtable_create_record'
-            ? ['fields']
-            : nodeType === 'notion_create_page'
-              ? ['properties']
-              : nodeType === 'airtable_update_record'
-                ? ['fields']
-                : nodeType === 'airtable_find_records'
-                  ? ['match']
-                  : [];
+  const typed = Object.hasOwn(TYPED_PARAMS, nodeType) ? (TYPED_PARAMS[nodeType] ?? []) : [];
   // Only a prompt leaves Relay for a model, so only it is masked (REQ-571); an agent's too.
   const rules = input.definition.redaction;
   const redactors =
@@ -298,6 +279,22 @@ function refused(
  * its step_seq and key. Otherwise the cap is checked before a step_seq is allocated, so a refusal
  * writes no row and isn't counted (D-057).
  */
+// The params whose values keep their types when they render: a code step's input (D-955), an
+// operation call's values, which its typed params check reads (D-1514), and the first-party
+// steps' cells, fields, matches and properties, so a number lands as a number (D-1536 to D-1660).
+// Every pack node renders text as in v1.
+const TYPED_PARAMS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  code: ['input'],
+  call_operation: ['path', 'query', 'header', 'body'],
+  sheets_append_row: ['columns'],
+  airtable_create_record: ['fields'],
+  notion_create_page: ['properties'],
+  airtable_update_record: ['fields'],
+  airtable_find_records: ['match'],
+  notion_query_pages: ['match'],
+  notion_update_page: ['properties'],
+};
+
 export function planNextStep(input: PlanInput): PlanOutcome {
   if (input.openStep !== null) return resume(input, input.openStep);
   if (input.currentNodeId === null) return { kind: 'finished' };

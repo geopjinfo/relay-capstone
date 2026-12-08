@@ -86,3 +86,13 @@ describe('omittedNodeTypes for Airtable find and update', () => {
     );
   });
 });
+
+describe('omittedNodeTypes for Notion query and update', () => {
+  it('REQ-473: the api leaves the Notion query and update steps out while RELAY_CONNECTIONS is off', () => {
+    const r = resolveProfile({ RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }, 'api');
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    expect(omittedNodeTypes(r.flags)).toEqual(
+      expect.arrayContaining(['notion_query_pages', 'notion_update_page']),
+    );
+  });
+});

@@ -2892,6 +2892,15 @@ Depends on part one. Notion and Sheets find and update follow. Decision D-1539.
 - An `airtable_update_record` step sets `fields` on the record `record_id` (`rec` and 14 letters or digits) with PATCH and `typecast: false`, as a side effect with the dispatching checkpoint and `{run_id}:{step_seq}`. Setting the same values again leaves the same record, so a timeout or 5xx is retried like any send. The badge shows "May repeat" (Airtable). The output is `{record_id}`.
 - Both take the credential, base and table rules of part one, are opened only for `https://api.airtable.com`, are left out of the api catalog without `RELAY_CONNECTIONS`, and need the engine feature `airtable_find_update_steps`.
 
+### REQ-473 Sheets, Airtable and Notion steps, part four: query and update Notion pages (v2 Could, G10, size S, GR)
+
+Depends on part two. Decision D-1660.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, a `notion_query_pages` step lists the pages of the data source `data_source_id` whose properties equal `match`: 1 to 10 property names, each one type (title, rich_text, number, checkbox, select, status, url, email, phone_number) and a plain value. It is a read: no step key, retried like any read. The output is `{pages: [{id, url, created_time, properties}], count, truncated}`, with properties as plain values.
+- Notion narrows a full page of 100 with an `and` filter built from `match` (`is_empty` for ""); every page it returns is then checked for an exact match on a property of the named type, and only then cut to `limit` (a literal whole number 1 to 100, default 10). `truncated` is true when Notion has more. Data sources and pages in the trash are skipped. A bad shape, a non-number for number, a non-boolean for checkbox and non-text for the rest are refused before the call, and the shape and literal limit at publish.
+- A `notion_update_page` step sets `properties` on the page `page_id`, in the shorthand of part two, with PATCH, as a side effect with the dispatching checkpoint and `{run_id}:{step_seq}`. Setting the same values again leaves the same page, so a timeout or 5xx is retried like any send. The badge shows "May repeat" (Notion). The output is `{page_id, url}`.
+- Both pin Notion-Version 2026-03-11, take the credential rule of part two, are opened only for `https://api.notion.com`, are left out of the api catalog without `RELAY_CONNECTIONS`, and need the engine feature `notion_query_update_steps`.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

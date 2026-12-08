@@ -11,6 +11,7 @@ import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js'
 import {
   authorization,
   badName,
+  findLimit,
   FIRST_PARTY_ORIGINS,
   isRecord,
   refused,
@@ -133,14 +134,8 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
       for (const [name, value] of Object.entries(match))
         if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
           Object.defineProperty(wanted, name, { value, enumerable: true });
-      const limitRaw = step.input['limit'];
-      const limit = limitRaw === undefined || limitRaw === null ? 10 : limitRaw;
-      if (
-        typeof limit !== 'number' ||
-        !Number.isInteger(limit) ||
-        limit < 1 ||
-        limit > AIRTABLE_FIND_MAX
-      )
+      const limit = findLimit(step.input['limit'], AIRTABLE_FIND_MAX);
+      if (limit === null)
         return refused(
           'invalid_params',
           `limit is not a whole number from 1 to ${String(AIRTABLE_FIND_MAX)}`,
