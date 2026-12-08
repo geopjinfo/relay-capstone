@@ -32,7 +32,11 @@ beforeAll(async () => {
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end('{"status":"refunded"}');
+    res.end(
+      JSON.stringify({
+        entries: [{ action: 'order.refund', payload: { order_id: 'ord_2001' }, status: 200 }],
+      }),
+    );
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const address = server.address();

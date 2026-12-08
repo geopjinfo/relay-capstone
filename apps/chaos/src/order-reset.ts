@@ -12,6 +12,8 @@ export interface OrderResetOptions {
   readonly mockWorldUrl: string;
   /** The orders the mock world seeds; each refunds once until it is reset. */
   readonly orderIds: readonly string[];
+  /** Every this many ticks the ledger is read from the start (default 20). */
+  readonly rereadEvery?: number;
   readonly log: Logger;
   /** Called under the lock just before a reset, so the counters see the ledger's last entries. */
   readonly beforeReset?: () => Promise<unknown>;
@@ -38,18 +40,60 @@ export function orderReset(opts: OrderResetOptions) {
   const resetTimeoutMs = 1_000;
   let pending = false;
 
-  async function anyRefunded(): Promise<boolean> {
-    for (const id of opts.orderIds) {
-      const res = await fetch(`${opts.mockWorldUrl}/orders/${encodeURIComponent(id)}`, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) throw new Error(`mock world order ${id} answered ${String(res.status)}`);
-      const body: unknown = await res.json();
-      const status: unknown =
-        typeof body === 'object' && body !== null ? Reflect.get(body, 'status') : null;
-      if (status === 'refunded') return true;
+  // The ledger, not GET /orders: admin routes skip the demo latency, so a tick takes
+  // milliseconds and can run every few seconds (D-1710). A cursor keeps each read to the new
+  // entries; a reset empties the ledger and restarts its numbering, so the cursor goes back to 0.
+  let cursor = 0;
+  let refunded = false;
+  // Read from the start now and then too: a mock world that restarted numbers its ledger from 1
+  // again, and a cursor past that would miss its refunds.
+  const rereadEvery = opts.rereadEvery ?? 20;
+  let reads = 0;
+
+  /** Seeded-order refunds that were carried out (2xx) among the entries after `since`. */
+  async function readLedger(since: number): Promise<{ refund: boolean; lastSeq: number }> {
+    const res = await fetch(`${opts.mockWorldUrl}/admin/ledger?since=${String(since)}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`mock world ledger answered ${String(res.status)}`);
+    const body: unknown = await res.json();
+    const entries: unknown =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'entries') : null;
+    if (!Array.isArray(entries)) throw new Error('mock world ledger has no entries list');
+    let refund = false;
+    let lastSeq = since;
+    for (const e of entries) {
+      if (typeof e !== 'object' || e === null) continue;
+      const seq: unknown = Reflect.get(e, 'seq');
+      if (typeof seq === 'number' && seq > lastSeq) lastSeq = seq;
+      const status: unknown = Reflect.get(e, 'status');
+      const payload: unknown = Reflect.get(e, 'payload');
+      const order: unknown =
+        typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'order_id') : null;
+      if (
+        Reflect.get(e, 'action') === 'order.refund' &&
+        typeof status === 'number' &&
+        status >= 200 &&
+        status < 300 &&
+        typeof order === 'string' &&
+        opts.orderIds.includes(order)
+      )
+        refund = true;
     }
-    return false;
+    return { refund, lastSeq };
+  }
+
+  async function anyRefunded(): Promise<boolean> {
+    if (++reads % rereadEvery === 0) afterReset();
+    const read = await readLedger(cursor);
+    cursor = read.lastSeq;
+    refunded ||= read.refund;
+    return refunded;
+  }
+
+  function afterReset(): void {
+    cursor = 0;
+    refunded = false;
   }
 
   async function tick(): Promise<ResetTick> {
@@ -61,6 +105,9 @@ export function orderReset(opts: OrderResetOptions) {
     const client = await opts.connect();
     let failed: Error | undefined;
     try {
+      // A plain read first: while a run is live, don't queue for the lock every tick, since a
+      // queued SHARE request holds back every later write to runs.
+      if ((await client.query(LIVE)).rows.length > 0) return 'waiting';
       await client.query('BEGIN');
       // Never queue behind a busy writer: a later tick tries again.
       await client.query(`SET LOCAL lock_timeout = '1s'`);
@@ -84,9 +131,14 @@ export function orderReset(opts: OrderResetOptions) {
       } catch (err) {
         why = err instanceof Error ? err.message : String(err);
       }
-      // A reset whose answer was lost may still have landed: the orders tell.
-      if (!landed) landed = !(await anyRefunded().catch(() => true));
+      // A reset whose answer was lost may still have landed: an emptied ledger tells.
+      if (!landed)
+        landed = !(await readLedger(0)
+          .then((r) => r.refund)
+          .catch(() => true));
       if (!landed) throw new Error(`mock world reset failed: ${why}`);
+      // The ledger is empty now, whatever happens to the COMMIT.
+      afterReset();
       await client.query('COMMIT');
       pending = false;
       opts.onReset();

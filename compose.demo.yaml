@@ -46,6 +46,8 @@ services:
     environment:
       RELAY_PROFILE: production
       RELAY_HOSTED_DEMO: "true"
+      # Recover on the Try page (REQ-585); without it the trial's recover routes answer 404.
+      RELAY_RECOVERY: "true"
       # The refund showcase first (REQ-585): migrate seeds it here because RELAY_SEED_DEMO is on.
       RELAY_DEMO_WORKFLOWS: wf_refund_once_demo,wf_support_triage,wf_expense_approval,wf_slow_fulfillment
       DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
