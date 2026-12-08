@@ -41531,7 +41531,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description The Teams bot's messaging endpoint, called by the Bot Connector with a Bot Framework token. Records where the bot is installed; answers 200 with no body. */
+    /** @description The Teams bot's messaging endpoint, called by the Bot Connector with a Bot Framework token. Records where the bot is installed and answers 200 with no body; a press on Relay's approval card is answered with the card to show in its place. */
     post: {
       parameters: {
         query?: never;
@@ -41575,24 +41575,29 @@ export interface paths {
               [key: string]: unknown;
             };
             from: {
+              aadObjectId?: string;
               id: string;
               name?: string;
             } & {
               [key: string]: unknown;
             };
             membersAdded?: ({
+              aadObjectId?: string;
               id: string;
               name?: string;
             } & {
               [key: string]: unknown;
             })[];
             membersRemoved?: ({
+              aadObjectId?: string;
               id: string;
               name?: string;
             } & {
               [key: string]: unknown;
             })[];
+            name?: string;
             recipient: {
+              aadObjectId?: string;
               id: string;
               name?: string;
             } & {
@@ -41600,6 +41605,7 @@ export interface paths {
             };
             serviceUrl: string;
             type: string;
+            value?: unknown;
           } & {
             [key: string]: unknown;
           };
@@ -41612,7 +41618,18 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            'application/json': Record<string, never> | null;
+            'application/json':
+              | (Record<string, never> | null)
+              | {
+                  /** @enum {number} */
+                  statusCode: 200;
+                  /** @enum {string} */
+                  type: 'application/vnd.microsoft.card.adaptive';
+                  /** @description An Adaptive Card 1.4 */
+                  value: {
+                    [key: string]: unknown;
+                  };
+                };
           };
         };
         /** @description Default Response */

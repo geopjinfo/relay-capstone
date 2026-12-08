@@ -68,7 +68,7 @@ export class CommitFailedError extends DatabaseFailureError {
 }
 
 /** Tags a failure of the database itself; anything else (a bug, a lost lease) passes as is. */
-function asDatabaseFailure(err: unknown): unknown {
+export function asDatabaseFailure(err: unknown): unknown {
   if (err instanceof DatabaseFailureError || !isDatabaseFailure(err)) return err;
   const detail = err instanceof Error ? err.message : String(err);
   return new DatabaseFailureError(`database failure: ${detail}`, { cause: err });

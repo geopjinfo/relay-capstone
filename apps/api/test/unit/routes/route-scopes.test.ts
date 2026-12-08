@@ -86,7 +86,13 @@ async function platformRoutesFor(
     ...(config.slack === null ? {} : { slack: config.slack }),
     ...(config.teams === null
       ? {}
-      : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
+          },
+        }),
     ...(flagOn(config.flags, 'RELAY_TEMPLATES') ? { templates: templateStoreOf([]) } : {}),
   });
   const seen: string[] = [];

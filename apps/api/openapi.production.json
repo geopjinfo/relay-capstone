@@ -6169,7 +6169,7 @@
     "/integrations/teams/messages": {
       "post": {
         "tags": ["teams"],
-        "description": "The Teams bot's messaging endpoint, called by the Bot Connector with a Bot Framework token. Records where the bot is installed; answers 200 with no body.",
+        "description": "The Teams bot's messaging endpoint, called by the Bot Connector with a Bot Framework token. Records where the bot is installed and answers 200 with no body; a press on Relay's approval card is answered with the card to show in its place.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6184,7 +6184,8 @@
                     "type": "object",
                     "properties": {
                       "id": { "type": "string", "minLength": 1, "maxLength": 512 },
-                      "name": { "type": "string", "maxLength": 1000 }
+                      "name": { "type": "string", "maxLength": 1000 },
+                      "aadObjectId": { "type": "string", "maxLength": 64 }
                     },
                     "required": ["id"],
                     "additionalProperties": {}
@@ -6193,7 +6194,8 @@
                     "type": "object",
                     "properties": {
                       "id": { "type": "string", "minLength": 1, "maxLength": 512 },
-                      "name": { "type": "string", "maxLength": 1000 }
+                      "name": { "type": "string", "maxLength": 1000 },
+                      "aadObjectId": { "type": "string", "maxLength": 64 }
                     },
                     "required": ["id"],
                     "additionalProperties": {}
@@ -6247,7 +6249,8 @@
                       "type": "object",
                       "properties": {
                         "id": { "type": "string", "minLength": 1, "maxLength": 512 },
-                        "name": { "type": "string", "maxLength": 1000 }
+                        "name": { "type": "string", "maxLength": 1000 },
+                        "aadObjectId": { "type": "string", "maxLength": 64 }
                       },
                       "required": ["id"],
                       "additionalProperties": {}
@@ -6260,13 +6263,16 @@
                       "type": "object",
                       "properties": {
                         "id": { "type": "string", "minLength": 1, "maxLength": 512 },
-                        "name": { "type": "string", "maxLength": 1000 }
+                        "name": { "type": "string", "maxLength": 1000 },
+                        "aadObjectId": { "type": "string", "maxLength": 64 }
                       },
                       "required": ["id"],
                       "additionalProperties": {}
                     }
                   },
-                  "action": { "type": "string", "maxLength": 64 }
+                  "action": { "type": "string", "maxLength": 64 },
+                  "name": { "type": "string", "maxLength": 128 },
+                  "value": {}
                 },
                 "required": [
                   "type",
@@ -6289,8 +6295,30 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    { "type": "object", "properties": {}, "additionalProperties": false },
-                    { "type": "null" }
+                    {
+                      "anyOf": [
+                        { "type": "object", "properties": {}, "additionalProperties": false },
+                        { "type": "null" }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": { "type": "number", "enum": [200] },
+                        "type": {
+                          "type": "string",
+                          "enum": ["application/vnd.microsoft.card.adaptive"]
+                        },
+                        "value": {
+                          "type": "object",
+                          "propertyNames": { "type": "string" },
+                          "additionalProperties": {},
+                          "description": "An Adaptive Card 1.4"
+                        }
+                      },
+                      "required": ["statusCode", "type", "value"],
+                      "additionalProperties": false
+                    }
                   ]
                 }
               }

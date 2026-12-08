@@ -56,13 +56,26 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
+      'github_issue_triage',
+      'stripe_dispute_review',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
+      'zendesk_ticket_triage',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
-    expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
+    expect(await ids('?q=TRIAGE')).toEqual([
+      'github_issue_triage',
+      'wf_support_triage',
+      'zendesk_ticket_triage',
+    ]);
+    expect(await ids('?trigger=webhook')).toEqual([
+      'github_issue_triage',
+      'stripe_dispute_review',
+      'wf_expense_approval',
+      'wf_support_triage',
+      'zendesk_ticket_triage',
+    ]);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);

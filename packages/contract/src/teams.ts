@@ -2,12 +2,95 @@ import { z } from 'zod';
 import { Timestamp } from './common.js';
 
 /**
- * What a Teams approval card's buttons send back (REQ-462): `relay` names the choice, `r` and `n`
- * the run and gate, as Slack's buttons do; Teams adds the reason box's text under its input id.
+ * The verbs of a Teams approval card's `Action.Execute` buttons (REQ-462 part three, D-1358).
+ * `refresh` is the card's own refresh action, which Teams invokes when someone views it.
  */
-export const TEAMS_APPROVE = 'approve';
-export const TEAMS_REJECT = 'reject';
+export const TEAMS_VERB_APPROVE = 'relay.approve';
+export const TEAMS_VERB_REJECT = 'relay.reject';
+export const TEAMS_VERB_REFRESH = 'relay.refresh';
 export const TEAMS_REASON_INPUT = 'reason';
+/** The card's own line travels with each action, so a refreshed card can show it again. */
+export const TEAMS_CARD_TEXT_MAX = 500;
+
+/**
+ * What every action on the card carries: the run and gate, as Slack's buttons do, the card's
+ * line, and the reason box's text, which Teams merges in under its input id. All of it comes
+ * from the client, so the run and gate are only a lookup key.
+ */
+export const TeamsCardData = z.looseObject({
+  r: z.string().regex(/^run_[A-Za-z0-9_-]{1,100}$/),
+  n: z.string().min(1).max(200),
+  t: z.string().max(TEAMS_CARD_TEXT_MAX).optional(),
+  [TEAMS_REASON_INPUT]: z.string().max(4_000).optional(),
+});
+export type TeamsCardData = z.infer<typeof TeamsCardData>;
+
+type Json = Record<string, unknown>;
+
+const card = (body: Json[], extra: Json = {}): Json => ({
+  $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+  type: 'AdaptiveCard',
+  version: '1.4',
+  body,
+  ...extra,
+});
+
+const line = (text: string, more: Json = {}): Json => ({
+  type: 'TextBlock',
+  text,
+  wrap: true,
+  ...more,
+});
+
+/**
+ * A pending approval as the Teams bot's card: the line, an optional note for the person who
+ * pressed, a reason box, an optional link button, and Approve and Reject. Its refresh action
+ * lets Teams fetch the current state when someone views it, so a decided card stops offering
+ * the buttons (Teams refreshes on view in conversations of up to 60 people, and offers a
+ * "Refresh card" in larger ones).
+ */
+export function teamsPendingCard(
+  text: string,
+  gate: { readonly r: string; readonly n: string },
+  extra: { readonly note?: string; readonly linkUrl?: string } = {},
+): Json {
+  const data = { r: gate.r, n: gate.n, t: text.slice(0, TEAMS_CARD_TEXT_MAX) };
+  const execute = (title: string, verb: string, style: string): Json => ({
+    type: 'Action.Execute',
+    title,
+    verb,
+    style,
+    data,
+  });
+  return card(
+    [
+      line(text),
+      ...(extra.note === undefined ? [] : [line(extra.note, { color: 'attention' })]),
+      {
+        type: 'Input.Text',
+        id: TEAMS_REASON_INPUT,
+        label: 'Reason (needed to reject)',
+        isMultiline: true,
+        maxLength: 1_000,
+      },
+    ],
+    {
+      refresh: { action: { type: 'Action.Execute', verb: TEAMS_VERB_REFRESH, data } },
+      actions: [
+        ...(extra.linkUrl === undefined
+          ? []
+          : [{ type: 'Action.OpenUrl', title: 'Link your account', url: extra.linkUrl }]),
+        execute('Approve', TEAMS_VERB_APPROVE, 'positive'),
+        execute('Reject', TEAMS_VERB_REJECT, 'destructive'),
+      ],
+    },
+  );
+}
+
+/** A card with lines only: any other event, or an approval that has ended. */
+export function teamsLineCard(...texts: readonly string[]): Json {
+  return card(texts.map((t) => line(t)));
+}
 
 /**
  * The hosts the Bot Connector serves Teams from, in Microsoft's public and GCC clouds. The bot

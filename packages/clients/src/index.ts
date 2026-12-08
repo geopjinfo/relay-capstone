@@ -15,6 +15,15 @@ export {
   type Recording,
 } from './ai/recorded-provider.js';
 export { loadRecordedProvider, openRecordingFile } from './ai/recordings-file.js';
+export {
+  callMcpTool,
+  listMcpTools,
+  MCP_LIST_MAX,
+  type McpCallOptions,
+  type McpServer,
+  type McpToolInfo,
+  type McpToolResult,
+} from './mcp/mcp-client.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchangeAuthorizationCode,
