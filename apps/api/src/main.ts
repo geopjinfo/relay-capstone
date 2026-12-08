@@ -26,7 +26,7 @@ import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
-import { catalogFilesFor } from './lib/catalog-files.js';
+import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
@@ -69,8 +69,8 @@ const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
-// REQ-494: without the import flag no worker runs call_operation, so publish must not accept it.
-const omitNodeTypes = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation'];
+// Types no worker runs under these flags stay out of publish and GET /catalog (REQ-494, REQ-487).
+const omitNodeTypes = omittedNodeTypes(config.flags);
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
   omitNodeTypes,

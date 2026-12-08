@@ -2799,6 +2799,17 @@ Depends on REQ-470 part two (b). Decision D-1465.
 - The re-run preview shows a keyed MCP call as `unknown` (may repeat, not known), whatever the connection declares, as it does every agent tool call.
 - The threat model's B10 rows for MCP tools, the SAD, the RUNBOOK and the README's known limitations describe what is built.
 
+### REQ-487 First-party steps, part one: Slack message (v2 Must, G10, size S, GR)
+
+Depends on REQ-460 (connections) and REQ-207 (extension catalog). REQ-487 ships the four first-party steps beside the MCP client: email is REQ-463's `send_email`, OAuth HTTP is REQ-466, and this part adds the Slack message. Part two adds a Google Sheets row on an OAuth2 connection (the Sheets part of REQ-473). Decision D-1535.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, a `slack_message` step posts `text` to `channel` (and to the thread `thread_ts` when given) through Slack's `chat.postMessage`, as the bot whose token a bearer connection holds. The api leaves the step out of its catalog while `RELAY_CONNECTIONS` is off.
+- Its only credential is `auth.authorization`, a `$connection` reference. Publish refuses any other `auth` key, a literal or templated token, and the reference anywhere else, as for `call_operation`.
+- The worker opens the connection just before the call and only when the connection allows `https://slack.com`; otherwise the step fails `destination_blocked` and nothing is sent. The stored step input keeps the reference, never the token.
+- The step is a side effect: the dispatching checkpoint stores the key `{run_id}:{step_seq}` before the call and the call sends it. Slack keeps no idempotency key, so a step reclaimed after dispatch can post twice; the badge for this step says "May repeat" once REQ-480's badge covers it.
+- An empty channel or text, or text over 40,000 characters, fails `invalid_params` before anything is sent. Slack's answer decides the rest: `ok: true` gives the output `{channel, ts, thread_ts?}`; a token Slack refuses fails `connection_unusable`; Slack's `internal_error`, `service_unavailable` and `ratelimited` are transient and retried (`fatal_error` is not, since Slack says part of the call may have gone through); any other refusal fails the step permanently with Slack's error code in the message; an answer without `ok` fails `upstream_invalid_response`.
+- Workers with the extension catalog declare the engine feature `slack_message_step`, so an older worker never claims a run that uses the step.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

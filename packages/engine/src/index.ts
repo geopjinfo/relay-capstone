@@ -239,6 +239,11 @@ export {
   operationOrigin,
   READ_METHODS,
 } from './executors/call-operation.js';
+export {
+  SLACK_API_ORIGIN,
+  SLACK_TEXT_MAX,
+  slackMessageExecutor,
+} from './executors/slack-message.js';
 export type {
   OperationMethod,
   OperationRef,
