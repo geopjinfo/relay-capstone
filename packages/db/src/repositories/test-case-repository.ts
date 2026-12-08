@@ -19,7 +19,6 @@ export type TestCaseSave =
 export interface TestCaseRepository {
   /** The workflow's cases, by name. */
   list(workflowId: string): Promise<TestCaseRow[]>;
-  count(workflowId: string): Promise<number>;
   /**
    * Creates or replaces one case. `expected` is the revision the caller read: 0 creates only,
    * a number replaces only that revision, undefined writes whatever is there.
@@ -67,13 +66,6 @@ export function createTestCaseRepository(
     async list(workflowId) {
       const rows = await ofWorkflow(workflowId).select(COLUMNS).orderBy('name').execute();
       return rows.map(toRow);
-    },
-
-    async count(workflowId) {
-      const row = await ofWorkflow(workflowId)
-        .select((eb) => eb.fn.countAll<string>().as('n'))
-        .executeTakeFirstOrThrow();
-      return Number(row.n);
     },
 
     async save(workflowId, name, body, updatedBy, expected) {

@@ -181,6 +181,48 @@ describe('saved workflow test cases (REQ-337)', () => {
     expect(noWorkflow.statusCode).toBe(404);
   });
 
+  it('REQ-337: a case over 64 KiB is refused, and a revision for a case that is not there conflicts', async () => {
+    await create('wf_tc_limits');
+    const big = await call(prod, 'PUT', '/workflows/wf_tc_limits/test-cases/big', {
+      case: { trigger: { body: { text: 'x'.repeat(70 * 1024) } } },
+    });
+    expect(big.statusCode).toBe(413);
+    expect(errorCode(big.body)).toBe('payload_too_large');
+    const missing = await call(prod, 'PUT', '/workflows/wf_tc_limits/test-cases/absent', {
+      case: {},
+      revision: 3,
+    });
+    expect(missing.statusCode).toBe(409);
+    expect(errorCode(missing.body)).toBe('revision_conflict');
+    const listed = TestCaseList.parse(
+      JSON.parse((await call(prod, 'GET', '/workflows/wf_tc_limits/test-cases')).body),
+    );
+    expect(listed.test_cases).toEqual([]);
+  });
+
+  it("REQ-337: a workflow that wouldn't publish runs every case as invalid, with publish's reason", async () => {
+    // A draft is saved as written; publish's checks are what the simulator runs first.
+    const draft = def('wf_tc_invalid');
+    const nodes: unknown[] = Array.isArray(draft['nodes'])
+      ? Array.from<unknown>(draft['nodes'])
+      : [];
+    const res0 = await call(prod, 'POST', '/workflows', {
+      ...draft,
+      nodes: [...nodes, { id: 'extra', type: 'notify', params: { channel: 'fax' }, next: null }],
+    });
+    expect(res0.statusCode, res0.body).toBe(201);
+    const res = await call(prod, 'PUT', '/workflows/wf_tc_invalid/test-cases/ships', {
+      case: shippedCase,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const run = await call(prod, 'POST', '/workflows/wf_tc_invalid/test-cases/run');
+    expect(run.statusCode, run.body).toBe(200);
+    const report = TestCaseRunResponse.parse(JSON.parse(run.body));
+    expect(report).toMatchObject({ passed: 0, failed: 1 });
+    expect(report.results[0]).toMatchObject({ status: 'invalid', end_status: null });
+    expect(report.results[0]?.mismatches.join('\n')).toMatch(/extra|channel/);
+  });
+
   it("REQ-337: the graded profile doesn't serve test cases", async () => {
     const res = await call(graded, 'GET', '/workflows/wf_any/test-cases');
     expect(res.statusCode).toBe(404);

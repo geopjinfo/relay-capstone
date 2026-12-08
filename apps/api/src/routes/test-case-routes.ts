@@ -86,7 +86,7 @@ export function testCaseRoutes(controller: TestCaseController): RouteRegistrar {
           description:
             "Simulates every saved case against the workflow's stored definition and checks each case's `expect`. Nothing is sent and nothing is stored.",
           params: WorkflowParams,
-          response: { 200: TestCaseRunResponse, ...reads, 422: ErrorBody, 429: ErrorBody },
+          response: { 200: TestCaseRunResponse, ...reads, 429: ErrorBody },
         },
       },
       async (req, reply) => sendResult(reply, await controller.run(req.params.workflowId, req.log)),
