@@ -1,0 +1,189 @@
+{
+  "id": "onboarding_with_subworkflows",
+  "definition": {
+    "id": "onboarding_with_subworkflows",
+    "name": "Onboarding with sub-workflows",
+    "description": "HR starts it by hand. It calls the Provision accounts workflow, then the Order equipment workflow, which has its own approval, and waits for each to end. The manager then gets an email saying what is ready, or what to order by hand. Install both called workflows first, or point the steps at your own.",
+    "trigger": { "type": "manual" },
+    "entry": "provision",
+    "limits": { "max_steps": 8, "timeout_seconds": 691200, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "provision",
+        "type": "call_workflow",
+        "params": {
+          "workflow_id": "provision_accounts",
+          "input": {
+            "name": "{{trigger.body.name}}",
+            "email": "{{trigger.body.email}}",
+            "role": "{{trigger.body.role}}"
+          },
+          "timeout_seconds": 3600
+        },
+        "next": "equipment"
+      },
+      {
+        "id": "equipment",
+        "type": "call_workflow",
+        "params": {
+          "workflow_id": "order_equipment",
+          "input": {
+            "name": "{{trigger.body.name}}",
+            "role": "{{trigger.body.role}}",
+            "start_date": "{{trigger.body.start_date}}"
+          },
+          "timeout_seconds": 604800,
+          "on_failure": "continue"
+        },
+        "next": "equipment_ordered"
+      },
+      {
+        "id": "equipment_ordered",
+        "type": "condition",
+        "params": {
+          "left": "{{nodes.equipment.output.status}}",
+          "op": "equals",
+          "right": "succeeded"
+        },
+        "on_true": "brief_manager",
+        "on_false": "order_by_hand"
+      },
+      {
+        "id": "brief_manager",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.manager_email}}",
+          "subject": "{{trigger.body.name}} is ready for day one",
+          "message": "{{trigger.body.name}} has accounts and their equipment is ordered for {{trigger.body.start_date}}."
+        },
+        "next": null
+      },
+      {
+        "id": "order_by_hand",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.manager_email}}",
+          "subject": "Equipment for {{trigger.body.name}} needs ordering",
+          "message": "{{trigger.body.name}} has accounts, but the equipment order ended {{nodes.equipment.output.status}}. Order it by hand before {{trigger.body.start_date}}."
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "Each called workflow is its own small graph with its own run, trace and step cap, and the run waits for it without holding a worker. A call starts at most one run per step, even when the run resumes after a crash. If provisioning fails or doesn't end within the hour, the run fails and its called run is cancelled. A rejected or failed equipment order still emails the manager.",
+  "fields": [
+    { "label": "Accounts workflow id", "pointer": "/nodes/0/params/workflow_id" },
+    { "label": "Wait for accounts (seconds)", "pointer": "/nodes/0/params/timeout_seconds" },
+    { "label": "Equipment workflow id", "pointer": "/nodes/1/params/workflow_id" },
+    { "label": "Wait for equipment (seconds)", "pointer": "/nodes/1/params/timeout_seconds" },
+    { "label": "Run time limit (seconds)", "pointer": "/limits/timeout_seconds" }
+  ],
+  "samples": [
+    {
+      "name": "Accounts and equipment ready",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "children": {
+          "provision": { "status": "succeeded", "output": { "accounts": ["mail", "chat", "crm"] } },
+          "equipment": { "status": "succeeded", "output": { "order": "po_311" } }
+        }
+      },
+      "expected_status": "succeeded",
+      "sends": ["brief_manager"]
+    },
+    {
+      "name": "Equipment rejected, manager orders by hand",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "children": {
+          "equipment": {
+            "status": "cancelled",
+            "error": { "code": "approval_rejected", "message": "equipment_gate was rejected" }
+          }
+        }
+      },
+      "expected_status": "succeeded",
+      "sends": ["order_by_hand"]
+    },
+    {
+      "name": "Provisioning fails the run",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "children": {
+          "provision": {
+            "status": "failed",
+            "error": { "code": "upstream_4xx", "message": "account exists" }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": []
+    },
+    {
+      "name": "Accounts workflow not installed",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "children": {
+          "provision": {
+            "status": "refused",
+            "error": { "code": "not_found", "message": "no workflow provision_accounts" }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": []
+    },
+    {
+      "name": "Provisioning takes too long",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "children": { "provision": "timeout" }
+      },
+      "expected_status": "failed",
+      "sends": []
+    }
+  ],
+  "requires": ["RELAY_EXT_CATALOG", "RELAY_SUBWORKFLOWS"]
+}

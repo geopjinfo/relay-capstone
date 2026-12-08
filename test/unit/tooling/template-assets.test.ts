@@ -347,6 +347,7 @@ describe('template content', () => {
     'scheduled_health_check',
     'wait_for_photo',
     'research_agent',
+    'onboarding_with_subworkflows',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
