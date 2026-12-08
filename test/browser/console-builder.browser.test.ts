@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SESSION_COOKIE, Workflow } from '@relay/contract';
+import { SESSION_COOKIE, TemplateDetail, Workflow } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession } from './support/console-session.js';
 
@@ -398,7 +398,7 @@ describe('builder keyboard flows (REQ-332)', () => {
         await press(page, 'Tab');
         expect(
           await page.evaluate(
-            (el) => el?.contains(document.activeElement) ?? false,
+            (el) => el.contains(document.activeElement),
             await preview.elementHandle(),
           ),
         ).toBe(true);
@@ -446,7 +446,7 @@ describe('builder keyboard flows (REQ-332)', () => {
         headers: AUTH,
       });
       expect(template.statusCode, template.body).toBe(200);
-      const nodes = (template.json() as { definition: Workflow['definition'] }).definition.nodes;
+      const nodes = TemplateDetail.parse(template.json()).definition.nodes;
       // The template as it was, with only the threshold changed.
       expect(saved.definition.nodes).toEqual(
         nodes.map((n) =>
