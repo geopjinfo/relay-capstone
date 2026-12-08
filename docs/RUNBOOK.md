@@ -1290,7 +1290,7 @@ PgBouncer isn't part of the core compose stack. The settings above come from its
 
 `apps/mcp-server` (REQ-471) lets an MCP client, such as a desktop chat app or an IDE, list published workflows and start, read and cancel runs. It runs on stdio, started by the client, and is never in compose. It can't approve or reject: a run that reaches a gate waits for a person in the console.
 
-1. **Mint a key** with only the scopes it needs. Keys need `RELAY_API_KEYS`, on by default under `production` and refused under `graded` (see API keys without the demo token), as an admin or with the demo token: `POST /api-keys` with `{"name":"mcp server","scopes":["workflows:read","runs:read","runs:write"]}`. Never give it `approvals:decide`; the server can't see a key's scopes, so this is the step that keeps approvals human.
+1. **Mint a key** with only the scopes it needs, as an admin or with the demo token. Keys need `RELAY_API_KEYS`, on by default under `production` and refused under `graded` (see [API keys without the demo token](#api-keys-without-the-demo-token)). Send `POST /api-keys` with `{"name":"mcp server","scopes":["workflows:read","runs:read","runs:write"]}`. Never give it `approvals:decide`; the server can't see a key's scopes, so this is the step that keeps approvals human.
 2. **Build** once: `pnpm build`.
 3. **Point the client at it.** Most clients take a command and an env block:
 
