@@ -5605,3 +5605,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1859 CI keeps the console screenshots it takes
+
+- **Date:** 2026-12-08
+- **Decision:** the browser run in GitHub CI sets `RELAY_SHOTS_OUT`, and the console screenshots test writes each PNG it took there. A pinned `actions/upload-artifact` (v4.6.2, by commit) uploads them as `console-shots` after every run that wasn't cancelled, failed ones included, kept 14 days and with a warning, not a failure, when there is nothing to upload. A unit test checks the step and the variable stay wired.
+- **Why:** G7h asks that the screenshots regenerate from the seeded console in CI. Every browser run already takes them and checks each screen shows its caption's facts (REQ-398), but the images were thrown away, so nobody could see what CI rendered. The artifact makes that visible without committing images from CI.
+- **Trade-off:** CI does not commit or compare the images: pixel diffs across fonts and runners would be noise, and a push from CI would need write access. The checked-in AVIF and WebP still come from `pnpm --filter @relay/site shots:record`. One more action in the job, pinned like the others; it adds a few seconds and some artifact storage.
