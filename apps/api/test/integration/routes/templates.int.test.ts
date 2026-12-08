@@ -79,7 +79,6 @@ describe('template APIs (REQ-341)', () => {
       'scheduled_health_check',
       'signup_enrichment',
       'support_agent_guardrails',
-      'wait_for_photo',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
@@ -98,7 +97,6 @@ describe('template APIs (REQ-341)', () => {
       'refund_risk_check',
       'signup_enrichment',
       'support_agent_guardrails',
-      'wait_for_photo',
       'wf_expense_approval',
       'wf_support_triage',
     ]);
