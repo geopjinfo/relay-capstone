@@ -73,6 +73,10 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(outage).toBeLessThan(60_000);
   });
 
+  it('REQ-585: the demo resets its refunded orders, which nothing else turns on', () => {
+    expect(env('chaos')['RELAY_DEMO_ORDER_RESET']).toBe('true');
+  });
+
   it('REQ-490: the edge is the one way in, with no socket, no privileges and a pinned image', () => {
     const edge = service('demo-edge');
     expect(list(edge.profiles)).toEqual(['demo']);

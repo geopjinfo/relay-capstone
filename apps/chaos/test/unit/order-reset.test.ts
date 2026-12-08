@@ -1,0 +1,135 @@
+import { createServer, type Server } from 'node:http';
+import { pino } from 'pino';
+import { afterEach, describe, expect, it } from 'vitest';
+import { orderReset, type TxClient } from '../../src/order-reset.js';
+
+// REQ-585: the demo resets the mock world's refunded orders, only when no demo run is live.
+const servers: Server[] = [];
+afterEach(() => {
+  for (const s of servers.splice(0)) s.close();
+});
+
+const ORDERS = ['ord_2001', 'ord_2002', 'ord_2003'];
+
+async function world(opts: { refunded: readonly string[]; resetStatus?: number }) {
+  const calls: string[] = [];
+  const server = createServer((req, res) => {
+    calls.push(`${req.method ?? ''} ${req.url ?? ''}`);
+    if (req.url === '/admin/reset') {
+      res.writeHead(opts.resetStatus ?? 200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+      return;
+    }
+    const id = (req.url ?? '').split('/')[2] ?? '';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        order_id: id,
+        status: opts.refunded.includes(id) ? 'refunded' : 'processing',
+      }),
+    );
+  });
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  return { url: `http://127.0.0.1:${String(port)}`, calls };
+}
+
+function database(live: boolean) {
+  const statements: string[] = [];
+  let connections = 0;
+  let released: (Error | undefined)[] = [];
+  const client: TxClient = {
+    query(text) {
+      statements.push(text);
+      const rows = text.startsWith('SELECT 1 FROM runs') && live ? [{ '?column?': 1 }] : [];
+      return Promise.resolve({ rows });
+    },
+    release(err) {
+      released = [...released, err];
+    },
+  };
+  return {
+    connect: () => {
+      connections++;
+      return Promise.resolve(client);
+    },
+    statements,
+    connections: () => connections,
+    released: () => released,
+  };
+}
+
+function subject(url: string, db: ReturnType<typeof database>) {
+  let resets = 0;
+  const reset = orderReset({
+    connect: db.connect,
+    mockWorldUrl: url,
+    orderIds: ORDERS,
+    log: pino({ level: 'silent' }),
+    onReset: () => {
+      resets++;
+    },
+  });
+  return { reset, resets: () => resets };
+}
+
+describe('REQ-585: the quiet-moment order reset', () => {
+  it('REQ-585: does nothing while any seeded order can still be refunded', async () => {
+    const w = await world({ refunded: ['ord_2001', 'ord_2002'] });
+    const db = database(false);
+    const s = subject(w.url, db);
+    expect(await s.reset.tick()).toBe('not_needed');
+    expect(s.reset.pending()).toBe(false);
+    expect(db.connections()).toBe(0);
+    expect(w.calls).not.toContain('POST /admin/reset');
+  });
+
+  it('REQ-585: never resets while a demo run is queued, running or waiting', async () => {
+    const w = await world({ refunded: ORDERS });
+    const db = database(true);
+    const s = subject(w.url, db);
+    expect(await s.reset.tick()).toBe('waiting');
+    expect(s.reset.pending()).toBe(true);
+    expect(w.calls).not.toContain('POST /admin/reset');
+    expect(s.resets()).toBe(0);
+    expect(db.statements).toEqual([
+      'BEGIN',
+      `SET LOCAL lock_timeout = '1s'`,
+      'LOCK TABLE runs IN SHARE MODE',
+      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
+      'ROLLBACK',
+    ]);
+    expect(db.released()).toEqual([undefined]);
+  });
+
+  it('REQ-585: resets under the lock once every order is refunded and nothing is live', async () => {
+    const w = await world({ refunded: ORDERS });
+    const db = database(false);
+    const s = subject(w.url, db);
+    expect(await s.reset.tick()).toBe('reset');
+    expect(w.calls.at(-1)).toBe('POST /admin/reset');
+    // The lock is taken before the check and held until after the reset.
+    expect(db.statements).toEqual([
+      'BEGIN',
+      `SET LOCAL lock_timeout = '1s'`,
+      'LOCK TABLE runs IN SHARE MODE',
+      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
+      'COMMIT',
+    ]);
+    expect(s.resets()).toBe(1);
+    expect(s.reset.pending()).toBe(false);
+  });
+
+  it('REQ-585: a failed reset rolls back, drops the connection and keeps the totals', async () => {
+    const w = await world({ refunded: ORDERS, resetStatus: 500 });
+    const db = database(false);
+    const s = subject(w.url, db);
+    await expect(s.reset.tick()).rejects.toThrow('mock world reset answered 500');
+    expect(db.statements.at(-1)).toBe('ROLLBACK');
+    expect(db.released()[0]).toBeInstanceOf(Error);
+    expect(s.resets()).toBe(0);
+    expect(s.reset.pending()).toBe(true);
+  });
+});

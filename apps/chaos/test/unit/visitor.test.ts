@@ -275,6 +275,53 @@ describe('REQ-490: the demo counters', () => {
     expect(b).toEqual(a);
   });
 
+  it('REQ-585: totals carry across a reset the demo made, and the new ledger counts from seq 0', async () => {
+    let ledger: unknown[] = [entry(1, 'run_a:3'), entry(2, 'run_b:3')];
+    const asked: string[] = [];
+    const base = await listen((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://mock');
+      asked.push(url.searchParams.get('since') ?? '');
+      const since = Number(url.searchParams.get('since'));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ entries: ledger.filter((e) => seqOf(e) > since) }));
+    });
+    const now = 0;
+    const read = ledgerOverHttp(base, 5_000, 1_000, () => now, 60_000);
+    expect(await read()).toEqual({ executed: 2, replayed: 0, duplicates: 0 });
+    ledger = [entry(1, 'run_c:3')];
+    read.carryOver();
+    // Carried at once, without waiting for the read window or the rebuild.
+    expect(await read()).toEqual({ executed: 3, replayed: 0, duplicates: 0 });
+    expect(asked).toEqual(['0', '0']);
+  });
+
+  it('REQ-585: the counters say when the demo is waiting to reset its refunded orders', async () => {
+    let resetting = true;
+    const handle = createController({
+      token: OPERATOR,
+      leaseOwnerOf: () => Promise.resolve(null),
+      gate: { kill: () => Promise.reject(new Error('not used')) },
+      log: pino({ level: 'silent' }),
+      visitor: createVisitorRoutes({
+        isVisitor: (hash) => Promise.resolve(hash.equals(hashOf(VISITOR))),
+        ownsRun: () => Promise.resolve(false),
+        leaseOwnerOf: () => Promise.resolve(null),
+        gate: { kill: () => Promise.reject(new Error('not used')) },
+        ledger: () => Promise.resolve({ executed: 0, replayed: 0, duplicates: 0 }),
+        log: pino({ level: 'silent' }),
+        ordersResetting: () => resetting,
+      }),
+    });
+    const base = await listen((req, res) => void handle(req, res));
+    const stats = async (): Promise<unknown> =>
+      (
+        await fetch(`${base}/demo/stats`, { headers: { authorization: `Bearer ${VISITOR}` } })
+      ).json();
+    expect(await stats()).toMatchObject({ orders_resetting: true });
+    resetting = false;
+    expect(await stats()).toMatchObject({ orders_resetting: false });
+  });
+
   it('REQ-490: an entry handed back twice is counted once', () => {
     const tally = ledgerTally();
     tally.add([entry(1, 'run_a:3'), entry(2, 'run_b:3')]);

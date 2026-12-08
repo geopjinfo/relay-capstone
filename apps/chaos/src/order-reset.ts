@@ -1,0 +1,117 @@
+import type { Logger } from 'pino';
+
+/** One connection held for a transaction; `pg.PoolClient` fits. */
+export interface TxClient {
+  query(text: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }>;
+  release(err?: Error): void;
+}
+
+export interface OrderResetOptions {
+  /** Checks out one connection; `pg.Pool.connect` fits. */
+  readonly connect: () => Promise<TxClient>;
+  readonly mockWorldUrl: string;
+  /** The orders the mock world seeds; each refunds once until it is reset. */
+  readonly orderIds: readonly string[];
+  readonly log: Logger;
+  /** Called after a reset, so the demo counters can keep their totals across it. */
+  readonly onReset: () => void;
+  readonly timeoutMs?: number;
+}
+
+export type ResetTick = 'not_needed' | 'waiting' | 'reset';
+
+// The run states that can still send: a reset clears the mock world's key store under them.
+const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`;
+
+/**
+ * Keeps the refund showcase working on a long-lived demo (REQ-585, D-1607). The mock world
+ * refunds each seeded order once, so once all of them are refunded it is reset, but only at a
+ * quiet moment: with no demo run that could still send. The check and the reset happen under a
+ * SHARE lock on `runs`, which holds back any new run (or recovered child) until the reset is
+ * done, so no send can start between the check and the reset.
+ */
+export function orderReset(opts: OrderResetOptions) {
+  const timeoutMs = opts.timeoutMs ?? 5_000;
+  let pending = false;
+
+  async function allRefunded(): Promise<boolean> {
+    for (const id of opts.orderIds) {
+      const res = await fetch(`${opts.mockWorldUrl}/orders/${encodeURIComponent(id)}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) throw new Error(`mock world order ${id} answered ${String(res.status)}`);
+      const body: unknown = await res.json();
+      const status: unknown =
+        typeof body === 'object' && body !== null ? Reflect.get(body, 'status') : null;
+      if (status !== 'refunded') return false;
+    }
+    return true;
+  }
+
+  async function tick(): Promise<ResetTick> {
+    if (!(await allRefunded())) {
+      pending = false;
+      return 'not_needed';
+    }
+    pending = true;
+    const client = await opts.connect();
+    let failed: Error | undefined;
+    try {
+      await client.query('BEGIN');
+      // Never queue behind a busy writer: a later tick tries again.
+      await client.query(`SET LOCAL lock_timeout = '1s'`);
+      await client.query('LOCK TABLE runs IN SHARE MODE');
+      const live = await client.query(LIVE);
+      if (live.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return 'waiting';
+      }
+      // The one network call under the lock, bounded by its own timeout.
+      const res = await fetch(`${opts.mockWorldUrl}/admin/reset`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) throw new Error(`mock world reset answered ${String(res.status)}`);
+      await client.query('COMMIT');
+      pending = false;
+      opts.onReset();
+      opts.log.warn('mock world reset: every seeded order was refunded and no demo run was live');
+      return 'reset';
+    } catch (err) {
+      failed = err instanceof Error ? err : new Error(String(err));
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw failed;
+    } finally {
+      client.release(failed);
+    }
+  }
+
+  return {
+    tick,
+    /** True while every seeded order is refunded and the reset waits for a quiet moment. */
+    pending: (): boolean => pending,
+    /** Ticks every `everyMs`; a failed tick is logged and the next one tries again. */
+    every(everyMs: number): () => void {
+      let running = false;
+      const run = (): void => {
+        if (running) return;
+        running = true;
+        tick()
+          .catch((err: unknown) => {
+            opts.log.warn({ err }, 'mock world order reset check failed');
+          })
+          .finally(() => {
+            running = false;
+          });
+      };
+      run();
+      const timer = setInterval(run, everyMs);
+      timer.unref();
+      return () => {
+        clearInterval(timer);
+      };
+    },
+  };
+}
+
+export type OrderReset = ReturnType<typeof orderReset>;
