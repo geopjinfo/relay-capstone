@@ -2154,7 +2154,7 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | LLM03 Supply chain | Partial | Model provenance: record requested and returned model, and require a dated snapshot id for `direct` (section 6, REQ-079) |
 | LLM04 Data and model poisoning | Not applicable | No training or fine-tuning. A poisoned policy text is a corpus case (REQ-111) |
 | LLM05 Improper output handling | Covered | Ajv, React escaping, no markdown rendering, path-only templates |
-| LLM06 Excessive agency | Covered | No tools inside `ai` steps; the production-only agent node (REQ-286) calls only listed tools, every write or non-read-only MCP tool needs an approval per call (REQ-470), and sensitive actions are gated. The MCP server add-on exposes run tools to outside models but no approval tool, and its token can't approve (D-043) |
+| LLM06 Excessive agency | Covered | No tools inside `ai` steps; the production-only agent node (REQ-286) calls only listed tools; an HTTP write tool needs an approval per call unless its author sets `approval: none`, and an MCP tool the connection's admin hasn't marked read-only always needs one (REQ-470); sensitive actions are gated. The MCP server add-on exposes run tools to outside models but no approval tool, and its token can't approve (D-043) |
 | LLM07 System prompt leakage | Rule | No secret or internal URL in any prompt; the wrapper is public by design (section 6) |
 | LLM08 Vector and embedding weaknesses | Not applicable | No retrieval; the semantic cache is cut (addons.md section 3) |
 | LLM09 Misinformation | Partial | A model `summary` can reach `#support` unreviewed; recorded and discussed in the report (REQ-113). Compiler output is validated |

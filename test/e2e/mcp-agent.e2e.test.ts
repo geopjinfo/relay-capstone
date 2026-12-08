@@ -350,7 +350,10 @@ describe('agent MCP tools end to end (REQ-470)', { timeout: 90_000 }, () => {
     mcp.padding = 70_000;
     model.replies.push(callTool('search'));
     const run = await waitFor(await start('wf_mcp_big'), 'failed');
-    expect(run.steps.at(-1)?.error).toMatchObject({ code: 'response_too_large' });
+    expect(run.steps.at(-1)).toMatchObject({
+      type: 'agent_tool',
+      error: { code: 'response_too_large' },
+    });
     expect(model.requests).toBe(1);
   });
 

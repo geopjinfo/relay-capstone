@@ -291,7 +291,8 @@ function lintMcpApproval(def: WorkflowDefinition, out: LintFinding[]): void {
     const entries: readonly (readonly [string, unknown])[] = Object.entries(tools);
     for (const [name, tool] of entries) {
       if (typeof tool !== 'object' || tool === null || Array.isArray(tool)) continue;
-      if (!('mcp' in tool) || !('approval' in tool) || tool.approval !== 'none') continue;
+      if (!('mcp' in tool) || typeof tool.mcp !== 'object' || tool.mcp === null) continue;
+      if (!('approval' in tool) || tool.approval !== 'none') continue;
       out.push({
         code: 'mcp_approval_ignored',
         path: `nodes.${String(index)}.params.tools.${name}.approval`,

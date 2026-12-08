@@ -462,7 +462,11 @@ describe('agent MCP tools', () => {
     ]);
     expect(errorsOf(def, { mcpTools: true })).toEqual([]);
     // A draft lint reads before publish may hold anything; it's skipped, never a crash.
-    for (const tools of ['x', [1], { a: 1, b: [2], c: { approval: 'none' } }]) {
+    for (const tools of [
+      'x',
+      [1],
+      { a: 1, b: [2], c: { approval: 'none' }, d: { mcp: 'x', approval: 'none' } },
+    ]) {
       const draft = {
         ...def,
         nodes: def.nodes.map((n) => ({ ...n, params: { ...n.params, tools } })),
