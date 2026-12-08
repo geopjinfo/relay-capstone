@@ -1234,6 +1234,17 @@ Part one:
 - Beside the graph, a "Steps so far" list names steps 1 to N in order, with each step's number, node and status. In replay step N is marked `aria-current` (in Live, the step open in the address, as on the graph), and each entry links to its step. This is the text alternative to the graph.
 - A polite status line names the step shown ("Step 3 of 7: refund_gate, approval, succeeded"). While playing it is updated at most once every 2 s, and once more when play stops. Live, it says "Live: showing the whole run".
 
+### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
+Depends on REQ-248 and REQ-354. Decision D-1587.
+
+- A signed-in session's overview shows a "Getting started" region above the tiles with four items in order: Open a workflow in the builder, Start a run, Approve or reject a step, and Watch a sample run. Each item links to where it is done, with a one-line hint, and says whether it is done, to do, or still being checked. A line says "N of 4 done", or "All done" once every item is.
+- Items check themselves off from real usage. Start a run is done when the runs list has any run. Approve or reject a step is done when the approvals list has any approved or rejected approval. Open a workflow in the builder is done once the builder has been opened in this browser. Watch a sample run is done once the sample run page has been opened in this browser. A read that fails counts as not done.
+- The list only reads. It sends GETs to `/runs` (the overview's own recent-runs read) and to `/approvals?status=approved` and `/approvals?status=rejected`, and never the workflows list (the overview keeps off it, REQ-248). Nothing it does starts a run, opens an approval or decides one, so in the graded profile it creates no runs or approvals.
+- "Watch a sample run" opens `#/getting-started/sample-run`, titled "Sample run". It plays a recorded run of the pack's Expense approval seed (over the limit, approved, employee emailed) in the REQ-354 playback graph. The recording ships with the console and the page makes no api call for it. A test holds its definition to the seed with the secret left out.
+- A Hide button dismisses the list. It stays hidden after a reload, and while hidden it sends no requests. The Help menu's "Getting started" item shows it again and opens the overview. Dismissal and the two browser-only marks live in localStorage. Another tab's change shows at once. With storage off the list still shows and nothing throws.
+- A token tab has no list, and its `#/getting-started/sample-run` is "Page not found".
+- axe finds no violation on the overview with the list open.
+
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.
 - A workflow's page has Run now. It opens a confirm naming the workflow, saying that the version that serves now runs and that its steps really run, with the trigger input as a JSON object (default `{}`). Input that isn't a JSON object (or holds a `__proto__` key or a number JSON can't carry exactly) shows the reason on the field and sends nothing. Confirming sends `POST /workflows/{id}/trigger` with an `Idempotency-Key` that is kept until a run starts, so sending the same input again after a failure can't start a second run, announces the queued run with a link to it and moves focus there. A draft's Run now is disabled and says to publish first.

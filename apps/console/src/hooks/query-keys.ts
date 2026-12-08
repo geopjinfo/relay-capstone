@@ -66,6 +66,8 @@ export const queryKeys = {
     ['approvals', 'inbox-older', status, from] as const,
   approval: (approvalId: string) => ['approvals', 'detail', approvalId] as const,
   overviewApprovals: () => ['approvals', 'overview'] as const,
+  /** One decided status's first page, for the getting-started list (REQ-365). */
+  gettingStartedApprovals: (status: string) => ['approvals', 'getting-started', status] as const,
   runSummary: (runId: string) => ['runs', 'summary', runId] as const,
   runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,

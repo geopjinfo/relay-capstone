@@ -25,6 +25,7 @@ import {
 } from '../hooks/use-overview.js';
 import { useAiUsageNav } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
+import { GettingStartedPanel } from './getting-started-panel.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -294,6 +295,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           ? 'The numbers for this range couldn’t load, so the tiles and chart are blank. The lists below still work.'
           : null}
       </p>
+      <GettingStartedPanel />
       <Tiles stats={known?.stats} range={range} />
       {known === undefined ? (
         stats.isPending && <Loading />

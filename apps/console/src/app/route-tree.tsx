@@ -7,7 +7,7 @@ import {
   useRouterState,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
@@ -25,6 +25,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
@@ -179,6 +180,10 @@ const builderRoute = createRoute({
   component: function BuilderRoute(): JSX.Element {
     const { workflowId } = builderRoute.useParams();
     const signedIn = useSignedIn();
+    useEffect(() => {
+      // Ticks the getting-started list (REQ-365); only a session can open the builder.
+      if (signedIn) markBuilderOpened();
+    }, [signedIn]);
     if (!signedIn) {
       return (
         <section aria-labelledby="builder-title">
@@ -562,6 +567,30 @@ const auditRoute = createRoute({
 /** `#/ai/requests?…`: the AI gateway's request log (REQ-419), its filters in the URL. */
 export type AiRequestsSearch = AiRequestsSearchText;
 
+const SampleRunPage = lazy(async () => {
+  const module = await import('../routes/sample-run-page.js');
+  return { default: module.SampleRunPage };
+});
+
+/** `#/getting-started/sample-run?step=N`: the recorded run (REQ-365), a signed-in session only. */
+const sampleRunRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'getting-started/sample-run',
+  validateSearch: (search: Record<string, unknown>): RunSearch => {
+    return { step: text(search['step']) };
+  },
+  component: function SampleRunRoute(): JSX.Element {
+    const { step } = sampleRunRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SampleRunPage step={parseStepSeq(step)} />
+      </Suspense>
+    );
+  },
+});
+
 const AI_REQUEST_KEYS = [
   'route',
   'connection',
@@ -736,6 +765,7 @@ export const routeTree = rootRoute.addChildren([
   builderRoute,
   runsRoute,
   runRoute,
+  sampleRunRoute,
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
