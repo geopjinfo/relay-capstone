@@ -61,7 +61,11 @@ type Step = {
 };
 
 async function setup(
-  opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>>; allowed?: string[] } = {},
+  opts: {
+    answers?: Partial<Record<'a' | 'b', UpstreamResult>>;
+    allowed?: string[];
+    keyWorkspace?: string;
+  } = {},
 ) {
   const rows: StoredConnection[] = [];
   const repo: ConnectionRepository = {
@@ -153,7 +157,7 @@ async function setup(
       keys: fakeKeys({
         [KEY]: {
           ...VKEY,
-          workspaceId: workspace,
+          workspaceId: opts.keyWorkspace ?? workspace,
           allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
         },
       }),
@@ -353,5 +357,19 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     expect((await s.chat({ model: 'other', messages })).status).toBe(403);
     expect((await s.chat({ model: '@routes', messages })).status).toBe(403);
     expect(s.calledWith()).toHaveLength(1);
+  });
+
+  it("REQ-416: a run key reaches no built-in alias, no other workspace's route, and never streams", async () => {
+    const s = await setup({ allowed: ['@routes'] });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    expect((await s.chat({ model: 'fast', messages })).status).toBe(403);
+    expect((await s.chat({ model: 'smart', messages, stream: true })).status).toBe(400);
+    expect(s.calledWith()).toHaveLength(0);
+    expect(s.meter.admits).toHaveLength(0);
+
+    const other = await setup({ allowed: ['@routes'], keyWorkspace: randomUUID() });
+    other.save([{ connection: 'a', model: 'vendor/smart' }]);
+    expect((await other.chat({ model: 'smart', messages })).status).not.toBe(200);
+    expect(other.calledWith()).toHaveLength(0);
   });
 });

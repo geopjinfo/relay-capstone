@@ -17,9 +17,19 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_roles r
     WHERE r.rolname = 'prism_gateway'
-      AND has_table_privilege(r.oid, 'prism.keys', 'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER')
+      AND (
+        has_table_privilege(r.oid, 'prism.keys', 'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER')
+        -- A column grant alone would also let it write keys.
+        OR has_any_column_privilege(r.oid, 'prism.keys', 'INSERT, UPDATE')
+      )
   ) THEN
     RAISE EXCEPTION 'prism_gateway must not write prism.keys directly (RUNBOOK)';
+  END IF;
+  -- A trigger on the table would run as its owner inside the definer function.
+  IF EXISTS (
+    SELECT 1 FROM pg_trigger WHERE tgrelid = 'prism.keys'::regclass AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'prism.keys must have no triggers before set_run_key is added (RUNBOOK)';
   END IF;
 END
 $$;

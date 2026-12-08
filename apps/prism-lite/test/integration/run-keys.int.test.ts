@@ -62,6 +62,21 @@ describe('run keys in Postgres (REQ-416)', () => {
         `SELECT allowed_models FROM prism.keys WHERE id = 'run:ws_op'`,
       );
       expect(kept.rows[0]?.allowed_models).toEqual(['fast']);
+
+      // A route-only key under the id but bound to another workspace is not taken over either.
+      await createKeyRepository(db.pool).upsert({
+        id: 'run:ws_b',
+        keyHash: hashKey('elsewhere'),
+        allowedModels: ['@routes'],
+        rpmLimit: 10,
+        monthlyBudgetMicros: 1n,
+        workspaceId: 'ws_other',
+      });
+      await expect(runKeys.set('ws_b', hash, limits)).rejects.toThrow(/taken/);
+      const other = await db.pool.query<{ workspace_id: string; key_hash: string }>(
+        `SELECT workspace_id, key_hash FROM prism.keys WHERE id = 'run:ws_b'`,
+      );
+      expect(other.rows[0]).toEqual({ workspace_id: 'ws_other', key_hash: hashKey('elsewhere') });
     } finally {
       await db.drop();
     }

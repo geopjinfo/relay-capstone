@@ -64,6 +64,28 @@ describe('workspace run keys (REQ-416 part one)', () => {
     }
   });
 
+  it('REQ-416: a taken run key id is a 409 and a malformed body a 400, neither naming the hash', async () => {
+    const taken = Object.assign(new Error(`run key ${'e'.repeat(64)} is taken`), { code: '23505' });
+    const h = harness(() => Promise.reject(taken));
+    try {
+      const url = '/admin/workspaces/ws_a/run-key';
+      const conflict = await h.app.inject({ method: 'POST', url, headers: h.headers });
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.json<{ error: { code: string } }>().error.code).toBe('run_key_taken');
+      expect(conflict.body).not.toContain('e'.repeat(64));
+      const malformed = await h.app.inject({
+        method: 'POST',
+        url,
+        headers: { ...h.headers, 'content-type': 'application/json' },
+        payload: '{not json',
+      });
+      expect(malformed.statusCode).toBe(400);
+      expect(malformed.json<{ error: { code: string } }>().error.code).toBe('invalid_request');
+    } finally {
+      await h.app.close();
+    }
+  });
+
   it('REQ-416: without connections there is no run key route', async () => {
     const app = buildApp({ logger: pino({ level: 'silent' }), chat: { completions: vi.fn() } });
     try {
