@@ -208,6 +208,8 @@ export const WORKER_ENV_SCHEMA = z
         .optional(),
     ),
     OTEL_ENABLED: bool.default(false),
+    // REQ-377: prompts and answers on ai.complete spans, the GenAI instrumentations' own switch.
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
     // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
     ...OTLP_ENV_SHAPE,
@@ -487,6 +489,8 @@ export interface WorkerConfig {
   readonly otel: {
     readonly enabled: boolean;
     readonly endpoint: string;
+    /** OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT (REQ-377): prompts and answers on spans. */
+    readonly captureAiContent: boolean;
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
@@ -686,6 +690,29 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'prism'
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
       : []),
+    // REQ-377: prompt text on spans leaves the database's retention and access rules, so it is a
+    // production choice made with tracing on, never a silent no-op or a graded default.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    profile.profile === 'graded'
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'is refused under the graded profile',
+          },
+        ]
+      : []),
+    ...(parsed.success &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    !parsed.data.OTEL_ENABLED
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'needs OTEL_ENABLED=true',
+          },
+        ]
+      : []),
     // Graded answers come from the pack's mock; replayed answers would change what it grades (REQ-551).
     ...(parsed.success &&
     profile.ok &&
@@ -807,6 +834,7 @@ export function loadWorkerConfig(
     otel: {
       enabled: e.OTEL_ENABLED,
       endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
+      captureAiContent: e.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT,
       export: otlpExportConfig(e),
     },
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),

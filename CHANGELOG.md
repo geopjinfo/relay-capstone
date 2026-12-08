@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- GenAI span attributes (REQ-377, D-1820): with tracing on, each model call's `ai.complete` span carries the OpenTelemetry GenAI attributes (operation, provider, request settings, finish reasons, tokens, server). `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` adds the prompt and answer text, cut per message; it needs `OTEL_ENABLED` and is refused under graded.
 - Key-leak check for the gateway (REQ-427 part one, D-1646): an e2e test drives connection register, rotate, revoke and test, a provider that repeats a key in its errors and answers, the run key and routed runs with capture on, through the gateway process, the api and a worker at `trace`, then searches their logs, the worker's exported spans, every api answer and every database row for each secret. The gateway's wiring moves into `composeGateway` (`apps/prism-lite/src/compose.ts`) so the test runs the same composition as `main.ts`.
 - Step estimate at publish (REQ-373 part one, D-1751): the publish dialog shows the most one run can take, worked out from the definition alone: steps (the longest path, or the step cap when a loop is reachable), AI calls with their repair, approvals, fixed delays, and the caps.
 - Eval suite prompt references (REQ-500 part four, D-1727): with the prompt registry on, a suite save's `prompt` may be `{"$prompt": "<sha256>"}`; the save freezes that registry version's text into the suite version, and every suite read carries `prompt_sha256`.

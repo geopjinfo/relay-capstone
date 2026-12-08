@@ -1594,6 +1594,14 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 - `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
 - `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
 
+### REQ-377 OTel GenAI attributes (v2 Could, G5, size S)
+Dependency REQ-274. Decision D-1820. Follows the OpenTelemetry GenAI client span conventions (development status, now kept in their own repository), so a tracing backend that knows them reads Relay's model calls without a mapping.
+- With tracing on, every worker model call's `ai.complete` client span carries `gen_ai.operation.name` (`chat`), `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.request.temperature`, `gen_ai.request.max_tokens`, `gen_ai.output.type` `json` when the call sends an output schema, Relay's `relay.ai.call_phase` (`first` or `repair`) when set, and `server.address` and `server.port` from `AI_BASE_URL`. A reply adds `gen_ai.response.model`, `gen_ai.response.finish_reasons` and the input and output token counts. A failed call keeps its request attributes and the error's class only.
+- `gen_ai.provider.name` is `openai` for `AI_PROVIDER=direct` (the wire format it speaks) and Relay's own `relay.prism`, `relay.mock` or `relay.recorded` otherwise; a recorded replay names no server, since it calls none.
+- The span keeps its name, `ai.complete`, rather than the conventions' `chat <model>`, so existing trace queries and the step's span tree keep working.
+- Content capture is opt-in through `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`, the switch the GenAI instrumentations use. It needs `OTEL_ENABLED=true` and is refused under the graded profile; either refusal stops the worker naming the variable. With it on, the span adds `gen_ai.system_instructions`, `gen_ai.input.messages` and `gen_ai.output.messages` as JSON strings in the conventions' shapes, each message's text cut to 8,192 code points with a `…[cut]` mark. With it off, the default, no prompt or answer text is on any span, as before.
+- Tracing off changes nothing: no span, no attribute.
+
 ### REQ-433 Overview and system health (v2 Must, G9)
 
 Decisions D-1188 onward. Built in two parts: part one shows the instance and REQ-375's checks in the console; part two records backups and shows the last one.

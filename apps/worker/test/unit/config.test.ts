@@ -991,3 +991,29 @@ describe('worker knowledge base embeddings (REQ-475)', () => {
     );
   });
 });
+
+describe('REQ-377: GenAI message capture on spans', () => {
+  const CAPTURE = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  it('REQ-377: capture is off by default and on only with tracing on under production', () => {
+    expect(loadWorkerConfig(BASE).otel.captureAiContent).toBe(false);
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        OTEL_ENABLED: 'true',
+        [CAPTURE]: 'true',
+      }).otel.captureAiContent,
+    ).toBe(true);
+  });
+
+  it('REQ-377: capture is refused with tracing off or under graded, naming the variable', () => {
+    expect(errorFor({ ...BASE, RELAY_PROFILE: 'production', [CAPTURE]: 'true' }).variables).toEqual(
+      [CAPTURE],
+    );
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'graded', OTEL_ENABLED: 'true', [CAPTURE]: 'true' })
+        .variables,
+    ).toEqual([CAPTURE]);
+    expect(errorFor({ ...BASE, [CAPTURE]: 'yes' }).variables).toEqual([CAPTURE]);
+  });
+});

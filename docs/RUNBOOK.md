@@ -1424,6 +1424,8 @@ Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the d
 
 What a trace holds: the api request span, `run.trigger`, each claim's `worker.claim` (linked to the trigger, not parented), one `step.attempt` per attempt, `ai.complete`, outbound HTTP calls (origin only; each sends its `traceparent`) and, since REQ-274, one client span per database statement inside any of those, named like `SELECT runs` or `COMMIT`. No span holds SQL text, a parameter, a payload or an error message; a failed statement shows its SQLSTATE (for example `40001` or `55P03`). The worker's idle polls make no spans.
 
+Each `ai.complete` span carries the OpenTelemetry GenAI attributes: `gen_ai.provider.name`, the requested and answering model, temperature, max tokens, finish reasons and token counts (REQ-377). To see what the model was sent and said, set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` on the worker; it needs `OTEL_ENABLED=true` and the production profile. The prompts then live in the tracing backend under its retention and access rules, not Relay's, so turn it on for a debugging window rather than leaving it on. Each message is cut to 8,192 characters.
+
 If spans stop arriving, look for `trace flush incomplete` at shutdown and for 401 or 403 answers at the collector (a wrong header). An export that fails never fails a request or a step.
 
 ## TLS and the reverse proxy
