@@ -3162,9 +3162,9 @@ Depends on part two. Decision D-1666.
 
 - With `RELAY_KNOWLEDGE_BASE` on, Integrations shows a Knowledge bases section: each base by name with its embedding model and age, linked to its page at `#/knowledge/{name}`. With the flag off the section is left out and nothing is read. The integrations catalog gains a Knowledge bases card naming both flags the retrieve step needs.
 - Editors, admins and owners make a base from that section; the name field holds the api's rule, and a refusal (a taken name, the 50-base limit) shows the api's own words. Viewers and approvers read the list without the form.
-- A base's page shows its model, who made it and when, the `knowledge_base` value a retrieve step uses, and its documents newest first with source, size, chunk count, who added each and when. A base the workspace doesn't have says so and reads no documents.
-- An editor adds a document by title, an optional source and pasted text or a chosen text file (a chosen file replaces the text, and its name is the source when none is typed). The console refuses before any call a blank text, more than 1 MiB of UTF-8, a NUL, or a file that isn't UTF-8. The upload waits up to 135 s, since the api embeds before it stores; an embeddings failure says nothing was stored.
-- Removing a document asks first. Removing a base asks for its name typed, then returns to Integrations. Every write rereads the audit log.
+- A base's page shows its model, who made it and when, the `knowledge_base` value a retrieve step uses, and its documents newest first with source, size, chunk count, who added each and when. A base the workspace doesn't have, or a name the api's rule refuses, says so and reads no documents.
+- An editor adds a document by title, an optional source and pasted text or a chosen text file (a chosen file replaces the text, and its name is the source when none is typed). The console refuses before any call a blank title or text, more than 1 MiB of UTF-8, a NUL, or a file that isn't UTF-8. The upload waits up to 135 s, since the api embeds before it stores; an embeddings failure says nothing was stored, and no answer at all says the document may still land and to check the list (which rereads either way) before adding it again.
+- Removing a document asks first. Removing a base asks for its name typed, then returns to Integrations and forgets what was cached for it. Every write rereads the audit log.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 

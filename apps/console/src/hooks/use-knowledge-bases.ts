@@ -25,11 +25,12 @@ export function useKnowledgeBases(): UseQueryResult<KnowledgeBaseList> {
   });
 }
 
-export function useKnowledgeBase(name: string): UseQueryResult<KnowledgeBase> {
+export function useKnowledgeBase(name: string, enabled: boolean): UseQueryResult<KnowledgeBase> {
   const { client } = useApi();
   return useQuery({
     queryKey: queryKeys.knowledgeBase(name),
     queryFn: ({ signal }) => getKnowledgeBase(client, name, signal),
+    enabled,
   });
 }
 
@@ -76,7 +77,8 @@ export function useKnowledgeBaseWrites(name: string) {
   });
   const upload = useMutation({
     mutationFn: (body: KbDocumentUpload) => uploadKbDocument(client, name, body),
-    onSuccess: async () => {
+    // Settled, not succeeded: an upload the console stopped waiting for may still have landed.
+    onSettled: async () => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: queryKeys.kbDocuments(name) }),
         cache.invalidateQueries({ queryKey: queryKeys.audit() }),
@@ -90,5 +92,9 @@ export function useKnowledgeBaseWrites(name: string) {
       await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
   });
-  return { remove, upload, removeDocument };
+  /** Drops what was cached for a removed base, so one remade under its name starts clean. */
+  const forget = (): void => {
+    cache.removeQueries({ queryKey: queryKeys.knowledgeBase(name) });
+  };
+  return { remove, upload, removeDocument, forget };
 }

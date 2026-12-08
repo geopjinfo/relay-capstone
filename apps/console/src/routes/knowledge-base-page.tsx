@@ -13,7 +13,7 @@ import {
   useKnowledgeBase,
   useKnowledgeBaseWrites,
 } from '../hooks/use-knowledge-bases.js';
-import { canEditKnowledge } from './knowledge-bases.js';
+import { canEditKnowledge, isKnowledgeBaseName } from './knowledge-bases.js';
 import { refusal, SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 /** The contract's upload limits (KNOWLEDGE_BASE_LIMITS); the console imports contract types only. */
@@ -24,6 +24,9 @@ export const KB_UPLOAD_LIMITS = Object.freeze({
 });
 
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
+// Postgres refuses NUL. A lone surrogate can't get this far: FormData and the UTF-8 decoder both
+// turn one into U+FFFD.
+const storable = (text: string): boolean => !text.includes('\u0000');
 
 async function readTextFile(file: File): Promise<string> {
   const bytes = await file.arrayBuffer();
@@ -46,7 +49,9 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
   const { base: name } = props;
   const role = useWorkspaceRole();
   const canEdit = canEditKnowledge(role);
-  const base = useKnowledgeBase(name);
+  // A name the api's rule refuses can't be a base, so it isn't asked for (the api would 400).
+  const valid = isKnowledgeBaseName(name);
+  const base = useKnowledgeBase(name, valid);
   const documents = useKbDocuments(name, base.isSuccess);
   const writes = useKnowledgeBaseWrites(name);
   const [confirm, setConfirm] = useState<
@@ -54,7 +59,8 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
   >(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const missing = base.error instanceof ApiError && base.error.status === 404;
+  const [removed, setRemoved] = useState('');
+  const missing = !valid || (base.error instanceof ApiError && base.error.status === 404);
 
   const copy: ConfirmCopy | null =
     confirm === null
@@ -92,10 +98,10 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
       <h1 id="kb-title" ref={heading} tabIndex={-1} className="m-0 wrap-anywhere">
         Knowledge base {name}
       </h1>
-      {base.isPending ? (
-        <Loading />
-      ) : missing ? (
+      {missing ? (
         <p className="m-0">There is no knowledge base named {name} in this workspace.</p>
+      ) : base.isPending ? (
+        <Loading />
       ) : base.isError ? (
         <ErrorBanner error={base.error} onRetry={() => void base.refetch()} />
       ) : (
@@ -119,6 +125,9 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
           </p>
           {canEdit ? <UploadForm name={name} upload={writes.upload} /> : null}
           <h2 className="m-0 text-lg">Documents</h2>
+          <p role="status" className="m-0 empty:hidden">
+            {removed}
+          </p>
           {writes.removeDocument.isError ? (
             <ErrorBanner error={writes.removeDocument.error} />
           ) : null}
@@ -188,12 +197,24 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
         }}
         onConfirm={() => {
           if (confirm?.kind === 'base') {
-            writes.remove.mutate(undefined, { onSuccess: props.onRemoved });
+            writes.remove.mutate(undefined, {
+              onSuccess: () => {
+                props.onRemoved();
+                writes.forget();
+              },
+            });
           } else if (confirm?.kind === 'document') {
             writes.removeDocument.mutate(confirm.document.id, {
               onSuccess: () => {
-                // The row and its button are gone; the heading is the nearest stable place.
-                heading.current?.focus();
+                // The row and its button are gone; the heading is the nearest stable place,
+                // unless the person has already moved on.
+                if (
+                  document.activeElement === trigger.current ||
+                  document.activeElement === document.body ||
+                  !document.body.contains(document.activeElement)
+                )
+                  heading.current?.focus();
+                setRemoved(`${confirm.document.title} removed.`);
               },
             });
           }
@@ -202,6 +223,16 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
       />
     </section>
   );
+}
+
+function uploadFailure(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'embedding_upstream_failed')
+    return 'The embeddings service failed or took too long, so nothing was stored. Try again.';
+  // No answer doesn't mean nothing was stored: the api may still commit after the console stops
+  // waiting, and a second upload would store the text twice.
+  if (error instanceof ApiError && (error.kind === 'timeout' || error.kind === 'network'))
+    return 'No answer came back, so the document may still be added. Check the list below before adding it again.';
+  return refusal(error, 'Could not add the document. Try again.');
 }
 
 type Upload = ReturnType<typeof useKnowledgeBaseWrites>['upload'];
@@ -229,7 +260,7 @@ function UploadForm(props: { name: string; upload: Upload }): JSX.Element {
     if (file !== null) {
       // A UTF-8 character is at least one byte, so a bigger file can't fit; don't read it.
       if (file.size > KB_UPLOAD_LIMITS.documentBytes) {
-        setNotice(`${file.name} is over 1 MB. Split it into smaller documents.`);
+        setNotice(`${file.name} is over 1 MiB. Split it into smaller documents.`);
         return;
       }
       setReading(true);
@@ -247,10 +278,14 @@ function UploadForm(props: { name: string; upload: Upload }): JSX.Element {
       return;
     }
     if (utf8Bytes(text) > KB_UPLOAD_LIMITS.documentBytes) {
-      setNotice('The text is over 1 MB. Split it into smaller documents.');
+      setNotice('The text is over 1 MiB. Split it into smaller documents.');
       return;
     }
-    if (text.includes('\u0000')) {
+    if (title.trim() === '') {
+      setNotice('Give the document a title.');
+      return;
+    }
+    if (!storable(text)) {
       setNotice('The text holds a NUL character, which Relay can’t store. Remove it first.');
       return;
     }
@@ -269,11 +304,7 @@ function UploadForm(props: { name: string; upload: Upload }): JSX.Element {
           );
         },
         onError: (error) => {
-          setNotice(
-            error instanceof ApiError && error.code === 'embedding_upstream_failed'
-              ? 'The embeddings service failed or took too long, so nothing was stored. Try again.'
-              : refusal(error, 'Could not add the document. Try again.'),
-          );
+          setNotice(uploadFailure(error));
         },
       },
     );
@@ -329,7 +360,7 @@ function UploadForm(props: { name: string; upload: Upload }): JSX.Element {
         />
       </label>
       <p id="kb-file-help" className="m-0 text-sm">
-        Plain UTF-8 text, at most 1 MB. A chosen file replaces the pasted text. It is split into
+        Plain UTF-8 text, at most 1 MiB. A chosen file replaces the pasted text. It is split into
         chunks and embedded before it is stored, which can take up to two minutes.
       </p>
       <Button type="submit" className="justify-self-start" disabled={busy}>

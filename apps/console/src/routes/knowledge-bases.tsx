@@ -17,6 +17,10 @@ export function canEditKnowledge(role: string | null): boolean {
 /** The api's name rule (contract KnowledgeBaseName), as an HTML pattern. */
 export const KB_NAME_PATTERN = '[a-z0-9][a-z0-9_.\\-]{0,63}';
 
+export function isKnowledgeBaseName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(name);
+}
+
 /**
  * The workspace's knowledge bases for the retrieve step (REQ-475), shown on Integrations where the
  * flag is on. Editors make new ones here; each links to its own page for documents.
