@@ -10,6 +10,8 @@ BEGIN
   EXECUTE format($ddl$
     CREATE OR REPLACE FUNCTION relay_copy_recovery_prefix(p_source text, p_child text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    -- The lookup pattern below spells its backslashes literally.
+    SET standard_conforming_strings = on
     AS $copy$
     DECLARE
       ws text := nullif(current_setting('relay.workspace_id', true), '');
@@ -85,7 +87,12 @@ BEGIN
           (continuation IS NULL AND child_cursor = lookup_id)
           OR (continuation ->> 'targetNodeId' = lookup_id
             AND continuation ->> 'gateStepSeq' = boundary::text
-            AND continuation ->> 'gateNodeId' = child_cursor),
+            AND continuation ->> 'gateNodeId' = child_cursor
+            -- The worker follows a continuation only when an approval resumes.
+            AND EXISTS (
+              SELECT FROM jsonb_array_elements(snapshot -> 'nodes') g
+              WHERE g ->> 'id' = child_cursor AND g ->> 'type' = 'approval'
+            )),
           false
         ) THEN
           RAISE EXCEPTION 'invalid recovery prefix or destination';

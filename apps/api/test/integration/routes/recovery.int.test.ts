@@ -1159,6 +1159,10 @@ describe('REQ-481: recovery of a checked-first send', () => {
       `UPDATE runs SET recovery_continuation = jsonb_set(recovery_continuation, '{targetNodeId}', '"refund"') WHERE id = $2 AND recovery_of = $1`,
       // The child starts at the send.
       `UPDATE runs SET current_node_id = 'refund', recovery_continuation = NULL WHERE id = $2 AND recovery_of = $1`,
+      // The continuation names a step that isn't an approval, so the worker never follows it.
+      `UPDATE runs SET current_node_id = 'refund', recovery_continuation = jsonb_set(recovery_continuation, '{gateNodeId}', '"refund"') WHERE id = $2 AND recovery_of = $1`,
+      // The condition has a next of its own.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,next}', '"done"') WHERE id IN ($1, $2)`,
     ];
     const accepted: string[] = [];
     for (const statement of forged) {
@@ -1177,9 +1181,22 @@ describe('REQ-481: recovery of a checked-first send', () => {
       }
     }
     expect(accepted).toEqual([]);
-    // The untouched evidence copies.
-    const { source } = await checkedFirstRecoverySource(api.tdb.pool);
-    const child = await emptiedChild(source);
-    await expect(copy(source, child)).resolves.toBeDefined();
+    // The untouched evidence copies, and so does a lookup read in `right` and a child that starts
+    // at the lookup itself with no gate to re-ask.
+    const allowed = [
+      null,
+      `UPDATE runs SET definition_snapshot = jsonb_set(jsonb_set(definition_snapshot,
+          '{nodes,2,params,left}', '"refunded"'),
+          '{nodes,2,params,right}', '"{{ nodes.refund_lookup.output.body.status }}"')
+        WHERE id IN ($1, $2)`,
+      `UPDATE runs SET current_node_id = 'refund_lookup', recovery_continuation = NULL
+        WHERE id = $2 AND recovery_of = $1`,
+    ];
+    for (const statement of allowed) {
+      const { source } = await checkedFirstRecoverySource(api.tdb.pool);
+      const child = await emptiedChild(source);
+      if (statement !== null) await api.tdb.pool.query(statement, [source, child]);
+      await expect(copy(source, child), statement ?? 'untouched').resolves.toBeDefined();
+    }
   });
 });
