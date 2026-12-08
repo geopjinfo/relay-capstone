@@ -42,16 +42,13 @@ export function toClientErrorReport(source: Source, error: unknown): ClientError
   // Chrome's stack starts with "Name: message", and a message line can read like a frame.
   const stack = error.stack ?? '';
   const head = error.message === '' ? error.name : `${error.name}: ${error.message}`;
-  // A V8 header whose message changed after the stack was taken: skip as many lines as the
-  // message has. Firefox and Safari stacks carry no header, so they are read whole.
-  const v8Header = stack.startsWith(`${error.name}:`) || stack.split('\n')[0] === error.name;
-  const body = stack.startsWith(head)
-    ? stack.slice(head.length)
-    : v8Header
-      ? stack.split('\n').slice(head.split('\n').length).join('\n')
-      : stack;
+  // A V8 header whose message changed after the stack was taken can't be measured, so only V8
+  // "    at" lines are read. Firefox and Safari stacks carry no header, so they are read whole.
+  const matched = stack.startsWith(head);
+  const v8Only = !matched && /^[\w$.]+(?::|\n|$)/.test(stack);
+  const body = matched ? stack.slice(head.length) : stack;
   for (const line of body.split('\n')) {
-    const frame = frameLine(line);
+    const frame = v8Only && !/^ {4}at \S/.test(line) ? null : frameLine(line);
     if (frame !== null) frames.push(frame);
     if (frames.length === MAX_FRAMES) break;
   }

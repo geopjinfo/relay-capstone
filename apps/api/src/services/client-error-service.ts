@@ -19,8 +19,8 @@ const MESSAGES: Record<ClientErrorReport['source'], string> = {
 const FRAME = /^ {4}at [^\n]{1,493}$/;
 
 /**
- * Console reports get their own budget per api process, apart from the api's 30 a minute, so a
- * member posting in a loop can't crowd the api's own errors out of Sentry.
+ * Console reports get their own budget per api process inside the reporter's 30 a minute, so a
+ * member posting in a loop still leaves the api 20 a minute for its own errors.
  */
 export const CLIENT_ERRORS_PER_MINUTE = 10;
 const WINDOW_MS = 60_000;

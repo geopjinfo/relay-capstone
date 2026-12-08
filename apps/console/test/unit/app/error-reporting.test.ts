@@ -107,15 +107,17 @@ describe('console errors to Sentry (REQ-474)', () => {
     );
     expect(report?.frames).toHaveLength(50);
     expect(report?.frames[0]).toHaveLength(500);
-    // The stack was taken before the message changed, so it no longer starts with it.
+    // The stack was taken before the message changed, so it no longer starts with it: the top
+    // frame stays, and an old message line shaped like a Safari frame is not read as one.
     const changed = withStack(
       'Error',
-      'now different',
-      'Error: first\n    at evil (/secret/sk_live_1:1:2)\n    at real (https://h/a.js:1:2)',
+      'x',
+      'Error: mail alice@host:1:2\n    at top (https://h/a.js:1:2)\n    at next (https://h/a.js:3:4)',
     );
     changed.message = 'two\nlines';
     expect(toClientErrorReport('page', changed)?.frames).toEqual([
-      '    at real (https://h/a.js:1:2)',
+      '    at top (https://h/a.js:1:2)',
+      '    at next (https://h/a.js:3:4)',
     ]);
   });
 });
