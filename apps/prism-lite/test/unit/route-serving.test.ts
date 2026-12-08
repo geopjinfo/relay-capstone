@@ -16,7 +16,7 @@ import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import { ROUTE_COMPLETE_MAX_CHARS } from '@relay/clients';
 import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
-import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
+import { ANY_ROUTE, EXTERNAL_KEY_POLICY, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
   fakeKeys,
@@ -51,9 +51,9 @@ const FORMAT = {
   json_schema: { name: 'triage', schema: { type: 'object' } },
 };
 const messages = [{ role: 'user', content: 'hello' }];
-const ok = (who: string): UpstreamResult => ({
+const ok = (who: string, finish = 'stop'): UpstreamResult => ({
   kind: 'ok',
-  body: { choices: [{ message: { role: 'assistant', content: who } }] },
+  body: { choices: [{ message: { role: 'assistant', content: who }, finish_reason: finish }] },
   usage: { prompt: 10, completion: 5 },
 });
 const down: UpstreamResult = {
@@ -86,6 +86,8 @@ async function setup(
     health?: ConnectionHealth;
     log?: pino.Logger;
     admission?: Parameters<typeof fakeMeter>[0];
+    /** The second key is an external app's key (REQ-423) rather than another run key. */
+    external?: boolean;
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -155,6 +157,7 @@ async function setup(
     });
   };
   const meter = fakeMeter(opts.admission);
+  const cache = fakeCache();
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -167,7 +170,8 @@ async function setup(
     },
     {
       connections,
-      cache: fakeCache(),
+      cache,
+      ...(opts.external === true ? { externalKeys: true } : {}),
       routes: {
         find: (ws, alias, version) =>
           Promise.resolve(
@@ -197,6 +201,7 @@ async function setup(
           id: 'k2',
           workspaceId: workspace,
           allowedModels: ['smart'],
+          ...(opts.external === true ? { policy: EXTERNAL_KEY_POLICY } : {}),
         },
       }),
     },
@@ -214,7 +219,19 @@ async function setup(
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, gateway, ids, meter, requests, rows, save };
+  return {
+    cache,
+    chat,
+    complete,
+    calledWith,
+    connections,
+    gateway,
+    ids,
+    meter,
+    requests,
+    rows,
+    save,
+  };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -783,9 +800,11 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
 describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   const ask = { 'x-prism-cache': 'allow', 'x-prism-cache-scope': 'ws_a' };
   const body = { model: 'smart', messages, temperature: 0 };
+  // A run key's route answers are kept only as JSON (D-1892), as Relay's ai steps answer.
+  const json = { a: ok('{"who":"a"}'), b: ok('{"who":"b"}') };
 
   it('REQ-422: a route version that opted in answers a repeat call from the cache, naming its version', async () => {
-    const s = await setup({ cacheTtlMs: 60_000 });
+    const s = await setup({ cacheTtlMs: 60_000, answers: json });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     const first = await s.chat(body, ask);
     expect(first.headers['x-prism-cache']).toBe('miss');
@@ -802,13 +821,13 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it('REQ-422: a route that did not opt in, a caller that did not ask, or a temperature above 0 is never cached', async () => {
-    const off = await setup({ cacheTtlMs: 60_000 });
+    const off = await setup({ cacheTtlMs: 60_000, answers: json });
     off.save([{ connection: 'a', model: 'vendor/smart' }]);
     await off.chat(body, ask);
     expect((await off.chat(body, ask)).headers['x-prism-cache']).toBe('miss');
     expect(off.complete).toHaveBeenCalledTimes(2);
 
-    const on = await setup({ cacheTtlMs: 60_000 });
+    const on = await setup({ cacheTtlMs: 60_000, answers: json });
     on.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     await on.chat(body);
     await on.chat(body);
@@ -818,7 +837,7 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it('REQ-422: a new route version never gets an older version its answers, and a pinned old version keeps its own', async () => {
-    const s = await setup({ cacheTtlMs: 60_000 });
+    const s = await setup({ cacheTtlMs: 60_000, answers: json });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     await s.chat(body, ask);
     s.save([{ connection: 'b', model: 'vendor/smart' }], false, true);
@@ -830,7 +849,7 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it('REQ-422: a repair call on a cached route goes upstream, and a workspace model outside a route is never cached', async () => {
-    const s = await setup({ cacheTtlMs: 60_000 });
+    const s = await setup({ cacheTtlMs: 60_000, answers: json });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     await s.chat(body, ask);
     const repair = await s.chat(body, {
@@ -848,7 +867,7 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it('REQ-422: entries are read back only for the key that stored them, so no other key, and no other workspace, gets them', async () => {
-    const s = await setup({ cacheTtlMs: 60_000 });
+    const s = await setup({ cacheTtlMs: 60_000, answers: json });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     await s.chat(body, ask);
     const other = await s.chat(body, { ...ask, authorization: `Bearer ${OTHER_KEY}` });
@@ -858,7 +877,7 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it('REQ-422: a stored answer from a step the operator has since disabled is never served, and the call goes on to the next step', async () => {
-    const s = await setup({ cacheTtlMs: 60_000 });
+    const s = await setup({ cacheTtlMs: 60_000, answers: json });
     s.save(
       [
         { connection: 'a', model: 'vendor/smart' },
@@ -873,5 +892,93 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
     expect(after.headers['x-prism-cache']).toBe('miss');
     expect(after.headers['x-prism-provider']).toBe(s.ids.b);
     expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b']);
+  });
+
+  it('REQ-422: a route answer is kept only when it finished with stop, and as JSON under a response_format or from a run key', async () => {
+    const formatted = { ...body, response_format: FORMAT };
+    const json = '{"category":"refund"}';
+    const cases: [string, UpstreamResult, Record<string, unknown>, boolean, boolean][] = [
+      // name, answer, request, through the external key, kept
+      ['run key, JSON, stop', ok(json), body, false, true],
+      ['run key, text, stop', ok('Sure! A refund.'), body, false, false],
+      ['run key, JSON, length', ok(json, 'length'), body, false, false],
+      ['run key, JSON, content_filter', ok(json, 'content_filter'), body, false, false],
+      [
+        'run key, JSON, no finish_reason',
+        {
+          kind: 'ok',
+          body: { choices: [{ message: { content: json } }] },
+          usage: { prompt: 1, completion: 1 },
+        },
+        body,
+        false,
+        false,
+      ],
+      ['run key, JSON under a format', ok(json), formatted, false, true],
+      ['run key, cut JSON under a format', ok('{"category"'), formatted, false, false],
+      ['external key, text, stop', ok('Sure! A refund.'), body, true, true],
+      ['external key, text, length', ok('Sure! A', 'length'), body, true, false],
+      ['external key, text under a format', ok('Sure! A refund.'), formatted, true, false],
+      ['external key, JSON under a format', ok(json), formatted, true, true],
+    ];
+    for (const [name, answer, request, external, kept] of cases) {
+      const s = await setup({ cacheTtlMs: 60_000, answers: { a: answer }, external });
+      s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+      const who = external ? { ...ask, authorization: `Bearer ${OTHER_KEY}` } : ask;
+      expect((await s.chat(request, who)).status, name).toBe(200);
+      expect(s.cache.puts, name).toHaveLength(kept ? 1 : 0);
+      const again = await s.chat(request, who);
+      expect(again.headers['x-prism-cache'], name).toBe(kept ? 'hit' : 'miss');
+      expect(s.complete, name).toHaveBeenCalledTimes(kept ? 1 : 2);
+    }
+  });
+
+  it('REQ-422: a different response_format, prompt or max_tokens is a different entry', async () => {
+    const s = await setup({ cacheTtlMs: 60_000, answers: { a: ok('{"category":"refund"}') } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const formatted = { ...body, response_format: FORMAT };
+    const stricter = {
+      ...body,
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: 'triage', schema: { type: 'object', required: ['category'] } },
+      },
+    };
+    const otherPrompt = { ...body, messages: [{ role: 'user', content: 'hello again' }] };
+    const shorter = { ...body, max_tokens: 50 };
+    for (const request of [body, formatted, stricter, otherPrompt, shorter]) {
+      expect((await s.chat(request, ask)).headers['x-prism-cache']).toBe('miss');
+    }
+    for (const request of [body, formatted, stricter, otherPrompt, shorter]) {
+      expect((await s.chat(request, ask)).headers['x-prism-cache']).toBe('hit');
+    }
+    expect(s.complete).toHaveBeenCalledTimes(5);
+    expect(new Set(s.cache.puts.map((p) => p.entryHash)).size).toBe(5);
+  });
+
+  it('REQ-422: a streamed call to a cached route neither reads nor writes the cache', async () => {
+    const s = await setup({ cacheTtlMs: 60_000, answers: { a: ok('{"x":1}') } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    expect(s.cache.puts).toHaveLength(1);
+    const gets = s.cache.gets.length;
+    const streamed = await s.chat({ ...body, stream: true }, ask);
+    expect(streamed.headers['x-prism-cache']).not.toBe('hit');
+    expect(s.cache.gets).toHaveLength(gets);
+    expect(s.cache.puts).toHaveLength(1);
+  });
+
+  it("REQ-422: a hit writes no replay entry, so REQ-570's rows stay each step's own answer", async () => {
+    const s = await setup({ cacheTtlMs: 60_000, answerReplay: true, answers: { a: ok('{"x":1}') } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const step = (key: string) => ({ ...ask, 'idempotency-key': key, 'x-relay-call-phase': 'first' });
+    expect((await s.chat(body, step('run_a:1'))).headers['x-prism-cache']).toBe('miss');
+    // The first answer is kept twice: as run_a's replay row and as the route's cache entry.
+    expect(s.cache.puts).toHaveLength(2);
+    const hit = await s.chat(body, step('run_b:1'));
+    expect(hit.headers['x-prism-cache']).toBe('hit');
+    expect(hit.headers['x-prism-replay']).toBeUndefined();
+    expect(s.cache.puts).toHaveLength(2);
+    expect(s.complete).toHaveBeenCalledTimes(1);
   });
 });

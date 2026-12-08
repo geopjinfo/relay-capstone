@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
-import { ANY_ROUTE, hashKey, type VirtualKey } from '../domain/keys.js';
+import { ANY_ROUTE, hashKey, type KeyPolicy, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import {
   costMicros,
@@ -246,6 +246,30 @@ function answerOf(body: unknown): string | null {
   const message = first.message;
   if (typeof message !== 'object' || message === null || !('content' in message)) return null;
   return typeof message.content === 'string' ? message.content : null;
+}
+
+/**
+ * Whether a route answer may be kept for the exact-match cache (REQ-422, D-1892): it finished on
+ * its own (`stop`, not cut at `length` or filtered), and its content parses as JSON when the call
+ * sent a `response_format` or came from a Relay run key, whose ai steps always answer JSON with
+ * the schema in the prompt. The schema itself isn't checked; the worker's repair handles that.
+ */
+function worthKeeping(answer: unknown, request: ChatBody, origin: KeyPolicy['origin']): boolean {
+  if (typeof answer !== 'object' || answer === null || !('choices' in answer)) return false;
+  const choices = answer.choices;
+  if (!Array.isArray(choices)) return false;
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null || !('finish_reason' in first)) return false;
+  if (first.finish_reason !== 'stop') return false;
+  if (request['response_format'] === undefined && origin !== 'relay') return true;
+  const content = answerOf(answer);
+  if (content === null) return false;
+  try {
+    JSON.parse(content);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The first choice's delta text in a stream chunk, or ''. */
@@ -1056,7 +1080,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
                     REPLAY_TTL_MS,
                     'replay',
                   ),
-              cacheHash === undefined
+              cacheHash === undefined ||
+              (viaConnection && !worthKeeping(result.body, req.body, key.policy.origin))
                 ? undefined
                 : store({ ...answer, entryHash: cacheHash }, ttlMs),
               semanticProbe === undefined
