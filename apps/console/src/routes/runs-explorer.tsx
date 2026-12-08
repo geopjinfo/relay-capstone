@@ -191,6 +191,7 @@ export function RunsExplorer(props: {
             hrefOf={(query) => `#/runs${query}`}
             onSave={views.save}
             onRemove={views.remove}
+            onMove={views.move}
           />
         </aside>
         <div className="grid min-w-0 content-start gap-3">

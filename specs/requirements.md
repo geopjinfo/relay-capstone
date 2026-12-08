@@ -1747,6 +1747,13 @@ Depends on REQ-301. Decision D-1508.
 - A choice made in another tab of the console applies at once, and the open Appearance select follows it.
 - In Chromium, with a run's turning icon on screen, no animation is running under a saved "Reduced", nor under System with the system set to reduce; "Full" keeps it turning under the system reduce.
 
+### REQ-358 Drag feedback (v2 Should, G7e, size S)
+Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person orders by hand is the runs list's saved views. The overview's tiles keep their fixed order, and builder cards already move by drag and by arrow keys (REQ-315).
+- A saved view can be dragged to a new place in the list. While dragged it lifts (raised 2 px with the popover elevation, over `--dur-instant`), and the view under the pointer shows a line where it will land: after that view when moving down, before it when moving up.
+- Dropped on another view, it takes that place, the new order is kept in this browser (`relay.views.runs`), and the moved view settles: its background tints once and fades over `--dur-base`. Dropped on itself or outside the list, the order doesn't change, it snaps back to its place over `--dur-fast`, and the announcer says "View {name} not moved."
+- Each view has Move up and Move down buttons (WCAG 2.5.7), named "Move view {name} up" and "... down". At the top or the bottom that button is aria-disabled. A keyboard move keeps focus on the button pressed, settles the view as a drop does and announces "Moved view {name} to position N of M." A drop announces the same.
+- Under reduced motion (REQ-348) the lift, settle and snap-back are cut; the line, the new order and the announcements stay (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
