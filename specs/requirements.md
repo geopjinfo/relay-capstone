@@ -3925,7 +3925,7 @@ Part one, the key-leak check (D-1646):
 
 Part two, the adapter contract (D-1647): one table of cases runs against both adapter families (OpenAI-compatible and Messages). Each family maps a success to the same completion shape with usage, and maps a provider 401, 403, 429, 5xx, a timeout, an oversize body and a body that isn't JSON to the same Prism failure; a structured-output request reaches each provider in its native form.
 
-Part three, races on workspace keys (D-1648): 50 parallel calls through a provider connection whose workspace budget fits fewer never admit more than fit, and 50 parallel calls with a run key never pass `PRISM_RUN_KEY_RPM` in a minute or `PRISM_RUN_KEY_BUDGET_MICROS` in a month. The built-in key races (REQ-123, REQ-124) stay as they are.
+Part three, races on workspace keys (D-1648): 50 routed calls at once with a workspace's run key, through the gateway process and a provider connection, never admit more than its `PRISM_RUN_KEY_BUDGET_MICROS` holds or its `PRISM_RUN_KEY_RPM` allows, every refused call reaches no provider, and the admitted ones settle with nothing left reserved. On Relay's side, 50 AI budget holds at once never pass a workspace budget that fits fewer. The built-in key races (REQ-123, REQ-124) stay as they are.
 
 Part four, the drills (D-1649): a provider killed mid-run on a route with two steps fails over to the second step and the run's step executes once; a gateway killed mid-call on a routed step (run key) is retried by Relay and the step still succeeds once, with every paid call counted (the REQ-570 drill covers built-in keys).
 

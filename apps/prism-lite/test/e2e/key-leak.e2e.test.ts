@@ -1,7 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createLocalSecretCipher, ProviderKeyList } from '@relay/clients';
 import { z } from 'zod';
@@ -23,6 +21,7 @@ import { AUTH, startApi, TOKEN, type ApiHarness } from '../../../api/test/suppor
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { spawnWorker, type WorkerProcess } from '../../../../test/harness/worker-process.js';
 import { migratePrism } from '../../src/migrate.js';
+import { spawnGateway, type GatewayChild } from '../support/gateway-child.js';
 import { ECHO_KEY, startTlsProvider, type TlsProvider } from '../support/tls-provider.js';
 
 // REQ-427 part one, D-1646: every secret the BYOK chain handles goes through the real api, the
@@ -31,7 +30,6 @@ import { ECHO_KEY, startTlsProvider, type TlsProvider } from '../support/tls-pro
 // every row in the database are searched for each secret. Each haystack must also hold a marker
 // the scenario put there, so an empty or truncated capture can't pass.
 
-const APP_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const WORKER = '../../apps/worker/src/main.ts';
 const ADMIN_TOKEN = `prism-admin-${randomBytes(24).toString('hex')}`;
 const RELAY_KEK = randomBytes(32).toString('base64');
@@ -50,57 +48,6 @@ const firstKey = providerKey();
 const secondKey = providerKey();
 const rejectedKey = providerKey();
 const BUILT_IN_KEY = `relay-built-in-${randomBytes(16).toString('hex')}`;
-
-interface Gateway {
-  readonly url: string;
-  readonly output: () => string;
-  stop(): Promise<void>;
-}
-
-function spawnGateway(env: Record<string, string>): Promise<Gateway> {
-  const child: ChildProcess = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--conditions=@relay/source', 'test/support/connections-gateway.ts'],
-    { cwd: APP_DIR, env: { PATH: process.env['PATH'] ?? '', ...env }, stdio: 'pipe' },
-  );
-  let out = '';
-  const exited = new Promise<void>((resolve) =>
-    child.once('close', () => {
-      resolve();
-    }),
-  );
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`gateway did not start\n${out}`));
-    }, 30_000);
-    const onData = (b: Buffer) => {
-      out += b.toString('utf8');
-      const match = /"url":"(http:\/\/127\.0\.0\.1:\d+)"[^\n]*"msg":"test gateway listening"/.exec(
-        out,
-      );
-      if (match?.[1] === undefined) return;
-      clearTimeout(timer);
-      resolve({
-        url: match[1],
-        output: () => out,
-        // SIGTERM lets it flush its log; SIGKILL only if it hangs.
-        stop: async () => {
-          child.kill('SIGTERM');
-          const hung = setTimeout(() => child.kill('SIGKILL'), 10_000);
-          await exited;
-          clearTimeout(hung);
-        },
-      });
-    };
-    child.stdout?.on('data', onData);
-    child.stderr?.on('data', onData);
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`gateway exited (${String(code)})\n${out}`));
-    });
-  });
-}
 
 /** Takes OTLP/HTTP trace exports and keeps each body's raw bytes. */
 async function startSpanSink(): Promise<{ url: string; bodies: Buffer[]; close(): Promise<void> }> {
@@ -132,7 +79,7 @@ async function startSpanSink(): Promise<{ url: string; bodies: Buffer[]; close()
 let tdb: TestDatabase;
 let h: ApiHarness;
 let provider: TlsProvider;
-let gateway: Gateway;
+let gateway: GatewayChild;
 let sink: Awaited<ReturnType<typeof startSpanSink>>;
 let worker: WorkerProcess | undefined;
 let password = '';
