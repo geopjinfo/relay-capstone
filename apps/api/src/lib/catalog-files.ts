@@ -19,6 +19,8 @@ export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
   return [
     ...(flagOn(flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation']),
     ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : Object.keys(FIRST_PARTY_ORIGINS)),
+    // Without the child-run router nothing would start a parked step's child (REQ-285).
+    ...(flagOn(flags, 'RELAY_SUBWORKFLOWS') ? [] : ['call_workflow']),
   ];
 }
 

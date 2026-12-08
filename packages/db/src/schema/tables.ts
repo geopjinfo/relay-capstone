@@ -48,7 +48,7 @@ export interface RunsTable {
   workflow_id: string;
   definition_snapshot: Json;
   status: Defaulted<RunStatusColumn>;
-  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
   input: ColumnType<unknown, string | undefined, string>;
   current_node_id: string | null;
   steps_executed: Defaulted<number>;

@@ -127,6 +127,12 @@ export {
   type WaitpointStatus,
 } from './repositories/waitpoint-repository.js';
 export {
+  createChildRunRepository,
+  type ChildRunRepository,
+  type EndedChild,
+  type PendingChildCall,
+} from './repositories/child-run-repository.js';
+export {
   createJobRepository,
   type ClaimOutcome,
   type JobRepository,

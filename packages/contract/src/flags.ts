@@ -499,7 +499,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_SUBWORKFLOWS',
     description:
-      "The extension catalog's call_workflow node may be published: a step starts another published workflow of the workspace as a child run, at most 3 calls deep, and waits for its result; needs RELAY_EXT_CATALOG. Publish refuses the node until the api's child-run router lands (REQ-285 part two)",
+      "The extension catalog's call_workflow node may be published: a step starts another published workflow of the workspace as a child run, at most 3 calls deep, and waits for its result; needs RELAY_EXT_CATALOG. The api's child-run router starts each child, delivers its end and cancels a child its parent no longer waits for",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],

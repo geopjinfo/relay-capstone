@@ -82,9 +82,7 @@ const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
 // Types no worker runs under these flags stay out of publish and GET /catalog (REQ-494, REQ-487).
-// REQ-285: call_workflow stays out until the api's child-run router can start children (part two);
-// a run parked on one with nothing to start its child would only wait for its timeout.
-const omitNodeTypes = [...omittedNodeTypes(config.flags), 'call_workflow'];
+const omitNodeTypes = omittedNodeTypes(config.flags);
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
   omitNodeTypes,
@@ -384,6 +382,7 @@ const shutdown = createShutdown({
       // Before the pool: an expiry in flight commits or rolls back on a live connection.
       await wired.approvalExpiry?.stop();
       await wired.approvalReminders?.stop();
+      await wired.childRuns?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -429,6 +428,8 @@ wired.bulkProcessor?.start();
 wired.approvalExpiry?.start();
 // Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
 wired.approvalReminders?.start();
+// Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
+wired.childRuns?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
 // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
