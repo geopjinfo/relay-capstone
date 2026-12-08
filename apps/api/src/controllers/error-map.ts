@@ -80,6 +80,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_link_invalid: 422,
   teams_link_invalid: 422,
   spec_refused: 422,
+  invalid_mark: 422,
   budget_not_nested: 422,
   eval_suite_version_conflict: 409,
   eval_suite_limit_reached: 409,
@@ -229,6 +230,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
+  invalid_mark:
+    'Integration mark: the uploaded SVG is refused (over 32 KiB, script or event handlers, an external reference, an element outside the allowlist and the like); the message names the first problem (REQ-511, production profile)',
   budget_not_nested:
     'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
   eval_suite_version_conflict:

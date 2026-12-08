@@ -1136,6 +1136,16 @@ export interface IntegrationsTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** An integration's mark (REQ-511), as the api wrote it after its allowlist parse. */
+export interface IntegrationMarksTable {
+  workspace_id: string;
+  name: string;
+  light: string;
+  dark: string | null;
+  sha256: string;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One import of an integration's spec; append-only. */
 export interface IntegrationVersionsTable {
   workspace_id: string;
@@ -1245,6 +1255,7 @@ export interface Database {
   demo_visitors: DemoVisitorsTable;
   demo_runs: DemoRunsTable;
   integrations: IntegrationsTable;
+  integration_marks: IntegrationMarksTable;
   integration_versions: IntegrationVersionsTable;
   integration_defs: IntegrationDefsTable;
   integration_operations: IntegrationOperationsTable;

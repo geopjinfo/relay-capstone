@@ -218,4 +218,69 @@ describe('integration repository', () => {
       db.pool.query(`UPDATE integration_versions SET auth_schemes = '{}' WHERE name = 'Checks'`),
     ).rejects.toThrow(/integration_versions_auth_schemes_check/);
   });
+
+  it('REQ-511: stores, replaces, reads and removes a mark, and summaries carry its hash', async () => {
+    await write('Marked', '3');
+    const light = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+    const first = { light, dark: null, sha256: 'b'.repeat(64) };
+    const read = await uow.transaction(async ({ integrations }) => {
+      const missing = await integrations.setMark('Nope', first);
+      const set = await integrations.setMark('Marked', first);
+      const before = (await integrations.list()).find((i) => i.name === 'Marked')?.mark;
+      await integrations.setMark('Marked', { light, dark: light, sha256: 'c'.repeat(64) });
+      const after = (await integrations.get('Marked'))?.mark;
+      const stored = await integrations.mark('Marked');
+      const removed = await integrations.removeMark('Marked');
+      const again = await integrations.removeMark('Marked');
+      const gone = await integrations.mark('Marked');
+      const summary = (await integrations.get('Marked'))?.mark;
+      return {
+        ok: true as const,
+        missing,
+        set,
+        before,
+        after,
+        stored,
+        removed,
+        again,
+        gone,
+        summary,
+      };
+    });
+    expect(read).toEqual({
+      ok: true,
+      missing: false,
+      set: true,
+      before: { sha256: 'b'.repeat(64), hasDark: false },
+      after: { sha256: 'c'.repeat(64), hasDark: true },
+      stored: { light, dark: light, sha256: 'c'.repeat(64) },
+      removed: true,
+      again: false,
+      gone: null,
+      summary: null,
+    });
+  });
+
+  it('REQ-511: the database refuses an empty or oversized mark and a malformed hash', async () => {
+    await write('MarkChecks', '4');
+    const insert = (light: string, dark: string, sha: string) =>
+      db.pool.query(
+        `INSERT INTO integration_marks (workspace_id, name, light, dark, sha256)
+         VALUES ('ws_default', 'MarkChecks', $1, $2, $3)`,
+        [light, dark, sha],
+      );
+    const big = 'x'.repeat(32 * 1024 + 1);
+    await expect(insert('', '<svg/>', 'a'.repeat(64))).rejects.toThrow(
+      /integration_marks_light_check/,
+    );
+    await expect(insert(big, '<svg/>', 'a'.repeat(64))).rejects.toThrow(
+      /integration_marks_light_check/,
+    );
+    await expect(insert('<svg/>', '', 'a'.repeat(64))).rejects.toThrow(
+      /integration_marks_dark_check/,
+    );
+    await expect(insert('<svg/>', '<svg/>', 'A'.repeat(64))).rejects.toThrow(
+      /integration_marks_sha256_check/,
+    );
+  });
 });

@@ -144,6 +144,7 @@ describe('initial migration', () => {
       '0103_workflow_review_comments',
       '0104_audit_workflow_edits',
       '0105_knowledge_bases',
+      '0106_integration_marks',
     ]);
   });
 

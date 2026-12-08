@@ -65,6 +65,8 @@ const TENANT_TABLES = [
   'integration_versions',
   'integration_defs',
   'integration_operations',
+  // Integration marks (REQ-511).
+  'integration_marks',
   // wait_event waitpoints (REQ-284).
   'waitpoints',
   // Approval policies and votes (REQ-287).
@@ -417,6 +419,12 @@ beforeAll(async () => {
          path, title, params_schema, output_schema, params_check, output_check, def_names)
        VALUES ($1, 'Pets', 1, 'listPets', 0, 'get', '/pets', 'List pets', '{}', 'true', '{}', '{}',
          '{Pet}')`,
+      [ws],
+    );
+    // An uploaded mark for that integration in each workspace (REQ-511).
+    await db.pool.query(
+      `INSERT INTO integration_marks (workspace_id, name, light, sha256)
+       VALUES ($1, 'Pets', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>', repeat('a', 64))`,
       [ws],
     );
     // A webhook endpoint and one delivery in each workspace (REQ-237).

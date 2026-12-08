@@ -25,3 +25,8 @@ export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
  * is 15 MB escaped; twice the cap leaves room for a YAML spec heavy on quotes and newlines.
  */
 export const INTEGRATION_SPEC_BODY_BYTES = 32 * 1_024 * 1_024;
+/**
+ * An integration mark (REQ-511): two SVG files of at most 32 KiB each, each byte at most 6 once
+ * JSON-escaped (`\uXXXX`), plus the wrapper, so any file the sanitiser could take fits.
+ */
+export const INTEGRATION_MARK_BODY_BYTES = 2 * 6 * 32 * 1_024 + 1_024;

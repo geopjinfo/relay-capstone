@@ -140,6 +140,20 @@ export const SkippedOperation = z.strictObject({
   message: z.string(),
 });
 
+/** The largest mark file the api keeps, in UTF-8 bytes, before and after sanitising (REQ-511). */
+export const INTEGRATION_MARK_MAX_BYTES = 32 * 1024;
+
+/**
+ * An uploaded mark (REQ-511). The files are at `/integrations/{name}/mark/light.svg` and
+ * `dark.svg`; `sha256` changes with them, so a URL carrying it can be cached.
+ */
+export const IntegrationMark = z.strictObject({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** False when only a light file was sent; `dark.svg` then serves the light one. */
+  has_dark: z.boolean(),
+});
+export type IntegrationMark = z.infer<typeof IntegrationMark>;
+
 export const IntegrationSummary = z.strictObject({
   name: IntegrationName,
   current_version: z.number().int().min(1),
@@ -147,6 +161,8 @@ export const IntegrationSummary = z.strictObject({
   api_version: z.string(),
   operation_count: z.number().int().min(0),
   updated_at: Timestamp,
+  /** Left out when no mark was uploaded. */
+  mark: IntegrationMark.optional(),
 });
 export type IntegrationSummary = z.infer<typeof IntegrationSummary>;
 
@@ -172,6 +188,21 @@ export const Integration = IntegrationSummary.extend({
 export type Integration = z.infer<typeof Integration>;
 
 export const IntegrationList = z.strictObject({ integrations: z.array(IntegrationSummary) });
+
+// SVG text as uploaded; the api counts bytes, this only stops a body far past the cap early.
+const MarkFile = z.string().min(1).max(INTEGRATION_MARK_MAX_BYTES);
+
+export const PutIntegrationMarkRequest = z.strictObject({
+  light: MarkFile,
+  /** For dark themes; left out or null, the light file serves both. */
+  dark: MarkFile.nullable().optional(),
+});
+export type PutIntegrationMarkRequest = z.infer<typeof PutIntegrationMarkRequest>;
+
+/** `?v=` is the mark's sha256 as a summary gave it; a match lets the browser keep the file. */
+export const IntegrationMarkQuery = z.strictObject({
+  v: z.string().max(64).optional(),
+});
 export type IntegrationList = z.infer<typeof IntegrationList>;
 
 const Schema = z.union([JsonObject, z.boolean()]);

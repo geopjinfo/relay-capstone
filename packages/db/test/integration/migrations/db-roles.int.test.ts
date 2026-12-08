@@ -111,6 +111,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
+    // An integration's mark (REQ-511) is replaced and removed whole.
+    integration_marks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     integration_operations: ['INSERT', 'SELECT'],
     integration_versions: ['INSERT', 'SELECT'],
     integrations: ['INSERT', 'SELECT'],
