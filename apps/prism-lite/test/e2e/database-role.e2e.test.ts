@@ -187,3 +187,36 @@ it('REQ-411: refuses startup without the workspace schema and checks enabled pro
     await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
   }
 }, 30_000);
+
+it('REQ-423: the migration grants only the key columns a revoke writes, and startup checks them when on', async () => {
+  const db = database();
+  await migratePrism({ databaseUrl: db.url });
+  await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
+  const start = (external: boolean) =>
+    createPrismPool(urlAs('prism_gateway'), true, external).then((pool) => pool.end());
+  try {
+    const grants = await db.pool.query<{ col: string; can: boolean }>(`
+      SELECT c AS col, has_column_privilege('prism_gateway', 'prism.keys', c, 'UPDATE') AS can
+      FROM unnest(ARRAY['enabled', 'revoked_at', 'key_hash', 'allowed_models', 'origin']) AS c
+      ORDER BY c`);
+    expect(grants.rows).toEqual([
+      { col: 'allowed_models', can: false },
+      { col: 'enabled', can: true },
+      { col: 'key_hash', can: false },
+      { col: 'origin', can: false },
+      { col: 'revoked_at', can: true },
+    ]);
+    await expect(start(true)).resolves.toBeUndefined();
+    for (const privilege of ['INSERT', 'UPDATE (enabled)', 'UPDATE (revoked_at)']) {
+      await db.pool.query(`REVOKE ${privilege} ON prism.keys FROM prism_gateway`);
+      try {
+        await expect(start(false)).resolves.toBeUndefined();
+        await expect(start(true)).rejects.toThrow(/0018_external_keys/);
+      } finally {
+        await db.pool.query(`GRANT ${privilege} ON prism.keys TO prism_gateway`);
+      }
+    }
+  } finally {
+    await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+  }
+}, 30_000);

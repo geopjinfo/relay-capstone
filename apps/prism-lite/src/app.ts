@@ -5,7 +5,9 @@ import type { AdminController } from './controllers/admin-controller.js';
 import type { ChatController } from './controllers/chat-controller.js';
 import { errorType, type AppErrorCode } from './domain/errors.js';
 import { adminRoutes } from './routes/admin-routes.js';
+import { externalKeyRoutes } from './routes/external-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
+import type { ExternalKeyController } from './controllers/external-key-controller.js';
 import type { ProviderConnections } from './services/provider-connections.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
 import { consoleRoutes } from './routes/console-routes.js';
@@ -19,6 +21,11 @@ export interface AppDeps {
   /** Absent without PRISM_ADMIN_TOKEN, so no admin route exists (REQ-419). */
   readonly admin?: AdminController;
   readonly connections?: { readonly adminToken: string; readonly service: ProviderConnections };
+  /** Absent unless PRISM_EXTERNAL_KEYS is on (REQ-423). */
+  readonly externalKeys?: {
+    readonly adminToken: string;
+    readonly controller: ExternalKeyController;
+  };
   /** The ops console page (REQ-531); served only beside the admin routes. */
   readonly console?: ConsoleAssets;
 }
@@ -46,5 +53,7 @@ export function buildApp(deps: AppDeps): PrismFastify {
   }
   if (deps.connections !== undefined)
     providerConnectionRoutes(app, deps.connections.adminToken, deps.connections.service);
+  if (deps.externalKeys !== undefined)
+    externalKeyRoutes(app, deps.externalKeys.adminToken, deps.externalKeys.controller);
   return app;
 }

@@ -7,11 +7,13 @@ const roleCheck = z.object({
   ready: z.boolean(),
   migrations_ready: z.boolean(),
   provider_grants_ready: z.boolean(),
+  external_grants_ready: z.boolean(),
 });
 
 export async function createPrismPool(
   connectionString: string,
   providerConnections = false,
+  externalKeys = false,
 ): Promise<pg.Pool> {
   const pool = new pg.Pool({
     connectionString,
@@ -101,9 +103,15 @@ export async function createPrismPool(
           ) AS g (t, c)
         ),
         false
-      ) ELSE true END AS provider_grants_ready
+      ) ELSE true END AS provider_grants_ready,
+      CASE WHEN $3 THEN coalesce(
+        pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.keys'), 'INSERT')
+        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.keys'), 'enabled', 'UPDATE')
+        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.keys'), 'revoked_at', 'UPDATE'),
+        false
+      ) ELSE true END AS external_grants_ready
     `,
-      [PRISM_POOL_MAX, providerConnections],
+      [PRISM_POOL_MAX, providerConnections, externalKeys],
     );
     const check = roleCheck.parse(result.rows[0]);
     if (!check.ready) {
@@ -119,6 +127,11 @@ export async function createPrismPool(
     if (!check.provider_grants_ready) {
       throw new Error(
         'prism_gateway needs the provider connection and credential table grants (RUNBOOK)',
+      );
+    }
+    if (!check.external_grants_ready) {
+      throw new Error(
+        'prism_gateway needs migration 0018_external_keys and its key grants (RUNBOOK)',
       );
     }
     return pool;

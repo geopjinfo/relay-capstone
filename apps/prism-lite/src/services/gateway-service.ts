@@ -104,6 +104,8 @@ export interface GatewayDeps {
   readonly meter: Meter;
   readonly upstream: Upstream;
   readonly connections?: Pick<ProviderConnections, 'resolve'>;
+  /** PRISM_EXTERNAL_KEYS: off, every external key reads as unknown (REQ-423). */
+  readonly externalKeys?: boolean;
   /** Absent, no key can stream. */
   readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
@@ -200,10 +202,18 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         setTimeout(resolve, ms);
       }));
 
-  async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
+  /** Undefined for a missing, unknown or disabled key, and for an external key with the flag off. */
+  async function usableKey(apiKey: string | undefined): Promise<VirtualKey | undefined> {
     const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
+    if (key?.enabled !== true) return undefined;
+    if (key.policy.origin === 'external' && deps.externalKeys !== true) return undefined;
+    return key;
+  }
+
+  async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
+    const key = await usableKey(apiKey);
     // A missing, unknown and disabled key look the same to the caller.
-    if (key?.enabled !== true) throw new PrismError('invalid_api_key', 'invalid API key');
+    if (key === undefined) throw new PrismError('invalid_api_key', 'invalid API key');
     return key;
   }
 
@@ -311,8 +321,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
 
   /** False only for a known, enabled key that may not stream: anything else meets the 401. */
   async function mayAsk(apiKey: string | undefined): Promise<boolean> {
-    const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
-    if (key?.enabled !== true) return true;
+    const key = await usableKey(apiKey);
+    if (key === undefined) return true;
     return canStream(key);
   }
 

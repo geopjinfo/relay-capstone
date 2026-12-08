@@ -3188,6 +3188,21 @@ Part four, the splits on the page (D-1383):
 - Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
 - A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
+### REQ-423 External virtual keys (v2 Could, G8, size S)
+
+Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).
+
+Part one, the gateway:
+
+- `PRISM_EXTERNAL_KEYS=true` turns the feature on. It is off by default, and the gateway refuses to start with it on unless provider connections are on, which already needs the production profile and `PRISM_ADMIN_TOKEN`. With it off, no gateway-key route exists and every external key already minted is answered as an unknown key (401).
+- `POST /admin/workspaces/{workspaceId}/gateway-keys` mints a key from a label (1 to 100 characters), one to 20 distinct routes, `rpm_limit` (1 to 10,000) and `monthly_budget_micros` (a decimal string). Every route must be a `connectionId/model` selector the workspace's provider connections serve right now, or the mint is refused with 400 `unknown_route`. The answer, 201, is the only place the key appears: `prism_` and 43 base64url characters. The gateway stores only its SHA-256 hash.
+- A workspace holds at most 20 unrevoked external keys; a mint past that is 409 `key_limit_reached`, also when mints race.
+- `GET …/gateway-keys` lists the workspace's external keys, newest first, with label, routes, limits, this month's metered spend, created and revoked times, and never the key or its hash. `POST …/gateway-keys/{keyId}/revoke` disables the key on the next call and keeps the first revoke time; another workspace's key or an unknown id is 404.
+- An external key is metered, rate limited, budgeted and logged like any key, under its workspace, with one plain pass: no retries, no semantic cache, no streaming, no `auto` route. The table refuses an external key with no workspace or label, or one that retries, caches or streams, and a revoked key that is still enabled.
+- Every route checks the admin token in constant time and answers `Cache-Control: no-store`. The prism_gateway login gets only `INSERT` and `UPDATE (enabled, revoked_at)` on `prism.keys`, and with the flag on the gateway refuses to start without them.
+
+Part two, the api and console: the api proxies the three routes for the session's workspace behind `ai:manage`, writing one `audit_events` row per mint and revoke that names the key's id and label but never the key (REQ-424); the console shows the list, the one-time key and revoke.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

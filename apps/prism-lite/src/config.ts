@@ -48,6 +48,9 @@ export const PRISM_ENV_SCHEMA = z.object({
   // The Relay api's bearer token for the admin routes (REQ-419); unset or '', none are served.
   PRISM_ADMIN_TOKEN: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_PROVIDER_CONNECTIONS: z.enum(['true', 'false']).default('false'),
+  // REQ-423: admin-minted keys for apps outside Relay. Production only, and they route through
+  // a workspace's provider connections, so those must be on too.
+  PRISM_EXTERNAL_KEYS: z.enum(['true', 'false']).default('false'),
   PRISM_PROVIDER_ALLOWLIST: z.string().optional(),
   PRISM_PROVIDER_KEK: z.string().optional(),
   PRISM_PROVIDER_KEK_FILE: z.string().optional(),
@@ -88,10 +91,17 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   const providerConnections =
     e.PRISM_PROVIDER_CONNECTIONS === 'true' ? connectionConfig(e) : undefined;
   const adminToken = e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN;
+  if (e.PRISM_EXTERNAL_KEYS === 'true' && providerConnections === undefined) {
+    throw new ConfigError(
+      ['PRISM_EXTERNAL_KEYS'],
+      'external keys need PRISM_PROVIDER_CONNECTIONS, which needs production',
+    );
+  }
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
     providerConnections,
+    externalKeys: e.PRISM_EXTERNAL_KEYS === 'true',
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.PRISM_DATABASE_URL,
     http: { host: e.PRISM_HOST, port: e.PRISM_PORT, drainMs: e.PRISM_DRAIN_MS },
