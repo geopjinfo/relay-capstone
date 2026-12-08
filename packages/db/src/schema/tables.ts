@@ -753,6 +753,18 @@ export interface ApprovalPoliciesTable {
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
   escalate_after_seconds: ColumnType<number | null, number | null | undefined, never>;
   escalation_user_ids: ColumnType<string[], string[] | undefined, never>;
+  remind_every_seconds: ColumnType<number | null, number | null | undefined, never>;
+}
+
+/** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
+export interface ApprovalNoticesTable {
+  /** bigint identity, read as text. */
+  id: ColumnType<string, never, never>;
+  approval_id: string;
+  workspace_id: string;
+  kind: 'reminder' | 'escalated';
+  number: number;
+  sent_at: Generated<Date>;
 }
 
 /** One version of a node's retry policy (REQ-584); append-only like approval policies. */
@@ -872,6 +884,7 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_notices: ApprovalNoticesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   org_settings: OrgSettingsTable;

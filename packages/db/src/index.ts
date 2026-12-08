@@ -59,6 +59,10 @@ export {
 } from './repositories/api-key-repository.js';
 export {
   createApprovalPolicyRepository,
+  MAX_GATE_REMINDERS,
+  type ApprovalNoticeKind,
+  type DueNotice,
+  type NoticeRun,
   type ApprovalAnswer as StoredApprovalAnswer,
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,

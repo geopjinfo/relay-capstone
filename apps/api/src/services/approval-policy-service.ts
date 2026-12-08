@@ -102,6 +102,7 @@ export function createApprovalPolicyService(deps: {
             expires_after_seconds: saved.expiresAfterSeconds,
             escalate_after_seconds: saved.escalateAfterSeconds,
             escalation_user_ids: [...saved.escalationUserIds],
+            remind_every_seconds: saved.remindEverySeconds,
           },
         });
         return ok(saved);
