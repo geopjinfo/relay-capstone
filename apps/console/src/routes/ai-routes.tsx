@@ -503,7 +503,7 @@ function RouteCard(props: {
           Version {route.version}
           {route.retired ? ', retired: calls naming it are refused' : ''}
         </p>
-        {route.requires !== undefined && (
+        {requiresText(route.requires) !== 'None' && (
           <p className="m-0 text-sm">Data requirements: {requiresText(route.requires)}</p>
         )}
         <Steps route={route} name={props.name} />

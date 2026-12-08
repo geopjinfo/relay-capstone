@@ -575,4 +575,35 @@ describe('REQ-420: data requirements on routes', () => {
     ]);
     expect(await axeViolations(document.body)).toEqual([]);
   });
+
+  it("REQ-420: a connection the gateway doesn't report on is left to its check, whose refusal lands on that step", async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [euFast]),
+      'POST /ai/routes/fast': () =>
+        apiError(
+          400,
+          'invalid_route_step',
+          "Step 2 names a connection that doesn't meet the route's data requirements",
+        ),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    const connectionOf2 = within(form.getByRole('group', { name: 'Step 2' })).getByRole(
+      'combobox',
+      { name: 'Connection' },
+    );
+    await waitFor(() => {
+      expect(connectionOf2).toHaveFocus();
+    });
+    expect(connectionOf2).toHaveAttribute('aria-invalid', 'true');
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first, second], requires: { region: 'eu' }, expectedVersion: 2 },
+      },
+    ]);
+  });
 });

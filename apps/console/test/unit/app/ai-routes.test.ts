@@ -245,6 +245,12 @@ describe('REQ-420: route data requirement helpers', () => {
     );
   });
 
+  it("REQ-420: puts the gateway's data-requirement refusal on that step's connection", () => {
+    expect(
+      refusedStep("Step 2 names a connection that doesn't meet the route's data requirements"),
+    ).toEqual({ index: 1, part: 'connection' });
+  });
+
   it("REQ-420: checks each step's connection against the rule, leaving unreported ones to the gateway", () => {
     const d = { ...draft('eu-only', [{ connectionId: A, model: 'gpt-a', timeoutSeconds: '30' }]) };
     const eu = { region: 'eu', zeroRetention: false, dataCollection: null } as const;
