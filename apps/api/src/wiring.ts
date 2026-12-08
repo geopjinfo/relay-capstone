@@ -41,6 +41,7 @@ import {
   createRecoveryRepository,
   createWebhookRepository,
   createSpendAnomalyRepository,
+  createAiInsightRepository,
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
   createPostgresEventBus,
@@ -131,6 +132,7 @@ import { createKnowledgeBaseService } from './services/knowledge-base-service.js
 import { createEvalRunService } from './services/eval-run-service.js';
 import { createEvalSuiteService } from './services/eval-suite-service.js';
 import { spendAnomalyRoutes } from './routes/spend-anomaly-routes.js';
+import { aiInsightRoutes } from './routes/ai-insight-routes.js';
 import { createSpendAnomalyController } from './controllers/spend-anomaly-controller.js';
 import {
   createSpendAnomalySweeper,
@@ -279,6 +281,8 @@ import { connectionDeclarations, createRerunPreviewService } from './services/re
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
+import { createAiInsightService } from './services/ai-insight-service.js';
+import { createAiInsightController } from './controllers/ai-insight-controller.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
@@ -1846,6 +1850,23 @@ export function wireApi(w: Wiring): WiredApi {
                   ),
                   // The eval repositories above are on DEFAULT_SCOPE, so runs live there.
                   DEFAULT_SCOPE.workspaceId,
+                ),
+              ]
+            : []),
+          ...(flagOn(flags.flags, 'RELAY_AI_INSIGHTS') && flagOn(flags.flags, 'RELAY_COST_LEDGER')
+            ? [
+                aiInsightRoutes(
+                  createAiInsightController(
+                    createAiInsightService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      forecast: createAiSpendForecastService({ uow }),
+                      ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
+                    }),
+                  ),
                 ),
               ]
             : []),

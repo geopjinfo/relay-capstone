@@ -402,6 +402,15 @@ export {
   type NewEvalSuite,
 } from './repositories/eval-suite-repository.js';
 export {
+  createAiInsightRepository,
+  MAX_INSIGHT_WORKFLOWS,
+  type AiInsightPrice,
+  type AiInsightRepository,
+  type AiInsightWeek,
+  type AiInsightWeekQuery,
+  type AiInsightWorkflow,
+} from './repositories/ai-insight-repository.js';
+export {
   createSpendAnomalyRepository,
   type AcknowledgeOutcome,
   type AnomalyDayMetrics,

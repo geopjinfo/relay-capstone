@@ -686,6 +686,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_SPEND_ANOMALIES', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // Insights read the cost ledger (REQ-599), so without it there is nothing to read.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_INSIGHTS') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_AI_INSIGHTS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&
