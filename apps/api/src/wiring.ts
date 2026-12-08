@@ -319,6 +319,9 @@ import { createApprovalSlaController } from './controllers/approval-sla-controll
 import { createApprovalSlaService } from './services/approval-sla-service.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
+import { securityPostureRoutes } from './routes/security-posture-routes.js';
+import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import { createSecurityPostureService } from './services/security-posture-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1584,6 +1587,33 @@ export function wireApi(w: Wiring): WiredApi {
                   hooks,
                 ),
                 policies: approvalUow !== undefined,
+              }),
+            ),
+          ),
+          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+          securityPostureRoutes(
+            createSecurityPostureController(
+              createSecurityPostureService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    members: createMembersRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                catalog: w.catalog,
+                // With the off switch off, config refuses to start without the token.
+                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+                ssoMfaUnchecked:
+                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+                totpRequired: requireTotpForAdmins,
               }),
             ),
           ),
