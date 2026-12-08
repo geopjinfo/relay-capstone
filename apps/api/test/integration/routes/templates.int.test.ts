@@ -121,6 +121,7 @@ describe('template APIs (REQ-341)', () => {
       samples: [
         { name: 'Refund approved', expected_status: 'succeeded' },
         { name: 'Refund declined', expected_status: 'cancelled' },
+        { name: 'Order service refuses an unknown order', expected_status: 'failed' },
       ],
     });
   });

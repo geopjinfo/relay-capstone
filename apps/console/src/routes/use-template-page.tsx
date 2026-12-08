@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type JSX } from 'react';
 import type { TemplateDetail, TemplateInstantiateResponse } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { TEMPLATE_DRAFT_CREATION, confirmLeavingDuringDraftCreation } from '../app/settings.js';
 import {
   beforePublish,
+  credentialSummary,
   hasWebhookSecret,
   initialDraft,
   requestOf,
+  type CredentialSource,
   type FieldDraft,
   type Problems,
   type UseDraft,
@@ -16,7 +18,7 @@ import { CopyButton } from '../components/copy-button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
-import { templatesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
+import { secretsEnabled, templatesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useInstantiateTemplate, useTemplate } from '../hooks/use-templates.js';
 import { TryIt } from './template-try-it.js';
 
@@ -40,7 +42,7 @@ export function UseTemplatePage(props: { templateId: string }): JSX.Element {
       ) : flags.isError ? (
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : templatesEnabled(flags.data) ? (
-        <Wizard templateId={props.templateId} />
+        <Wizard templateId={props.templateId} secrets={secretsEnabled(flags.data)} />
       ) : (
         <>
           <h1 id="use-template-title">Use a template</h1>
@@ -53,7 +55,7 @@ export function UseTemplatePage(props: { templateId: string }): JSX.Element {
   );
 }
 
-function Wizard(props: { templateId: string }): JSX.Element {
+function Wizard(props: { templateId: string; secrets: boolean }): JSX.Element {
   const detail = useTemplate(props.templateId);
   if (detail.isPending) {
     return (
@@ -71,10 +73,10 @@ function Wizard(props: { templateId: string }): JSX.Element {
       </>
     );
   }
-  return <Form template={detail.data} />;
+  return <Form template={detail.data} secrets={props.secrets} />;
 }
 
-function Form(props: { template: TemplateDetail }): JSX.Element {
+function Form(props: { template: TemplateDetail; secrets: boolean }): JSX.Element {
   const t = props.template;
   const [draft, setDraft] = useState<UseDraft>(() => initialDraft(t));
   const [problems, setProblems] = useState<Problems>({});
@@ -111,11 +113,14 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
       return Object.fromEntries(Object.entries(p).filter(([k]) => k !== key));
     });
   };
-  const setField = (pointer: string, text: string): void => {
+  const setField = (
+    pointer: string,
+    change: Partial<Pick<FieldDraft, 'text' | 'source'>>,
+  ): void => {
     settle(pointer);
     setDraft((d) => ({
       ...d,
-      fields: d.fields.map((f) => (f.pointer === pointer ? { ...f, text } : f)),
+      fields: d.fields.map((f) => (f.pointer === pointer ? { ...f, ...change } : f)),
     }));
   };
   const fieldId = (key: string) => `${ids}-${key.replaceAll('/', '_')}`;
@@ -221,8 +226,12 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
                   field={f}
                   id={fieldId(f.pointer)}
                   problem={problems[f.pointer]}
+                  secrets={props.secrets}
                   onChange={(text) => {
-                    setField(f.pointer, text);
+                    setField(f.pointer, { text });
+                  }}
+                  onSource={(source) => {
+                    setField(f.pointer, { source, text: '' });
                   }}
                 />
               ))}
@@ -286,7 +295,9 @@ function FieldInput(props: {
   field: FieldDraft;
   id: string;
   problem: string | undefined;
+  secrets: boolean;
   onChange: (text: string) => void;
+  onSource: (source: CredentialSource) => void;
 }): JSX.Element {
   const { field: f, id } = props;
   const problemId = `${id}-problem`;
@@ -301,6 +312,9 @@ function FieldInput(props: {
         {props.problem}
       </span>
     );
+  if (f.kind === 'credential') {
+    return <CredentialInput {...props} problemNode={problem} />;
+  }
   if (f.kind === 'boolean') {
     return (
       <label className="flex items-center gap-2 text-sm font-medium">
@@ -349,11 +363,91 @@ function FieldInput(props: {
 }
 
 function FieldReview(props: { field: FieldDraft }): JSX.Element {
+  const f = props.field;
+  const shown = f.kind === 'credential' ? credentialSummary(f) : f.text === '' ? 'Empty' : f.text;
   return (
     <>
-      <dt className="text-fg-muted">{props.field.label}</dt>
-      <dd className="m-0 break-all">{props.field.text === '' ? 'Empty' : props.field.text}</dd>
+      <dt className="text-fg-muted">{f.label}</dt>
+      <dd className="m-0 break-all">{shown}</dd>
     </>
+  );
+}
+
+/**
+ * A header the template ships redacted (REQ-344): required, masked, and with RELAY_SECRETS on it
+ * can name a stored secret instead, so the token never sits in the workflow.
+ */
+function CredentialInput(props: {
+  field: FieldDraft;
+  id: string;
+  problem: string | undefined;
+  secrets: boolean;
+  onChange: (text: string) => void;
+  onSource: (source: CredentialSource) => void;
+  problemNode: JSX.Element | null;
+}): JSX.Element {
+  const { field: f, id } = props;
+  const stored = f.source === 'secret';
+  const header = (f.pointer.split('/').at(-1) ?? '').replaceAll('~1', '/').replaceAll('~0', '~');
+  const hint = `${id}-hint`;
+  const input = {
+    id,
+    required: true,
+    className: INPUT,
+    value: f.text,
+    'aria-invalid': props.problem !== undefined,
+    'aria-describedby': props.problem === undefined ? hint : `${hint} ${id}-problem`,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      props.onChange(e.currentTarget.value);
+    },
+  };
+  return (
+    <fieldset className="grid gap-1 border-0 p-0">
+      <legend className="text-sm font-medium">{f.label}</legend>
+      {props.secrets && (
+        <div className="flex flex-wrap gap-3 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name={`${id}-source`}
+              checked={!stored}
+              onChange={() => {
+                props.onSource('token');
+              }}
+            />
+            Paste the token
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name={`${id}-source`}
+              checked={stored}
+              onChange={() => {
+                props.onSource('secret');
+              }}
+            />
+            Use a stored secret
+          </label>
+        </div>
+      )}
+      {stored ? (
+        <label className={LABEL}>
+          Stored secret name
+          <input {...input} autoComplete="off" spellCheck={false} />
+        </label>
+      ) : (
+        <label className={LABEL}>
+          Header value (hidden as you type)
+          <input {...input} type="password" autoComplete="new-password" />
+        </label>
+      )}
+      <span id={hint} className="text-xs font-normal text-fg-muted">
+        {stored
+          ? `The secret holds the whole ${header} header value, as the service expects it.`
+          : `The whole ${header} header value, as the service expects it.`}
+      </span>
+      {props.problemNode}
+    </fieldset>
   );
 }
 

@@ -3,8 +3,16 @@ import type { TemplateDetail, TemplateInstantiateRequest } from '@relay/contract
 /** Where a template keeps its webhook secret; the wizard asks for it on its own step. */
 export const SECRET_POINTER = '/trigger/secret';
 const WORKFLOW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/;
+// The contract's SECRET_NAME_PATTERN and REDACTED; the console imports contract types only, and a
+// unit test keeps these equal.
+export const SECRET_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+export const REDACTED = '[Redacted]';
 
-export type FieldKind = 'text' | 'number' | 'boolean' | 'json';
+/** `credential`: a header the template ships redacted, so the form must fill it (REQ-344). */
+export type FieldKind = 'text' | 'number' | 'boolean' | 'json' | 'credential';
+
+/** Where a credential comes from: pasted into the workflow, or a stored secret by name. */
+export type CredentialSource = 'token' | 'secret';
 
 /** One editable template field as the form holds it. */
 export interface FieldDraft {
@@ -15,6 +23,8 @@ export interface FieldDraft {
   readonly text: string;
   /** A number field whose template value is whole, such as a step cap. */
   readonly integer?: boolean;
+  /** A credential's source; `text` is then the token or the secret's name. */
+  readonly source?: CredentialSource;
 }
 
 export interface UseDraft {
@@ -37,6 +47,8 @@ export function valueAt(root: unknown, pointer: string): unknown {
 }
 
 function draftOf(label: string, pointer: string, value: unknown): FieldDraft {
+  // Never prefilled: the marker isn't a token, and sending it back would be refused anyway.
+  if (value === REDACTED) return { label, pointer, kind: 'credential', text: '', source: 'token' };
   if (typeof value === 'string') return { label, pointer, kind: 'text', text: value };
   if (typeof value === 'number') {
     return {
@@ -86,7 +98,11 @@ export function requestOf(
   const values: Record<string, unknown> = {};
   for (const f of d.fields) {
     if (f.kind === 'text') values[f.pointer] = f.text;
-    else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
+    else if (f.kind === 'credential') {
+      const problem = credentialProblem(f);
+      if (problem !== null) problems[f.pointer] = problem;
+      else values[f.pointer] = f.source === 'secret' ? { $secret: f.text.trim() } : f.text;
+    } else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
     else if (f.kind === 'number') {
       // What a number box accepts; Number() alone would also take '0x10' and 'Infinity'.
       const text = f.text.trim();
@@ -123,6 +139,24 @@ export function requestOf(
   };
 }
 
+function credentialProblem(f: FieldDraft): string | null {
+  if (f.source === 'secret') {
+    return SECRET_NAME.test(f.text.trim())
+      ? null
+      : "Enter the stored secret's name: a letter, then letters, digits or _ (at most 64).";
+  }
+  return f.text.trim() === '' ? 'Enter the token, or use a stored secret.' : null;
+}
+
+/** How Review shows a credential: never its token. */
+export function credentialSummary(f: FieldDraft): string {
+  if (f.source === 'secret') {
+    const name = f.text.trim();
+    return name === '' ? 'Not set' : `Stored secret ${name}`;
+  }
+  return f.text === '' ? 'Not set' : 'Set (hidden)';
+}
+
 /** The "Before you publish" list for a new draft. */
 export function beforePublish(t: TemplateDetail, secretShown: boolean): string[] {
   return [
@@ -132,6 +166,13 @@ export function beforePublish(t: TemplateDetail, secretShown: boolean): string[]
       : []),
     ...(t.fields.some((f) => f.pointer !== SECRET_POINTER)
       ? ['Check every setting against your own systems; the template ships example values.']
+      : []),
+    ...(t.fields.some(
+      (f) => f.pointer !== SECRET_POINTER && valueAt(t.definition, f.pointer) === REDACTED,
+    )
+      ? [
+          'A stored secret is checked when you publish, and needs RELAY_SECRETS on. A pasted token is kept in the workflow and shown as [Redacted].',
+        ]
       : []),
     'Try the draft with a sample in the builder before you publish it.',
     ...(t.definition.nodes.some((n) => n.type === 'approval')

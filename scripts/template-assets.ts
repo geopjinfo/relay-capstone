@@ -52,6 +52,12 @@ const seedContent: ReadonlyMap<
           expected_status: 'cancelled',
           sends: [],
         },
+        {
+          name: 'Order service refuses an unknown order',
+          fixtures: { trigger: { body: { ...ticket.body, order_id: 'ord_9999' } } },
+          expected_status: 'failed',
+          sends: ['issue_refund'],
+        },
       ],
     },
   ],
@@ -92,6 +98,15 @@ const seedContent: ReadonlyMap<
           },
           expected_status: 'succeeded',
           sends: ['confirm', 'create_shipment', 'shipped_notice'],
+        },
+        {
+          name: 'Shipping service refuses the shipment',
+          fixtures: {
+            trigger: { body: { order_id: 'ord_2001', customer_email: 'buyer@example.test' } },
+            http: { create_shipment: { status: 422, body: { error: 'address_unverified' } } },
+          },
+          expected_status: 'failed',
+          sends: ['confirm', 'create_shipment'],
         },
       ],
     },

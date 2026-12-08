@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { TemplateDetail } from '@relay/contract';
 import {
+  REDACTED as CONTRACT_REDACTED,
+  SECRET_NAME_PATTERN,
+  type TemplateDetail,
+} from '@relay/contract';
+import {
+  REDACTED,
+  SECRET_NAME,
   beforePublish,
+  credentialSummary,
   initialDraft,
   requestOf,
   valueAt,
@@ -128,5 +135,74 @@ describe('use-template form model (REQ-343)', () => {
       'Try the draft with a sample in the builder before you publish it.',
       'Publish from the builder when the checks pass. Until then nothing runs.',
     ]);
+  });
+});
+
+const keyed: TemplateDetail = {
+  ...detail,
+  trigger_type: 'manual',
+  fields: [{ label: 'CRM token', pointer: '/nodes/0/params/headers/Authorization' }],
+  definition: {
+    ...detail.definition,
+    trigger: { type: 'manual' },
+    nodes: [
+      {
+        id: 'n',
+        type: 'http_request',
+        params: {
+          method: 'POST',
+          url: 'https://crm.example.test/leads',
+          headers: { Authorization: '[Redacted]' },
+        },
+        next: null,
+      },
+    ],
+  },
+};
+const TOKEN = '/nodes/0/params/headers/Authorization';
+const withCredential = (text: string, source: 'token' | 'secret') => {
+  const d = initialDraft(keyed);
+  return { ...d, fields: d.fields.map((f) => ({ ...f, text, source })) };
+};
+
+describe('use-template credentials (REQ-344)', () => {
+  it('REQ-344: the console copies of REDACTED and the secret name rule match the contract', () => {
+    expect(REDACTED).toBe(CONTRACT_REDACTED);
+    expect(SECRET_NAME.source).toBe(SECRET_NAME_PATTERN.source);
+  });
+
+  it('REQ-344: a redacted header is a required credential, never prefilled with the marker', () => {
+    const d = initialDraft(keyed);
+    expect(d.fields).toEqual([
+      { label: 'CRM token', pointer: TOKEN, kind: 'credential', text: '', source: 'token' },
+    ]);
+    const empty = requestOf(keyed, d);
+    expect(empty.ok ? null : empty.problems[TOKEN]).toBe(
+      'Enter the token, or use a stored secret.',
+    );
+  });
+
+  it('REQ-344: a pasted token is sent as is, and a stored secret as a $secret reference', () => {
+    const token = requestOf(keyed, withCredential('Bearer abc', 'token'));
+    expect(token.ok && token.body.values).toEqual({ [TOKEN]: 'Bearer abc' });
+    const secret = requestOf(keyed, withCredential(' CRM_TOKEN ', 'secret'));
+    expect(secret.ok && secret.body.values).toEqual({ [TOKEN]: { $secret: 'CRM_TOKEN' } });
+    const bad = requestOf(keyed, withCredential('1bad-name', 'secret'));
+    expect(bad.ok ? null : bad.problems[TOKEN]).toMatch(/stored secret's name/);
+  });
+
+  it('REQ-344: Review never shows a token, and the publish list explains where it lives', () => {
+    const [token] = withCredential('Bearer abc', 'token').fields;
+    const [secret] = withCredential('CRM_TOKEN', 'secret').fields;
+    const [unset] = initialDraft(keyed).fields;
+    if (token === undefined || secret === undefined || unset === undefined)
+      throw new Error('no field');
+    expect(credentialSummary(token)).toBe('Set (hidden)');
+    expect(credentialSummary(secret)).toBe('Stored secret CRM_TOKEN');
+    expect(credentialSummary(unset)).toBe('Not set');
+    expect(beforePublish(keyed, false)).toContain(
+      'A stored secret is checked when you publish, and needs RELAY_SECRETS on. A pasted token is kept in the workflow and shown as [Redacted].',
+    );
+    expect(beforePublish(detail, false).some((l) => l.includes('stored secret'))).toBe(false);
   });
 });

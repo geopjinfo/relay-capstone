@@ -452,7 +452,7 @@ describe('template content', () => {
   });
 
   it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
-    for (const id of CATALOGUE.filter((t) => !t.startsWith('wf_'))) {
+    for (const id of CATALOGUE) {
       const { definition, samples } = find(id);
       const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
       if (vendorSends.length === 0) continue;
