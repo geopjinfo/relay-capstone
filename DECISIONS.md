@@ -5728,3 +5728,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-024 could not tell admission control (`503 queue_full`) from an overloaded api (`503 database_failure`), which read the same in a status count. `wait_event = 'object'` in `pg_stat_activity` matched any wait on an object lock: checked on Postgres 16, a `DROP SCHEMA` waiting behind a table being created in it counted as a NOTIFY waiter under the old query and doesn't under the new one, while a NOTIFY commit waiting behind another counts under both.
 - **Trade-off:** the status counts stay as they were, so older JSON outputs still compare. Reading `pg_locks` takes the lock manager's partition locks briefly at each 100 ms sample, which is noise next to the load the benchmark makes.
 
+## D-1871 Run header test waits for its Duration term
+- **Date:** 2026-12-08
+- **Decision:** the REQ-245 run header test in `console-polish.test.tsx` finds the `Duration` term with `findByText` after `openRun`, not `getByText`. The assertions on its value and classes are unchanged.
+- **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
+- **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
+
