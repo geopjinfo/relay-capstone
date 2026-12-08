@@ -8,7 +8,12 @@ import {
   DemoWorkflowList,
   ErrorBody,
   NoBody,
-  Run,
+  ProductionRunResponse,
+  RecoverRequest,
+  RecoveryChild,
+  RecoveryConflict,
+  RecoveryCreated,
+  RecoveryPreview,
   TriggerResponse,
 } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
@@ -142,7 +147,13 @@ export function demoRoutes(controller: DemoController): RouteRegistrar {
             tags,
             description: "One of this visitor's runs with its steps; any other run is a 404.",
             params: DemoRunParams,
-            response: { 200: Run, 400: ErrorBody, 404: ErrorBody, ...visitorOnly },
+            // The production shape: a recovered run's steps carry `carried_from` (REQ-585).
+            response: {
+              200: ProductionRunResponse,
+              400: ErrorBody,
+              404: ErrorBody,
+              ...visitorOnly,
+            },
           },
         },
         async (req, reply) =>
@@ -187,6 +198,56 @@ export function demoRoutes(controller: DemoController): RouteRegistrar {
             ),
         );
       }
+      // Recovery of the visitor's own failed runs (REQ-585), only with RELAY_RECOVERY on;
+      // without it both answer 404, as any route the demo doesn't offer.
+      demo.get(
+        '/demo/runs/:runId/recover',
+        {
+          schema: {
+            tags,
+            description:
+              "What recovering one of this visitor's failed runs would carry, run again and ask again.",
+            params: DemoRunParams,
+            response: { 200: RecoveryPreview, 400: ErrorBody, 404: ErrorBody, ...visitorOnly },
+          },
+        },
+        async (req, reply) => {
+          void reply.header('Cache-Control', 'no-store');
+          return sendResult(
+            reply,
+            await controller.recoveryPreview(visitorOf(req), req.params.runId, req.log),
+          );
+        },
+      );
+      demo.post(
+        '/demo/runs/:runId/recover',
+        {
+          // The body is `{"confirm": true}` and nothing more.
+          bodyLimit: 1_024,
+          schema: {
+            tags,
+            description:
+              "Recover one of this visitor's failed runs; the new run is the visitor's too.",
+            params: DemoRunParams,
+            body: RecoverRequest,
+            response: {
+              200: RecoveryChild,
+              202: RecoveryCreated,
+              400: ErrorBody,
+              404: ErrorBody,
+              409: RecoveryConflict,
+              415: ErrorBody,
+              429: ErrorBody,
+              ...visitorOnly,
+            },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.recover(visitorOf(req), req.params.runId, req.log, sourceOf(req)),
+          ),
+      );
       done();
     });
   };

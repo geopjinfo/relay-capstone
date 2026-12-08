@@ -1101,6 +1101,8 @@ docker compose exec -T postgres psql -U relay -c "UPDATE demo_visitors SET expir
 
 The seeded workflows aren't reset: visitors can't change them.
 
+With `RELAY_RECOVERY` on as well, a visitor can recover their own failed runs through `GET` and `POST /demo/runs/{runId}/recover` (REQ-585). The rules are the platform's (see "Recovering a failed run"). The child is linked to the visitor and counts against `RELAY_DEMO_ACTIVE_RUNS`. Leave `RELAY_RECOVERY` off to keep the trial without it.
+
 ### Deploy a trial on Render or Railway
 
 `deploy/hosted-trial/` holds a Render Blueprint and Railway service configs for the layout above (D-1459): the api (with the console), one worker that migrates and seeds before it starts, a private service running the pack's mock world and mock model (`deploy/hosted-trial/mocks.Dockerfile`), and Postgres 16. Everything runs as the database's own login, so the api, the worker and the sweep share one connection string; give the trial its own database and nothing else.
