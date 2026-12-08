@@ -2960,6 +2960,12 @@ Depends on REQ-502 and REQ-221. Decisions D-1499 (D-GIT in the v2 plan: Git-mana
 - The header is a guard against drift between the console and the file, not a credential: anyone who may publish may send it or detach the link.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
 
+Part two, the CLI (D-1570):
+
+- A repository opts in with `relay/relay.config.json` at its root: `{"repository": "<https url>", "workflows": "<folder>"}`, `workflows` optional (default `relay/workflows`), both held to part one's rules and nothing else allowed. A config that breaks them is a usage error (exit 2) that names the file.
+- `relay deploy <file>` for a file inside such a repository first checks that Git has the file committed as it is (`git status --porcelain` empty for it), else exit 2 before any request. It then sends `Relay-Git-Commit: <HEAD>` on every request of the deploy and, after `deployed` or `unchanged`, `PUT /workflows/{id}/git-source` with the repository, the file's path from the root, the branch and the commit, printing `linked`. A detached HEAD needs `--ref <branch>`. A server without the feature (404) gets `not linked: ...` and the deploy still exits 0. `--no-git` deploys as REQ-502 does, with no header and no link; `--ref` outside a configured repository, or with `--no-git`, is a usage error.
+- `relay pull --all` writes every workflow's serving version (`--draft`: stored draft) as stable JSON to the repository's workflows folder, else `relay/workflows` under the current folder, following `next_cursor` (graded answers one list). An id that isn't a plain name, or a workflow with no serving version without `--draft`, is named on stderr and skipped, and the exit is then 1. It takes no workflow id and no `--out`. `relay pull <id>` without `--out` writes to the same folder.
+
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 
 Depends on REQ-212 and REQ-430. Decision D-685.
