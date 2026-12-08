@@ -47,7 +47,7 @@
         "id": "refund_gate",
         "type": "approval",
         "params": {
-          "message": "Refund order {{trigger.body.order_id}} in full and send this reply? {{nodes.decide.output.reply}}"
+          "message": "Refund order {{trigger.body.order_id}} in full and send this reply to {{trigger.body.customer_email}}? {{nodes.decide.output.reply}}"
         },
         "next": "refund"
       },
@@ -72,7 +72,7 @@
         "id": "replacement_gate",
         "type": "approval",
         "params": {
-          "message": "Send a replacement for order {{trigger.body.order_id}} and this reply? {{nodes.decide.output.reply}}"
+          "message": "Send a replacement for order {{trigger.body.order_id}} and this reply to {{trigger.body.customer_email}}? {{nodes.decide.output.reply}}"
         },
         "next": "replace"
       },
@@ -127,7 +127,7 @@
   ],
   "samples": [
     {
-      "name": "Question answered directly",
+      "name": "Question answered after review",
       "fixtures": {
         "trigger": {
           "body": {

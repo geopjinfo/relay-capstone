@@ -3,7 +3,7 @@
   "definition": {
     "id": "order_fraud_hold",
     "name": "Order fraud hold",
-    "description": "A new order is put on hold first. AI looks for fraud signals: a low-risk order is released at once, a high-risk one only when a person approves. If the AI step fails or the release is rejected, the order stays held.",
+    "description": "A new order is put on hold first. AI looks for fraud signals: a low-risk order is released at once with no review, a high-risk one only when a person approves. If the AI step fails or the release is rejected, the order stays held. If the store refuses the hold, the run fails before screening, so the order is as your store left it.",
     "trigger": { "type": "webhook", "secret": "[Redacted]" },
     "entry": "hold",
     "limits": { "max_steps": 10, "timeout_seconds": 86400, "max_ai_tokens": 2000 },
@@ -75,7 +75,7 @@
       }
     ]
   },
-  "why": "The order is held before the AI reads it, so an AI failure or a rejected release leaves it held. The AI can only answer low or high, and it reads untrusted order fields, so a high answer always goes to a person and a low one releases the order.",
+  "why": "The order is held before the AI reads it, so an AI failure or a rejected release leaves it held. The AI can only answer low or high. A high answer always goes to a person, and a low answer releases the order with no review, so the AI decides only which orders a person sees.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Hold URL", "pointer": "/nodes/0/params/url" },
