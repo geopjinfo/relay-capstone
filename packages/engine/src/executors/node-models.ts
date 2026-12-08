@@ -1,3 +1,5 @@
+import { DomainError } from '../errors.js';
+import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { StepResult } from '../types.js';
 
 /**
@@ -56,4 +58,24 @@ export function modelNotAllowed(nodeId: string, model: string): StepResult {
       message: `node ${nodeId} asks for model '${model}', which the provider config doesn't allow`,
     },
   };
+}
+
+/**
+ * The model one step's calls ask for, for the `ai` node and each agent turn alike. With the
+ * feature on, a missing run pin is a wiring bug, so it throws rather than fall back to AI_MODEL.
+ */
+export function stepModel(
+  allowed: ReadonlySet<string> | undefined,
+  fallback: string,
+  step: PlannedStep,
+  pin: ModelPin | undefined,
+): { readonly ok: boolean; readonly model: string } {
+  if (allowed === undefined) return { ok: true, model: fallback };
+  if (pin === undefined) {
+    throw new DomainError(
+      'unreachable',
+      `${step.nodeType} step ${String(step.stepSeq)} has per-node models on but no pinned models for its run`,
+    );
+  }
+  return modelFor(allowed, fallback, pin, step.node.id);
 }

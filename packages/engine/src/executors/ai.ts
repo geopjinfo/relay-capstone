@@ -6,7 +6,7 @@ import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { modelFor, modelNotAllowed } from './node-models.js';
+import { modelNotAllowed, stepModel } from './node-models.js';
 import { upstreamFailure } from './upstream-failure.js';
 
 /** Version of the wrapper below (system and repair messages); a wording change bumps it and reruns the evals (REQ-078). */
@@ -150,17 +150,6 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     return validate;
   }
 
-  function nodeModel(step: PlannedStep, ctx: ExecutionContext) {
-    if (deps.allowedModels === undefined) return { ok: true, model: deps.model };
-    if (ctx.nodeModels === undefined) {
-      throw new DomainError(
-        'unreachable',
-        `ai step ${String(step.stepSeq)} has per-node models on but no pinned models for its run`,
-      );
-    }
-    return modelFor(deps.allowedModels, deps.model, ctx.nodeModels, step.node.id);
-  }
-
   const unguarded: NodeExecutor = {
     type: 'ai',
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
@@ -184,7 +173,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
 
       const checker: ValidateFunction = validate;
-      const model = nodeModel(step, ctx);
+      const model = stepModel(deps.allowedModels, deps.model, step, ctx.nodeModels);
       if (!model.ok) {
         // Refused before any call, so a model the operator didn't allow is never billed.
         return modelNotAllowed(step.node.id, model.model);

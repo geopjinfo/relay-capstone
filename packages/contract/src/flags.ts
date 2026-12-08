@@ -427,7 +427,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_AI_NODE_MODELS',
     description:
-      'ai nodes may ask for a model other than AI_MODEL: AI_NODE_MODELS maps workflow_id/node_id to a model on AI_MODEL_ALLOWLIST, and a model off the list refuses start (REQ-289)',
+      'ai nodes and agent turns may ask for a model other than AI_MODEL: AI_NODE_MODELS maps workflow_id/node_id to a model on AI_MODEL_ALLOWLIST, and a model off the list refuses start (REQ-289)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['worker'],

@@ -1138,7 +1138,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     const models = deps.nodeModels;
     const run = progress.run;
     if (models === undefined || run.aiNodeModels != null) return progress;
-    if (!run.snapshot.nodes.some((n) => n.type === 'ai')) return progress;
+    if (!run.snapshot.nodes.some((n) => n.type === 'ai' || n.type === 'agent')) return progress;
     const res = await claimCtx.exclusive(() =>
       uow.transaction(async (repos) => {
         await repos.jobs.fence(lease);
