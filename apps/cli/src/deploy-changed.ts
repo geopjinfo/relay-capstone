@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { RelayClient } from '@relay/sdk';
 import { GIT_PULL_REQUEST_MAX, GIT_PULL_REQUEST_PATTERN } from '@relay/contract';
-import { EXIT, UsageError, type ExitCode } from './common.js';
+import { ApiFailure, EXIT, UsageError, type ExitCode } from './common.js';
 import { GitHub, mergedPullRequest, type Fetch, type GitHubEnv } from './github-api.js';
 import { gitDeployOf, gitOutput, repoSettings } from './git-repo.js';
 import { deploy, type FileIo } from './workflow-commands.js';
@@ -97,8 +97,13 @@ async function skipReason(
   const res = await client.GET('/workflows/{workflowId}/git-source', {
     params: { path: { workflowId: id } },
   });
-  // Unknown workflow, links off, or not linked yet: the deploy itself sorts it out.
-  const link = res.data?.git ?? null;
+  // Unknown workflow or links off: the deploy itself sorts it out. Any other failure fails the
+  // file, since deploying blind could undo a rollback.
+  if (res.data === undefined) {
+    if (res.response.status === 404) return null;
+    throw new ApiFailure([`reading the Git link of ${id} answered ${String(res.response.status)}`]);
+  }
+  const link = res.data.git;
   if (link === null) return null;
   if (link.path !== path) return null;
   const linked = link.commit;
@@ -172,6 +177,16 @@ export async function deployChanged(
       throw new UsageError(`${opts.base} is not a commit in ${root}; check out with full history`);
     }
   }
+  // Judging files by their linked commits needs those commits; a shallow clone would deploy
+  // everything against what serves, undoing rollbacks without a word.
+  if (
+    opts.base === undefined &&
+    gitOutput(root, ['rev-parse', '--is-shallow-repository']) !== 'false'
+  ) {
+    throw new UsageError(
+      `${root} is a shallow clone; check out with full history (fetch-depth: 0)`,
+    );
+  }
   const dirRel = relative(root, settings.workflowsDir).split(sep).join('/');
   const found = changes(root, opts.base, dirRel);
   if (found.length === 0) {
@@ -188,6 +203,7 @@ export async function deployChanged(
   );
   let failed = 0;
   let tried = 0;
+  const seen = new Map<string, string>();
   for (const change of found) {
     if (change.deleted) {
       io.out(
@@ -198,6 +214,13 @@ export async function deployChanged(
     const file = join(root, change.path);
     tried += 1;
     try {
+      // Two files with one id would take turns being the workflow; refuse the second.
+      const id = idOf(file);
+      const first = id === null ? undefined : seen.get(id);
+      if (first !== undefined) {
+        throw new UsageError(`its id ${JSON.stringify(id)} is also in ${JSON.stringify(first)}`);
+      }
+      if (id !== null) seen.set(id, change.path);
       if (opts.base === undefined) {
         const reason = await skipReason(writer(head, undefined), root, change.path, head);
         if (reason !== null) {

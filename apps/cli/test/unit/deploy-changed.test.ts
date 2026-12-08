@@ -206,6 +206,39 @@ describe('relay deploy-changed', () => {
     expect(res.out.join('\n')).toContain(`already deployed from ${base.slice(0, 12)}`);
   });
 
+  it('REQ-506: with no base, a shallow clone is refused, a failed link read fails only that file, and a duplicate id is refused', async () => {
+    const { root } = repo();
+    const shallow = mkdtempSync(join(tmpdir(), 'relay-506-shallow-'));
+    execFileSync('git', ['clone', '-q', '--depth', '1', `file://${root}`, shallow]);
+    const refused = await run(['deploy-changed'], server().fetch, { cwd: shallow });
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.err.join('\n')).toContain('shallow clone');
+
+    const api = server({
+      'GET /workflows/wf_b/git-source': json(
+        { error: { code: 'internal_error', message: 'x' } },
+        503,
+      ),
+    });
+    const res = await run(['deploy-changed'], api.fetch, { cwd: root });
+    expect(res.code).toBe(EXIT.failed);
+    expect(api.calls.some((c) => c.path === '/workflows/wf_a/publish')).toBe(true);
+    expect(api.calls.some((c) => c.path === '/workflows/wf_b/publish')).toBe(false);
+    expect(res.err.join('\n')).toContain('answered 503');
+
+    writeFileSync(
+      join(root, 'relay', 'workflows', 'wf_z.json'),
+      JSON.stringify(definition('wf_a', 'dup')),
+    );
+    git(root, 'add', 'relay');
+    git(root, 'commit', '-q', '-m', 'Duplicate id');
+    const dup = server();
+    const twice = await run(['deploy-changed', '--all'], dup.fetch, { cwd: root });
+    expect(twice.code).toBe(EXIT.failed);
+    expect(twice.err.join('\n')).toContain('is also in "relay/workflows/wf_a.json"');
+    expect(dup.calls.filter((c) => c.path === '/workflows/wf_a/publish')).toHaveLength(1);
+  });
+
   it('REQ-506: --find-pull-request asks GitHub which merged pull request made the commit', async () => {
     const { root, base } = repo();
     const head = merge(root);
