@@ -711,6 +711,19 @@ The `relay-preview` Action (REQ-505, D-1597) comments on each pull request that 
 - **One comment per pull request.** Each run edits the comment it posted before, found by its `<!-- relay-preview -->` marker and its author (`github-actions[bot]`, or `--author` for another token); a comment by anyone else with the marker is left alone. It looks through the first 30 pages (3,000 comments); past that it posts a new comment.
 - **Fork deleted.** When the fork that opened the pull request is gone, the comment job skips with a notice.
 
+### Deploy on merge
+
+The same Action in `mode: deploy` (REQ-506, D-1598, D-1599) deploys the workflows a merge changed. Each new version records the merge commit and the pull request that merged it.
+
+- **Set it up.** Copy [examples/github-actions/relay-deploy.yml](../examples/github-actions/relay-deploy.yml) into `.github/workflows/` and pin `<sha>` as above. Add a repository variable `RELAY_API_URL` (the api's https address, with `RELAY_GIT_WORKFLOWS` on) and a secret `RELAY_API_KEY`: a key with only `workflows:read`, `workflows:write` and `workflows:publish`, nothing else. The repository needs `relay/relay.config.json`.
+- **What runs.** `relay deploy-changed --ref <branch> --find-pull-request`. Each top-level file in the workflows folder is compared with the commit Relay last deployed it from (its Git link), and deployed only if it changed since then. So a run the concurrency group replaced loses nothing, and re-running an older push skips with "Relay already has it". It needs full history (`fetch-depth: 0`, as the example sets) and refuses a shallow clone. Pass `base: ${{ github.event.before }}` to deploy only the push's diff instead.
+- **Rollbacks.** A rollback in the console or api stays in place until someone changes that file, and then the file wins. To keep a rollback, revert the file in Git too.
+- **Paths.** The example triggers on `relay/**`. If `relay/relay.config.json` puts the workflows folder elsewhere, add that folder to `paths`.
+- **The pull request link.** The job asks GitHub which merged pull request has the pushed commit as its merge commit (`pull-requests: read`). A direct push, a failed lookup or a link that isn't a plain https URL deploys without it and says so in the log.
+- **A deleted file.** It is listed, never archived. Archive the workflow by hand once nothing depends on it.
+- **A failed deploy.** Every file is still tried; the job fails at the end and names each file that failed.
+- **See it.** `GET /workflows/{id}/versions` shows `git: {commit, pull_request}` on each version a deploy published, and the `published` audit row carries both.
+
 ## Draft review before publish
 
 With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a review of a workflow's stored draft (REQ-591, D-1703). Run migration 0099 first.

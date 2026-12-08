@@ -3693,6 +3693,15 @@ Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay
 - Pull request text is untrusted. Paths and case names go on one line inside `<code>` with every character except letters, digits, space, `/` and `-` written as an entity (Markdown is still parsed between inline tags), every other value sits in a fenced block whose fence is longer than any backtick run in it, and control and bidi characters become spaces, so no content can close a fence, add a heading, mention someone or inject markup. The comment stays under GitHub's limit (60,000 characters); workflows that don't fit are named at the end.
 - `--base` must name a commit; a value that is empty, starts with `-` or isn't a commit in the checkout is a usage error (exit 2).
 
+### REQ-506 Deploy on merge, part two: the Action's deploy mode (v2 Should, G12, size S)
+
+Decision D-1599.
+
+- `relay deploy-changed [--base <commit> | --all] [--ref <branch>] [--pull-request <url> | --find-pull-request]` runs in a checkout with `relay/relay.config.json`. With no base, it reads each top-level workflow file's Git link and skips the file when HEAD is the linked commit, when the linked commit is newer than HEAD, or when the file is unchanged between them; anything else is deployed. A skipped file writes nothing. This mode refuses a shallow clone and fails a file whose link read answers anything but 200 or 404. In every mode, a second file carrying an id already deployed in the run fails. With `--base`, it deploys each top-level file added or changed between that commit and HEAD; an all-zeros base, or `--all`, deploys every top-level file. Each deploy is a Git deploy (REQ-504) that names HEAD and, when known, the pull request. A deleted file is listed and never archived. Every file is tried; one failure exits 1 after the rest, naming the count.
+- `--find-pull-request` asks GitHub (`GITHUB_TOKEN`, `GITHUB_REPOSITORY`) for the pull requests of HEAD and keeps the one merged with HEAD as its merge commit. A direct push, a lookup that fails, or a link outside the pull request pattern deploys without a link and logs why.
+- Bad options (both `--base` and `--all`, both `--pull-request` and `--find-pull-request`, a base that isn't a commit, a bad `--pull-request`, `--find-pull-request` without the GitHub variables, a folder with no relay config) are usage errors before anything is sent.
+- The `relay-preview` Action gains `mode: deploy` with `relay-url` (https only) and `relay-api-key` inputs passed through `env`. `examples/github-actions/relay-deploy.yml` runs on `push` to `main` for `relay/**`, in a concurrency group that never cancels a running deploy, with `contents: read` and `pull-requests: read`, the key from a secret, and every action pinned by commit.
+
 ### REQ-506 Deploy on merge, part one: the version records its deploy (v2 Should, G12, size S)
 
 Depends on REQ-504 and REQ-505. Decision D-1598. Part two is the Action's `deploy` mode on a push to the default branch.
