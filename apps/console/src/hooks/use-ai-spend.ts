@@ -13,6 +13,7 @@ import type {
   AiSpendForecast,
 } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import {
   acknowledgeSpendAnomaly,
   getAiSpend,
@@ -73,6 +74,17 @@ export function useSpendAnomalies(enabled = true): UseQueryResult<AiSpendAnomali
   });
 }
 
+/** A flag the api no longer has; `refreshed` says whether the list was read again since. */
+export class SpendAnomalyGone extends Error {
+  constructor(
+    readonly refreshed: boolean,
+    options?: ErrorOptions,
+  ) {
+    super('spend anomaly not found', options);
+    this.name = 'SpendAnomalyGone';
+  }
+}
+
 /** Acknowledges one flag and puts the answer in the shared list; a 404 reads the list again. */
 export function useAcknowledgeSpendAnomaly(): UseMutationResult<
   AiSpendAnomalyAcknowledged,
@@ -82,7 +94,17 @@ export function useAcknowledgeSpendAnomaly(): UseMutationResult<
   const { client } = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => acknowledgeSpendAnomaly(client, id),
+    mutationFn: async (id: string) => {
+      try {
+        return await acknowledgeSpendAnomaly(client, id);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        // Say the list is fresh only once the re-read has actually answered.
+        await queryClient.invalidateQueries({ queryKey: anomaliesKey });
+        const refreshed = queryClient.getQueryState(anomaliesKey)?.status === 'success';
+        throw new SpendAnomalyGone(refreshed, { cause: error });
+      }
+    },
     onSuccess: ({ anomaly }) => {
       queryClient.setQueryData<AiSpendAnomalies>(anomaliesKey, (old) =>
         old === undefined
@@ -90,8 +112,10 @@ export function useAcknowledgeSpendAnomaly(): UseMutationResult<
           : { anomalies: old.anomalies.map((a) => (a.id === anomaly.id ? anomaly : a)) },
       );
     },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: anomaliesKey });
+    onError: (error) => {
+      if (!(error instanceof SpendAnomalyGone)) {
+        void queryClient.invalidateQueries({ queryKey: anomaliesKey });
+      }
     },
   });
 }

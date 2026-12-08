@@ -23,13 +23,26 @@ export function amountText(a: AiSpendAnomaly): string {
     : `cost ${formatMicros(a.value_micros)} a run against a usual ${formatMicros(a.median_micros)}`;
 }
 
+/**
+ * A person for the user id the api stores as `acknowledged_by`: "you", a member's email from the
+ * roster when the reader may see it, else "another member". Never the raw id.
+ */
+export function memberName(
+  id: string,
+  me: string | null,
+  roster: ReadonlyMap<string, string>,
+): string {
+  if (id === me) return 'you';
+  return roster.get(id) ?? 'another member';
+}
+
 /** Who acknowledged it and when, or null while it's open. */
-export function acknowledgedText(a: AiSpendAnomaly): string | null {
+export function acknowledgedText(a: AiSpendAnomaly, nameOf: (id: string) => string): string | null {
   if (a.acknowledged_at === null) return null;
   const day = formatDay(a.acknowledged_at.slice(0, 10));
   return a.acknowledged_by === null
     ? `Acknowledged on ${day}.`
-    : `Acknowledged by ${a.acknowledged_by} on ${day}.`;
+    : `Acknowledged by ${nameOf(a.acknowledged_by)} on ${day}.`;
 }
 
 /** Open flags, in the order the api sent them (open first, newest day, highest score). */

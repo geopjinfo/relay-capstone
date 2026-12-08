@@ -1,13 +1,26 @@
-import { useState, type JSX } from 'react';
+import { useMemo, useState, type JSX } from 'react';
 import type { AiSpendAnomaly } from '@relay/contract';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../api/api-fetch.js';
+import { queryKeys } from '../hooks/query-keys.js';
 import { formatDay } from '../app/ai-forecast.js';
 import { hrefFor } from '../app/router.js';
-import { acknowledgedText, amountText, driverText, openAnomalies } from '../app/spend-anomaly.js';
-import { useWorkspaceRole } from '../app/use-signed-in.js';
+import {
+  acknowledgedText,
+  amountText,
+  driverText,
+  memberName,
+  openAnomalies,
+} from '../app/spend-anomaly.js';
+import { useSessionUserId, useWorkspaceRole } from '../app/use-signed-in.js';
 import { Button } from '../components/button.js';
 import { Loading } from '../components/loading.js';
-import { useAcknowledgeSpendAnomaly, useSpendAnomalies } from '../hooks/use-ai-spend.js';
+import {
+  SpendAnomalyGone,
+  useAcknowledgeSpendAnomaly,
+  useSpendAnomalies,
+} from '../hooks/use-ai-spend.js';
+import { useMembers } from '../hooks/use-members.js';
 
 /** How many open flags the overview's attention list shows. */
 export const ANOMALY_ROWS = 5;
@@ -47,8 +60,10 @@ function Sentence(props: { anomaly: AiSpendAnomaly; id?: string }): JSX.Element 
 }
 
 function outcomeText(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) {
-    return 'That flag is no longer there. The list is fresh again.';
+  if (error instanceof SpendAnomalyGone) {
+    return error.refreshed
+      ? 'That flag is no longer there. The list is refreshed.'
+      : "That flag is no longer there, and the list couldn't be read again.";
   }
   if (error instanceof ApiError && error.status === 403) {
     return 'Only owners and admins can acknowledge a flag.';
@@ -61,23 +76,39 @@ export function SpendAnomalies(): JSX.Element {
   const q = useSpendAnomalies();
   const ack = useAcknowledgeSpendAnomaly();
   const role = useWorkspaceRole();
+  const me = useSessionUserId();
   const canAck = role === 'owner' || role === 'admin';
-  const [outcome, setOutcome] = useState('');
+  // Only owners and admins may read the roster; everyone else sees "another member".
+  const members = useMembers(canAck);
+  const roster = useMemo(
+    () => new Map((members.data?.members ?? []).map((m) => [m.user_id, m.email])),
+    [members.data],
+  );
+  const nameOf = (id: string): string => memberName(id, me, roster);
+  // One line per flag acted on, so a second click never hides the first one's outcome.
+  const [outcomes, setOutcomes] = useState<ReadonlyMap<string, string>>(new Map());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
 
+  const settle = (id: string, text: string): void => {
+    setOutcomes((prev) => new Map([...prev].filter(([k]) => k !== id)).set(id, text));
+    setPending((prev) => new Set([...prev].filter((k) => k !== id)));
+  };
   const acknowledge = (a: AiSpendAnomaly): void => {
-    setOutcome('');
-    ack.mutate(a.id, {
-      onSuccess: ({ anomaly, already }) => {
-        setOutcome(
+    setPending((prev) => new Set(prev).add(a.id));
+    ack.mutateAsync(a.id).then(
+      ({ anomaly, already }) => {
+        const who = anomaly.acknowledged_by === null ? 'Someone' : nameOf(anomaly.acknowledged_by);
+        settle(
+          a.id,
           already
-            ? `${anomaly.acknowledged_by ?? 'Someone'} had already acknowledged the flag for ${anomaly.subject}.`
+            ? `${who.charAt(0).toUpperCase()}${who.slice(1)} had already acknowledged the flag for ${anomaly.subject}.`
             : `Acknowledged the flag for ${anomaly.subject}.`,
         );
       },
-      onError: (error) => {
-        setOutcome(outcomeText(error));
+      (error: unknown) => {
+        settle(a.id, outcomeText(error));
       },
-    });
+    );
   };
 
   let body: JSX.Element;
@@ -93,7 +124,7 @@ export function SpendAnomalies(): JSX.Element {
     body = (
       <ul className="m-0 grid list-none gap-2 p-0 text-sm">
         {q.data.anomalies.map((a) => {
-          const done = acknowledgedText(a);
+          const done = acknowledgedText(a, nameOf);
           return (
             <li key={a.id} className="grid gap-1 rounded-control border border-border p-2">
               <Sentence anomaly={a} id={`${a.id}-text`} />
@@ -104,7 +135,7 @@ export function SpendAnomalies(): JSX.Element {
                   <div>
                     <Button
                       variant="secondary"
-                      disabled={ack.isPending && ack.variables === a.id}
+                      disabled={pending.has(a.id)}
                       aria-describedby={`${a.id}-text`}
                       onClick={() => {
                         acknowledge(a);
@@ -131,9 +162,13 @@ export function SpendAnomalies(): JSX.Element {
         above its median over the 28 days before.
       </p>
       {/* Mounted from the start, so a screen reader announces each outcome. */}
-      <p role="status" className="m-0 text-sm empty:hidden">
-        {outcome}
-      </p>
+      <div role="status" className="m-0 grid gap-1 text-sm empty:hidden">
+        {[...outcomes].map(([id, text]) => (
+          <p key={id} className="m-0">
+            {text}
+          </p>
+        ))}
+      </div>
       {body}
     </section>
   );
@@ -141,23 +176,43 @@ export function SpendAnomalies(): JSX.Element {
 
 /**
  * The overview's part of "Needs attention" (REQ-598): open flags only. `clear` tells the caller
- * whether the list answered with none, so a failed read is never an all-clear.
+ * whether the list answered with none, so a failed read is never an all-clear, and neither are
+ * flags not known yet. `loading` keeps the section's loading line up while either is pending.
  */
-export function useOpenSpendAnomalies(enabled: boolean): {
+export function useOpenSpendAnomalies(gate: 'off' | 'unknown' | 'failed' | 'on'): {
   clear: boolean;
+  loading: boolean;
   view: JSX.Element | null;
 } {
-  const q = useSpendAnomalies(enabled);
-  // Off: no read, and nothing here stands between the page and its all-clear.
-  if (!enabled) return { clear: true, view: null };
-  if (q.isPending) return { clear: false, view: null };
+  const queryClient = useQueryClient();
+  const q = useSpendAnomalies(gate === 'on');
+  // Truly off: no read, and nothing here stands between the page and its all-clear.
+  if (gate === 'off') return { clear: true, loading: false, view: null };
+  if (gate === 'unknown') return { clear: false, loading: true, view: null };
+  if (gate === 'failed') {
+    return {
+      clear: false,
+      loading: false,
+      view: (
+        <Unavailable
+          onRetry={() => void queryClient.refetchQueries({ queryKey: queryKeys.flags() })}
+        />
+      ),
+    };
+  }
+  if (q.isPending) return { clear: false, loading: true, view: null };
   if (q.isError) {
-    return { clear: false, view: <Unavailable onRetry={() => void q.refetch()} /> };
+    return {
+      clear: false,
+      loading: false,
+      view: <Unavailable onRetry={() => void q.refetch()} />,
+    };
   }
   const rows = openAnomalies(q.data.anomalies).slice(0, ANOMALY_ROWS);
-  if (rows.length === 0) return { clear: true, view: null };
+  if (rows.length === 0) return { clear: true, loading: false, view: null };
   return {
     clear: false,
+    loading: false,
     view: (
       <>
         <h3 className="m-0 text-sm font-medium">AI spend flags, newest first</h3>

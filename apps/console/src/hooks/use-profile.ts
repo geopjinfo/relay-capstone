@@ -91,10 +91,17 @@ export function useAiUsageNav(signedIn: boolean): boolean {
   return signedIn && costLedgerEnabled(boot);
 }
 
-/** Whether the overview lists spend flags (REQ-598), read from the cache like the usage link. */
-export function useSpendAnomaliesNav(signedIn: boolean): boolean {
+/**
+ * Whether spend flags apply here, for a caller that must not read "not known yet" as "off"
+ * (REQ-598): the overview's all-clear waits for the flags, and a failed flags read is no
+ * all-clear either. Read from the cache like the nav, so a token tab asks nothing.
+ */
+export function useSpendAnomaliesGate(signedIn: boolean): 'off' | 'unknown' | 'failed' | 'on' {
   const boot = useCachedBootFlags();
-  return signedIn && spendAnomaliesEnabled(boot);
+  const status = useCachedBootFlagsStatus();
+  if (!signedIn) return 'off';
+  if (boot === undefined) return status === 'error' ? 'failed' : 'unknown';
+  return spendAnomaliesEnabled(boot) ? 'on' : 'off';
 }
 
 /**
@@ -118,6 +125,18 @@ export function useRecoveryAction(signedIn: boolean): boolean {
     signedIn &&
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_RECOVERY' && value)
+  );
+}
+
+function useCachedBootFlagsStatus(): string | undefined {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => queryClient.getQueryState(queryKeys.flags())?.status,
   );
 }
 

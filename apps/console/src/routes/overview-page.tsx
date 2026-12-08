@@ -23,7 +23,7 @@ import {
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
-import { useAiUsageNav, useSpendAnomaliesNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useSpendAnomaliesGate } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
 
@@ -188,10 +188,10 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
   const approvals = useWaitingApprovals();
   const runs = useAttentionRuns(props.range);
   // Open spend flags (REQ-598), only where the api serves them; a failed read is no all-clear.
-  const anomalies = useOpenSpendAnomalies(useSpendAnomaliesNav(useSignedIn()));
+  const anomalies = useOpenSpendAnomalies(useSpendAnomaliesGate(useSignedIn()));
   const waiting = approvals.data?.approvals.slice(0, ATTENTION_ROWS) ?? [];
   const ended = runs.data?.runs.slice(0, ATTENTION_ROWS) ?? [];
-  const loading = approvals.isPending || runs.isPending;
+  const loading = approvals.isPending || runs.isPending || anomalies.loading;
   return (
     <section aria-labelledby="attention-title" className="grid gap-2">
       <h2 id="attention-title" className="m-0 text-base">

@@ -60,7 +60,8 @@ const perRun = anomaly(2, {
 const seen = anomaly(3, {
   driver: 'repair_calls',
   acknowledged_at: '2026-11-20T08:00:00.000Z',
-  acknowledged_by: 'ops@example.com',
+  // The api stores the member's user id; the page names the person from the roster.
+  acknowledged_by: 'usr_viewer',
 });
 
 const LIST = 'GET /ai/spend-anomalies';
@@ -143,8 +144,9 @@ describe('REQ-598: spend anomaly panels', () => {
       'href',
       '#/workflows/wf_1',
     );
-    expect(within(third).getByText('Acknowledged by ops@example.com on Nov 20.')).toBeDefined();
+    expect(within(third).getByText('Acknowledged by viewer@example.com on Nov 20.')).toBeDefined();
     expect(within(third).queryByRole('button')).toBeNull();
+    expect(sentences(panel).join(' ')).not.toContain('usr_');
   });
 
   it('REQ-598: an admin acknowledges one flag and it shows as acknowledged', async () => {
@@ -156,7 +158,7 @@ describe('REQ-598: spend anomaly panels', () => {
             anomaly: {
               ...open,
               acknowledged_at: NOW.toISOString(),
-              acknowledged_by: 'ops@example.com',
+              acknowledged_by: 'usr_1',
             },
             already: false,
           }),
@@ -164,11 +166,8 @@ describe('REQ-598: spend anomaly panels', () => {
     });
     const panel = await usagePanel();
     await userEvent.click(await ackButton(panel, 'wf_1'));
-    await waitFor(() => {
-      expect(within(panel).getAllByText('Acknowledged by ops@example.com on Nov 20.')).toHaveLength(
-        2,
-      );
-    });
+    expect(await within(panel).findByText('Acknowledged by you on Nov 20.')).toBeDefined();
+    expect(within(panel).getByText('Acknowledged by viewer@example.com on Nov 20.')).toBeDefined();
     // Only gpt-big's flag is still open.
     expect(within(panel).getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(1);
     expect(
@@ -186,7 +185,7 @@ describe('REQ-598: spend anomaly panels', () => {
             anomaly: {
               ...open,
               acknowledged_at: NOW.toISOString(),
-              acknowledged_by: 'lee@example.com',
+              acknowledged_by: 'usr_lee',
             },
             already: true,
           }),
@@ -195,7 +194,7 @@ describe('REQ-598: spend anomaly panels', () => {
     const panel = await usagePanel();
     await userEvent.click(await ackButton(panel, 'wf_1'));
     expect(await within(panel).findByRole('status')).toHaveTextContent(
-      'lee@example.com had already acknowledged the flag for wf_1.',
+      'Another member had already acknowledged the flag for wf_1.',
     );
     expect(within(panel).queryByRole('alert')).toBeNull();
   });
@@ -215,7 +214,7 @@ describe('REQ-598: spend anomaly panels', () => {
     const panel = await usagePanel();
     await userEvent.click(await ackButton(panel, 'wf_1'));
     expect(await within(panel).findByRole('status')).toHaveTextContent(
-      'That flag is no longer there. The list is fresh again.',
+      'That flag is no longer there. The list is refreshed.',
     );
     await waitFor(() => {
       expect(sentences(panel).some((t) => t.startsWith('wf_1 on'))).toBe(false);
@@ -369,7 +368,136 @@ describe('REQ-598: spend anomaly panels', () => {
     expect(listCalls(token.calls)).toEqual([]);
   });
 
-  it('REQ-598: the panels pass axe loaded, failed and empty', async () => {
+  it('REQ-598: editors and viewers see who acknowledged a flag without reading the roster', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({ 'GET /auth/session': asRole('viewer') }),
+    });
+    const panel = await usagePanel();
+    expect(
+      await within(panel).findByText('Acknowledged by another member on Nov 20.'),
+    ).toBeDefined();
+    expect(calls.some((c) => c.path === '/workspace/members')).toBe(false);
+  });
+
+  it('REQ-598: a refused acknowledge says only owners and admins can', async () => {
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({ [ACK(1)]: () => apiError(403, 'forbidden', 'Forbidden') }),
+    });
+    const panel = await usagePanel();
+    await userEvent.click(await ackButton(panel, 'wf_1'));
+    expect(await within(panel).findByRole('status')).toHaveTextContent(
+      'Only owners and admins can acknowledge a flag.',
+    );
+    expect(within(panel).queryByRole('alert')).toBeNull();
+  });
+
+  it('REQ-598: a gone flag whose re-read fails never claims the list is refreshed', async () => {
+    let gone = false;
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({
+        [LIST]: () =>
+          gone
+            ? apiError(500, 'internal_error', 'Internal error')
+            : json(200, { anomalies: [open, perRun, seen] }),
+        [ACK(1)]: () => {
+          gone = true;
+          return apiError(404, 'not_found', 'Not found');
+        },
+      }),
+    });
+    const panel = await usagePanel();
+    await userEvent.click(await ackButton(panel, 'wf_1'));
+    const status = await within(panel).findByRole('status');
+    await waitFor(() => {
+      expect(status).toHaveTextContent(
+        "That flag is no longer there, and the list couldn't be read again.",
+      );
+    });
+    expect(status.textContent).not.toContain('refreshed');
+  });
+
+  it('REQ-598: two quick acknowledgements each keep their own outcome', async () => {
+    let releaseFirst: () => void = () => undefined;
+    const first = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({
+        [ACK(1)]: async () => {
+          await first;
+          return json(200, {
+            anomaly: { ...open, acknowledged_at: NOW.toISOString(), acknowledged_by: 'usr_1' },
+            already: false,
+          });
+        },
+        [ACK(2)]: () =>
+          json(200, {
+            anomaly: { ...perRun, acknowledged_at: NOW.toISOString(), acknowledged_by: 'usr_1' },
+            already: false,
+          }),
+      }),
+    });
+    const panel = await usagePanel();
+    await userEvent.click(await ackButton(panel, 'wf_1'));
+    await userEvent.click(await ackButton(panel, 'gpt-big'));
+    const status = within(panel).getByRole('status');
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Acknowledged the flag for gpt-big.');
+    });
+    releaseFirst();
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Acknowledged the flag for wf_1.');
+    });
+    expect(status).toHaveTextContent('Acknowledged the flag for gpt-big.');
+  });
+
+  it('REQ-598: the overview gives no all-clear before the flags are known, or when they fail', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const slow = renderSignedIn({
+      hash: '',
+      routes: routes({ 'GET /ops/flags': () => late }),
+    });
+    const attention = await screen.findByRole('region', { name: 'Needs attention' });
+    await waitFor(() => {
+      expect(slow.calls.some((c) => c.path.startsWith('/approvals'))).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(attention).queryByText(/^Nothing needs attention/)).toBeNull();
+    // Known and off: the all-clear is back, as before the flags existed.
+    answer(flags(false));
+    expect(await within(attention).findByText(/^Nothing needs attention/)).toBeDefined();
+    slow.unmount();
+
+    renderSignedIn({
+      hash: '',
+      routes: routes({ 'GET /ops/flags': () => apiError(500, 'internal_error', 'Internal error') }),
+    });
+    const failed = await screen.findByRole('region', { name: 'Needs attention' });
+    expect(await within(failed).findByText("The spend flags couldn't load.")).toBeDefined();
+    expect(within(failed).queryByText(/^Nothing needs attention/)).toBeNull();
+  });
+
+  it('REQ-598: the overview keeps its loading line until the flags read answers', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    renderSignedIn({ hash: '', routes: routes({ [LIST]: () => late }) });
+    const attention = await screen.findByRole('region', { name: 'Needs attention' });
+    expect(await within(attention).findByText('Loading...')).toBeDefined();
+    answer(json(200, { anomalies: [] }));
+    expect(await within(attention).findByText(/^Nothing needs attention/)).toBeDefined();
+    expect(within(attention).queryByText('Loading...')).toBeNull();
+  });
+
+  it('REQ-598: the panels pass axe loaded, failed and empty on both pages', async () => {
     const loaded = renderSignedIn({ hash: '#/ai/usage', routes: routes() });
     await within(await usagePanel()).findAllByRole('listitem');
     expect(await axeViolations(loaded.container)).toEqual([]);
@@ -390,5 +518,28 @@ describe('REQ-598: spend anomaly panels', () => {
     });
     await within(await usagePanel()).findByText(/^No workflow or model/);
     expect(await axeViolations(empty.container)).toEqual([]);
+    empty.unmount();
+
+    const usageFailed = renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({ [LIST]: () => apiError(500, 'internal_error', 'Internal error') }),
+    });
+    await within(await usagePanel()).findByText("The spend flags couldn't load.");
+    expect(await axeViolations(usageFailed.container)).toEqual([]);
+    usageFailed.unmount();
+
+    const overviewLoaded = renderSignedIn({ hash: '', routes: routes() });
+    const shown = await screen.findByRole('region', { name: 'Needs attention' });
+    await within(shown).findByRole('heading', { name: 'AI spend flags, newest first' });
+    expect(await axeViolations(overviewLoaded.container)).toEqual([]);
+    overviewLoaded.unmount();
+
+    const overviewEmpty = renderSignedIn({
+      hash: '',
+      routes: routes({ [LIST]: () => json(200, { anomalies: [] }) }),
+    });
+    const quiet = await screen.findByRole('region', { name: 'Needs attention' });
+    await within(quiet).findByText(/^Nothing needs attention/);
+    expect(await axeViolations(overviewEmpty.container)).toEqual([]);
   });
 });
