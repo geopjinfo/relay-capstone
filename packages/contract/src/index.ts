@@ -313,6 +313,7 @@ export {
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
+  CompileQuestions,
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';

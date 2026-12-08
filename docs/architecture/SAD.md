@@ -1587,6 +1587,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `NL_COMPILER_AI` | `direct` or `recorded`; `recorded` replays the compiler's answers from `NL_COMPILER_RECORDINGS_FILE` and needs no `AI_API_KEY`; `recorded` is refused under `graded` (REQ-551) | `direct` | no | api | unset |
 | `NL_COMPILER_RECORDINGS_FILE` | path to a recordings file, the worker's format; required with, and only with, `NL_COMPILER_AI=recorded`. Blank is unset (REQ-551) | unset | with `recorded` | api | unset |
 | `NL_COMPILER_RECORD_TO` | path the api appends each compiler answer to, set to `0600` at start; only with `NL_COMPILER_AI=direct`; refused under `graded`. Use a file of its own, not the worker's `AI_RECORD_TO` (REQ-551) | unset | no | api | unset |
+| `NL_COMPILER_QUESTIONS` | boolean; the compiler asks for up to three clarifying questions under the `nl-compiler-v1-questions` prompt, returned as `questions`; refused under `graded` (REQ-328) | `false` | no | api | `false` |
 | `MOCK_WORLD_URL` | url, no trailing slash | `http://localhost:9210` | no | worker | `http://mock-world:9210` |
 | `ORDER_ACTION_TOKEN` | string, at least 32 characters, no whitespace; or `ORDER_ACTION_TOKEN_FILE`. Secret, never logged | unset (no header) | no | worker | unset. Sent as `Authorization: Bearer` on `order_action` calls to `MOCK_WORLD_URL` only, for TrustDesk's refund review tool (REQ-545, [D-1020](../../DECISIONS.md)) |
 | `HTTP_TIMEOUT_MS` | int, positive | 5000 | no | worker | default |

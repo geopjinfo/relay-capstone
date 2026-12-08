@@ -13,6 +13,7 @@ export type DescribeOutcome =
       readonly view: BuilderDraftView;
       readonly explanation: string;
       readonly warnings: readonly string[];
+      readonly questions: readonly string[];
       readonly recorded?: string;
     }
   | {
@@ -118,6 +119,7 @@ export function createDescribeDraftService(deps: {
                     ...result.warnings,
                     `The trigger is now ${trigger.type}, so its ${wf.trigger.type} settings (${dropped.join(', ')}) were not kept`,
                   ],
+            questions: result.questions ?? [],
             ...recorded,
           });
         }

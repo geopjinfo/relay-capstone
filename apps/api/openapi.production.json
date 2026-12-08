@@ -31931,6 +31931,12 @@
                     },
                     "explanation": { "type": "string" },
                     "warnings": { "type": "array", "items": { "type": "string" } },
+                    "questions": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+                    },
                     "recorded": { "type": "string" }
                   },
                   "required": ["draft", "explanation", "warnings"],
@@ -42485,6 +42491,12 @@
                         "commit_unpublishes": { "type": "boolean" },
                         "explanation": { "type": "string" },
                         "warnings": { "type": "array", "items": { "type": "string" } },
+                        "questions": {
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "type": "array",
+                          "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+                        },
                         "recorded": { "type": "string" }
                       },
                       "required": ["draft", "commit_unpublishes", "explanation", "warnings"],

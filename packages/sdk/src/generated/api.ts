@@ -122067,6 +122067,7 @@ export interface paths {
                     updated_at: string;
                   } | null;
                   explanation: string;
+                  questions?: string[];
                   recorded?: string;
                   warnings: string[];
                 }
@@ -142518,6 +142519,7 @@ export interface paths {
                 }[];
               };
               explanation: string;
+              questions?: string[];
               recorded?: string;
               warnings: string[];
             };
