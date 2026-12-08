@@ -355,8 +355,15 @@ export async function listRuns(
   ).body;
 }
 
-export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
-  return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+/** A run read: the production profile adds the version it executes (REQ-374). */
+export type RunRead = Run & { readonly workflow_version?: number };
+
+export async function getRun(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunRead> {
+  return (await client.request<RunRead>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
 }
 
 export async function listPendingApprovals(

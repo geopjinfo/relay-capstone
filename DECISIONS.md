@@ -4410,3 +4410,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the graded `Run` schema is strict and the graded document must stay v1's, so the field lives only on the production schema and the graded controller never sets it. Reading the stored column costs no query and can't drift from what the worker executes.
 - **Trade-off:** a client has to read the versions list for "current". A run whose workflow is deleted still shows its version, with nothing to compare it to.
 
+## D-1681 The run page reads "current" from the version history and links with ?from=&to=
+- **Date:** 2026-12-08
+- **Decision:** REQ-374's console part shows "Ran on v{n}" from the run's `workflow_version` and reads the serving version from the first page of `GET /workflows/{id}/versions`, which the workflow page already uses (shared cache). When they differ it links to `#/workflows/{id}?from={n}&to={current}`. The workflow route takes `from` and `to` as search params, and the Changes section opens on them only when both are versions its history lists; otherwise it keeps its default.
+- **Why:** reusing the history query avoids a second api field that could disagree with the workflow page, and a search param keeps the comparison linkable and back-button friendly, as the integration changes page does (REQ-495).
+- **Trade-off:** a run on a version older than the history's first page (50 versions) gets the link but the Changes section falls back to its default pair. A reader without workflows:read sees "Ran on v{n}" with no current version.
+

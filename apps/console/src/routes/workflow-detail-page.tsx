@@ -118,7 +118,11 @@ function masked(workflow: Workflow): Workflow {
  * API. A signed-in session adds the last 24 hours, versions with publish and rollback, the diff
  * (REQ-250) and the audit history (REQ-257), each loaded on first use.
  */
-export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
+export function WorkflowDetailPage(props: {
+  workflowId: string;
+  /** Two versions the Changes section opens on (REQ-374); its default when null or absent. */
+  compare?: { from: number; to: number } | null;
+}): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   const signedIn = useSignedIn();
   return (
@@ -144,7 +148,7 @@ export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
             </SectionBoundary>
           </section>
           <Suspense fallback={<Loading />}>
-            <WorkflowOperations workflow={masked(workflow.data)} />
+            <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
             <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
         </>

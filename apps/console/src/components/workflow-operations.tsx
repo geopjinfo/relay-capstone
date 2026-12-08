@@ -220,7 +220,11 @@ interface Pending {
  * what changed, and focus moves to the history's heading. The api checks the caller's role, so a
  * refusal shows as its error here.
  */
-export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
+export function WorkflowOperations(props: {
+  workflow: Workflow;
+  /** Two versions to open the Changes section on, as a run's version link asks (REQ-374). */
+  compare?: { from: number; to: number } | null;
+}): JSX.Element {
   const { workflow } = props;
   const versions = useVersions(workflow.id);
   const action = useVersionAction(workflow.id);
@@ -404,7 +408,13 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
           <Changes
             workflowId={workflow.id}
             refs={refs}
-            initial={defaultDiff(publishedVersion, draftChanged, all)}
+            initial={
+              props.compare != null &&
+              refs.includes(props.compare.from) &&
+              refs.includes(props.compare.to)
+                ? props.compare
+                : defaultDiff(publishedVersion, draftChanged, all)
+            }
           />
         </section>
       )}

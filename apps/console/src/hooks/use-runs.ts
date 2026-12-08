@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Run, RunList, RunSummary, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { getRun, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
+import { getRun, getStats, listRuns, type RunListParams, type RunRead } from '../api/endpoints.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
@@ -30,7 +30,7 @@ function allFinished(list: RunList | undefined): boolean {
   return list !== undefined && list.runs.length > 0 && list.runs.every((r) => isTerminal(r.status));
 }
 
-export function useRun(runId: string): UseQueryResult<Run> {
+export function useRun(runId: string): UseQueryResult<RunRead> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
