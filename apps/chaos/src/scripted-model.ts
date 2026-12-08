@@ -109,12 +109,15 @@ export function loadShowcaseScript(templatesDir: string): readonly ScriptedStep[
   const manifests: unknown[] = [];
   for (const entry of readdirSync(templatesDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    let manifest: unknown;
+    const file = `${templatesDir}/${entry.name}/manifest.json`;
+    let raw: string;
     try {
-      manifest = JSON.parse(readFileSync(`${templatesDir}/${entry.name}/manifest.json`, 'utf8'));
+      raw = readFileSync(file, 'utf8');
     } catch {
       continue;
     }
+    // A broken manifest stops the controller: skipping it would leave a showcase failing every run.
+    const manifest: unknown = JSON.parse(raw);
     if (isRecord(manifest) && isRecord(manifest['showcase'])) manifests.push(manifest);
   }
   return scriptFromManifests(manifests);

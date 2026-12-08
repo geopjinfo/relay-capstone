@@ -103,6 +103,7 @@ describe('REQ-490: the chaos demo deployment', () => {
       'deploy/hosted-trial/render.yaml',
       'deploy/hosted-trial/railway/api.json',
       'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
     ]) {
       expect(read(file)).not.toMatch(/relay-demo-scripted|RELAY_DEMO_MODEL_PORT|:9212/);
     }

@@ -94,7 +94,7 @@ describe('REQ-509: the scripted demo model', () => {
     expect(at(found, 'message')).toMatch(/matches none/);
   });
 
-  it('REQ-509: the injection sample has no scripted answer, so the guard and the schema do the work', () => {
+  it('REQ-509: the injection sample has no scripted answer, so an approved injection fails on a 422', () => {
     const injection = samples('wf_triage_guarded').find((s) => s['name'] === 'Try an injection');
     expect(injection).toBeDefined();
     expect(aiOf(rec(injection))).toBeUndefined();
