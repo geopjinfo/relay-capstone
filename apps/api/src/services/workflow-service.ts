@@ -193,20 +193,55 @@ const placeholder = (path: string, reason: string) =>
   ]);
 
 /**
+ * A workflow managed in Git takes definition writes only from a Git deploy, one that names its
+ * commit (REQ-504, D-GIT). The header is a guard against drift, not a credential: whoever holds
+ * the scope can still send it, as they could still detach the link.
+ */
+async function managedInGit(
+  repos: Pick<Repositories, 'workflowGitSources'>,
+  id: string,
+  source: AuditSource,
+): Promise<Result<never> | undefined> {
+  if (source.gitCommit !== undefined) return undefined;
+  const link = await repos.workflowGitSources.get(id);
+  if (link === null) return undefined;
+  return fail(
+    'workflow_managed_in_git',
+    `Workflow ${id} is managed in Git at ${link.repository} (${link.path}); change the file ` +
+      'and deploy it, or detach it from Git first',
+  );
+}
+
+/** The commit a Git deploy named, for the audit summary (REQ-504). */
+const commitOf = (gitWorkflows: boolean, source: AuditSource) =>
+  gitWorkflows && source.gitCommit !== undefined ? { git_commit: source.gitCommit } : {};
+
+/**
  * PUT /workflows/{id}'s write inside the caller's transaction, so a builder draft commit
  * (REQ-314) goes through the same D-024 rule, secret restore and audit. Locks the workflow row.
  */
 export async function updateDefinitionIn(
-  repos: Pick<Repositories, 'workflows' | 'audit'>,
+  repos: Pick<Repositories, 'workflows' | 'audit' | 'workflowGitSources'>,
   id: string,
   definition: WorkflowDefinition,
-  opts: { readonly liveEdit: boolean; readonly log: Logger; readonly source: AuditSource },
+  opts: {
+    readonly liveEdit: boolean;
+    readonly log: Logger;
+    readonly source: AuditSource;
+    /** RELAY_GIT_WORKFLOWS (REQ-504): a workflow managed in Git refuses edits from elsewhere. */
+    readonly gitWorkflows?: boolean;
+  },
 ): Promise<Result<WorkflowRecord>> {
   // A definition read back from a GET keeps its stored secrets where it says [Redacted].
   // Locked, so a concurrent rotation can't land between this read and the write and then
   // be overwritten with the old secret this request kept.
   const stored = await repos.workflows.getForUpdate(id);
   if (stored === null) return notFound(id);
+  const gitWorkflows = opts.gitWorkflows === true;
+  if (gitWorkflows) {
+    const refused = await managedInGit(repos, id, opts.source);
+    if (refused !== undefined) return refused;
+  }
   const restored = restoreRedacted(definition, stored.definition);
   if (!restored.ok) return placeholder(restored.path, restored.reason);
   // An edit that leaves the block out keeps the stored masking, so a client that doesn't know the
@@ -226,6 +261,7 @@ export async function updateDefinitionIn(
     summary: {
       before: { name: stored.name, status: stored.status },
       after: { name: res.workflow.name, status: res.workflow.status },
+      ...commitOf(gitWorkflows, opts.source),
     },
   });
   opts.log.info({ workflow_id: id }, 'workflow updated');
@@ -274,6 +310,8 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
+  readonly gitWorkflows?: boolean;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
@@ -514,6 +552,12 @@ export function createWorkflowService(deps: {
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
     }
+    // After publish took the workflow row's lock, so a link set meanwhile is seen; a refusal
+    // rolls the publish back with the transaction.
+    if (deps.gitWorkflows === true) {
+      const refused = await managedInGit(repos, id, source);
+      if (refused !== undefined) return refused;
+    }
     if (options.schedules) {
       await syncSchedule(repos, id, wf.definition, wf.status !== 'published');
     }
@@ -527,6 +571,7 @@ export function createWorkflowService(deps: {
         new_version: res.newVersion,
         warnings: checked.warnings.length,
         ...(fromVersion === undefined ? {} : { from_version: fromVersion }),
+        ...commitOf(deps.gitWorkflows === true, source),
       },
     });
     log.info(
@@ -641,6 +686,7 @@ export function createWorkflowService(deps: {
           liveEdit: deps.liveEdit === true,
           log,
           source,
+          gitWorkflows: deps.gitWorkflows === true,
         }),
       );
     },

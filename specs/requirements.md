@@ -2948,6 +2948,18 @@ Extends REQ-228. Decisions D-740 to D-745.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
 
+### REQ-504 Workflows kept in Git, part one: the api's Git link (v2 Should, G12, size M)
+
+Depends on REQ-502 and REQ-221. Decisions D-1499 (D-GIT in the v2 plan: Git-managed workflows are read-only in the console, with a link to the file). Part two is the CLI: `relay/relay.config.json`, `relay pull --all` and `relay deploy` sending the commit and setting the link.
+
+- The v2 flag `RELAY_GIT_WORKFLOWS` (off by default, refused under `graded`, hidden from graded `/ops/flags`, api only) adds `GET /workflows/{workflowId}/git-source` (`workflows:read`), `PUT` (`workflows:publish`) and `DELETE` (`workflows:publish`). With the flag off the routes don't exist and a stored link does nothing.
+- `PUT` takes `repository` (an https url with no credentials, query or fragment, up to 500 characters), `path` (relative to the repository root, forward slashes, no `..` segment, no spaces, up to 500), `ref` (the branch, no spaces, up to 255) and `commit` (a full lower-case SHA-1 or SHA-256 id), and nothing else. It sets the link or moves it to the new values, audited as `git_linked` with the repository, path, ref and `git_commit`. Anything else is 400; an unknown workflow is 404. Migration `0081_workflow_git_sources.sql` holds the same checks, one row per workflow under the workspace RLS policies.
+- `GET` answers `{ "git": null }` for a workflow with no link, else the link with `updated_by`, `updated_at` and `file_url`: the file at that commit on github.com (`/blob/`) or gitlab.com (`/-/blob/`), null for any other host. The console shows "Managed in Git" with that link (the console lane's part).
+- `DELETE` detaches the workflow (204, also when there was no link), audited once as `git_unlinked`. The file in the repository is untouched.
+- While a workflow is linked, `PUT /workflows/{id}`, `POST /workflows/{id}/publish`, a version rollback and a builder draft commit are refused with 409 `workflow_managed_in_git`, naming the repository and path, unless the request sends `Relay-Git-Commit` with a full commit id. A malformed header counts as none. A write that sends it records `git_commit` in its `updated`, `published` or `rolled_back` audit summary.
+- The header is a guard against drift between the console and the file, not a credential: anyone who may publish may send it or detach the link.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 
 Depends on REQ-212 and REQ-430. Decision D-685.
