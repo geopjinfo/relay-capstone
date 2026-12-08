@@ -28899,7 +28899,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Each connection by name with the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480). Nothing else about a connection is shown here. */
+    /** @description Each connection by name with its type and the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480) and offer only connections that can carry an imported operation's scheme (REQ-494). Nothing else about a connection is shown here. */
     get: {
       parameters: {
         query?: never;
@@ -28923,6 +28923,15 @@ export interface paths {
                  */
                 idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 name: string;
+                /** @enum {string} */
+                type:
+                  | 'bearer'
+                  | 'api_key'
+                  | 'basic'
+                  | 'hmac'
+                  | 'oauth2_client_credentials'
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
               }[];
             };
           };

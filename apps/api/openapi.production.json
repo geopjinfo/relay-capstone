@@ -127585,7 +127585,7 @@
     "/catalog/connections": {
       "get": {
         "tags": ["connections"],
-        "description": "Each connection by name with the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480). Nothing else about a connection is shown here.",
+        "description": "Each connection by name with its type and the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480) and offer only connections that can carry an imported operation's scheme (REQ-494). Nothing else about a connection is shown here.",
         "security": [{ "bearer": [] }],
         "responses": {
           "200": {
@@ -127605,9 +127605,21 @@
                             "type": "string",
                             "enum": ["honoured", "not_honoured", "unknown"],
                             "description": "Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials",
+                              "oauth2_authorization_code",
+                              "mcp"
+                            ]
                           }
                         },
-                        "required": ["name", "idempotency"],
+                        "required": ["name", "idempotency", "type"],
                         "additionalProperties": false
                       }
                     }
