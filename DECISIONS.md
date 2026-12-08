@@ -5759,3 +5759,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
 - **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
 
+## D-1874 Empty params match no params in the draft comparison
+- **Date:** 2026-12-08
+- **Decision:** `draftChanges`, which gates publish's draft save and Save as a test case, drops a step's `params` before comparing when it is an empty object, on both sides. Params that hold anything still compare as before.
+- **Why:** #744. Setting a param and then clearing it leaves `params: {}` on a step that was stored without params. The engine runs both the same, but the comparison called it a change, so Save as a test case stayed closed until a publish.
+- **Trade-off:** publishing such a draft publishes the stored definition, without the `{}`; nothing reads the difference.
+
