@@ -9,6 +9,8 @@ export interface GatewayChild {
   readonly url: string;
   readonly output: () => string;
   stop(): Promise<void>;
+  /** SIGKILL, the crash a drill needs: no drain, no settle, no flush. */
+  kill(): Promise<void>;
 }
 
 export function spawnGateway(env: Readonly<Record<string, string>>): Promise<GatewayChild> {
@@ -44,6 +46,10 @@ export function spawnGateway(env: Readonly<Record<string, string>>): Promise<Gat
           const hung = setTimeout(() => child.kill('SIGKILL'), 10_000);
           await exited;
           clearTimeout(hung);
+        },
+        kill: async () => {
+          child.kill('SIGKILL');
+          await exited;
         },
       });
     };

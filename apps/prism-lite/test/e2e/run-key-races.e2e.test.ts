@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { migratePrism } from '../../src/migrate.js';
 import { spawnGateway, type GatewayChild } from '../support/gateway-child.js';
+import { prismLogin } from '../support/relay-admin.js';
 import { awayFromMinuteEdge, usage } from '../support/prism-db.js';
 import { startTlsProvider, type TlsProvider } from '../support/tls-provider.js';
 
@@ -36,13 +37,9 @@ beforeAll(async () => {
   tdb = await createTestDatabase();
   cleanups.push(() => tdb.drop());
   await migratePrism({ databaseUrl: tdb.url });
-  const password = randomBytes(12).toString('hex');
-  await tdb.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
-  cleanups.push(() => tdb.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL'));
-  const login = new URL(tdb.url);
-  login.username = 'prism_gateway';
-  login.password = password;
-  loginUrl = login.toString();
+  const login = await prismLogin(tdb);
+  cleanups.push(() => login.reset());
+  loginUrl = login.url;
 }, 60_000);
 
 afterAll(async () => {

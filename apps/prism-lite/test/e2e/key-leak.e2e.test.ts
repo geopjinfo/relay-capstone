@@ -4,24 +4,14 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createLocalSecretCipher, ProviderKeyList } from '@relay/clients';
 import { z } from 'zod';
 import { AiRunKey, RUN_KEY_SEAL_NAME, Run, TriggerResponse } from '@relay/contract';
-import {
-  createAccessRepository,
-  createAuditRepository,
-  createSessionRepository,
-  createUnitOfWork,
-  createUserRepository,
-  DEFAULT_ORG_ID,
-  DEFAULT_SCOPE,
-  DEFAULT_WORKSPACE_ID,
-} from '@relay/db';
-import { hashSessionToken, mintSessionToken } from '../../../api/src/lib/session-token.js';
+import { DEFAULT_WORKSPACE_ID } from '@relay/db';
 import { createLogger } from '../../../api/src/observability/logger.js';
-import { createUserAdminService } from '../../../api/src/services/user-admin-service.js';
 import { AUTH, startApi, TOKEN, type ApiHarness } from '../../../api/test/support/api-harness.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { spawnWorker, type WorkerProcess } from '../../../../test/harness/worker-process.js';
 import { migratePrism } from '../../src/migrate.js';
 import { spawnGateway, type GatewayChild } from '../support/gateway-child.js';
+import { prismLogin, signedInAdmin } from '../support/relay-admin.js';
 import { ECHO_KEY, startTlsProvider, type TlsProvider } from '../support/tls-provider.js';
 
 // REQ-427 part one, D-1646: every secret the BYOK chain handles goes through the real api, the
@@ -89,38 +79,10 @@ const apiLog: string[] = [];
 const answers: string[] = [];
 const sessionTokens: string[] = [];
 
-async function admin(): Promise<Record<string, string>> {
-  const made = await createUserAdminService({
-    uow: createUnitOfWork(h.db, (ex) => ({
-      users: createUserRepository(ex),
-      access: createAccessRepository(ex, DEFAULT_SCOPE),
-      audit: createAuditRepository(ex),
-    })),
-    hasher: {
-      hash: () => Promise.reject(new Error('unused')),
-      verify: () => Promise.resolve(false),
-    },
-  }).createSsoOnly({
-    email: `key-leak-${randomUUID()}@example.com`,
-    displayName: null,
-    orgId: DEFAULT_ORG_ID,
-    orgRole: 'member',
-    workspaceId: DEFAULT_WORKSPACE_ID,
-    workspaceRole: 'admin',
+const admin = () =>
+  signedInAdmin(h, (token) => {
+    sessionTokens.push(token);
   });
-  if (!made.ok) throw new Error(made.error.message);
-  const minted = mintSessionToken();
-  sessionTokens.push(minted.token);
-  await createSessionRepository(h.db).create({
-    id: `ses_${randomUUID()}`,
-    tokenSha256: hashSessionToken(minted.token),
-    userId: made.value.userId,
-    method: 'oidc',
-    expiresAt: new Date(Date.now() + 3_600_000),
-    userAgent: null,
-  });
-  return { cookie: `__Host-relay_session=${minted.token}`, 'x-relay-csrf': '1' };
-}
 
 /** Calls the api in process and keeps the answer, which is searched like any log. */
 async function call(
@@ -234,18 +196,14 @@ beforeAll(async () => {
   tdb = await createTestDatabase();
   cleanups.push(() => tdb.drop());
   await migratePrism({ databaseUrl: tdb.url });
-  password = randomBytes(12).toString('hex');
-  await tdb.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
-  // The login is cluster-wide, as in the database-role test.
-  cleanups.push(() => tdb.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL'));
-  const login = new URL(tdb.url);
-  login.username = 'prism_gateway';
-  login.password = password;
+  const login = await prismLogin(tdb);
+  password = login.password;
+  cleanups.push(() => login.reset());
   gateway = await spawnGateway({
     RELAY_PROFILE: 'production',
     NODE_ENV: 'production',
     LOG_LEVEL: 'trace',
-    PRISM_DATABASE_URL: login.toString(),
+    PRISM_DATABASE_URL: login.url,
     PRISM_ADMIN_TOKEN: ADMIN_TOKEN,
     PRISM_PROVIDER_CONNECTIONS: 'true',
     PRISM_PROVIDER_KEK: PRISM_KEK,

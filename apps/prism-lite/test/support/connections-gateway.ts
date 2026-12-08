@@ -17,7 +17,11 @@ const connectionAllow = (process.env['TEST_CONNECTION_ALLOW'] ?? '')
   .split(',')
   .filter((entry) => entry !== '');
 const { app } = await composeGateway(config, { pool, logger, connectionAllow });
-await app.listen({ host: '127.0.0.1', port: 0 });
+// A free port unless PRISM_PORT names one, so a drill can restart it where the worker calls.
+await app.listen({
+  host: '127.0.0.1',
+  port: process.env['PRISM_PORT'] === undefined ? 0 : config.http.port,
+});
 const addr = app.server.address();
 if (addr === null || typeof addr === 'string') throw new Error('no port');
 logger.info(
