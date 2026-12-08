@@ -1296,6 +1296,37 @@ describe('REQ-433: what System health says about the instance', () => {
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_INSIGHTS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_INSIGHTS')).toMatchObject({ value: true });
   });
+  it('REQ-599: insight wording needs insights, the gateway, provider connections and secrets', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const missing = errorFor({ ...PROD, RELAY_AI_INSIGHTS_WORDING: 'true' });
+    expect(missing.variables).toContain('RELAY_AI_INSIGHTS_WORDING');
+    for (const needed of [
+      'RELAY_AI_INSIGHTS',
+      'RELAY_AI_GATEWAY',
+      'RELAY_PROVIDER_CONNECTIONS',
+      'RELAY_SECRETS',
+    ])
+      expect(missing.message).toContain(`needs ${needed}=true`);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_INSIGHTS_WORDING: 'true' }).variables,
+    ).toContain('RELAY_AI_INSIGHTS_WORDING');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_COST_LEDGER: 'true',
+      RELAY_AI_INSIGHTS: 'true',
+      RELAY_AI_INSIGHTS_WORDING: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 3).toString('base64'),
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_INSIGHTS_WORDING')).toMatchObject({
+      value: true,
+    });
+  });
   it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_MCP_CLIENT: 'true' }).variables).toEqual(['RELAY_MCP_CLIENT']);

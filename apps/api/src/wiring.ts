@@ -27,6 +27,7 @@ import {
   createApprovalPolicyRepository,
   createApprovalRepository,
   createAiRunKeyRepository,
+  createSecretReader,
   createSecretRepository,
   createConnectionGrantRepository,
   createConnectionRepository,
@@ -284,6 +285,8 @@ import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
 import { createAiInsightService, type AiInsightService } from './services/ai-insight-service.js';
+import { createInsightWorder } from './services/insight-wording-service.js';
+import type { RouteChat } from './lib/insight-wording.js';
 import {
   createAiInsightDigestService,
   createInsightDigestSweeper,
@@ -538,6 +541,8 @@ export interface Wiring {
   readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
+  /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
+  readonly routeChat?: RouteChat;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
@@ -1803,12 +1808,35 @@ export function wireApi(w: Wiring): WiredApi {
     }),
     hooks,
   );
+  // The config refuses the wording flag without the gateway and secrets; main.ts passes both then.
+  const insightWorder =
+    insightService !== undefined &&
+    flagOn(flags.flags, 'RELAY_AI_INSIGHTS_WORDING') &&
+    w.routeChat !== undefined &&
+    w.secretCipher !== undefined
+      ? createInsightWorder({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+              runKeys: createAiRunKeyRepository(ex, DEFAULT_SCOPE),
+              secretReads: createSecretReader(ex),
+            }),
+            hooks,
+          ),
+          cipher: w.secretCipher,
+          chat: w.routeChat,
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          log: w.logger,
+        })
+      : undefined;
   const insightDigests: InsightDigestSweeper | undefined =
     insightService === undefined
       ? undefined
       : createInsightDigestSweeper({
           uow: digestUow,
           insights: insightService,
+          ...(insightWorder === undefined ? {} : { worder: insightWorder }),
           workspaceId: DEFAULT_SCOPE.workspaceId,
           everyMs: INSIGHT_DIGEST_SWEEP_MS,
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),

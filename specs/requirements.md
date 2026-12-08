@@ -4296,6 +4296,12 @@ Part two, the weekly digest (D-1742):
 - `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
 - The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
 
+Part three, the worded summary (D-1744):
+
+- With `RELAY_AI_INSIGHTS_WORDING` on (production only, off by default, refused without `RELAY_AI_INSIGHTS`, `RELAY_AI_GATEWAY`, `RELAY_PROVIDER_CONNECTIONS` and `RELAY_SECRETS`), the weekly digest job asks the workspace's default route, called with the workspace's run key at temperature 0, to word the summary. The route sees only the computed facts, each figure already written out, and no ids of the workspace's own beyond workflow and model names; no link and no raw amount is sent.
+- The worded text is kept only when it is plain text of at most 1,200 characters, names the week's spend, and every figure in it (amounts, percentages, days and other numbers) is one of the facts. Then the digest's `summary.source` is `model` with the route's name. Otherwise, and when there is no default route, no run key, the key can't be opened, the call fails or the answer is cut off, the template summary is stored and the reason is logged without the text.
+- The digest is stored once either way; `GET /ai/insights` keeps the template summary. The run key never appears in the digest or the log.
+
 Part four, the panel on the usage page (D-1743):
 
 - With `RELAY_AI_INSIGHTS` on as well as `RELAY_COST_LEDGER`, read from the flags the shell already fetched, `#/ai/usage` shows a "Last week" section above the month's forecast. It reads `GET /ai/insights` once and shows the summary, the week's spend against the week before with the change, and each suggestion as one sentence with a link to where its setting lives: the workflow for repair calls and a cheaper model, AI providers and budgets in Settings for a budget. Nothing on the panel changes a setting. A week with no suggestions says so.

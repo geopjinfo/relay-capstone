@@ -25,6 +25,7 @@ import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
+import { createGatewayRouteChat } from '../../src/adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
@@ -237,6 +238,7 @@ export async function startApi(
           },
         }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
     ...(config.slack === null
       ? {}
       : {

@@ -39,6 +39,7 @@ import {
   purgeDatabaseOf,
   type ApiConfig,
 } from './config.js';
+import { createGatewayRouteChat } from './adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
 import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
@@ -275,6 +276,7 @@ const wired = wireApi({
         },
       }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+  ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
