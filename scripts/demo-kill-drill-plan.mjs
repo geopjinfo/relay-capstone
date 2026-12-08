@@ -16,11 +16,20 @@ export function waitAfter(status, retryAfter) {
   return 1;
 }
 
+/** The ledger counts stats report; the controller caches them for up to 5 s. */
+const COUNTS = ['executed', 'replayed', 'duplicates'];
+
+/** True when two stats reads, at least the cache age apart, show the same ledger counts. */
+export function settled(previous, current) {
+  if (previous === null || current === null) return false;
+  return COUNTS.every((k) => typeof current[k] === 'number' && previous[k] === current[k]);
+}
+
 /**
  * Pass when the run succeeded after every kill the drill asked for, and the mock world's ledger
  * gained no duplicate side effect while it ran: the visitor's view of kill-and-resume.
  */
-export function verdict({ status, kills, wanted, before, after }) {
+export function verdict({ status, kills, wanted, before, after, fresh = false }) {
   const reasons = [];
   if (status !== 'succeeded') reasons.push(`run ended ${String(status)}`);
   if (kills < wanted) reasons.push(`${String(kills)} of ${String(wanted)} kills landed`);
@@ -29,5 +38,7 @@ export function verdict({ status, kills, wanted, before, after }) {
   const to = count(after);
   if (from === null || to === null) reasons.push('no duplicate count from /chaos/demo/stats');
   else if (to !== from) reasons.push(`${String(to - from)} duplicate side effects`);
+  // On a stack the drill started itself, the counter must read 0, not just stay put.
+  else if (fresh && to !== 0) reasons.push(`${String(to)} duplicate side effects on a fresh stack`);
   return { pass: reasons.length === 0, reasons };
 }

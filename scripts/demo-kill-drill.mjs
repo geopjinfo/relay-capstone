@@ -5,19 +5,27 @@
 // under its own compose project and `--down` removes it afterwards.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { request } from 'node:http';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { pressOutcome, verdict, waitAfter } from './demo-kill-drill-plan.mjs';
+import { pressOutcome, settled, verdict, waitAfter } from './demo-kill-drill-plan.mjs';
 
 const PROJECT = 'relay-demo-drill';
 const FILES = ['-f', 'compose.yaml', '-f', 'compose.demo.yaml'];
 const WORKFLOW = 'wf_slow_fulfillment';
 const RUN_LIMIT_MS = 240_000;
+// /chaos/demo/stats serves ledger counts up to 5 s old; read again after longer than that.
+const STATS_CACHE_MS = 6_000;
 
 const { values: opt } = parseArgs({
   options: {
-    edge: { type: 'string', default: process.env.RELAY_DEMO_EDGE_URL ?? 'http://127.0.0.1:8088' },
+    edge: {
+      type: 'string',
+      default:
+        process.env.RELAY_DEMO_EDGE_URL ??
+        `http://127.0.0.1:${process.env.RELAY_DEMO_EDGE_PORT ?? '8088'}`,
+    },
     kills: { type: 'string', default: '2' },
     up: { type: 'boolean', default: false },
     down: { type: 'boolean', default: false },
@@ -62,8 +70,10 @@ function overlay(env, ...args) {
 function call(method, path, token, body) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
+    const url = new URL(path, opt.edge);
+    const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const req = request(
-      `${opt.edge}${path}`,
+      url,
       {
         method,
         agent: false,
@@ -109,11 +119,11 @@ async function must(method, path, token, body, ok = [200]) {
 
 async function main() {
   const env = demoEnv();
-  if (opt.up) {
-    log('starting the demo overlay as', PROJECT);
-    overlay(env, 'up', '-d', '--wait', '--no-build');
-  }
   try {
+    if (opt.up) {
+      log('starting the demo overlay as', PROJECT);
+      overlay(env, 'up', '-d', '--wait', '--no-build');
+    }
     const visitor = await must('POST', '/demo/visitors', undefined, undefined, [201]);
     const token = visitor.token;
     // A reset of the seeded orders refuses shipments for a moment; wait it out.
@@ -163,8 +173,18 @@ async function main() {
       }
       await sleep(1_000);
     }
-    const after = await must('GET', '/chaos/demo/stats', token);
-    const result = verdict({ status: run.status, kills, wanted, before, after });
+    // A resend in the last step can land after a cached read; wait until two reads agree.
+    let after = null;
+    for (let i = 0; ; i += 1) {
+      await sleep(STATS_CACHE_MS);
+      const next = await must('GET', '/chaos/demo/stats', token);
+      if (settled(after, next) || i >= 10) {
+        after = next;
+        break;
+      }
+      after = next;
+    }
+    const result = verdict({ status: run.status, kills, wanted, before, after, fresh: opt.up });
     console.log(
       JSON.stringify(
         { run_id: runId, status: run.status, kills, wanted, before, after, ...result },

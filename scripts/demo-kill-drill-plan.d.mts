@@ -7,4 +7,9 @@ export declare function verdict(input: {
   wanted: number;
   before: { readonly duplicates?: unknown } | null;
   after: { readonly duplicates?: unknown } | null;
+  fresh?: boolean;
 }): { pass: boolean; reasons: string[] };
+export declare function settled(
+  previous: Readonly<Record<string, unknown>> | null,
+  current: Readonly<Record<string, unknown>> | null,
+): boolean;

@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { pressOutcome, verdict, waitAfter } from '../../../scripts/demo-kill-drill-plan.mjs';
+import {
+  pressOutcome,
+  settled,
+  verdict,
+  waitAfter,
+} from '../../../scripts/demo-kill-drill-plan.mjs';
 
 // REQ-490: the demo kill-and-resume drill's decisions, checked without a stack.
 
@@ -49,6 +54,25 @@ describe('demo kill drill', () => {
       '1 of 2 kills landed',
       'no duplicate count from /chaos/demo/stats',
     ]);
+  });
+
+  it('REQ-490: on a stack the drill started, the duplicate counter must read 0, and the counts must settle before the verdict', () => {
+    const three = { duplicates: 3 };
+    expect(
+      verdict({
+        status: 'succeeded',
+        kills: 1,
+        wanted: 1,
+        before: three,
+        after: three,
+        fresh: true,
+      }).reasons,
+    ).toEqual(['3 duplicate side effects on a fresh stack']);
+    const counts = { executed: 3, replayed: 2, duplicates: 0 };
+    expect(settled(null, counts)).toBe(false);
+    expect(settled(counts, { ...counts })).toBe(true);
+    expect(settled(counts, { ...counts, replayed: 3 })).toBe(false);
+    expect(settled({}, {})).toBe(false);
   });
 
   it('REQ-490: pnpm drill:demo-kill runs the drill through the edge, as a visitor', () => {
