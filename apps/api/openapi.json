@@ -1415,6 +1415,12 @@
                     },
                     "explanation": { "type": "string" },
                     "warnings": { "type": "array", "items": { "type": "string" } },
+                    "questions": {
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+                    },
                     "recorded": { "type": "string" }
                   },
                   "required": ["draft", "explanation", "warnings"],
@@ -2520,8 +2526,29 @@
                     "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
                     "additionalProperties": {
                       "type": "object",
-                      "properties": { "answer": {}, "malformed_once": { "type": "boolean" } },
+                      "properties": {
+                        "answer": {},
+                        "malformed_once": { "type": "boolean" },
+                        "turns": { "maxItems": 20, "type": "array", "items": {} }
+                      },
                       "additionalProperties": false
+                    }
+                  },
+                  "tools": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "additionalProperties": {
+                      "type": "object",
+                      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                          "body": {}
+                        },
+                        "required": ["status"],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "http": {

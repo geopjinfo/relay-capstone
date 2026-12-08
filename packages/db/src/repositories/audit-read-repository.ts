@@ -50,6 +50,14 @@ export interface AuditEventRecord {
   readonly sealed: boolean;
 }
 
+export interface AuditMatch {
+  readonly from: string;
+  readonly areas: readonly AuditAreaColumn[];
+  /** Empty means every outcome. */
+  readonly outcomes: readonly AuditOutcomeColumn[];
+  readonly orDenied: boolean;
+}
+
 export interface AuditPage {
   readonly events: readonly AuditEventRecord[];
   readonly next: AuditPageKey | null;
@@ -73,6 +81,12 @@ export interface AuditVerifyReport {
 export interface AuditReadRepository {
   /** Newest first; `after` is the previous page's `next`. */
   page(filter: AuditFilter, limit: number, after?: AuditPageKey): Promise<AuditPage>;
+  /**
+   * Newest first since `from`, at most `limit`: events in any of `areas` with any of
+   * `outcomes`, or, with `orDenied`, any denied event outside `auth` as well (REQ-600; refused
+   * sign-ins have their own list).
+   */
+  latest(match: AuditMatch, limit: number): Promise<readonly AuditEventRecord[]>;
   /** Newest first, at most `max` rows; `too_many` when the filter matches more. */
   export(filter: AuditFilter, max: number): Promise<readonly AuditEventRecord[] | 'too_many'>;
   /**
@@ -196,6 +210,22 @@ export function createAuditReadRepository(
             ? { occurredAt: last.occurred_key, id: last.id }
             : null,
       };
+    },
+
+    async latest(match, limit) {
+      if (match.areas.length === 0) return [];
+      const rows = await filtered({ from: match.from }, limit)
+        .where((eb) => {
+          const inAreas =
+            match.outcomes.length === 0
+              ? eb('area', 'in', match.areas)
+              : eb.and([eb('area', 'in', match.areas), eb('outcome', 'in', match.outcomes)]);
+          return match.orDenied
+            ? eb.or([inAreas, eb.and([eb('outcome', '=', 'denied'), eb('area', '!=', 'auth')])])
+            : inAreas;
+        })
+        .execute();
+      return rows.map(toRecord);
     },
 
     async export(filter, max) {

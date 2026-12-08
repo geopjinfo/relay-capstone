@@ -2,10 +2,17 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { sendFailure, sentRecord } from './http-call.js';
+import { sendFailureOnce, sentRecord } from './http-call.js';
+import {
+  authorization,
+  FIRST_PARTY_ORIGINS,
+  isRecord,
+  refused,
+  scalarText as text,
+} from './first-party.js';
 
 /** Where every slack_message goes; the connection in `auth` must allow this origin (REQ-487). */
-export const SLACK_API_ORIGIN = 'https://slack.com';
+export const SLACK_API_ORIGIN = FIRST_PARTY_ORIGINS.slack_message;
 
 /** Slack's own limit on a message's text. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -28,36 +35,6 @@ const SLACK_AUTH_ERRORS = new Set([
   'team_access_not_granted',
   'two_factor_setup_required',
 ]);
-
-type Failed = Extract<StepResult, { kind: 'failed' }>;
-
-function refused(code: StepErrorCode, message: string): Failed {
-  return { kind: 'failed', class: 'permanent', error: { code, message } };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The opened credential: the worker swaps the reference for its header value before running. */
-function authorization(auth: unknown): string | null {
-  if (!isRecord(auth)) return null;
-  for (const [name, value] of Object.entries(auth))
-    if (name.toLowerCase() === 'authorization' && typeof value === 'string' && value !== '')
-      return value;
-  return null;
-}
-
-// Templates render to text; a whole-value template can hand over a number or boolean instead,
-// and an object or a list is refused by name rather than read as empty.
-const text = (value: unknown): string | null =>
-  typeof value === 'string'
-    ? value
-    : typeof value === 'number' || typeof value === 'boolean'
-      ? String(value)
-      : value === undefined || value === null
-        ? ''
-        : null;
 
 /**
  * Posts one message with chat.postMessage (REQ-487, D-1535). A side effect, so the step key goes
@@ -138,7 +115,7 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
           attempts: [sentRecord(response)],
         };
       } catch (err) {
-        return sendFailure(err);
+        return sendFailureOnce(err);
       }
     },
   };

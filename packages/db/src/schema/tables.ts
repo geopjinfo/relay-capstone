@@ -84,6 +84,8 @@ export interface RunsTable {
   recovery_of: Defaulted<string | null>;
   recovery_failure_of: Defaulted<string | null>;
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
+  /** Node id to model, pinned at the run's first claim with RELAY_AI_NODE_MODELS on (REQ-289). */
+  ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface StepsTable {

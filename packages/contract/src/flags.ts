@@ -452,6 +452,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_AI_NODE_MODELS',
+    description:
+      'ai nodes and agent turns may ask for a model other than AI_MODEL: AI_NODE_MODELS maps workflow_id/node_id to a model on AI_MODEL_ALLOWLIST, and a model off the list refuses start (REQ-289)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_PROMPT_REGISTRY',
     description:
       'Prompt registry: /ai/prompts keeps a workspace\'s prompts as versions addressed by their sha256, an ai or agent node\'s prompt may be {"$prompt": "<sha256>"}, and publish freezes the text into the version (REQ-282)',
@@ -513,6 +522,7 @@ export const FLAG_NAMES = [
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
   'RELAY_HOSTED_DEMO',
+  'RELAY_AI_NODE_MODELS',
   'RELAY_PROMPT_REGISTRY',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

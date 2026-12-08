@@ -7,6 +7,7 @@ import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
+import { DraftedContext } from './drafted-steps.js';
 import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
 import { CARD } from './layout.js';
 
@@ -71,6 +72,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const fold = useContext(FoldContext);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
+  const draftedSteps = useContext(DraftedContext);
   const testRun = useContext(TestRunContext);
   const visit = data.visit;
   const flow = useReactFlow();
@@ -167,6 +169,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       ? categoryOf(data.type)
       : null;
   const badge = data.kind === 'step' ? badges?.get(props.id) : undefined;
+  const drafted = data.kind === 'step' && draftedSteps.has(props.id);
   // A builder test run says what each step would do in its own words (REQ-517).
   const test =
     data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(props.id) : undefined;
@@ -224,7 +227,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}
-      {(data.issues !== undefined || badge !== undefined) && (
+      {(data.issues !== undefined || badge !== undefined || drafted) && (
         <span className="flex min-w-0 gap-1">
           {data.issues !== undefined && (
             <span
@@ -234,6 +237,14 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             </span>
           )}
           {badge !== undefined && <IdempotencyBadge badge={badge} />}
+          {drafted && (
+            <span
+              className="justify-self-start rounded-full border border-primary px-1.5 text-xs text-fg"
+              data-drafted="true"
+            >
+              AI drafted
+            </span>
+          )}
         </span>
       )}
       {test !== undefined && <TestCardLine visit={test} />}

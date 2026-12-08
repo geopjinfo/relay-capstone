@@ -13,6 +13,8 @@ export interface ControllerOptions {
   readonly leaseOwnerOf: (runId: string) => Promise<string | null>;
   readonly gate: GateClient;
   readonly log: Logger;
+  /** The trial visitors' routes under `/demo/` (REQ-490), which take a visitor token instead. */
+  readonly visitor?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void>;
 }
 
 /**
@@ -25,6 +27,10 @@ export function createController(opts: ControllerOptions) {
     try {
       if (req.method === 'GET' && path === '/health') {
         send(res, 200, { ok: true });
+        return;
+      }
+      if (opts.visitor !== undefined && path.startsWith('/demo/')) {
+        await opts.visitor(req, res, path);
         return;
       }
       if (!bearerMatches(req.headers.authorization, opts.token)) {

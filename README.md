@@ -138,6 +138,27 @@ const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
 
 Paths, parameters, bodies and responses are all typed, and an error status comes back as `error` rather than a throw.
 
+The same package builds definitions in TypeScript (REQ-503). Nodes are keyed by id and edges by the same ids, so an edge to a missing node, or a `condition` without both branches, fails to compile. `ref()` writes a template path. Publish validation stays on the server:
+
+```ts
+import { approval, checkDefinition, condition, defineWorkflow, notify, ref, webhook } from '@relay/sdk';
+
+const amount = ref('trigger.body.amount_usd');
+const expenses = defineWorkflow({
+  id: 'wf_expenses', name: 'Expenses', entry: 'is_large', limits: { max_steps: 20 },
+  trigger: webhook({ secret: process.env.EXPENSES_HOOK_SECRET ?? '' }),
+  nodes: {
+    is_large: condition({ left: amount, op: 'greater_than', right: '100' }),
+    finance_gate: approval({ message: `Expense of $${amount}` }),
+    notice: notify({ channel: 'email', to: ref('trigger.body.employee_email'), message: `Approved: $${amount}` }),
+  },
+  edges: { is_large: { on_true: 'finance_gate', on_false: 'notice' }, finance_gate: 'notice' },
+});
+const { valid, errors } = await checkDefinition(relay, expenses);
+```
+
+`/workflows/validate` is served under the production profile only, and `checkDefinition` throws `RelayApiError` on any status other than 200, unlike the client's own calls. [packages/sdk/examples/pack-seeds.ts](packages/sdk/examples/pack-seeds.ts) writes the four pack seeds this way, and a test holds them equal to the JSON.
+
 In production, owners and admins manage the roster under **Settings → Admin → Access → Members and roles**. Only owners can change ownership. Invitations bind a role to an email for 24 hours and return a token once. The recipient accepts through the API with a session from a verified OIDC sign-in. See [Workspace invitations in the runbook](docs/RUNBOOK.md#workspace-invitations).
 
 With `RELAY_WORKSPACE_PROJECTS=true` in production, a signed-in session reads `GET /organization`, `GET /workspace` and `GET /projects`, and filters `GET /workflows?project_id=` with or without paging. Workspace owners and admins rename the workspace, create, rename and delete projects, and move a workflow with `PUT /workflows/{workflowId}/project`. Renaming the organization also needs an organization owner or admin. Every workspace has a default project that can't be deleted, and new workflows land in it. Projects nest like folders up to five levels deep (`parent_id` on create and `PATCH /projects/{id}`), and `include_subprojects=true` widens the workflow filter to a whole subtree. Admins can also cap a member below admin inside a project with a project grant (`PUT /projects/{id}/grants/{userId}`). In the console, **Settings → Admin → Projects** shows the tree for admins to create, rename, move and delete projects and to set caps per project, and the workflows list opens a project as a folder. Each write is audited. See [Projects in the runbook](docs/RUNBOOK.md#projects).
@@ -370,6 +391,35 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 [docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
+## Published proof
+
+The numbers the [landing page](apps/site/index.html) publishes, each with the date, commit and command it came from. `apps/site/src/measured.json` is the list, and `test/unit/tooling/published-proof.test.ts` fails when this table, the page or a limit in the code drifts from it.
+
+| What | Result | Date | Commit | Command | Record |
+|---|---|---|---|---|---|
+| Runs finished a second when every run makes one 200 ms outside call | 50 runs/s sustained, 53.1 runs/s peak | 2026-12-01 | [`3d0098ef`](https://github.com/geopjinfo/relay-capstone/commit/3d0098ef) | `RELAY_DEMO_TOKEN=... pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds 30 --latency-ms 200` | [E-013](EXPERIMENTS.md#e-013-saturation-with-injected-upstream-latency-where-throughput-stops-growing) |
+| Runs finished a second at 10 workers, same 200 ms outside call | 81 to 85 runs/s peak, 0 duplicates in 19,726 runs | 2026-12-07 | [`77d63678`](https://github.com/geopjinfo/relay-capstone/commit/77d63678) | `pnpm bench:scale --streams 0` | [E-024](EXPERIMENTS.md#e-024-scale-benchmark-postgres-against-redis-adapters-at-1-3-and-10-workers-req-588) |
+| Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers | 0 duplicates in 32 sends | 2026-12-08 | [`bac8fe3b`](https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b) | `pnpm gate:graded --skip-suite` | [Verification report, section 11](docs/verification-report.md#11-published-proof-gate-run-req-484) |
+| Repeats after kill -9 against a receiver that ignores Idempotency-Key | 10 repeats from 10 kills | 2026-12-08 | [`bac8fe3b`](https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b) | `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api` | [E-025](EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483) |
+| Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key | Waiting on a Stripe sandbox key | Not run yet | none | `STRIPE_TEST_SECRET_KEY=sk_test_... RELAY_DRILL_ROUNDS=10 pnpm drill:real-api` | [E-025](EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483) |
+
+What each one doesn't show:
+
+- **50 runs/s sustained, 53.1 runs/s peak.** One shared 4 vCPU host that also ran the load generator, one outside call per run, and "sustained" judged by hand from an early cut of the script. A later run of the same shape under a stricter rule (E-024) gave 45 runs/s sustained and 47.1 peak. A floor for that shape of work, not a figure for yours.
+- **81 to 85 runs/s peak, 0 duplicates in 19,726 runs.** Sustained was 50 runs/s: from 100 runs/s offered, part of every stage was refused with 503. The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open, peak at 3 workers fell from 47 to 23 runs/s, and at 10 workers the apis stopped answering.
+- **0 duplicates in 32 sends.** The kill comes while a run waits on a delay, with no call in flight; the drill below and the verification report cover that window. The mock world honours the step key, so this shows what Relay sends, not what a service that ignores the key does with it.
+- **10 repeats from 10 kills.** This is the cost of a service that ignores the key: one repeat for each crash in that window. The idempotency badge marks such a step as one that may repeat.
+- **Waiting on a Stripe sandbox key.** Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents gave 0 repeats, which checks the drill, not Stripe.
+
+Documented limits, as the code sets them by default:
+
+| Limit | Default | Set by |
+|---|---|---|
+| Steps a run may take | limits.max_steps, at most 1,000 | `ENGINE_MAX_STEPS_CEILING` |
+| Request body for webhooks and triggers | 1 MiB | fixed in the api; other routes set their own, from 1 KiB to 32 MiB for OpenAPI imports |
+| Requests per 60 s window under the production profile | 300 per address on /hooks, 600 per workflow, 600 per API key | `RELAY_RATE_HOOK_IP`, `RELAY_RATE_HOOK_WORKFLOW`, `RELAY_RATE_API_KEY` and `RELAY_RATE_WINDOW_SECONDS`, or the runtime settings an admin changes |
+| Ready jobs before triggers get 503 with Retry-After, production profile | 10,000 | `RELAY_MAX_READY_JOBS` |
+
 ## Throughput and capacity
 
 On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 slots when each run makes one 200 ms outside call, and peaked at 140 to 150 runs a second with instant calls, where the CPU ran out. Every run finished once, with 0 duplicates. The claim stays under 0.5 ms with 50,000 jobs due, so the queue isn't the limit: time spent waiting on outside calls is. Scale by adding worker slots, sized as slots = runs a second × (calls per run × upstream latency + about 30 ms). At 50 runs a second that's about 4.3 million runs a day flat out, or about 860,000 with 5× peak-hour headroom.
@@ -392,7 +442,7 @@ On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 s
 - Under `RELAY_PROFILE=graded`, schedule triggers are accepted at publish but never fire. Under `production` they fire on their cron in an IANA time zone, with overlap and catch-up policies, pause and resume (REQ-233). <!-- v2: Closed; REQ-233; updated -->
 - Unless `RELAY_ENFORCE_LIMITS` is on (production only, where it is on by default), `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set, and a run that parks on an approval or retries for a long time has no wall-clock deadline. With it on, a run past its timeout ends `cancelled` with `run_timeout` (an open approval closes), a run queued too long ends `queue_ttl_expired`, and an `ai` step out of budget fails `ai_token_cap`. <!-- v2: Closed; REQ-202, REQ-234; updated -->
 - Failed-run recovery requires a closed failed step and durable proof before retrying any keyed occurrence. Runs with an unknown upstream outcome require external reconciliation before an operator considers a re-run. [Recovery runbook](docs/RUNBOOK.md#recovering-a-failed-run) <!-- v2: Stays (by design); REQ-581 -->
-- A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent. <!-- v2: Reduced; REQ-583, REQ-238, REQ-481, REQ-581 -->
+- A run that fails after a side effect doesn't undo it on its own: there's no compensation node in the catalog. With failure routing on, a workflow's `on_failure` handler can run undo steps for the nodes that succeeded, newest first (REQ-583). A sent email still stays sent; an undo can only correct it. <!-- v2: Reduced; REQ-583, REQ-238, REQ-481, REQ-581; updated -->
 - One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node. <!-- v2: Stays (by design); REQ-516 -->
 - Under `RELAY_PROFILE=graded`, `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included, and only the platform token can publish one. Under `production` the worker's SSRF guard refuses private, loopback, link-local and reserved addresses unless the exact `host:port` is allowlisted, and pins the connection to the address it checked (SAD section 11). <!-- v2: Closed; REQ-268; updated -->
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. Under `production`, `POST /workflows/validate` flags such a URL with the lint finding `templated_url_origin` (publish still accepts it). A step that sends a connection's credential needs a literal scheme and host, and the worker checks the request's origin against the connection's allowed origins before adding the credential, so a template can't send it elsewhere (REQ-460, REQ-465). A literal `order_id` in the definition is sent as written. <!-- v2: Closed; REQ-573, REQ-465; updated -->

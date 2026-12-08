@@ -13,7 +13,8 @@ import {
   parseCredentials,
   renderHeader,
   requestOrigin,
-  SLACK_API_ORIGIN,
+  FIRST_PARTY_ORIGINS,
+  isFirstPartyNodeType,
   type OpenedConnection,
   SecretIntegrityError,
   SecretsUnavailableError,
@@ -411,9 +412,13 @@ async function originOf(
   operations: OperationSource | undefined,
   signal: AbortSignal,
 ): Promise<Origin> {
-  // slack_message always goes to Slack's api (REQ-487); the executor builds the url itself.
-  if (planned.node.type === 'slack_message')
-    return { ok: true, origin: requestOrigin(SLACK_API_ORIGIN), host: 'slack.com' };
+  // A first-party step always goes to its vendor's api (REQ-487, REQ-473); the executor builds
+  // the url from the same origin.
+  const type = planned.node.type;
+  if (isFirstPartyNodeType(type)) {
+    const url = new URL(FIRST_PARTY_ORIGINS[type]);
+    return { ok: true, origin: requestOrigin(url.origin), host: url.hostname };
+  }
   if (planned.node.type === 'call_operation') {
     const { integration, version, operation } = planned.input;
     if (operations === undefined)

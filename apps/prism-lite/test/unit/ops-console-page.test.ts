@@ -95,6 +95,7 @@ const request = {
   attempts: 2,
   charged_micros: '120000',
   charge_status: 'settled',
+  replayed: false,
 };
 
 const gateway = (url: URL): Response =>
@@ -231,6 +232,20 @@ describe('REQ-531: ops console page', () => {
     submit('admin-secret');
     await settled();
     expect(byId('error', HTMLParagraphElement).textContent).toBe('the window is at most 92 days');
+  });
+
+  it('REQ-570: a call answered from the replay store shows replay where the cache outcome goes', async () => {
+    await open((url) =>
+      url.pathname === '/admin/usage'
+        ? json(200, usage)
+        : json(200, {
+            requests: [{ ...request, cache: 'bypass', replayed: true, cost_micros: '0' }],
+            next_cursor: null,
+          }),
+    );
+    submit('admin-secret');
+    await settled();
+    expect(rows('recent')[0]?.[5]).toBe('replay');
   });
 
   it('REQ-531: an empty window says there were no requests', async () => {

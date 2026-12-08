@@ -16,6 +16,12 @@
     },
     {
       "path": "../../packages/contract"
+    },
+    {
+      "path": "../../packages/engine"
+    },
+    {
+      "path": "../../packages/sandbox"
     }
   ]
 }

@@ -1,6 +1,7 @@
 import type {
   BuilderDraftResponse,
   BuilderView,
+  CompileDraftResponse,
   CompileRefusalResponse,
   DescribedDraftResponse,
   WorkflowUi,
@@ -239,6 +240,23 @@ export async function describeIntoDraft(
         timeoutMs: DESCRIBE_TIMEOUT_MS,
       },
     )
+  ).body;
+}
+
+/**
+ * Compiles a description into a new draft workflow (REQ-101, REQ-328). It is stored unpublished;
+ * a refusal comes back as `refusal` and creates nothing.
+ */
+export async function compileWorkflow(
+  client: ApiClient,
+  description: string,
+): Promise<CompileDraftResponse | CompileRefusalResponse> {
+  return (
+    await client.request<CompileDraftResponse | CompileRefusalResponse>('/workflows/compile', {
+      method: 'POST',
+      body: { description },
+      timeoutMs: DESCRIBE_TIMEOUT_MS,
+    })
   ).body;
 }
 

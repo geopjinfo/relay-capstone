@@ -193,3 +193,63 @@ describe('idempotency support badge (REQ-480)', () => {
     });
   });
 });
+
+describe('first-party step badges (REQ-487)', () => {
+  it('REQ-487: Slack messages and Sheets rows may repeat, whatever their connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['bot', 'honoured']]);
+    const auth = { authorization: { $connection: 'bot' } };
+    expect(stepIdempotency({ type: 'slack_message', params: { auth } }, declared)).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Slack',
+    });
+    expect(stepIdempotency({ type: 'sheets_append_row', params: { auth } }, declared)).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Google Sheets',
+    });
+  });
+});
+
+describe('Airtable badge (REQ-473)', () => {
+  it('REQ-473: an Airtable record may repeat, whatever its connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['pat', 'honoured']]);
+    expect(
+      stepIdempotency(
+        {
+          type: 'airtable_create_record',
+          params: { auth: { authorization: { $connection: 'pat' } } },
+        },
+        declared,
+      ),
+    ).toEqual({ support: 'not_honoured', source: 'vendor', by: 'Airtable' });
+  });
+});
+
+describe('Notion badge (REQ-473)', () => {
+  it('REQ-473: a Notion page may repeat, whatever its connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['n', 'honoured']]);
+    expect(
+      stepIdempotency(
+        { type: 'notion_create_page', params: { auth: { authorization: { $connection: 'n' } } } },
+        declared,
+      ),
+    ).toEqual({ support: 'not_honoured', source: 'vendor', by: 'Notion' });
+  });
+});
+
+describe('Airtable find and update badges (REQ-473)', () => {
+  it('REQ-473: a find is a read with no badge, and an update says what Airtable keeps', () => {
+    const auth = { authorization: { $connection: 'pat' } };
+    expect(
+      stepIdempotency({ type: 'airtable_find_records', params: { auth } }, new Map()),
+    ).toBeNull();
+    expect(
+      stepIdempotency({ type: 'airtable_update_record', params: { auth } }, new Map()),
+    ).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Airtable',
+    });
+  });
+});

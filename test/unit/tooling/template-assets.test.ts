@@ -346,6 +346,7 @@ describe('template content', () => {
     'support_agent_guardrails',
     'scheduled_health_check',
     'wait_for_photo',
+    'research_agent',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -366,7 +367,14 @@ describe('template content', () => {
     expect(find(id).why, id).toEqual(expect.any(String));
   });
 
-  it.each(CATALOGUE)(
+  // Every shipped template, catalogue or not: the gallery's tests-pass badge rests on these.
+  const SHIPPED = readTemplates().map(({ directory }) => directory);
+
+  it('REQ-344: the catalogue names shipped templates only', () => {
+    expect(SHIPPED).toEqual(expect.arrayContaining(CATALOGUE));
+  });
+
+  it.each(SHIPPED)(
     'REQ-344: each %s sample tries exactly the sends it names, in order',
     async (id) => {
       const manifest = find(id);
@@ -414,7 +422,7 @@ describe('template content', () => {
     for (const id of CATALOGUE) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
-        if (node.type !== 'ai') continue;
+        if (node.type !== 'ai' && node.type !== 'agent') continue;
         expect(node.params?.['output_schema'], `${id} / ${node.id}`).toMatchObject({
           additionalProperties: false,
         });
@@ -430,7 +438,7 @@ describe('template content', () => {
   });
 
   it('REQ-344: a condition that compares an AI answer for equality reads an enum', () => {
-    for (const id of CATALOGUE) {
+    for (const id of SHIPPED) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
         if (node.type !== 'condition') continue;
@@ -450,8 +458,8 @@ describe('template content', () => {
     }
   });
 
-  it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
-    for (const id of CATALOGUE.filter((t) => !t.startsWith('wf_'))) {
+  it('REQ-344: a template that sends to a vendor has a sample where the vendor refuses', () => {
+    for (const id of SHIPPED) {
       const { definition, samples } = find(id);
       const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
       if (vendorSends.length === 0) continue;
@@ -491,6 +499,28 @@ describe('template content', () => {
     if (!missing.success) expect(missing.error.issues[0]?.message).toContain('RELAY_EXT_CATALOG');
     expect(
       TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
+    ).toBe(true);
+    const agent = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'agent',
+            params: { prompt: 'p', output_schema: { type: 'object' }, tools: {} },
+            next: null,
+          },
+        ],
+      },
+    };
+    const noAgentFlag = TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG'] });
+    expect(noAgentFlag.success).toBe(false);
+    if (!noAgentFlag.success)
+      expect(noAgentFlag.error.issues[0]?.message).toContain('RELAY_AGENT_NODE');
+    expect(
+      TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG', 'RELAY_AGENT_NODE'] })
+        .success,
     ).toBe(true);
   });
 

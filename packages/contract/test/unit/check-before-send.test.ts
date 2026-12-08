@@ -224,3 +224,23 @@ describe('check-before-send pattern', () => {
     expect(isSendNode({ id: 'a', type: 'ai' })).toBe(false);
   });
 });
+
+describe('check-before-send for first-party steps', () => {
+  it('REQ-473: an Airtable record or a Notion page is a send that may repeat, so a lookup can go in front', () => {
+    for (const type of ['airtable_create_record', 'notion_create_page']) {
+      const step: PatternNode = { id: 'send', type, params: {}, next: null };
+      expect(isSendNode(step), type).toBe(true);
+      expect(addCheckFirst(def('send', [step]), 'send', LOOKUP).ok, type).toBe(true);
+    }
+  });
+
+  it('REQ-487: a Slack message or a Sheets row is a send that may repeat, so a lookup can go in front', () => {
+    for (const type of ['slack_message', 'sheets_append_row']) {
+      const step: PatternNode = { id: 'send', type, params: {}, next: null };
+      expect(isSendNode(step), type).toBe(true);
+      const result = addCheckFirst(def('send', [step]), 'send', LOOKUP);
+      expect(result.ok, type).toBe(true);
+      if (result.ok) expect(isCheckedFirst(result.definition, 'send'), type).toBe(true);
+    }
+  });
+});

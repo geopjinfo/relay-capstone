@@ -124,6 +124,7 @@ describe('initial migration', () => {
       '0083_approval_escalation',
       '0084_check_first_recovery',
       '0085_approval_reminders',
+      '0086_run_ai_node_models',
       '0087_ai_run_keys',
       '0088_approval_assignees',
       '0110_prompts',

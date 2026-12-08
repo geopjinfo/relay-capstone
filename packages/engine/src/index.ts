@@ -84,7 +84,12 @@ export {
   type LintFinding,
   type LintOptions,
 } from './validate/lint-definition.js';
-export { approvalWitness, type ApprovalWarningCode } from './validate/graph.js';
+export {
+  approvalWitness,
+  buildGraph,
+  type ApprovalWarningCode,
+  type DefinitionGraph,
+} from './validate/graph.js';
 export {
   definitionSecretNames,
   FIXED_DESTINATION_TYPES,
@@ -203,6 +208,14 @@ export type {
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export {
+  modelFor,
+  modelNotAllowed,
+  nodeModelKey,
+  pinFor,
+  type ModelPin,
+  type NodeModels,
+} from './executors/node-models.js';
+export {
   AGENT_PROMPT_VERSION,
   AGENT_TOOL_STEP,
   agentExecutor,
@@ -259,6 +272,32 @@ export {
   SLACK_TEXT_MAX,
   slackMessageExecutor,
 } from './executors/slack-message.js';
+export {
+  FIRST_PARTY_ORIGINS,
+  isFirstPartyNodeType,
+  type FirstPartyNodeType,
+} from './executors/first-party.js';
+export {
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
+} from './executors/airtable-find-update.js';
+export {
+  NOTION_PROPERTY_TYPES,
+  NOTION_VERSION,
+  notionCreatePageExecutor,
+} from './executors/notion-create-page.js';
+export {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_FIELDS_MAX,
+  airtableCreateRecordExecutor,
+} from './executors/airtable-create-record.js';
+export {
+  SHEETS_API_ORIGIN,
+  SHEETS_CELL_MAX,
+  SHEETS_COLUMN,
+  SHEETS_COLUMNS_MAX,
+  sheetsAppendRowExecutor,
+} from './executors/sheets-append-row.js';
 export type {
   OperationMethod,
   OperationRef,

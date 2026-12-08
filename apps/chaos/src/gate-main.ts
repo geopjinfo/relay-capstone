@@ -11,6 +11,7 @@ const handle = createGate({
   docker: dockerOverSocket(config.DOCKER_SOCKET),
   token: config.CHAOS_GATE_TOKEN,
   minGapMs: config.CHAOS_KILL_GAP_MS,
+  restartAfterMs: config.CHAOS_RESTART_AFTER_MS,
   log,
 });
 const server = createServer((req, res) => void handle(req, res));
