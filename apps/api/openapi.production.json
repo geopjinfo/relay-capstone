@@ -191838,7 +191838,8 @@
                             "anyOf": [
                               { "type": "string", "enum": ["transient", "permanent"] },
                               { "type": "null" }
-                            ]
+                            ],
+                            "description": "Null when the stored trace cannot tell, as for a failure the rule would retry"
                           },
                           "reason": {
                             "anyOf": [

@@ -35,7 +35,10 @@ export const StepRetryAttempt = z.strictObject({
     .nullable()
     .describe('Known for the last attempt only; the trace keeps the newest error'),
   status: z.int().nullable().describe('upstream_http only: the status that came back'),
-  class: z.enum(['transient', 'permanent']).nullable(),
+  class: z
+    .enum(['transient', 'permanent'])
+    .nullable()
+    .describe('Null when the stored trace cannot tell, as for a failure the rule would retry'),
   reason: z.enum(RETRY_REASONS).nullable(),
   backoff_ms: z
     .strictObject({ min: z.int().nonnegative(), max: z.int().nonnegative() })

@@ -63,7 +63,12 @@ function backoffWindow(attempt: number, policy: StepRetryPolicy): { min: number;
   return { min, max: Math.max(min, delay - 1) };
 }
 
-export function explainAttempts(step: StepRecord, policy: StepRetryPolicy): StepRetryAttempt[] {
+export function explainAttempts(
+  step: StepRecord,
+  policy: StepRetryPolicy,
+  /** A cancel during the result checkpoint stores `failed` without asking the retry rule. */
+  runCancelled = false,
+): StepRetryAttempt[] {
   const { code, status } = errorOf(step.error);
   const retried = (attempt: number, last: boolean): StepRetryAttempt => ({
     attempt,
@@ -88,19 +93,29 @@ export function explainAttempts(step: StepRecord, policy: StepRetryPolicy): Step
       rows.push({ ...plain, outcome: 'succeeded', backoff_ms: null });
       break;
     case 'failed': {
+      if (runCancelled) {
+        rows.push({ ...plain, outcome: 'stopped', error_code: code, status, backoff_ms: null });
+        break;
+      }
       const reason = giveUpReason(code, status, last, policy);
-      const transient = reason === 'not_in_retry_on' || reason === 'attempts_exhausted';
+      // The failure's own class isn't stored, so a code the rule would retry isn't called
+      // transient: the step may have marked it permanent (REQ-487's sends do).
+      const permanent =
+        reason === 'permanent_code' ||
+        reason === 'permanent_status' ||
+        reason === 'not_retryable_here';
       rows.push({
         attempt: last,
         outcome: 'failed',
         error_code: code,
         status,
-        class: transient ? 'transient' : 'permanent',
+        class: permanent ? 'permanent' : null,
         reason,
         backoff_ms: null,
       });
       break;
     }
+    // A cancel of a step waiting to retry lands here too; the attempt it stops never started.
     case 'cancelled':
       rows.push({ ...plain, outcome: 'stopped', backoff_ms: null });
       break;
@@ -154,7 +169,7 @@ export function createStepRetryService(deps: {
           step_seq: step.stepSeq,
           node_id: step.nodeId,
           policy,
-          attempts: explainAttempts(step, policy),
+          attempts: explainAttempts(step, policy, run.status === 'cancelled'),
           next_attempt_at:
             step.status === 'retry_wait' && step.nextAttemptAt !== null
               ? step.nextAttemptAt.toISOString()

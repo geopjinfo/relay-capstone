@@ -122,6 +122,23 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-386: reads the worker retry rule with the worker defaults, and cap must cover base', () => {
+    const dev = { ...BASE, RELAY_DEMO_TOKEN: 'dev' };
+    expect(loadApiConfig(dev).retry).toEqual({
+      httpMaxRetries: 5,
+      retryBaseMs: 2_000,
+      retryCapMs: 30_000,
+    });
+    expect(
+      loadApiConfig({ ...dev, HTTP_MAX_RETRIES: '0', RETRY_BASE_MS: '100', RETRY_CAP_MS: '100' })
+        .retry,
+    ).toEqual({ httpMaxRetries: 0, retryBaseMs: 100, retryCapMs: 100 });
+    expect(errorFor({ ...dev, RETRY_BASE_MS: '500', RETRY_CAP_MS: '400' }).variables).toEqual([
+      'RETRY_CAP_MS',
+    ]);
+    expect(errorFor({ ...dev, HTTP_MAX_RETRIES: '11' }).variables).toEqual(['HTTP_MAX_RETRIES']);
+  });
+
   it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).limits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };

@@ -94,10 +94,10 @@ describe('explainAttempts (REQ-386)', () => {
       status: 404,
     });
     expect(failedWith(1, { code: 'upstream_http', message: 'x', status: 503 }, NODE)).toMatchObject(
-      { class: 'transient', reason: 'not_in_retry_on' },
+      { class: null, reason: 'not_in_retry_on' },
     );
     expect(failedWith(4, { code: 'upstream_timeout', message: 'x' })).toMatchObject({
-      class: 'transient',
+      class: null,
       reason: 'attempts_exhausted',
       error_code: 'upstream_timeout',
     });
@@ -126,5 +126,24 @@ describe('explainAttempts (REQ-386)', () => {
     });
     expect(explainAttempts(step({ status: 'cancelled' }), WORKER)[0]?.outcome).toBe('stopped');
     expect(failedWith(1, 'boom')).toMatchObject({ error_code: null, reason: 'not_retryable_here' });
+  });
+
+  it('REQ-386: a step failed by a cancel during its checkpoint is stopped, not a retry decision', () => {
+    const rows = explainAttempts(
+      step({ status: 'failed', attempt: 1, error: { code: 'upstream_timeout', message: 'x' } }),
+      WORKER,
+      true,
+    );
+    expect(rows).toEqual([
+      {
+        attempt: 1,
+        outcome: 'stopped',
+        error_code: 'upstream_timeout',
+        status: null,
+        class: null,
+        reason: null,
+        backoff_ms: null,
+      },
+    ]);
   });
 });

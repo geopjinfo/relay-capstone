@@ -115,7 +115,7 @@ describe('step retries (REQ-386)', () => {
         outcome: 'failed',
         error_code: 'upstream_timeout',
         status: null,
-        class: 'transient',
+        class: null,
         reason: 'attempts_exhausted',
         backoff_ms: null,
       },
@@ -133,6 +133,20 @@ describe('step retries (REQ-386)', () => {
     expect(body.next_attempt_at).not.toBeNull();
     expect(body.attempts).toEqual([
       expect.objectContaining({ outcome: 'retried', status: 503, reason: 'transient' }),
+    ]);
+  });
+
+  it('REQ-386: a failed step of a cancelled run reads as stopped, not as a retry decision', async () => {
+    const runId = await runWithStep(prod, {
+      status: 'failed',
+      attempt: 1,
+      error: { code: 'upstream_timeout', message: 'timed out' },
+    });
+    await sql`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = ${runId}`.execute(
+      prod.db,
+    );
+    expect((await retries(prod, runId)).attempts).toEqual([
+      expect.objectContaining({ outcome: 'stopped', error_code: 'upstream_timeout', reason: null }),
     ]);
   });
 

@@ -110699,6 +110699,7 @@ export interface paths {
                   max: number;
                   min: number;
                 } | null;
+                /** @description Null when the stored trace cannot tell, as for a failure the rule would retry */
                 class: ('transient' | 'permanent') | null;
                 /** @description Known for the last attempt only; the trace keeps the newest error */
                 error_code: string | null;
