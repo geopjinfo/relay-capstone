@@ -110,11 +110,6 @@ const ProductionStepSummary = ProductionStep.omit({
   guard: true,
 });
 const ProductionRun = Run.extend({
-  workflow_version: z
-    .int()
-    .positive()
-    .optional()
-    .describe('The version this run executes (REQ-374); absent for runs from before versions'),
   recovery_of: z.string().optional(),
   recovery_child_id: z.string().optional(),
   steps: z.array(ProductionStep),

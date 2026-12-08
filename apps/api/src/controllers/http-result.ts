@@ -56,6 +56,7 @@ export const SUCCESS_STATUS = {
   eraseRun: 200,
   eraseSubject: 200,
   getRun: 200,
+  getRunVersion: 200,
   listRuns: 200,
   getStats: 200,
   getWorkflowStats: 200,

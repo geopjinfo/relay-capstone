@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ProductionRunResponse, RerunResponse, Run, TriggerResponse } from '@relay/contract';
+import { ErrorBody, RerunResponse, Run, RunVersion, TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -52,28 +52,25 @@ async function trigger(h: ApiHarness, id: string): Promise<string> {
   return TriggerResponse.parse(JSON.parse(res.body)).run_id;
 }
 
-async function read(h: ApiHarness, runId: string, summary = false) {
-  const res = await send(h, 'GET', `/runs/${runId}${summary ? '?steps=summary' : ''}`);
+async function version(h: ApiHarness, runId: string) {
+  const res = await send(h, 'GET', `/runs/${runId}/version`);
   expect(res.statusCode, res.body).toBe(200);
-  const body: unknown = JSON.parse(res.body);
-  return body;
+  return RunVersion.parse(JSON.parse(res.body));
 }
 
 describe('run version (REQ-374)', () => {
-  it('REQ-374: production names the version each run executes, which a later publish leaves alone', async () => {
+  it('REQ-374: production names the version each run executes and the one serving now', async () => {
     await publish(prod, 'wf_rv_one', 'one', true);
     const first = await trigger(prod, 'wf_rv_one');
     await publish(prod, 'wf_rv_one', 'two', false);
     const second = await trigger(prod, 'wf_rv_one');
-    expect(ProductionRunResponse.parse(await read(prod, first))).toMatchObject({
+    expect(await version(prod, first)).toEqual({
+      run_id: first,
+      workflow_id: 'wf_rv_one',
       workflow_version: 1,
+      current_version: 2,
     });
-    expect(ProductionRunResponse.parse(await read(prod, second))).toMatchObject({
-      workflow_version: 2,
-    });
-    expect(ProductionRunResponse.parse(await read(prod, first, true))).toMatchObject({
-      workflow_version: 1,
-    });
+    expect(await version(prod, second)).toMatchObject({ workflow_version: 2, current_version: 2 });
   });
 
   it('REQ-374: a re-run of the original version keeps that version after a newer publish', async () => {
@@ -86,26 +83,30 @@ describe('run version (REQ-374)', () => {
     const res = await send(prod, 'POST', `/runs/${runId}/rerun`, { confirm: true });
     expect(res.statusCode, res.body).toBe(202);
     const again = RerunResponse.parse(JSON.parse(res.body)).run_id;
-    expect(ProductionRunResponse.parse(await read(prod, again))).toMatchObject({
-      workflow_version: 1,
-    });
+    expect(await version(prod, again)).toMatchObject({ workflow_version: 1, current_version: 2 });
   });
 
-  it('REQ-374: a run from before versions has no workflow_version rather than a made-up one', async () => {
+  it('REQ-374: a run from before versions answers null rather than a made-up version', async () => {
     await publish(prod, 'wf_rv_old', 'old', true);
     const runId = await trigger(prod, 'wf_rv_old');
     await sql`UPDATE runs SET workflow_version = NULL WHERE id = ${runId}`.execute(prod.db);
-    for (const summary of [false, true]) {
-      const run = ProductionRunResponse.parse(await read(prod, runId, summary));
-      expect(run).not.toHaveProperty('workflow_version');
-    }
+    expect(await version(prod, runId)).toMatchObject({
+      workflow_version: null,
+      current_version: 1,
+    });
   });
 
-  it('REQ-374: the graded profile answers the v1 run shape, without workflow_version', async () => {
+  it('REQ-374: an unknown run is a 404', async () => {
+    const res = await send(prod, 'GET', '/runs/run_missing/version');
+    expect(res.statusCode).toBe(404);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('not_found');
+  });
+
+  it('REQ-374: the graded profile has no such route and keeps the v1 run shape', async () => {
     await publish(graded, 'wf_rv_graded', 'graded', true);
     const runId = await trigger(graded, 'wf_rv_graded');
-    const body = await read(graded, runId);
-    expect(body).not.toHaveProperty('workflow_version');
-    expect(() => Run.parse(body)).not.toThrow();
+    expect((await send(graded, 'GET', `/runs/${runId}/version`)).statusCode).toBe(404);
+    const run = await send(graded, 'GET', `/runs/${runId}`);
+    expect(() => Run.parse(JSON.parse(run.body))).not.toThrow();
   });
 });
