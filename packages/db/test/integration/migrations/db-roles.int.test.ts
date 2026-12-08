@@ -88,6 +88,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // A suite's one cron schedule (REQ-500): saved and paused (column grants, checked below)
     // and removed.
     eval_schedules: ['DELETE', 'SELECT'],
+    // Bases, documents and chunks are added and removed whole, never rewritten (REQ-475).
+    knowledge_bases: ['DELETE', 'INSERT', 'SELECT'],
+    kb_documents: ['DELETE', 'INSERT', 'SELECT'],
+    kb_chunks: ['DELETE', 'INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -210,6 +214,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     eval_results: ['INSERT', 'SELECT'],
     // Fires due schedules (REQ-500): moves a schedule on (a column grant) and queues its run.
     eval_schedules: ['SELECT'],
+    // Searches its run's knowledge base (REQ-475).
+    knowledge_bases: ['SELECT'],
+    kb_documents: ['SELECT'],
+    kb_chunks: ['SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],

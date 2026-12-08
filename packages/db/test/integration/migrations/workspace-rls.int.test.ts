@@ -121,6 +121,10 @@ const TENANT_TABLES = [
   // Draft reviews and their comments (REQ-591).
   'workflow_reviews',
   'workflow_review_comments',
+  // Knowledge bases (REQ-475): the api manages them, the worker searches.
+  'knowledge_bases',
+  'kb_documents',
+  'kb_chunks',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -555,6 +559,15 @@ beforeAll(async () => {
        tokens, later_calls, fallback_calls, top_model)
      VALUES ('ws_default', '2026-12-01', 'workflow', 'wf_home', 9, 1, 1, 1, 0, 0, 'm'),
             ('ws_other', '2026-12-01', 'workflow', 'wf_other', 9, 1, 1, 1, 0, 0, 'm')`,
+  );
+  // A knowledge base with one document and chunk in each workspace (REQ-475).
+  await db.pool.query(
+    `INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
+     VALUES ('ws_default', 'kb', 'm'), ('ws_other', 'kb', 'm');
+     INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+     VALUES ('ws_default', 'kb', 'home', 1, 1), ('ws_other', 'kb', 'other', 1, 1);
+     INSERT INTO kb_chunks (workspace_id, kb_name, document_id, seq, text, embedding)
+     SELECT workspace_id, kb_name, id, 0, title, ('[1' || repeat(',0', 1535) || ']')::vector FROM kb_documents`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

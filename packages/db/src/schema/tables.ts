@@ -464,6 +464,38 @@ export interface EvalSuitesTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
 }
 
+/** A knowledge base for the retrieval step (REQ-475); exists only on a pgvector server. */
+export interface KnowledgeBasesTable {
+  workspace_id: string;
+  name: string;
+  embedding_model: string;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** One document of a knowledge base (REQ-475). */
+export interface KbDocumentsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  kb_name: string;
+  title: string;
+  source: string | null;
+  bytes: number;
+  chunk_count: number;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A document's chunk and its embedding, written as pgvector's text form '[x,y,…]' (REQ-475). */
+export interface KbChunksTable {
+  workspace_id: string;
+  kb_name: string;
+  document_id: string;
+  seq: number;
+  text: string;
+  embedding: ColumnType<string, string, never>;
+}
+
 /** An eval run of one suite version (REQ-283 part two). */
 export interface EvalRunsTable {
   id: string;
@@ -1198,6 +1230,9 @@ export interface Database {
   ai_spend_daily: AiSpendDailyTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
+  knowledge_bases: KnowledgeBasesTable;
+  kb_documents: KbDocumentsTable;
+  kb_chunks: KbChunksTable;
   eval_runs: EvalRunsTable;
   eval_results: EvalResultsTable;
   eval_schedules: EvalSchedulesTable;
