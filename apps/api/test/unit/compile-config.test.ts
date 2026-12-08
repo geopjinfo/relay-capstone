@@ -44,7 +44,31 @@ describe('compiler config (REQ-107)', () => {
       timeoutMs: 30_000,
       maxTokens: 4_096,
       recordTo: null,
+      questions: false,
     });
+  });
+
+  it('REQ-328: NL_COMPILER_QUESTIONS is off by default and turns questions on for either compiler', () => {
+    const on = {
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_DEMO_TOKEN: 'k'.repeat(MIN_TOKEN_LENGTH),
+      NL_COMPILER_ENABLED: 'true',
+      AI_MODEL: 'm',
+      AI_API_KEY: 'k',
+    };
+    expect(loadApiConfig({ ...on, NL_COMPILER_QUESTIONS: 'true' }).compilerAi?.questions).toBe(
+      true,
+    );
+    expect(loadApiConfig(on).compilerAi?.questions).toBe(false);
+  });
+
+  it('REQ-328: NL_COMPILER_QUESTIONS is refused under graded, which keeps the v1 prompt', () => {
+    const graded = { ...BASE, NL_COMPILER_ENABLED: 'true', AI_MODEL: 'm', AI_API_KEY: 'k' };
+    expect(variablesOf({ ...graded, NL_COMPILER_QUESTIONS: 'true' })).toEqual([
+      'NL_COMPILER_QUESTIONS',
+    ]);
+    expect(variablesOf({ ...graded, NL_COMPILER_QUESTIONS: 'false' })).toEqual([]);
   });
 });
 
@@ -82,6 +106,7 @@ describe('recorded compiler answers (REQ-551)', () => {
       recordingsFile: '/data/compiler.jsonl',
       timeoutMs: 30_000,
       maxTokens: 4_096,
+      questions: false,
     });
   });
 

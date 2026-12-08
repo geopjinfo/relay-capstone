@@ -182,11 +182,12 @@ export function DescribeReview(props: {
       {d.recorded !== null && <p className="m-0 text-xs text-fg-muted">{d.recorded}</p>}
       {d.warnings.length > 0 && (
         <ul className="m-0 grid gap-1 pl-5 text-sm">
-          {d.warnings.map((w) => (
-            <li key={w}>{w}</li>
+          {d.warnings.map((w, i) => (
+            <li key={`${String(i)}:${w}`}>{w}</li>
           ))}
         </ul>
       )}
+      <Questions questions={d.questions} />
       <p className="m-0 text-sm">{checkSummary(props.checks, props.shown)}</p>
       <p className="m-0 text-xs text-fg-muted">
         {d.commitUnpublishes
@@ -245,6 +246,7 @@ export function DraftedNote(props: {
           </ul>
         </>
       )}
+      <Questions questions={h.questions} />
       <p className="m-0 text-sm">
         Not published. Nothing runs until you publish it. Steps marked AI drafted are as the
         compiler wrote them; editing a step removes its mark.
@@ -253,5 +255,23 @@ export function DraftedNote(props: {
         Got it
       </Button>
     </section>
+  );
+}
+
+/** The compiler's open questions (REQ-328): it picked an answer for each; the person checks them. */
+function Questions(props: { questions: readonly string[] }): JSX.Element | null {
+  if (props.questions.length === 0) return null;
+  return (
+    <>
+      <h3 className="m-0 text-sm">Questions to check</h3>
+      <p className="m-0 text-xs text-fg-muted">
+        The draft picks an answer for each; change the steps if it picked wrong.
+      </p>
+      <ul className="m-0 grid gap-1 pl-5 text-sm">
+        {props.questions.map((q, i) => (
+          <li key={`${String(i)}:${q}`}>{q}</li>
+        ))}
+      </ul>
+    </>
   );
 }

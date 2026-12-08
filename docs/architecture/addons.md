@@ -182,7 +182,7 @@ No new tables. A compiled draft is an ordinary `workflows` row with `status = 'd
 
 ### Config
 
-`NL_COMPILER_ENABLED=false` by default (SAD section 13). When off, the route returns 404 with `feature_disabled` and the api never needs `AI_API_KEY`. Turning it on uses the same `AI_PROVIDER` settings as the worker. The eval needs `direct`, or `prism` only when Prism-lite routes to a real provider (with the pack mocks behind it, Prism returns the same prose), because the mock LLM never returns JSON. For the public demo, `NL_COMPILER_AI=recorded` replays compiler answers from `NL_COMPILER_RECORDINGS_FILE`, recorded earlier with `NL_COMPILER_RECORD_TO`, and the response says when and on which model each was recorded (REQ-551).
+`NL_COMPILER_ENABLED=false` by default (SAD section 13). When off, the route returns 404 with `feature_disabled` and the api never needs `AI_API_KEY`. Turning it on uses the same `AI_PROVIDER` settings as the worker. The eval needs `direct`, or `prism` only when Prism-lite routes to a real provider (with the pack mocks behind it, Prism returns the same prose), because the mock LLM never returns JSON. For the public demo, `NL_COMPILER_AI=recorded` replays compiler answers from `NL_COMPILER_RECORDINGS_FILE`, recorded earlier with `NL_COMPILER_RECORD_TO`, and the response says when and on which model each was recorded (REQ-551). `NL_COMPILER_QUESTIONS=true` adds one rule and a `questions` field to the prompt (version `nl-compiler-v1-questions`), so drafts can carry up to three questions about choices the description left open; it is off by default and refused under graded, and recordings made without it don't replay with it, since a recording is keyed by the whole prompt (REQ-328).
 
 ### Tests
 
