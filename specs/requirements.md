@@ -1521,7 +1521,7 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 
 ### REQ-433 Overview and system health (v2 Must, G9)
 
-Decisions D-1188 onward. Built in parts: this one shows the instance and REQ-375's checks in the console; the last backup comes in part two, since Relay records no backup today.
+Decisions D-1188 onward. Built in two parts: part one shows the instance and REQ-375's checks in the console; part two records backups and shows the last one.
 
 Part one, the System health panel (D-1188):
 
@@ -1531,6 +1531,13 @@ Part one, the System health panel (D-1188):
 - A member who isn't an owner or admin sees the flags and a line saying health is for admins, and no health call is made. A 403 says the same; any other failure shows the api's error. The call never sends a stored bearer token.
 - The panel reads once per visit and on "Check again", never polled or refetched on focus or reconnect, since each read counts jobs and leases in the database.
 - An answer without `instance` shows the checks with the instance facts as unknown; a check name or status the console doesn't know is shown as sent, with no fix link.
+
+Part two, the last backup (D-1633):
+
+- Migration 0089 adds `backup_records` (`kind` `dump` or `pitr_base`, `finished_at` on the database clock, `bytes` over 0). It is instance-wide: no workspace, no row security, nothing granted to any Relay role. The api reads the newest row only through the owner function `relay_last_backup()`, which only `relay_api` may run.
+- `pnpm db:backup` adds a `dump` row after the dump is written and checked, and `pnpm db:pitr base` adds a `pitr_base` row after the encrypted base and its checksum are in place, each with the file's size. A failed record only warns: the backup is kept and the script still succeeds.
+- `GET /ops/health` adds a seventh check, `backup`, last in the list: `off` with no recorded backup, `ok` when the newest is at most 26 hours old on the database clock, and `warn` when it is older. Its details are `kind`, `finished_at`, `age_hours` and `bytes`, or `last_backup: null`.
+- The Health panel's "Last backup" shows the newest backup's kind, time and size, and a stale one links to Backup and restore like any other warning. An api without the check, or with odd details, still reads "not recorded".
 
 ## v2 G7a brand and design system
 

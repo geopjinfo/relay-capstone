@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { HealthSnapshot } from '@relay/db';
+import type { HealthSnapshot, LastBackup } from '@relay/db';
 import {
+  backupCheck,
   clockCheck,
   createHealthService,
   HEALTH_LIMITS,
@@ -34,6 +35,7 @@ function service(opts: {
   backlog?: number;
   retention?: { batch: number; purgeConfigured: boolean } | null;
   times?: number[];
+  backup?: LastBackup | null;
 }) {
   const calls: string[] = [];
   const times = [...(opts.times ?? [T0, T0])];
@@ -47,6 +49,7 @@ function service(opts: {
         calls.push(`backlog ${String(days)} ${String(cap)}`);
         return Promise.resolve(opts.backlog ?? 0);
       },
+      lastBackup: () => Promise.resolve(opts.backup ?? null),
     },
     retention: { runRetentionDays: () => Promise.resolve(opts.days ?? null) },
   };
@@ -74,6 +77,7 @@ describe('System health (REQ-375)', () => {
       ['retention', 'off'],
       ['migrations', 'ok'],
       ['workers', 'ok'],
+      ['backup', 'off'],
     ]);
     // Retention off: its setting is never read.
     expect(calls).toEqual(['snapshot 60']);
@@ -201,6 +205,7 @@ describe('System health instance (REQ-433)', () => {
             health: {
               snapshot: () => Promise.resolve(snapshot()),
               retentionBacklog: () => Promise.resolve(0),
+              lastBackup: () => Promise.resolve(null),
             },
             retention: { runRetentionDays: () => Promise.resolve(null) },
           }),
@@ -234,5 +239,33 @@ describe('System health instance (REQ-433)', () => {
     const res = await svc.check();
     if (!res.ok) throw new Error('expected ok');
     expect(res.value).not.toHaveProperty('instance');
+  });
+
+  it('REQ-433: no recorded backup is off and says how the scripts record one', () => {
+    const off = backupCheck(null, new Date(T0));
+    expect(off).toMatchObject({ name: 'backup', status: 'off', details: { last_backup: null } });
+    expect(off.summary).toContain('pnpm db:backup');
+  });
+
+  it('REQ-433: a backup within 26 hours of the database clock is ok, older warns', async () => {
+    const at = (hours: number): LastBackup => ({
+      kind: 'dump',
+      finishedAt: new Date(T0 - hours * 3_600_000),
+      bytes: 2048,
+    });
+    const fresh = backupCheck(at(3), new Date(T0));
+    expect(fresh).toMatchObject({
+      status: 'ok',
+      details: { kind: 'dump', finished_at: '2026-12-05T09:00:00.000Z', bytes: 2048 },
+    });
+    expect(backupCheck(at(26), new Date(T0)).status).toBe('ok');
+    const stale = backupCheck(at(27), new Date(T0));
+    expect(stale.status).toBe('warn');
+    expect(stale.summary).toContain('dump');
+    const { svc } = service({ backup: at(30) });
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.checks.at(-1)).toMatchObject({ name: 'backup', status: 'warn' });
+    expect(res.value.status).toBe('warn');
   });
 });

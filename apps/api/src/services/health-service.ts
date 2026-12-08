@@ -1,6 +1,7 @@
 import type { SystemHealth, SystemHealthCheck, HealthStatus } from '@relay/contract';
 import type {
   HealthRepository,
+  LastBackup,
   HealthSnapshot,
   HealthWorker,
   RetentionRepository,
@@ -22,6 +23,8 @@ export const HEALTH_LIMITS = {
   retentionCountCap: 10_000,
   /** A backlog over this many purge batches means the purge isn't keeping up. */
   retentionBatches: 10,
+  /** A daily backup with two hours' slack: older than this, a day was missed. */
+  backupWarnHours: 26,
 } as const;
 
 export interface HealthService {
@@ -58,7 +61,8 @@ export function createHealthService(deps: {
           days === null
             ? null
             : await health.retentionBacklog(days, HEALTH_LIMITS.retentionCountCap);
-        return { ok: true, snapshot, midpoint: (before + after) / 2, days, backlog };
+        const backup = await health.lastBackup();
+        return { ok: true, snapshot, midpoint: (before + after) / 2, days, backlog, backup };
       });
       const checks: SystemHealthCheck[] = [
         clockCheck(res.snapshot.dbNow.getTime() - res.midpoint),
@@ -67,6 +71,7 @@ export function createHealthService(deps: {
         retentionCheck(deps.retention, res.days, res.backlog),
         migrationsCheck(deps.knownMigrations, res.snapshot.migrations),
         workersCheck(res.snapshot.workers),
+        backupCheck(res.backup, res.snapshot.dbNow),
       ];
       const instance = deps.instance;
       const uptime = instance === undefined ? 0 : instance.uptimeSeconds();
@@ -281,3 +286,38 @@ export function workersCheck(workers: readonly HealthWorker[]): SystemHealthChec
     details,
   };
 }
+
+/**
+ * The newest backup the scripts recorded (REQ-433 part two, D-1633), aged on the database clock so
+ * the api host's clock can't move it. None recorded is `off`: a backup taken some other way, such
+ * as a managed database's snapshots, leaves no row, and Relay can't tell.
+ */
+export function backupCheck(last: LastBackup | null, dbNow: Date): SystemHealthCheck {
+  if (last === null) {
+    return {
+      name: 'backup',
+      status: 'off',
+      summary: 'No backup recorded; pnpm db:backup and db:pitr base record theirs',
+      details: { last_backup: null },
+    };
+  }
+  const hours = Math.max(0, (dbNow.getTime() - last.finishedAt.getTime()) / 3_600_000);
+  const details = {
+    kind: last.kind,
+    finished_at: last.finishedAt.toISOString(),
+    age_hours: Math.floor(hours),
+    bytes: last.bytes,
+  };
+  const kind = last.kind === 'dump' ? 'dump' : 'PITR base';
+  const ago = hours < 1 ? 'under an hour ago' : `${plural(Math.floor(hours), 'hour')} ago`;
+  if (hours > HEALTH_LIMITS.backupWarnHours) {
+    return {
+      name: 'backup',
+      status: 'warn',
+      summary: `Last backup (a ${kind}) ${ago}; take one and check the schedule`,
+      details,
+    };
+  }
+  return { name: 'backup', status: 'ok', summary: `Last backup (a ${kind}) ${ago}`, details };
+}
+

@@ -59736,7 +59736,8 @@ export interface paths {
                   [key: string]: unknown;
                 };
                 /** @enum {string} */
-                name: 'clock' | 'leases' | 'queue' | 'retention' | 'migrations' | 'workers';
+                name:
+                  'clock' | 'leases' | 'queue' | 'retention' | 'migrations' | 'workers' | 'backup';
                 /** @enum {string} */
                 status: 'ok' | 'warn' | 'fail' | 'off';
                 /** @description One line a person can act on */

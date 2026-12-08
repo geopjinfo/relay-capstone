@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Last backup on System health (REQ-433 part two, D-1633): `pnpm db:backup` and `pnpm db:pitr base` record each backup in `backup_records` (migration 0089), `GET /ops/health` adds a `backup` check (off with none recorded, warn past 26 hours), and Admin > System shows the newest backup's kind, time and size.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 
 - Admin → Organization, part one (REQ-449, D-1427): in production with `RELAY_WORKSPACE_PROJECTS` on, Admin shows the organization's name and id, and workspace owners and admins can rename it and set or clear the runtime defaults every workspace inherits (MFA policy included) at the organization level. The api still decides who is an organization admin, and its refusal shows as it came.

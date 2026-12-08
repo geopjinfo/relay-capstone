@@ -157,6 +157,10 @@ describe('db:pitr (REQ-272)', () => {
     expect(r.calls[0]).toBe(
       'docker compose exec -T postgres pg_basebackup -U relay -D - -Ft -X fetch -c fast',
     );
+    // REQ-433: the base is recorded for System health with its encrypted size.
+    expect(r.calls[1]).toMatch(
+      /^docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc INSERT INTO backup_records \(kind, bytes\) VALUES \('pitr_base', \d+\)$/,
+    );
     const set = files(dir).sort();
     expect(set).toHaveLength(3);
     expect(set[0]).toMatch(/^base-\d{8}T\d{6}Z\.sha256\.enc$/);
