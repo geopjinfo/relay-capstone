@@ -1159,6 +1159,29 @@ Support triage is left out of `RELAY_DEMO_WORKFLOWS`: the mock model answers in 
 
 3. Generate a public domain for `api` only. If the worker logs connection errors to `mocks`, the project's private network is IPv6-only and the pack's servers listen on IPv4: use an environment with IPv4 private networking.
 
+### Hosted showcase trial on Render
+
+`deploy/hosted-trial/render-showcase.yaml` (D-1716) is the trial with the showcases: refund, triage and incident on the scripted demo model, the incident's pull request on the mock GitHub, Email outage and Recover on the Try page, plus the landing site. Render has no Docker socket, so the controller runs without a gate and the Try page has no Kill worker (D-1714); the local demo overlay keeps it.
+
+| Service | Kind | Role |
+|---|---|---|
+| `relay-trial-edge` | web, public | Caddy: `/chaos/demo/*` to the controller's visitor routes, other `/chaos` paths 404, the rest to the api |
+| `relay-trial-api` | private | the api and console; stores `GITHUB_TOKEN` before each deploy |
+| `relay-trial-worker` | worker | migrates and seeds showcases before each deploy, then runs steps |
+| `relay-trial-chaos` | private | visitor routes (8096), email relay (9211), scripted model (9212), mock GitHub (9213), order reset |
+| `relay-trial-mocks` | private | the pack's mock world and mock model |
+| `relay-trial-site` | web, public | the landing page |
+| `relay-trial-db` | Postgres 16 | private network only |
+
+1. New > Blueprint, pick the repository, set the Blueprint path to `deploy/hosted-trial/render-showcase.yaml`. Pick paid instance types: pre-deploy commands and private services need them. Leave `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` empty on the first deploy.
+2. Wait for every service to go live. The api's pre-deploy step retries for up to five minutes while the worker's migration makes the tables; its log ends with `Stored GITHUB_TOKEN version 1.`, or `Kept GITHUB_TOKEN: …` on later deploys.
+3. Open `https://<edge>.onrender.com/ready` (200), then `/console/#/try`: start the trial, run each showcase's sample, and on the refund showcase take email down and Recover the failed run.
+4. Set the site's `RELAY_SITE_URL` to the site's own `https://<site>.onrender.com` and `RELAY_SITE_TRY_URL` to `https://<edge>.onrender.com/console/#/try`, then deploy the site again (both are build arguments). The hero now shows "Try it".
+5. Check visitors are counted apart: start the trial from two networks and read the `remote_address` of `POST /demo/visitors` in the api log. If both show the same private address, set `RELAY_EDGE_TRUSTED_PROXIES` on the edge to Render's proxy range and redeploy it. The api already trusts only the edge's private range (`RELAY_TRUSTED_PROXIES=10.0.0.0/8`).
+6. `RELAY_DEMO_TOKEN` in the api's environment is the operator's credential for the platform routes. The controller's operator routes aren't reachable from outside.
+
+To move the mock GitHub or change the token after the first deploy, start from a fresh database: the seeds and the stored token are insert-if-absent (D-1715).
+
 
 ## Limits
 

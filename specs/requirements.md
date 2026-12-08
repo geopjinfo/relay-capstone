@@ -1960,7 +1960,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -1991,6 +1991,14 @@ Part four, the deploy templates:
 - The trial offers `wf_expense_approval` and `wf_slow_fulfillment`; `wf_support_triage` needs recorded model answers.
 - `deploy/hosted-trial/railway/{api,worker,mocks}.json` build the same three services on Railway, the worker migrating before it starts and the api checked on `/ready`; the RUNBOOK lists each service's variables.
 - The mocks image uses the compose mocks' pinned base, carries only the two pack servers and runs as `nobody`.
+
+Part five, the hosted showcase trial (D-1714, D-1715, D-1716):
+- The chaos controller starts without `CHAOS_GATE_TOKEN`. Then both kill routes answer 404 `kill_unavailable`, `GET /demo/stats` adds `kill_available: false`, and the Try page shows no Kill worker and no kills counter. With a gate nothing changes.
+- With `RELAY_SEED_DEMO=showcase`, `migrate` seeds the incident showcase against `RELAY_DEMO_GITHUB_URL` (default `http://mock-github:9213`); anything but an http(s) origin stops it at start. Other seed modes don't read it.
+- `deploy/hosted-trial/render-showcase.yaml` is a Render Blueprint for the showcases: a public Caddy edge (`/chaos/demo/*` to the controller's visitor routes, any other `/chaos` path 404, the rest to the api), the api and controller private, the worker migrating with `RELAY_SEED_DEMO=showcase` before each deploy, the api storing `GITHUB_TOKEN` with `--if-absent` before each deploy, the pack's mocks, the landing site and Postgres 16 on the private network only.
+- The worker uses the scripted demo model, the controller's email relay and the mock GitHub (the only host past its SSRF guard); the api lists the three showcases first, with the input guard, recovery and the secrets store on.
+- The file holds no secret: the KEK, the chaos token, the GitHub token and `RELAY_DEMO_TOKEN` are generated, and shared values come from the service that owns them. Every variable it sets is one its service reads.
+- The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL. `render.yaml` is unchanged.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.

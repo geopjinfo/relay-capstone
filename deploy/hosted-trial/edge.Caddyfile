@@ -1,0 +1,29 @@
+# The hosted showcase trial's front door on Render (REQ-486 part five, D-1716): the same routes as
+# the demo overlay's edge (apps/chaos/edge.Caddyfile), with the private hosts Render names. One
+# origin for the console, the trial api and the chaos visitor routes, so the console's
+# connect-src 'self' covers all three; the controller's operator routes stay private.
+{
+	auto_https off
+	admin off
+	persist_config off
+	# Render's proxy reaches this service from a private address; its X-Forwarded-For carries the
+	# visitor, so the api and the controller count each visitor on its own address. If the edge
+	# logs show one address for everyone, set RELAY_EDGE_TRUSTED_PROXIES to the proxy's ranges.
+	servers {
+		trusted_proxies static {$RELAY_EDGE_TRUSTED_PROXIES:private_ranges}
+	}
+}
+
+:{$PORT:10000} {
+	handle_path /chaos/* {
+		handle /demo/* {
+			reverse_proxy {$RELAY_CHAOS_HOST}:8096
+		}
+		handle {
+			respond 404
+		}
+	}
+	handle {
+		reverse_proxy {$RELAY_API_HOST}:8080
+	}
+}
