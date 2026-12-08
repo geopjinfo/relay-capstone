@@ -3688,7 +3688,7 @@ Part three, the console page (D-1674):
 - `#/ai/evals` is a signed-in session's page. With the production profile and `RELAY_EVAL_SUITES` on, the main nav links it as "AI evals"; otherwise the page says it is off and calls nothing, and a token tab is asked to sign in.
 - It lists the workspace's suites (name, newest version, model or "default", case count, saved). With none, it says how to save one through the api.
 - `?suite=` opens a suite: its newest version, model and prompt, its runs newest first, and a button that runs the newest version and opens the new run. A refused start (such as `eval_run_limit_reached`) shows the api's error.
-- `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends, and can be cancelled from the page.
+- `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends (not after a failed read), and can be cancelled from the page. A run opened under another suite links to its own suite instead of showing it. Pass rates round down to one decimal, so a near-pass never reads as 100%.
 - Saving and editing suites stays in the api for now.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)

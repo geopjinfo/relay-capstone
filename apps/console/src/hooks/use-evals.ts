@@ -49,7 +49,9 @@ export function useEvalRun(id: string): UseQueryResult<EvalRunDetail> {
   return useQuery({
     queryKey: queryKeys.evalRun(id),
     queryFn: ({ signal }) => getEvalRun(client, id, signal),
-    refetchInterval: (query) => (active(query.state.data?.state) ? EVAL_POLL_MS : false),
+    // Not after a failed read: the last good answer may still say running.
+    refetchInterval: (query) =>
+      query.state.status !== 'error' && active(query.state.data?.state) ? EVAL_POLL_MS : false,
   });
 }
 
@@ -57,18 +59,22 @@ export function useEvalRun(id: string): UseQueryResult<EvalRunDetail> {
 export function useEvalRunActions(suite: string) {
   const { client } = useApi();
   const cache = useQueryClient();
-  const changed = async (): Promise<void> => {
+  const changed = async (of: string = suite): Promise<void> => {
     await Promise.all([
-      cache.invalidateQueries({ queryKey: queryKeys.evalRuns(suite) }),
+      cache.invalidateQueries({ queryKey: queryKeys.evalRuns(of) }),
       cache.invalidateQueries({ queryKey: queryKeys.audit() }),
     ]);
   };
-  const start = useMutation({ mutationFn: () => startEvalRun(client, suite), onSuccess: changed });
+  const start = useMutation({
+    mutationFn: () => startEvalRun(client, suite),
+    onSuccess: () => changed(),
+  });
   const cancel = useMutation({
     mutationFn: (id: string) => cancelEvalRun(client, id),
     onSuccess: async (run) => {
+      // The run's own suite, which the answer names, so its list is the one refreshed.
       await Promise.all([
-        changed(),
+        changed(run.suite),
         cache.invalidateQueries({ queryKey: queryKeys.evalRun(run.id) }),
       ]);
     },

@@ -31,9 +31,15 @@ export function evalsHref(suite?: string, run?: string): string {
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
-/** A share as a whole percent, or a dash before any case is done. */
+/**
+ * A share with one decimal, rounded down so one failure in thousands never reads as 100%;
+ * whole at the ends, and a dash before any case is done.
+ */
 export function percent(rate: number | null): string {
-  return rate === null ? '–' : `${(rate * 100).toFixed(rate === 1 || rate === 0 ? 0 : 1)}%`;
+  if (rate === null) return '–';
+  if (rate === 0 || rate === 1) return `${String(rate * 100)}%`;
+  const tenths = Math.floor(rate * 1000);
+  return tenths === 0 ? '<0.1%' : `${(tenths / 10).toFixed(1)}%`;
 }
 
 const STATE_LABEL: Record<EvalRun['state'], string> = {
@@ -99,7 +105,7 @@ function SuiteList(props: { selected: string | undefined }): JSX.Element {
           <td role="cell" className="font-mono text-xs">
             <a
               href={evalsHref(s.name)}
-              aria-current={props.selected === s.name ? 'page' : undefined}
+              aria-current={props.selected === s.name ? 'true' : undefined}
             >
               {s.name}
             </a>
@@ -162,9 +168,13 @@ function SuitePanel(props: {
           {start.isError && <ErrorBanner error={start.error} />}
         </>
       )}
-      {runs.isPending && <Loading />}
-      {runs.isError && <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />}
-      {runs.data !== undefined &&
+      {/* An unknown suite has no runs worth listing: its own error says why. */}
+      {!suite.isError && runs.isPending && <Loading />}
+      {!suite.isError && runs.isError && (
+        <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />
+      )}
+      {!suite.isError &&
+        runs.data !== undefined &&
         (runs.data.runs.length === 0 ? (
           <p className="m-0 text-sm">No runs of this suite yet.</p>
         ) : (
@@ -177,7 +187,7 @@ function SuitePanel(props: {
                 <td role="cell" className="font-mono text-xs">
                   <a
                     href={evalsHref(props.name, r.id)}
-                    aria-current={props.run === r.id ? 'page' : undefined}
+                    aria-current={props.run === r.id ? 'true' : undefined}
                   >
                     {r.id}
                   </a>
@@ -263,6 +273,14 @@ function RunPanel(props: { suite: string; id: string }): JSX.Element {
   if (run.isPending) return <Loading />;
   if (run.isError) return <ErrorBanner error={run.error} onRetry={() => void run.refetch()} />;
   const { data } = run;
+  if (data.suite !== props.suite) {
+    return (
+      <p className="m-0">
+        Run <span className="font-mono">{data.id}</span> belongs to suite{' '}
+        <a href={evalsHref(data.suite, data.id)}>{data.suite}</a>.
+      </p>
+    );
+  }
   const { summary } = data;
   const going = data.state === 'queued' || data.state === 'running';
   return (
