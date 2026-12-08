@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AiSpend, AiSpendForecast } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -273,7 +274,15 @@ describe('REQ-429: spend forecast panels', () => {
     window.location.hash = '';
     const summary = await screen.findByRole('region', { name: 'AI spend this month' });
     expect(within(summary).getByText('Spent this month')).toBeInTheDocument();
-    window.dispatchEvent(new Event('focus'));
+    // TanStack Query refetches on its focus manager, not on a window focus event.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    act(() => {
+      focusManager.setFocused(undefined);
+    });
     expect(forecastCalls(calls)).toHaveLength(1);
   });
 
