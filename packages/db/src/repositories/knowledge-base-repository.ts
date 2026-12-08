@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
-import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 /** Every chunk and query vector has this many dimensions (REQ-475, D-1662). */
 export const KB_EMBEDDING_DIMS = 1536;
@@ -54,21 +54,27 @@ export interface KnowledgeBaseRepository {
   documents(kbName: string, limit: number): Promise<KbDocument[]>;
   removeDocument(kbName: string, id: string): Promise<boolean>;
   /**
-   * The `k` chunks of a base nearest to `query`, nearest first. Run it in a transaction: it sets
-   * hnsw.iterative_scan for that transaction only, so the index keeps walking past other bases'
-   * chunks until it has k from this one.
+   * The `k` (1 to 100) chunks of a base nearest to `query`, nearest first. It sets
+   * hnsw.iterative_scan for its own transaction (opening one if the caller hasn't), so the index
+   * keeps walking past other bases' chunks until it has k from this one, up to pgvector's
+   * hnsw.max_scan_tuples.
    */
   nearest(kbName: string, query: readonly number[], k: number): Promise<KbPassage[]>;
 }
 
-/** pgvector's text form, refusing anything that would store a wrong or non-finite vector. */
+/** pgvector's text form, refusing a vector of the wrong size, a non-finite value or all zeros. */
 export function vectorLiteral(values: readonly number[]): string {
   if (values.length !== KB_EMBEDDING_DIMS)
     throw new Error(
       `an embedding has ${String(values.length)} dimensions, not ${String(KB_EMBEDDING_DIMS)}`,
     );
-  for (const v of values)
+  let zero = true;
+  for (const v of values) {
     if (!Number.isFinite(v)) throw new Error('an embedding holds a non-finite value');
+    if (v !== 0) zero = false;
+  }
+  // Cosine distance to a zero vector is undefined, and the HNSW index leaves such rows out.
+  if (zero) throw new Error('an embedding is all zeros');
   return `[${values.join(',')}]`;
 }
 
@@ -108,7 +114,8 @@ const toDoc = (r: {
 /** Knowledge bases in one workspace: the api manages them, the worker searches its run's. */
 export function createKnowledgeBaseRepository(
   db: Kysely<Database>,
-  scope: WorkspaceScope = DEFAULT_SCOPE,
+  // No default: the worker reads every workspace, so a missing scope must not mean ws_default.
+  scope: WorkspaceScope,
 ): KnowledgeBaseRepository {
   const ws = scope.workspaceId;
   return {
@@ -160,6 +167,7 @@ export function createKnowledgeBaseRepository(
     },
 
     async addDocument(kbName, doc, by) {
+      if (doc.chunks.length === 0) throw new Error('a document needs at least one chunk');
       const literals = doc.chunks.map((c) => vectorLiteral(c.embedding));
       const row = await db
         .insertInto('kb_documents')
@@ -174,20 +182,19 @@ export function createKnowledgeBaseRepository(
         })
         .returning(DOC)
         .executeTakeFirstOrThrow();
-      if (doc.chunks.length > 0)
-        await db
-          .insertInto('kb_chunks')
-          .values(
-            doc.chunks.map((c, seq) => ({
-              workspace_id: ws,
-              kb_name: kbName,
-              document_id: row.id,
-              seq,
-              text: c.text,
-              embedding: literals[seq] ?? '',
-            })),
-          )
-          .execute();
+      await db
+        .insertInto('kb_chunks')
+        .values(
+          doc.chunks.map((c, seq) => ({
+            workspace_id: ws,
+            kb_name: kbName,
+            document_id: row.id,
+            seq,
+            text: c.text,
+            embedding: literals[seq] ?? '',
+          })),
+        )
+        .execute();
       return toDoc(row);
     },
 
@@ -205,6 +212,7 @@ export function createKnowledgeBaseRepository(
     },
 
     async removeDocument(kbName, id) {
+      if (!/^[1-9]\d{0,18}$/.test(id)) return false;
       const res = await db
         .deleteFrom('kb_documents')
         .where('workspace_id', '=', ws)
@@ -215,30 +223,35 @@ export function createKnowledgeBaseRepository(
     },
 
     async nearest(kbName, query, k) {
+      if (!Number.isInteger(k) || k < 1 || k > 100)
+        throw new Error(`k must be a whole number from 1 to 100, not ${String(k)}`);
       const literal = vectorLiteral(query);
-      // Local to the transaction; relaxed order can return the k slightly out of order, so the
-      // outer query sorts them again.
-      await sql`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)`.execute(db);
-      const res = await sql<{
-        document_id: string;
-        seq: number;
-        text: string;
-        title: string;
-        source: string | null;
-        distance: number;
-      }>`
-        WITH near AS MATERIALIZED (
-          SELECT c.document_id, c.seq, c.text, c.embedding <=> ${literal}::vector AS distance
-            FROM kb_chunks c
-           WHERE c.workspace_id = ${ws} AND c.kb_name = ${kbName}
-           ORDER BY c.embedding <=> ${literal}::vector
-           LIMIT ${k}
-        )
-        SELECT n.document_id, n.seq, n.text, d.title, d.source, n.distance
-          FROM near n
-          JOIN kb_documents d ON d.id = n.document_id
-         ORDER BY n.distance, n.document_id, n.seq
-      `.execute(db);
+      const search = async (tx: Kysely<Database>) => {
+        // Local to the transaction; relaxed order can return the k slightly out of order, so the
+        // outer query sorts them again.
+        await sql`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)`.execute(tx);
+        return sql<{
+          document_id: string;
+          seq: number;
+          text: string;
+          title: string;
+          source: string | null;
+          distance: number;
+        }>`
+          WITH near AS MATERIALIZED (
+            SELECT c.document_id, c.seq, c.text, c.embedding <=> ${literal}::vector AS distance
+              FROM kb_chunks c
+             WHERE c.workspace_id = ${ws} AND c.kb_name = ${kbName}
+             ORDER BY c.embedding <=> ${literal}::vector
+             LIMIT ${k}
+          )
+          SELECT n.document_id, n.seq, n.text, d.title, d.source, n.distance
+            FROM near n
+            JOIN kb_documents d ON d.id = n.document_id
+           ORDER BY n.distance, n.document_id, n.seq
+        `.execute(tx);
+      };
+      const res = await (db.isTransaction ? search(db) : db.transaction().execute(search));
       return res.rows.map((r) => ({
         documentId: r.document_id,
         seq: r.seq,

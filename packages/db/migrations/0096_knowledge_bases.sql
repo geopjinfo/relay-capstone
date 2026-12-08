@@ -17,11 +17,17 @@ BEGIN
     BEGIN
       CREATE EXTENSION vector;
     EXCEPTION WHEN insufficient_privilege THEN
-      -- pgvector isn't a trusted extension; a DBA runs CREATE EXTENSION vector, then re-migrates
-      -- a fresh database (RUNBOOK, Knowledge bases).
+      -- pgvector isn't a trusted extension; an administrator runs CREATE EXTENSION vector, then
+      -- this file once with psql (RUNBOOK, Knowledge bases).
       RAISE NOTICE 'this role may not create the vector extension: knowledge bases (REQ-475) are skipped';
       RETURN;
     END;
+  END IF;
+  -- The search needs iterative index scans, new in 0.8.
+  IF (SELECT string_to_array(split_part(extversion, '-', 1), '.')::int[] < '{0,8}'
+        FROM pg_extension WHERE extname = 'vector') THEN
+    RAISE NOTICE 'pgvector is older than 0.8: knowledge bases (REQ-475) are skipped';
+    RETURN;
   END IF;
 
   CREATE TABLE knowledge_bases (
@@ -66,7 +72,7 @@ BEGIN
   );
   -- Cosine distance, the measure embedding models are trained for. The search filters by base
   -- after the index walk, so it runs with hnsw.iterative_scan to keep k results when bases share
-  -- the index.
+  -- the index. For a small base the planner may take the btree below and sort exactly instead.
   CREATE INDEX kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops);
   CREATE INDEX kb_chunks_by_base ON kb_chunks (workspace_id, kb_name);
 

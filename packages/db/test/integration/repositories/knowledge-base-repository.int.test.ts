@@ -11,6 +11,7 @@ import {
 } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
+const HOME = { workspaceId: 'ws_default' };
 let db: TestDatabase;
 let kysely: Kysely<Database>;
 
@@ -20,6 +21,17 @@ function vec(a: number, b = a, lean = 0): number[] {
   v[a] = 1;
   v[b] = (v[b] ?? 0) + lean;
   return v;
+}
+
+/** A seeded generator, so the crowding test builds the same graph every run. */
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 const doc = (title: string, ...embeddings: number[][]) => ({
@@ -41,7 +53,7 @@ afterAll(async () => {
 
 describe('knowledge base repository', () => {
   it('REQ-475: a base is created once per workspace name, and the tables are there on the pgvector image', async () => {
-    const repo = createKnowledgeBaseRepository(kysely);
+    const repo = createKnowledgeBaseRepository(kysely, HOME);
     expect(await repo.available()).toBe(true);
     const made = await repo.create('handbook', 'text-embedding-3-small', 'usr_1');
     expect(made).toMatchObject({
@@ -61,7 +73,7 @@ describe('knowledge base repository', () => {
   });
 
   it('REQ-475: nearest returns the k closest chunks of one base, nearest first, with their document', async () => {
-    const repo = createKnowledgeBaseRepository(kysely);
+    const repo = createKnowledgeBaseRepository(kysely, HOME);
     await repo.create('faq', 'm', null);
     await repo.create('faq-other', 'm', null);
     const other = createKnowledgeBaseRepository(kysely, { workspaceId: 'ws_kb' });
@@ -69,7 +81,7 @@ describe('knowledge base repository', () => {
     const stored = await kysely
       .transaction()
       .execute((trx) =>
-        createKnowledgeBaseRepository(trx).addDocument(
+        createKnowledgeBaseRepository(trx, HOME).addDocument(
           'faq',
           doc('refunds', vec(0), vec(0, 1, 0.5), vec(1)),
           'usr_1',
@@ -87,7 +99,7 @@ describe('knowledge base repository', () => {
 
     const hits = await kysely
       .transaction()
-      .execute((trx) => createKnowledgeBaseRepository(trx).nearest('faq', vec(0), 2));
+      .execute((trx) => createKnowledgeBaseRepository(trx, HOME).nearest('faq', vec(0), 2));
     expect(hits.map((h) => [h.title, h.seq])).toEqual([
       ['refunds', 0],
       ['refunds', 1],
@@ -103,29 +115,56 @@ describe('knowledge base repository', () => {
   });
 
   it('REQ-475: a base keeps its k results when other bases crowd the index around the query', async () => {
-    const repo = createKnowledgeBaseRepository(kysely);
+    const repo = createKnowledgeBaseRepository(kysely, HOME);
     await repo.create('crowd', 'm', null);
     await repo.create('small', 'm', null);
-    // 120 chunks nearer the query than any of the small base's, past the default ef_search of 40.
-    const near = Array.from({ length: 120 }, (_, i) =>
-      vec(2, 3 + (i % 50), 0.01 * (1 + Math.floor(i / 50))),
-    );
-    await repo.addDocument('crowd', doc('crowd', ...near), null);
+    // Dense vectors, as models produce: 120 crowd chunks close around the query and the small
+    // base's 3 further out, past the default ef_search of 40.
+    const rand = seeded(42);
+    const centre = Array.from({ length: KB_EMBEDDING_DIMS }, () => rand() - 0.5);
+    const around = (spread: number) => centre.map((x) => x + spread * (rand() - 0.5));
     await repo.addDocument(
-      'small',
-      doc('small', vec(2, 900, 3), vec(2, 901, 4), vec(2, 902, 5)),
+      'crowd',
+      doc('crowd', ...Array.from({ length: 120 }, () => around(0.2))),
       null,
     );
-    const hits = await kysely.transaction().execute(async (trx) => {
-      // Push the planner onto the HNSW index, the path a large table takes.
-      await sql`SET LOCAL enable_seqscan = off`.execute(trx);
-      return createKnowledgeBaseRepository(trx).nearest('small', vec(2), 3);
-    });
-    expect(hits.map((h) => h.text)).toEqual(['small part 0', 'small part 1', 'small part 2']);
+    await repo.addDocument('small', doc('small', around(1.5), around(1.5), around(1.5)), null);
+    const query = vectorLiteral(centre);
+    // Inside a transaction that rolls back: without the btree on the base the planner must walk
+    // the HNSW index, the path a large table takes.
+    const rollback = new Error('rollback');
+    let hits: Awaited<ReturnType<ReturnType<typeof createKnowledgeBaseRepository>['nearest']>> = [];
+    let withoutIterative = -1;
+    await expect(
+      kysely.transaction().execute(async (trx) => {
+        await sql`DROP INDEX kb_chunks_by_base`.execute(trx);
+        await sql`SET LOCAL enable_seqscan = off`.execute(trx);
+        const plan = await sql<{ 'QUERY PLAN': string }>`
+          EXPLAIN SELECT seq FROM kb_chunks WHERE workspace_id = 'ws_default' AND kb_name = 'small'
+           ORDER BY embedding <=> ${query}::vector LIMIT 3`.execute(trx);
+        expect(plan.rows.map((r) => r['QUERY PLAN']).join('\n')).toMatch(/kb_chunks_embedding/);
+        // The same walk with iterative scans off loses the small base's chunks to the crowd.
+        await sql`SET LOCAL hnsw.iterative_scan = off`.execute(trx);
+        const plain = await sql<{ seq: number }>`
+          SELECT seq FROM kb_chunks WHERE workspace_id = 'ws_default' AND kb_name = 'small'
+           ORDER BY embedding <=> ${query}::vector LIMIT 3`.execute(trx);
+        withoutIterative = plain.rows.length;
+        hits = await createKnowledgeBaseRepository(trx, HOME).nearest('small', centre, 3);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect(withoutIterative).toBeLessThan(3);
+    expect(hits.map((h) => h.text).sort()).toEqual([
+      'small part 0',
+      'small part 1',
+      'small part 2',
+    ]);
+    const distances = hits.map((h) => h.distance);
+    expect(distances).toEqual([...distances].sort((x, y) => x - y));
   });
 
   it('REQ-475: removing a document or a base removes its chunks, and a chunk cannot point at another base', async () => {
-    const repo = createKnowledgeBaseRepository(kysely);
+    const repo = createKnowledgeBaseRepository(kysely, HOME);
     await repo.create('temp', 'm', null);
     await repo.create('temp-b', 'm', null);
     const a = await repo.addDocument('temp', doc('a', vec(5)), null);
@@ -155,23 +194,35 @@ describe('knowledge base repository', () => {
     expect(await repo.documents('temp', 10)).toEqual([]);
   });
 
-  it('REQ-475: a vector of the wrong size or with a non-finite value is refused before it reaches SQL', () => {
+  it('REQ-475: a bad k, an empty document and a malformed document id are refused or ignored before SQL', async () => {
+    const repo = createKnowledgeBaseRepository(kysely, HOME);
+    for (const k of [0, 101, 1.5, Number.NaN])
+      await expect(repo.nearest('faq', vec(0), k)).rejects.toThrow(
+        /k must be a whole number from 1 to 100/,
+      );
+    await expect(repo.addDocument('faq', doc('empty'), null)).rejects.toThrow(/at least one chunk/);
+    expect(await repo.removeDocument('faq', 'abc')).toBe(false);
+    expect(await repo.removeDocument('faq', '0')).toBe(false);
+  });
+
+  it('REQ-475: a vector of the wrong size, a non-finite value or all zeros is refused before it reaches SQL', () => {
     expect(() => vectorLiteral([1, 2, 3])).toThrow(/3 dimensions, not 1536/);
     const bad = vec(0);
     bad[7] = Number.NaN;
     expect(() => vectorLiteral(bad)).toThrow(/non-finite/);
     bad[7] = Number.POSITIVE_INFINITY;
     expect(() => vectorLiteral(bad)).toThrow(/non-finite/);
+    expect(() => vectorLiteral(new Array<number>(KB_EMBEDDING_DIMS).fill(0))).toThrow(/all zeros/);
     expect(vectorLiteral(vec(0)).startsWith('[1,0,0')).toBe(true);
   });
 
   it('REQ-475: a role that may not create the extension migrates past the knowledge base tables with a notice', async () => {
     const empty = await createTestDatabase({ empty: true });
     const client = await empty.pool.connect();
+    const role = `kb_no_super_${randomUUID().replaceAll('-', '')}`;
     try {
       const notices: string[] = [];
       client.on('notice', (n) => notices.push(n.message ?? ''));
-      const role = `kb_no_super_${randomUUID().replaceAll('-', '')}`;
       await client.query(`CREATE ROLE ${role} NOLOGIN`);
       await client.query(`SET ROLE ${role}`);
       const file = await readFile(
@@ -186,9 +237,10 @@ describe('knowledge base repository', () => {
       expect(left.rows[0]?.n).toBe('0');
       await client.query('RESET ROLE');
       const none = createDb(empty.pool);
-      expect(await createKnowledgeBaseRepository(none).available()).toBe(false);
-      await client.query(`DROP ROLE ${role}`);
+      expect(await createKnowledgeBaseRepository(none, HOME).available()).toBe(false);
     } finally {
+      await client.query('RESET ROLE');
+      await client.query(`DROP ROLE IF EXISTS ${role}`);
       client.release();
       await empty.drop();
     }
