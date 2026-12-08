@@ -26,6 +26,10 @@ export function useBootFlagsQuery(): UseQueryResult<FlagsResponse> {
     queryKey: queryKeys.flags(),
     queryFn: async ({ signal }) => FlagsResponse.parse((await getFlags(client, signal)).body),
     retry: false,
+    // A page that mounts after a failed read shows that failure with its own Try again, instead
+    // of a second read nobody asked for: under load the shell's later readers raced the first
+    // answer and doubled the call (D-1739).
+    retryOnMount: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });

@@ -18,3 +18,6 @@ export type ShotFormat = 'avif' | 'webp';
 export function shotFile(id: ShotId, theme: Theme, format: ShotFormat): string {
   return `${id}-${theme}.${format}`;
 }
+
+/** Each image file's ceiling: lazy and below the fold, but still kept small (REQ-398). */
+export const SHOT_MAX_BYTES = 120 * 1024;
