@@ -11,16 +11,19 @@ function redactHeaders(headers: unknown): unknown {
   if (!isRecord(headers)) return headers;
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
-    // Header values are strings; an object under a credential name is a schema, not a secret.
-    out[name] = typeof value === 'string' && CREDENTIAL_HEADER.test(name) ? REDACTED : value;
+    out[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
   }
   return out;
 }
 
 // http_request's `headers`, and a call_operation's spec `header` params (REQ-494).
-const HEADER_GROUPS = ['headers', 'header'] as const;
+const HEADER_GROUPS: readonly string[] = ['headers', 'header'];
+const isHeaderGroup = (key: string): boolean => HEADER_GROUPS.includes(key);
 
-/** Deeper than any definition the api accepts; past it a value is left as it is. */
+/** What a node sends to: its method and URL, or a call_operation's pinned operation (REQ-494). */
+const DESTINATION_KEYS = ['method', 'url', 'integration', 'version', 'operation'] as const;
+
+/** Past this depth a params subtree is hidden whole on reads and can't carry `[Redacted]` on writes. */
 const MAX_DEPTH = 64;
 
 /**
@@ -29,14 +32,14 @@ const MAX_DEPTH = 64;
  * `request.headers` (REQ-286) all go through the same name rule, whatever the node type.
  */
 export function redactHeadersIn(input: unknown, depth = 0): unknown {
-  if (depth > MAX_DEPTH) return input;
+  // Fail closed: a header group this deep would otherwise go out unredacted.
+  if (depth > MAX_DEPTH) return REDACTED;
   if (Array.isArray(input)) return input.map((v) => redactHeadersIn(v, depth + 1));
   if (!isRecord(input)) return input;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
-    const group: string = key;
     out[key] =
-      HEADER_GROUPS.some((g) => g === group) && isRecord(value)
+      isHeaderGroup(key) && isRecord(value)
         ? redactHeaders(value)
         : redactHeadersIn(value, depth + 1);
   }
@@ -80,10 +83,7 @@ function storedHeader(headers: unknown, name: string): unknown {
  */
 function sameDestination(node: NodeDef, before: NodeDef | undefined): boolean {
   if (before === undefined || before.type !== node.type) return false;
-  // A call_operation's destination is its pinned operation (REQ-494).
-  return ['method', 'url', 'integration', 'version', 'operation'].every(
-    (key) => node.params?.[key] === before.params?.[key],
-  );
+  return DESTINATION_KEYS.every((key) => node.params?.[key] === before.params?.[key]);
 }
 
 /**
@@ -148,7 +148,12 @@ interface RestoreWalk {
  * object holding it has the same method and URL as the stored one, in the same node.
  */
 function restoreIn(incoming: unknown, stored: unknown, walk: RestoreWalk): Restored {
-  if (walk.depth > MAX_DEPTH) return { ok: true, value: incoming };
+  if (walk.depth > MAX_DEPTH) {
+    if (walk.lenient || !JSON.stringify(incoming).includes(JSON.stringify(REDACTED))) {
+      return { ok: true, value: incoming };
+    }
+    return { ok: false, path: walk.path, reason: 'nested too deep to keep a stored value' };
+  }
   if (Array.isArray(incoming)) {
     const out: unknown[] = [];
     for (const [i, v] of incoming.entries()) {
@@ -167,15 +172,16 @@ function restoreIn(incoming: unknown, stored: unknown, walk: RestoreWalk): Resto
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(incoming)) {
     const path = `${walk.path}.${key}`;
-    const group: string = key;
-    if (HEADER_GROUPS.some((g) => g === group) && isRecord(value)) {
+    if (isHeaderGroup(key) && isRecord(value)) {
+      // Nested, the node's own destination must hold too, so a body-level group can't follow
+      // an edited node URL.
       const destination =
-        walk.depth === 0
-          ? walk.topDestination
-          : walk.sameNode &&
+        walk.topDestination &&
+        (walk.depth === 0 ||
+          (walk.sameNode &&
             before !== undefined &&
             before['method'] === incoming['method'] &&
-            before['url'] === incoming['url'];
+            before['url'] === incoming['url']));
       const r = restoreHeaders(value, before?.[key], destination, path, walk.lenient);
       if (!r.ok) return r;
       out[key] = r.value;
@@ -285,11 +291,7 @@ export function keepDraftSecrets(
       const sameNode = before['type'] === n['type'];
       const kept = restoreIn(params, beforeParams, {
         sameNode,
-        // A draft's top-level destination is the method and URL, as before.
-        topDestination:
-          sameNode &&
-          beforeParams['method'] === params['method'] &&
-          beforeParams['url'] === params['url'],
+        topDestination: sameNode && DESTINATION_KEYS.every((k) => beforeParams[k] === params[k]),
         path: 'params',
         lenient: true,
         depth: 0,
