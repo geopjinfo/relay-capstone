@@ -76,7 +76,6 @@ describe('template APIs (REQ-341)', () => {
       'new_hire_onboarding',
       'order_fraud_hold',
       'refund_risk_check',
-      'research_agent',
       'scheduled_health_check',
       'signup_enrichment',
       'support_agent_guardrails',
