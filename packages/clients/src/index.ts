@@ -118,6 +118,9 @@ export {
   type OtlpExport,
 } from './telemetry/otlp-env.js';
 export {
+  DATA_REGIONS,
+  DataControls,
+  DataRegion,
   ProviderAllowlist,
   ProviderConnection,
   ProviderConnectionEnabled,
@@ -145,6 +148,7 @@ export {
   RouteInput,
   RouteList,
   RouteParams,
+  RouteRequires,
   RouteRetire,
   RouteStep,
   RouteStepChange,

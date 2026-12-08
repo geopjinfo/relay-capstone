@@ -48,6 +48,11 @@ describe('gateway route client (REQ-415 part three)', () => {
         error: { code: 'invalid_route_step', message: 'x', index: 2, reason: 'unknown_model' },
       });
       expect(await save()).toEqual({ kind: 'invalid_step', index: 2, reason: 'unknown_model' });
+      // REQ-420: a connection that misses the route's data requirements.
+      answer(400, {
+        error: { code: 'invalid_route_step', message: 'x', index: 0, reason: 'data_controls' },
+      });
+      expect(await save()).toEqual({ kind: 'invalid_step', index: 0, reason: 'data_controls' });
       answer(409, { error: { code: 'route_version_conflict', message: 'x', latestVersion: 3 } });
       expect(await save()).toEqual({ kind: 'conflict', latestVersion: 3 });
       answer(409, { error: { code: 'route_limit', message: 'x' } });

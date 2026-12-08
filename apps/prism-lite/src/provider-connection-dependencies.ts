@@ -3,6 +3,7 @@
 export {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
+  DataControls,
   exchange,
   loadLocalKeks,
   ProviderAllowlist,
@@ -26,6 +27,7 @@ export {
   RouteInput,
   RouteList,
   RouteParams,
+  RouteRequires,
   RouteRetire,
   RouteStep,
   RouteStepChange,

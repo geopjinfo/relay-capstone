@@ -121,10 +121,17 @@ export interface RouteStep {
   fallback: boolean;
 }
 
+/** What a route asks of its connections (REQ-420); absent means no requirement. */
+export interface RouteRequires {
+  region?: 'eu' | 'us';
+  zeroRetention?: true;
+}
+
 export interface RouteVersion {
   alias: string;
   version: number;
   steps: RouteStep[];
+  requires?: RouteRequires;
   retired: boolean;
   createdAt: string;
 }
@@ -148,6 +155,7 @@ export interface RouteChange {
 
 export interface RouteInput {
   steps: RouteStep[];
+  requires?: RouteRequires;
   expectedVersion?: number;
   /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
   evidence?: RouteChangeEvidence;

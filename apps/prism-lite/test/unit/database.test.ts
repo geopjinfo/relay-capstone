@@ -72,7 +72,7 @@ it('REQ-411, REQ-570: fails startup before serving against a database missing th
     ],
   });
   await expect(createPrismPool(url)).rejects.toThrow(
-    /0013.*0014.*0017.*0020_request_replayed.*0021_replay_route_version.*0023_semantic_cache/,
+    /0013.*0014.*0017.*0020_request_replayed.*0021_replay_route_version.*0023_semantic_cache.*0024_route_requirements/,
   );
   expect(end).toHaveBeenCalledOnce();
 });

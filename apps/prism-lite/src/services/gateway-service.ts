@@ -33,6 +33,7 @@ import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { SemanticEntry } from '../domain/cache/semantic.js';
 import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
 import type { CallOutcome, ConnectionHealth } from '../domain/connection-health.js';
+import { missedRequirement } from '../domain/data-controls.js';
 import { NO_TRACING, type GatewayTracer, type UpstreamSpan } from '../domain/tracing.js';
 import type { ProviderConnections } from './provider-connections.js';
 
@@ -1059,12 +1060,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         workspaceId,
         `${step.connectionId}/${step.model}`,
       );
+      // The allowlist may have changed since the route was saved, so the requirement is checked
+      // again on every call (REQ-420).
       const skipped =
         selected === undefined
           ? 'unavailable'
           : structured && !selected.structuredOutput
             ? 'no_structured_output'
-            : undefined;
+            : missedRequirement(selected.dataControls, route.requires) !== undefined
+              ? 'data_controls'
+              : undefined;
       if (selected === undefined || skipped !== undefined) {
         deps.log.info(
           {

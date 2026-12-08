@@ -275,6 +275,7 @@ describe('gateway tracing (REQ-425)', () => {
                     model: 'vendor/smart',
                     price: { inputPerMillion: 1_000_000n, outputPerMillion: 1_000_000n },
                   },
+                  dataControls: { region: null, zeroRetention: false, dataCollection: null },
                   structuredOutput: true,
                   call: () => Promise.resolve(ok(ANSWER)),
                 },

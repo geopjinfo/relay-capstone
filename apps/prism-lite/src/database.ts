@@ -85,11 +85,13 @@ export async function createPrismPool(
             AND attname = 'workspace_id' AND atttypid = 'text'::pg_catalog.regtype
             AND attnum > 0 AND NOT attisdropped
         )
-        -- 0020 and 0021: without these every log write and replay read would fail, quietly, per call.
+        -- 0020, 0021 and 0024: without these every log write, replay read and route read would
+        -- fail, quietly, per call.
         AND (
-          SELECT count(*) = 2 FROM pg_catalog.pg_attribute
+          SELECT count(*) = 3 FROM pg_catalog.pg_attribute
           WHERE ((attrelid = pg_catalog.to_regclass('prism.requests') AND attname = 'replayed')
-              OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version'))
+              OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version')
+              OR (attrelid = pg_catalog.to_regclass('prism.workspace_routes') AND attname = 'requires'))
             AND attnum > 0 AND NOT attisdropped
         )
         -- 0023: the semantic cache's table (REQ-524).
@@ -145,7 +147,7 @@ export async function createPrismPool(
     // the migration is what to fix.
     if (!check.migrations_ready) {
       throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version and 0023_semantic_cache (RUNBOOK)',
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version, 0023_semantic_cache and 0024_route_requirements (RUNBOOK)',
       );
     }
     if (!check.ready) {

@@ -46,6 +46,7 @@ const STEP_MESSAGES = {
   unknown_connection: 'names a connection this workspace does not have',
   unknown_model: "names a model outside the connection's catalog",
   no_structured_output: 'names a model without structured output',
+  data_controls: "names a connection that doesn't meet the route's data requirements",
 } as const;
 
 /** The gate a save went through, as its audit row records it; nothing when it had none. */
@@ -173,6 +174,8 @@ export function createAiRouteService(deps: {
       previous_version: change.previousVersion,
       retired: change.route.retired,
       steps: change.route.steps.length,
+      // Each version's row carries its own rule, so the one before shows what a save changed.
+      requires: change.route.requires ?? null,
       changes: counts,
       ...gateSummary(verdict),
     };

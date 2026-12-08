@@ -56,7 +56,8 @@ export type RouteRequest =
   | { readonly operation: 'save'; readonly alias: string; readonly input: RouteInput }
   | { readonly operation: 'retire'; readonly alias: string; readonly input: RouteRetire };
 
-export type RouteStepReason = 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+export type RouteStepReason =
+  'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
 
 export type RouteAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
@@ -109,7 +110,12 @@ const RouteRefusal = z.object({
     z.object({
       code: z.literal('invalid_route_step'),
       index: z.int().min(0).max(7),
-      reason: z.enum(['unknown_connection', 'unknown_model', 'no_structured_output']),
+      reason: z.enum([
+        'unknown_connection',
+        'unknown_model',
+        'no_structured_output',
+        'data_controls',
+      ]),
     }),
     z.object({ code: z.literal('route_version_conflict'), latestVersion: z.int().min(0) }),
     z.object({ code: z.literal('route_limit') }),

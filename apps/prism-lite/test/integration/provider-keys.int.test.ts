@@ -207,6 +207,7 @@ ${UNDO_0022}
         '0021_replay_route_version',
         '0022_external_keys',
         '0023_semantic_cache',
+        '0024_route_requirements',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([
