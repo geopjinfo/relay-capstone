@@ -735,35 +735,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             row.completionTokens = usage?.completion ?? null;
             row.costMicros = charged;
             row.fallback = i > 0;
-            if (replayHash !== undefined) {
-              await store(
-                {
-                  entryHash: replayHash,
-                  keyId: key.id,
-                  provider: target.provider,
-                  model: target.model,
-                  body: result.body,
-                  promptTokens: usage?.prompt ?? null,
-                  completionTokens: usage?.completion ?? null,
-                },
-                REPLAY_TTL_MS,
-                'replay',
-              );
-            }
-            if (cacheHash !== undefined) {
-              await store(
-                {
-                  entryHash: cacheHash,
-                  keyId: key.id,
-                  provider: target.provider,
-                  model: target.model,
-                  body: result.body,
-                  promptTokens: usage?.prompt ?? null,
-                  completionTokens: usage?.completion ?? null,
-                },
-                ttlMs,
-              );
-            }
+            const answer = {
+              keyId: key.id,
+              provider: target.provider,
+              model: target.model,
+              body: result.body,
+              promptTokens: usage?.prompt ?? null,
+              completionTokens: usage?.completion ?? null,
+            };
+            // Both writes at once, so a gateway with both on doesn't pay two round trips here.
+            await Promise.all([
+              replayHash === undefined
+                ? undefined
+                : store({ ...answer, entryHash: replayHash }, REPLAY_TTL_MS, 'replay'),
+              cacheHash === undefined
+                ? undefined
+                : store({ ...answer, entryHash: cacheHash }, ttlMs),
+            ]);
             return {
               status: 200,
               headers: {
