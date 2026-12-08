@@ -13707,7 +13707,7 @@ export interface paths {
                 };
                 /** @description Unique within the suite */
                 id: string;
-                /** @description Fills the prompt as {{input.…}}; at most 8 KiB */
+                /** @description Fills the prompt as {{trigger.body.…}}; at most 8 KiB */
                 input: {
                   [key: string]: unknown;
                 };
@@ -14521,7 +14521,7 @@ export interface paths {
               };
               /** @description Unique within the suite */
               id: string;
-              /** @description Fills the prompt as {{input.…}}; at most 8 KiB */
+              /** @description Fills the prompt as {{trigger.body.…}}; at most 8 KiB */
               input: {
                 [key: string]: unknown;
               };
@@ -14534,7 +14534,7 @@ export interface paths {
             output_schema: {
               [key: string]: unknown;
             };
-            /** @description The template an ai node takes; a case's input fills {{input.…}} */
+            /** @description The template an ai node takes; a case's input fills {{trigger.body.…}} */
             prompt: string;
           };
         };
@@ -14555,7 +14555,7 @@ export interface paths {
                 };
                 /** @description Unique within the suite */
                 id: string;
-                /** @description Fills the prompt as {{input.…}}; at most 8 KiB */
+                /** @description Fills the prompt as {{trigger.body.…}}; at most 8 KiB */
                 input: {
                   [key: string]: unknown;
                 };
@@ -14590,7 +14590,7 @@ export interface paths {
                 };
                 /** @description Unique within the suite */
                 id: string;
-                /** @description Fills the prompt as {{input.…}}; at most 8 KiB */
+                /** @description Fills the prompt as {{trigger.body.…}}; at most 8 KiB */
                 input: {
                   [key: string]: unknown;
                 };
@@ -17738,7 +17738,7 @@ export interface paths {
                 };
                 /** @description Unique within the suite */
                 id: string;
-                /** @description Fills the prompt as {{input.…}}; at most 8 KiB */
+                /** @description Fills the prompt as {{trigger.body.…}}; at most 8 KiB */
                 input: {
                   [key: string]: unknown;
                 };

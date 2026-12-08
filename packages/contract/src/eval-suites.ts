@@ -52,7 +52,7 @@ export const EvalCase = z.strictObject({
     .string()
     .regex(/^[a-z0-9_.-]{1,64}$/)
     .describe('Unique within the suite'),
-  input: JsonObject.describe('Fills the prompt as {{input.…}}; at most 8 KiB'),
+  input: JsonObject.describe('Fills the prompt as {{trigger.body.…}}; at most 8 KiB'),
   expected: z
     .record(z.string().min(1).max(200), ExpectedValue)
     .refine(
@@ -79,7 +79,7 @@ export const EvalSuiteSave = z
       .string()
       .min(1)
       .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB')
-      .describe("The template an ai node takes; a case's input fills {{input.…}}"),
+      .describe("The template an ai node takes; a case's input fills {{trigger.body.…}}"),
     output_schema: JsonObject.describe(
       "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
     ),

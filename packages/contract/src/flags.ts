@@ -463,10 +463,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_EVAL_SUITES',
     description:
-      'Eval suites: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites (REQ-283)',
+      'Eval suites and runs: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites, run by the worker (REQ-283)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
 ];

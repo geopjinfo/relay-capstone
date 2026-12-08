@@ -518,14 +518,18 @@ With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with 
 
 ## Eval suites
 
-With `RELAY_EVAL_SUITES=true` on the api (production profile only), a workspace keeps eval suites at `/ai/eval-suites` (REQ-283, D-1671). A suite has a prompt, an `output_schema`, a model and up to 200 labelled cases. Each save is a new version, and versions are never changed or deleted. Until the worker side lands, a queued run stays queued.
+With `RELAY_EVAL_SUITES=true` on the api and the workers (production profile only), a workspace keeps eval suites at `/ai/eval-suites` (REQ-283, D-1671), and the workers run them (D-1673). A suite has a prompt, an `output_schema`, a model and up to 200 labelled cases. The prompt reads a case's input as the trigger body, `{{trigger.body.field}}`, as an `ai` step's would. Each save is a new version, and versions are never changed or deleted.
 
-- **Save one.** As an editor, or with a key that has `workflows:write`: `POST /ai/eval-suites/triage` with `{"expectedVersion":0,"prompt":"Classify: {{input.subject}}","output_schema":{…},"model":null,"cases":[{"id":"refund","input":{"subject":"Refund please"},"expected":{"category":"billing"}}]}`. Send the version you read as `expectedVersion`. A save equal to the newest version answers it with 200.
+- **Save one.** As an editor, or with a key that has `workflows:write`: `POST /ai/eval-suites/triage` with `{"expectedVersion":0,"prompt":"Classify: {{trigger.body.subject}}","output_schema":{…},"model":null,"cases":[{"id":"refund","input":{"subject":"Refund please"},"expected":{"category":"billing"}}]}`. Send the version you read as `expectedVersion`. A save equal to the newest version answers it with 200.
 - **409 `eval_suite_version_conflict`.** Someone saved first. Read `GET /ai/eval-suites/{name}` again, and the error's details name the latest version.
 - **422 `invalid_eval_case`.** A case expects a field the schema doesn't declare, or a value outside that field's `enum`. The details name each `cases.N.expected.field`.
 - **409 `eval_suite_limit_reached` or `eval_suite_version_limit_reached`.** A workspace keeps 100 suites and a suite keeps 1000 versions. Save under a new name; old suites stay readable.
 - **Run one.** `POST /ai/eval-suites/{name}/runs` (body `{}` for the newest version, or `{"version": n}`) answers 202 with a queued run. Read it at `GET /ai/eval-runs/{id}`: the summary has the pass rate, a confusion matrix per enum field, tokens, cost and p50/p95 latency, and each case's result. `POST /ai/eval-runs/{id}/cancel` stops it and keeps the results so far. A workspace has at most 3 runs queued or running (409 `eval_run_limit_reached`).
-- **Turning it off.** Set `RELAY_EVAL_SUITES=false` on the api and restart it. The rows stay in `eval_suites`, `eval_runs` and `eval_results`, and come back when it's on again.
+- **A run stays `queued`.** No worker has the flag. Set `RELAY_EVAL_SUITES=true` on at least one worker and restart it. Each worker works one eval run at a time, so more queued runs wait their turn.
+- **A run is `failed` with `eval_model_not_allowed`.** The suite names a model the workers aren't set up for. Use `AI_MODEL`, or put the model on `AI_MODEL_ALLOWLIST` with `RELAY_AI_NODE_MODELS=true`, and start a new run.
+- **A worker died mid-run.** Nothing to do: after the 60 s lease lapses another worker resumes at the first case without a result. A worker that is stopped normally hands the run back at once.
+- **Every case is `error` with `template_unresolved`.** The prompt reads a field the cases' inputs don't have, often `{{input.x}}` where `{{trigger.body.x}}` is meant. Save a fixed version and run it.
+- **Turning it off.** Set `RELAY_EVAL_SUITES=false` on the api and the workers and restart them. A run in flight stops where it is and stays `running` until the flag is back. The rows stay in `eval_suites`, `eval_runs` and `eval_results`, and come back when it's on again.
 
 ## Per-node models
 

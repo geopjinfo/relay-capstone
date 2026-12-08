@@ -3,13 +3,15 @@ import type { Logger } from '../observability/logger.js';
 export interface WebhookLoopDeps {
   /** One claim-and-send pass; the number of deliveries it claimed. */
   readonly pass: () => Promise<number>;
-  /** One retention step; the number deleted. */
-  readonly purge: () => Promise<number>;
+  /** One retention step; the number deleted. Absent for a loop with nothing to purge. */
+  readonly purge?: () => Promise<number>;
   /** Claimed per pass: a full batch means more are due, so the next pass starts at once. */
   readonly batch: number;
   readonly pollMs: number;
   readonly purgeEveryMs: number;
   readonly log: Logger;
+  /** What the logs call a pass; the eval runner (REQ-283) shares this timer. */
+  readonly label?: string;
 }
 
 export interface WebhookLoop {
@@ -34,7 +36,7 @@ export function startWebhookLoop(deps: WebhookLoopDeps, now: () => number = Date
 
   const pass = async (): Promise<number> => {
     try {
-      if (now() - purgedAt >= deps.purgeEveryMs) {
+      if (deps.purge !== undefined && now() - purgedAt >= deps.purgeEveryMs) {
         purgedAt = now();
         const deleted = await deps.purge();
         if (deleted > 0) deps.log.info({ deleted }, 'old webhook deliveries deleted');
@@ -44,7 +46,7 @@ export function startWebhookLoop(deps: WebhookLoopDeps, now: () => number = Date
       return claimed >= deps.batch ? 0 : deps.pollMs;
     } catch (err) {
       failures += 1;
-      deps.log.warn({ err }, 'webhook pass failed');
+      deps.log.warn({ err }, `${deps.label ?? 'webhook'} pass failed`);
       return Math.min(MAX_BACKOFF_MS, deps.pollMs * 2 ** failures);
     }
   };

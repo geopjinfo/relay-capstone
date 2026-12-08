@@ -326,6 +326,13 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalWorkRepository,
+  type ClaimedEvalRun,
+  type EvalWorkRepository,
+  type ModelPrice,
+  type NewEvalResult,
+} from './repositories/eval-work-repository.js';
+export {
   createEvalRunRepository,
   type EvalResult,
   type EvalRun,
