@@ -97,7 +97,14 @@ const digests: AiInsightDigestList = {
 const noSpend: AiSpend = {
   from: '2026-11-09T10:00:00.000Z',
   to: NOW.toISOString(),
-  total: { calls: 0, prompt_tokens: 0, completion_tokens: 0, cost_micros: '0', unpriced_calls: 0 },
+  total: {
+    calls: 0,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    cost_micros: '0',
+    unpriced_calls: 0,
+    cache_hits: 0,
+  },
   workflows: [],
   runs: [],
 };
