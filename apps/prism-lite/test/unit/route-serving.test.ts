@@ -28,6 +28,7 @@ import {
 } from '../support/fakes.js';
 
 const workspace = randomUUID();
+const OTHER_KEY = 'pk_test_fedcba9876543210fedcba9876543210';
 const BASE = 'https://models.example.com/v1';
 const price = (perMillion: number, structuredOutput = true) => ({
   inputPerMillion: perMillion,
@@ -190,6 +191,13 @@ async function setup(
           workspaceId: opts.keyWorkspace ?? workspace,
           allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
         },
+        // A second key of the same workspace, as an external key beside the run key (REQ-423).
+        [OTHER_KEY]: {
+          ...VKEY,
+          id: 'k2',
+          workspaceId: workspace,
+          allowedModels: ['smart'],
+        },
       }),
     },
   );
@@ -197,7 +205,8 @@ async function setup(
   const chat = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
     controller.completions({
       body,
-      header: (name) => (name === 'authorization' ? `Bearer ${KEY}` : headers[name]),
+      header: (name) =>
+        name === 'authorization' ? (headers[name] ?? `Bearer ${KEY}`) : headers[name],
     });
   const calledWith = () =>
     complete.mock.calls.map(([, apiKey, call]) => ({
@@ -815,5 +824,33 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
     await s.chat(direct, ask);
     expect((await s.chat(direct, ask)).headers['x-prism-cache']).toBe('miss');
     expect(s.complete).toHaveBeenCalledTimes(4);
+  });
+
+  it('REQ-422: entries are read back only for the key that stored them, so no other key, and no other workspace, gets them', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    const other = await s.chat(body, { ...ask, authorization: `Bearer ${OTHER_KEY}` });
+    expect(other.headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(2);
+    expect((await s.chat(body, ask)).headers['x-prism-cache']).toBe('hit');
+  });
+
+  it('REQ-422: a stored answer from a step the operator has since disabled is never served, and the call goes on to the next step', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save(
+      [
+        { connection: 'a', model: 'vendor/smart' },
+        { connection: 'b', model: 'vendor/smart' },
+      ],
+      false,
+      true,
+    );
+    await s.chat(body, ask);
+    await s.connections.setEnabled(workspace, s.ids.a, false);
+    const after = await s.chat(body, ask);
+    expect(after.headers['x-prism-cache']).toBe('miss');
+    expect(after.headers['x-prism-provider']).toBe(s.ids.b);
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b']);
   });
 });

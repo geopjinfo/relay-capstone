@@ -773,7 +773,15 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     if (cacheHash !== undefined) {
       row.cache = 'miss';
-      const hit = await lookup(cacheHash, key.id);
+      const stored = await lookup(cacheHash, key.id);
+      // A route's step the operator has since disabled or re-tagged out of its requirements is
+      // skipped on a call, so its stored answers are too (REQ-420, REQ-422).
+      const hit =
+        stored !== undefined &&
+        (routeVersion === undefined ||
+          chain.some((t) => t.provider === stored.provider && t.model === stored.model))
+          ? stored
+          : undefined;
       if (hit !== undefined) {
         row.provider = hit.provider;
         row.model = hit.model;
