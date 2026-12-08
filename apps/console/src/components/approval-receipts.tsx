@@ -8,9 +8,17 @@ import { Time } from './time.js';
 
 const CELL = 'px-2 py-1 text-left align-top';
 
+const VIA: Record<string, string> = {
+  api_key: 'API key',
+  session: 'Console',
+  slack: 'Slack',
+  teams: 'Teams',
+};
+
 /**
- * The run's approval receipts (REQ-383): each decision as a link of the hash chain, and whether
- * every link still recomputes. Only for a run with a gate, so other runs make no call.
+ * The run's approval receipts (REQ-383): each decision as a link of the hash chain, with the
+ * api's verdict on the chain (the console doesn't recompute it). Only for a run with a gate, so
+ * other runs make no call.
  */
 export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Element | null {
   const { run } = props;
@@ -25,7 +33,8 @@ export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Ele
       {chain.isPending && <Loading />}
       {chain.isError && <ErrorBanner error={chain.error} />}
       {chain.data !== undefined && chain.data.receipts.length === 0 && (
-        <p className="m-0 text-sm text-fg-muted">No decisions yet.</p>
+        // A gate decided before the flag was on has no receipt, so this can't say "no decisions".
+        <p className="m-0 text-sm text-fg-muted">No receipts recorded for this run.</p>
       )}
       {chain.data !== undefined && chain.data.receipts.length > 0 && (
         <>
@@ -79,7 +88,9 @@ export function ApprovalReceipts(props: { run: Run; enabled: boolean }): JSX.Ele
                     </td>
                     <td className={CELL}>{r.decision === 'approved' ? 'Approved' : 'Rejected'}</td>
                     <td className={`${CELL} font-mono text-xs break-all`}>{r.decided_by}</td>
-                    <td className={CELL}>{r.decided_via ?? 'System'}</td>
+                    <td className={CELL}>
+                      {r.decided_via === null ? 'System' : (VIA[r.decided_via] ?? r.decided_via)}
+                    </td>
                     <td className={CELL}>
                       <Time value={r.decided_at} />
                     </td>

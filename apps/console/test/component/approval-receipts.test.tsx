@@ -250,7 +250,7 @@ describe('approval receipts in the console', () => {
     expect(row).toHaveTextContent('finance_gate');
     expect(row).toHaveTextContent('Approved');
     expect(row).toHaveTextContent('usr_1');
-    expect(row).toHaveTextContent('session');
+    expect(row).toHaveTextContent('Console');
     expect(row).toHaveTextContent('Matched');
     expect(within(table).getByText(OTHER)).toHaveClass('visually-hidden');
     expect(calls.some((c) => c.path === '/runs/run_1/approval-receipts')).toBe(true);
@@ -296,7 +296,7 @@ describe('approval receipts in the console', () => {
     expect(row).toHaveTextContent('System');
   });
 
-  it('REQ-383: without the flag, or on a run with no gate, run detail asks for no receipts', async () => {
+  it('REQ-383: without the flag, on a token tab or on a run with no gate, run detail asks for no receipts', async () => {
     const off = renderSignedIn({
       hash: '#/runs/run_1',
       routes: { 'GET /runs/run_1': () => json(200, finished) },
@@ -306,6 +306,18 @@ describe('approval receipts in the console', () => {
     expect(screen.queryByRole('region', { name: 'Approval receipts' })).not.toBeInTheDocument();
     expect(off.calls.some((c) => c.path.endsWith('/approval-receipts'))).toBe(false);
     off.unmount();
+
+    const token = renderConsole({
+      hash: '#/runs/run_1',
+      routes: { ...receiptsOn, 'GET /runs/run_1': () => json(200, finished) },
+    });
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => {
+      expect(token.calls.some((c) => c.path === '/runs/run_1')).toBe(true);
+    });
+    expect(screen.queryByRole('region', { name: 'Approval receipts' })).not.toBeInTheDocument();
+    expect(token.calls.some((c) => c.path.endsWith('/approval-receipts'))).toBe(false);
+    token.unmount();
 
     const noGate = runOf('wf_expense_approval', {
       status: 'succeeded',
@@ -320,6 +332,87 @@ describe('approval receipts in the console', () => {
     await screen.findByRole('table', { name: 'Step timeline' });
     expect(screen.queryByRole('region', { name: 'Approval receipts' })).not.toBeInTheDocument();
     expect(on.calls.some((c) => c.path.endsWith('/approval-receipts'))).toBe(false);
+  });
+
+  it('REQ-383: an empty chain says no receipts were recorded, not that nothing was decided', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...receiptsOn,
+        'GET /runs/run_1': () => json(200, finished),
+        'GET /runs/run_1/approval-receipts': () =>
+          json(200, chain({ receipts: [], chain_consistent: true, broken_at: null })),
+      },
+    });
+    await openRun('run_1');
+    const section = await screen.findByRole('region', { name: 'Approval receipts' });
+    expect(await within(section).findByText('No receipts recorded for this run.')).toBeVisible();
+  });
+
+  it('REQ-383: a changed context in the run callout is an error and keeps the buttons', async () => {
+    const user = userEvent.setup();
+    const a1 = approval('apr_1');
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () => json(200, waiting),
+        'GET /approvals/apr_1': () => json(200, a1),
+        'POST /approvals/apr_1/approve': mismatch,
+      },
+    });
+    const callout = await screen.findByRole('note', { name: 'Waiting for approval' });
+    await user.click(await within(callout).findByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve apr_1?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await within(callout).findByRole('alert')).toHaveTextContent(
+      'approval_context_mismatch',
+    );
+    expect(screen.queryByText(/already decided/)).not.toBeInTheDocument();
+    expect(within(callout).getByRole('button', { name: 'Approve' })).toBeEnabled();
+  });
+
+  it('REQ-383: the support desk sends the hash of the approval it read', async () => {
+    const desk = '/showcases/support-data';
+    const ticket = { ticket_id: 'tkt_9001', status: 'open' };
+    const { calls } = renderSignedIn({
+      hash: '#/showcases/support',
+      routes: {
+        'GET /ops/flags': () =>
+          json(200, {
+            profile: 'production',
+            flags: [{ ...FLAG, name: 'RELAY_SUPPORT_DESK', description: 'Support desk' }],
+          }),
+        [`GET ${desk}/tickets`]: () => json(200, { tickets: [ticket], next_after: null }),
+        [`GET ${desk}/tickets/tkt_9001/context`]: () =>
+          json(200, {
+            ticket: { ...ticket, subject: 'Damaged speaker', body: 'Hello' },
+            customer: { name: 'Ari', email: 'a***@example.org', phone: '***1234' },
+            order: null,
+            recent_orders: [],
+            history: [],
+          }),
+        'POST /workflows/wf_trustdesk_triage/trigger': () => json(202, { run_id: 'run_desk' }),
+        'GET /runs/run_desk': () =>
+          json(200, {
+            status: 'waiting_approval',
+            steps: [
+              { node_id: 'draft', output: { reply: 'Please send a photo.', citations: [] } },
+              { node_id: 'check', output: { body: { pass: true, issues: [] } } },
+              { node_id: 'approve_reply', approval_id: 'apr_desk' },
+            ],
+          }),
+        'GET /approvals/apr_desk': () =>
+          json(200, { status: 'pending', run_id: 'run_desk', context_sha256: HASH }),
+        'POST /approvals/apr_desk/approve': () => json(200, { status: 'approved' }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+    await user.click(await screen.findByRole('button', { name: 'Triage' }));
+    await user.click(await screen.findByRole('button', { name: /^approve$/i }));
+    await screen.findByText('Reply approved.');
+    const sent = calls.find((c) => c.path === '/approvals/apr_desk/approve');
+    expect(header(sent)).toBe(HASH);
   });
 
   it('REQ-383: the receipt chain section has no axe violations', async () => {

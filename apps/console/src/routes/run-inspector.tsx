@@ -298,7 +298,9 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
-              <ApprovalReceipts run={run.data} enabled={receiptsOn} />
+              <SectionBoundary fallback="The approval receipts couldn't be shown. Each approval keeps its own record.">
+                <ApprovalReceipts run={run.data} enabled={receiptsOn} />
+              </SectionBoundary>
               {simple ? (
                 // The Simple view's readers come for what was sent, so it is open, not a disclosure.
                 <section aria-labelledby="trigger-input-title" className="grid gap-2">
