@@ -1,12 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_ORG_ID } from '@relay/db';
 import {
   ErrorBody,
+  REDACTED,
+  TemplateDetail,
+  TemplateInstantiateResponse,
+  TemplateList,
   TemplatePreview,
   Workflow,
   WorkspaceTemplate,
   WorkspaceTemplateList,
 } from '@relay/contract';
+import { z } from 'zod';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const SimEvent = z.looseObject({ type: z.string(), status: z.string().optional() });
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 const HOOK_SECRET = `whsec-${'q'.repeat(24)}`;
@@ -14,8 +22,9 @@ const TOKEN = 'Bearer tok_live_9f8e7d6c5b4a';
 
 let prod: ApiHarness;
 let graded: ApiHarness;
+let galleryOnly: ApiHarness;
 beforeAll(async () => {
-  [prod, graded] = await Promise.all([
+  [prod, graded, galleryOnly] = await Promise.all([
     startApi({
       env: {
         RELAY_PROFILE: 'production',
@@ -24,10 +33,11 @@ beforeAll(async () => {
       },
     }),
     startApi(),
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true' } }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), graded.close()]);
+  await Promise.all([prod.close(), graded.close(), galleryOnly.close()]);
 });
 
 const call = (
@@ -323,5 +333,161 @@ describe('workspace templates (REQ-345)', () => {
     expect((await call(prod, 'DELETE', '/workspace-templates/filler_0')).statusCode).toBe(204);
     expect((await call(prod, 'DELETE', '/workspace-templates/filler_0')).statusCode).toBe(404);
     expect((await save()).statusCode).toBe(201);
+    // Leave room for the gallery tests below, which share this workspace.
+    await prod.db.deleteFrom('workspace_templates').where('id', 'like', 'filler_%').execute();
+  }, 20_000);
+});
+
+describe('workspace templates in the gallery (REQ-345 part two)', () => {
+  const saveAs = async (workflowId: string, templateId: string) => {
+    await workflowWithSample(workflowId);
+    const { preview: p } = await preview(workflowId, templateId);
+    const res = await call(prod, 'POST', '/workspace-templates', {
+      workflow_id: workflowId,
+      template_id: templateId,
+      preview_sha256: p.preview_sha256,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return p.manifest;
+  };
+  const gallery = async (h: ApiHarness, query = '') => {
+    const res = await call(h, 'GET', `/templates${query}`);
+    expect(res.statusCode, res.body).toBe(200);
+    return TemplateList.parse(JSON.parse(res.body)).templates;
+  };
+
+  it("REQ-345: a saved template is listed after the checked-in ones, read and drawn, and another workspace's is not", async () => {
+    await saveAs('wf_tpl_gallery', 'gold_gallery');
+    await prod.tdb.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_tpl_other', $1, 'Other')
+       ON CONFLICT DO NOTHING`,
+      [DEFAULT_ORG_ID],
+    );
+    const mine = await prod.tdb.pool.query<{
+      manifest: Record<string, unknown>;
+      manifest_sha256: string;
+    }>(`SELECT manifest, manifest_sha256 FROM workspace_templates WHERE id = 'gold_gallery'`);
+    const row = mine.rows[0];
+    expect(row).toBeDefined();
+    await prod.tdb.pool.query(
+      `INSERT INTO workspace_templates
+         (workspace_id, id, name, manifest, manifest_sha256, source_workflow_id)
+       VALUES ('ws_tpl_other', 'theirs_only', 'Theirs', $1, $2, 'wf_x')`,
+      [JSON.stringify({ ...row?.manifest, id: 'theirs_only' }), row?.manifest_sha256],
+    );
+
+    const all = await gallery(prod);
+    const ids = all.map((t) => t.id);
+    const at = ids.indexOf('gold_gallery');
+    expect(at).toBeGreaterThan(-1);
+    // Every checked-in template (no source) comes before every saved one, each group in id order.
+    const firstSaved = all.findIndex((t) => t.source === 'workspace');
+    expect(firstSaved).toBeGreaterThan(0);
+    expect(all.slice(0, firstSaved).every((t) => t.source === undefined)).toBe(true);
+    expect(all.slice(firstSaved).every((t) => t.source === 'workspace')).toBe(true);
+    const savedIds = ids.slice(firstSaved);
+    expect(savedIds).toEqual([...savedIds].sort());
+    expect(all[at]).toMatchObject({ source: 'workspace', name: 'Gold customers wf_tpl_gallery' });
+    expect(ids).not.toContain('theirs_only');
+    expect((await gallery(prod, '?q=gold%20customers%20wf_tpl_gallery')).map((t) => t.id)).toEqual([
+      'gold_gallery',
+    ]);
+
+    const detail = TemplateDetail.parse(
+      JSON.parse((await call(prod, 'GET', '/templates/gold_gallery')).body),
+    );
+    expect(detail.source).toBe('workspace');
+    expect(JSON.stringify(detail.definition)).not.toContain('k_live_77');
+    const svg = await call(prod, 'GET', '/templates/gold_gallery/thumbnail');
+    expect(svg.statusCode).toBe(200);
+    expect(svg.headers['content-type']).toContain('image/svg+xml');
+    expect(svg.body).toContain('<title>Gold customers wf_tpl_gallery</title>');
+    expect((await call(prod, 'GET', '/templates/theirs_only')).statusCode).toBe(404);
+  }, 20_000);
+
+  it('REQ-345: a saved sample simulates through the template route', async () => {
+    const manifest = await saveAs('wf_tpl_sim', 'gold_sim');
+    const sample = manifest.samples[0]?.name ?? '';
+    const res = await call(prod, 'POST', '/templates/gold_sim/simulate', { sample });
+    expect(res.statusCode, res.body).toBe(200);
+    const events = res.body
+      .trim()
+      .split('\n')
+      .map((l) => SimEvent.parse(JSON.parse(l)));
+    expect(events.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+    const unknown = await call(prod, 'POST', '/templates/gold_sim/simulate', { sample: 'nope' });
+    expect(unknown.statusCode).toBe(404);
+  }, 20_000);
+
+  it('REQ-345: instantiate asks for every masked value, a partly masked url included, and takes the whole new string', async () => {
+    await saveAs('wf_tpl_use', 'gold_use');
+    const use = (values: Record<string, unknown>) =>
+      call(prod, 'POST', '/templates/gold_use/instantiate', { id: 'wf_from_gold', values });
+    const bare = await use({});
+    expect(bare.statusCode).toBe(400);
+    const missing = ErrorBody.parse(JSON.parse(bare.body)).error.details?.map((d) => d.path);
+    expect(missing).toEqual([
+      'body.values./nodes/1/params/headers/Authorization',
+      'body.values./nodes/1/params/headers/X-Shop-Token',
+      'body.values./nodes/1/params/url',
+    ]);
+    const filled = {
+      '/nodes/1/params/headers/Authorization': 'Bearer tok_new_1234',
+      '/nodes/1/params/headers/X-Shop-Token': 'shp_new_5678',
+    };
+    // Sending the url back with the marker still in it is the same as not sending it.
+    const half = await use({
+      ...filled,
+      '/nodes/1/params/url': `https://crm.example.test/gold?api_key=${REDACTED}&ref=x`,
+    });
+    expect(half.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(half.body)).error.details?.map((d) => d.path)).toEqual([
+      'body.values./nodes/1/params/url',
+    ]);
+    const url = 'https://crm.example.test/gold?api_key=k_new_99&ref=x';
+    const made = await use({ ...filled, '/nodes/1/params/url': url });
+    expect(made.statusCode, made.body).toBe(201);
+    const out = TemplateInstantiateResponse.parse(JSON.parse(made.body));
+    expect(out.workflow.id).toBe('wf_from_gold');
+    expect(out.workflow.status).toBe('draft');
+    // A fresh webhook secret, shown once, since the saved template held only the marker.
+    expect(out.webhook_secret).not.toBeNull();
+    const stored = await prod.db
+      .selectFrom('workflows')
+      .select('definition')
+      .where('id', '=', 'wf_from_gold')
+      .executeTakeFirstOrThrow();
+    const text = JSON.stringify(stored.definition);
+    expect(text).toContain(url);
+    expect(text).not.toContain(REDACTED);
+  }, 20_000);
+
+  it('REQ-345: a checked-in id wins over a saved copy, and without the flag the gallery is the checked-in set', async () => {
+    const manifest = await saveAs('wf_tpl_shadow', 'gold_shadow');
+    // As if a later deploy shipped a template under an id this workspace had already saved.
+    await prod.tdb.pool.query(
+      `INSERT INTO workspace_templates
+         (workspace_id, id, name, manifest, manifest_sha256, source_workflow_id)
+       VALUES ('ws_default', 'wf_refund_once', 'Shadow', $1, $2, 'wf_tpl_shadow')`,
+      [JSON.stringify({ ...manifest, id: 'wf_refund_once' }), '0'.repeat(64)],
+    );
+    const listed = (await gallery(prod)).filter((t) => t.id === 'wf_refund_once');
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.source).toBeUndefined();
+    const read = TemplateDetail.parse(
+      JSON.parse((await call(prod, 'GET', '/templates/wf_refund_once')).body),
+    );
+    expect(read.source).toBeUndefined();
+
+    await galleryOnly.tdb.pool.query(
+      `INSERT INTO workspace_templates
+         (workspace_id, id, name, manifest, manifest_sha256, source_workflow_id)
+       VALUES ('ws_default', 'gold_hidden', 'Hidden', $1, $2, 'wf_x')`,
+      [JSON.stringify({ ...manifest, id: 'gold_hidden' }), '0'.repeat(64)],
+    );
+    const shipped = await gallery(galleryOnly);
+    expect(shipped.length).toBeGreaterThan(0);
+    expect(shipped.every((t) => t.source === undefined)).toBe(true);
+    expect((await call(galleryOnly, 'GET', '/templates/gold_hidden')).statusCode).toBe(404);
   }, 20_000);
 });

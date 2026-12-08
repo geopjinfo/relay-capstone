@@ -1783,6 +1783,15 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  // Workspace templates (REQ-345): their own routes, and a second source for the gallery.
+  const workspaceTemplates =
+    workspaceTemplatesOn && templateStore !== undefined
+      ? createWorkspaceTemplateService({
+          uow,
+          sandbox,
+          builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
+        })
+      : undefined;
   // ai steps on the real model, through the workspace's routes (REQ-338); config refuses the flag
   // without the gateway and provider connections.
   const sandboxLive =
@@ -2387,24 +2396,15 @@ export function wireApi(w: Wiring): WiredApi {
                   sandbox,
                   workflows,
                   flagOn: (name) => flagOn(flags.flags, name),
+                  ...(workspaceTemplates === undefined ? {} : { workspace: workspaceTemplates }),
                 }),
               ),
             ),
           ]
         : []),
       // Workspace templates (REQ-345): production with RELAY_WORKSPACE_TEMPLATES only.
-      ...(workspaceTemplatesOn && templateStore !== undefined
-        ? [
-            workspaceTemplateRoutes(
-              createWorkspaceTemplateController(
-                createWorkspaceTemplateService({
-                  uow,
-                  sandbox,
-                  builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
-                }),
-              ),
-            ),
-          ]
+      ...(workspaceTemplates !== undefined
+        ? [workspaceTemplateRoutes(createWorkspaceTemplateController(workspaceTemplates))]
         : []),
       hierarchyRoutes(
         createHierarchyController(

@@ -56,6 +56,12 @@ export const TemplateSummary = z.strictObject({
     })
     .nullable()
     .describe('Set on the showcase templates the gallery and landing page lead with (REQ-507)'),
+  source: z
+    .literal('workspace')
+    .optional()
+    .describe(
+      'Set on a template a member saved in this workspace (REQ-345); absent on the ones the deployment ships',
+    ),
 });
 export type TemplateSummary = z.infer<typeof TemplateSummary>;
 

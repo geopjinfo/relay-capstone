@@ -3295,6 +3295,16 @@ Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the g
 - `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
 - Migration 0122 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
 
+### REQ-345 Workspace templates, part two: the gallery (v2 Could, G14, size S)
+
+Depends on REQ-345 part one. Decision D-1803. The console's gallery card and Save as template dialog are the console's.
+
+- With `RELAY_WORKSPACE_TEMPLATES` on, `GET /templates` lists the checked-in templates in id order, then the caller's workspace templates in id order, each marked `source: "workspace"`; `q`, `trigger` and `uses` filter both. Another workspace's templates are never listed or served.
+- `GET /templates/{templateId}`, `/thumbnail`, `/simulate` and `/instantiate` serve a workspace template as they serve a checked-in one. Its thumbnail is drawn from its definition on request, with the same renderer the build uses for checked-in ones.
+- A checked-in id wins: if a deploy ships an id a workspace already saved, the gallery lists and serves the checked-in template only.
+- Instantiate treats any string that holds `[Redacted]` as a value to fill, not only one that is exactly the marker. A partly masked URL is filled by sending the whole new string for its pointer; a value that still holds the marker is refused as missing.
+- With the flag off, the gallery is the checked-in set, even if rows exist.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

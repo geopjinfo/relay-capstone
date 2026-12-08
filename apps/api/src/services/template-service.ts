@@ -5,9 +5,11 @@ import {
   WorkflowDefinition,
   type FlagName,
   type TemplateInstantiateRequest,
+  type TemplateManifest,
   type TemplateListQuery,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
+import { renderThumbnail } from '../lib/template-thumbnail.js';
 import type { StoredTemplate, TemplateStore } from '../lib/template-store.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
@@ -23,10 +25,21 @@ export interface InstantiatedView {
   readonly webhookSecret: string | null;
 }
 
+/** A template as the gallery serves it: checked in with the deploy, or saved in this workspace. */
+export interface ServedTemplate extends StoredTemplate {
+  readonly source: 'relay' | 'workspace';
+}
+
+/** The workspace's own saved templates (REQ-345), read in the caller's workspace. */
+export interface WorkspaceTemplateLookup {
+  manifests(): Promise<Result<readonly TemplateManifest[]>>;
+  manifest(id: string): Promise<Result<TemplateManifest | null>>;
+}
+
 /** Workflow templates (REQ-341): read the checked-in set, simulate a sample, make a draft. */
 export interface TemplateService {
-  list(query: TemplateListQuery): readonly StoredTemplate[];
-  get(id: string): Result<StoredTemplate>;
+  list(query: TemplateListQuery): Promise<Result<readonly ServedTemplate[]>>;
+  get(id: string): Promise<Result<ServedTemplate>>;
   simulate(id: string, sample: string, log: Logger): ReturnType<SandboxService['simulate']>;
   instantiate(
     id: string,
@@ -69,13 +82,17 @@ function setAt(target: unknown, pointer: string, value: unknown): void {
 
 const escapeToken = (key: string): string => key.replaceAll('~', '~0').replaceAll('/', '~1');
 
-/** Every pointer under `value` whose string is the redaction marker. A loop, so deep caller values can't overflow the stack. */
+/**
+ * Every pointer under `value` whose string holds the redaction marker. A loop, so deep caller
+ * values can't overflow the stack. Holds, not equals: a workspace template masks only the
+ * credential part of a URL (REQ-345), and that field is filled by sending the whole new string.
+ */
 function placeholders(value: unknown): string[] {
   const found: string[] = [];
   const stack: [unknown, string][] = [[value, '']];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const [at, path] = next;
-    if (at === REDACTED) found.push(path);
+    if (typeof at === 'string' && at.includes(REDACTED)) found.push(path);
     else if (typeof at === 'object' && at !== null) {
       for (const [key, child] of Object.entries(at))
         stack.push([child, `${path}/${escapeToken(key)}`]);
@@ -176,34 +193,69 @@ export function createTemplateService(deps: {
    * is neither listed nor served, so nobody picks one that publish would refuse (D-1581).
    */
   readonly flagOn: (name: FlagName) => boolean;
+  /** Set with RELAY_WORKSPACE_TEMPLATES (REQ-345); absent, the gallery is the checked-in set. */
+  readonly workspace?: WorkspaceTemplateLookup;
   /** Injected so tests can pin it; 32 random bytes otherwise. */
   readonly newSecret?: () => string;
 }): TemplateService {
   const newSecret = deps.newSecret ?? (() => randomBytes(32).toString('base64url'));
   const usable = (t: StoredTemplate): boolean => (t.manifest.requires ?? []).every(deps.flagOn);
-  const find = (id: string): StoredTemplate | undefined => {
+  const saved = (manifest: TemplateManifest): ServedTemplate => ({
+    manifest,
+    thumbnail: renderThumbnail(manifest),
+    source: 'workspace',
+  });
+  // A checked-in id always wins: save refuses one, and a later deploy that adds the same id
+  // hides the saved copy rather than serving two templates under one id.
+  const find = async (id: string): Promise<Result<ServedTemplate | undefined>> => {
     const t = deps.store.get(id);
-    return t !== undefined && usable(t) ? t : undefined;
+    if (t !== undefined) return ok(usable(t) ? { ...t, source: 'relay' } : undefined);
+    if (deps.workspace === undefined) return ok(undefined);
+    const read = await deps.workspace.manifest(id);
+    if (!read.ok) return read;
+    return ok(
+      read.value !== null && usable({ manifest: read.value, thumbnail: '' })
+        ? saved(read.value)
+        : undefined,
+    );
   };
-  const get = (id: string): Result<StoredTemplate> => {
-    const t = find(id);
-    return t === undefined ? notFound(id) : ok(t);
+  const get = async (id: string): Promise<Result<ServedTemplate>> => {
+    const t = await find(id);
+    if (!t.ok) return t;
+    return t.value === undefined ? notFound(id) : ok(t.value);
   };
   return {
-    list: (query) => deps.store.list().filter((t) => usable(t) && matches(t, query)),
+    async list(query) {
+      const shipped = deps.store
+        .list()
+        .filter(usable)
+        .map((t): ServedTemplate => ({ ...t, source: 'relay' }));
+      if (deps.workspace === undefined) return ok(shipped.filter((t) => matches(t, query)));
+      const read = await deps.workspace.manifests();
+      if (!read.ok) return read;
+      const mine = read.value
+        .filter((m) => deps.store.get(m.id) === undefined)
+        .map(saved)
+        .filter(usable)
+        .sort((a, b) =>
+          a.manifest.id < b.manifest.id ? -1 : a.manifest.id > b.manifest.id ? 1 : 0,
+        );
+      return ok([...shipped, ...mine].filter((t) => matches(t, query)));
+    },
     get,
     async simulate(id, sample, log) {
-      const t = find(id);
-      if (t === undefined) return notFound(id);
+      const found = await get(id);
+      if (!found.ok) return found;
+      const t = found.value;
       const chosen = t.manifest.samples.find((s) => s.name === sample);
       if (chosen === undefined)
         return fail('not_found', `Template ${id} has no sample named ${sample}`);
       return deps.sandbox.simulate({ ...chosen.fixtures, definition: t.manifest.definition }, log);
     },
     async instantiate(id, req, log, source) {
-      const t = find(id);
-      if (t === undefined) return notFound(id);
-      const built = buildDraft(t, req, newSecret);
+      const found = await get(id);
+      if (!found.ok) return found;
+      const built = buildDraft(found.value, req, newSecret);
       if (!built.ok) return built;
       const base = req.id ?? id;
       // A taken id moves on to the next suffix, so two people using one template both get a draft.
