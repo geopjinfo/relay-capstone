@@ -3003,7 +3003,7 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 
 ### REQ-495 Import updates and versioning (v2 Should, G12, size M)
 
-Depends on REQ-493. Decisions D-1530 and D-1532. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation. The console view of a diff comes after that.
+Depends on REQ-493. Decisions D-1530, D-1532 and D-1534. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation; part three shows a diff in the console.
 
 Part one (api, production profile, `RELAY_OPENAPI_IMPORT`):
 
@@ -3015,7 +3015,12 @@ Part one (api, production profile, `RELAY_OPENAPI_IMPORT`):
 
 Part two (api, same route, decision D-1532):
 
-- The diff lists `workflows`: each published workflow whose serving version has a `call_operation` step that pins `from_version` of the integration (a literal integration name and a version number equal to it) on an operation the newer version removes or changes. Each lists its id, name, serving version and those steps (node id and operation id) in definition order, workflows by id. A step is `breaking` when its operation is removed or changed in a breaking way, and a workflow when any of its pinned steps is, listed or not. Drafts, steps pinned to another version, other integrations and other workspaces are not listed. At most 1,000 steps are listed; `workflows_truncated` marks more. A workflow name or node id over 200 characters is cut and ends in `…`. Steps are read only after the comparison, for exactly the operations it found removed or changed.
+- The diff lists `workflows`: each published workflow whose serving version has a `call_operation` step that pins `from_version` of the integration (a literal integration name and a version number equal to it) on an operation the newer version removes or changes. Each lists its id, name, serving version and those steps (node id and operation id) in definition order, workflows by id. A step is `breaking` when its operation is removed or changed in a breaking way, and a workflow when any of its pinned steps is, listed or not. Drafts, steps pinned to another version, other integrations and other workspaces are not listed. At most 1,000 steps are listed; `workflows_truncated` marks more. A workflow name or node id over 200 characters is cut and ends in `…`.
+
+Part three (console, signed-in session, decision D-1534):
+
+- Where `RELAY_OPENAPI_IMPORT` is on, `#/integrations` lists the imported APIs (name, title, current version, operation count, last update). One with more than one version links to `#/integrations/{name}/changes`; one with a single version says so. Where the flag is off the list is left out and never requested.
+- `#/integrations/{name}/changes?from=&to=` shows a diff: two version pickers (every listed version, plus one named in the address), a one-line verdict, the published workflows on the older version first (each linking to its workflow page, with its pinned steps and which break), then removed, changed (each change with where it is, its message and whether it breaks) and added operations. Picking a version puts it in the address. Left out, the api's defaults apply. With one version stored, no diff is asked for. Truncated lists say so, and a refused diff (such as 429) shows the error with Try again. Steps are read only after the comparison, for exactly the operations it found removed or changed.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.

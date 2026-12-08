@@ -12,6 +12,7 @@ import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
+import { version } from './current-route.js';
 import { hrefFor } from './router.js';
 import {
   approvalFilterSearch,
@@ -405,6 +406,43 @@ const integrationsRoute = createRoute({
   },
 });
 
+const IntegrationChangesPage = lazy(async () => {
+  const module = await import('../routes/integration-changes-page.js');
+  return { default: module.IntegrationChangesPage };
+});
+
+/** Kept as text, as every search param is here; the page reads whole numbers from it. */
+export interface IntegrationChangesSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+/** `#/integrations/{name}/changes?from=&to=`: a re-import diff (REQ-495), a signed-in session only. */
+const integrationChangesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'integrations/$integration/changes',
+  validateSearch: (search: Record<string, unknown>): IntegrationChangesSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
+  component: function IntegrationChangesRoute(): JSX.Element {
+    const { integration } = integrationChangesRoute.useParams();
+    const { from, to } = integrationChangesRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <IntegrationChangesPage
+          key={integration}
+          integration={integration}
+          from={version(from)}
+          to={version(to)}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const TemplatesPage = lazy(async () => {
   const module = await import('../routes/templates-page.js');
   return { default: module.TemplatesPage };
@@ -682,6 +720,7 @@ export const routeTree = rootRoute.addChildren([
   aiRequestsRoute,
   aiUsageRoute,
   integrationsRoute,
+  integrationChangesRoute,
   templatesRoute,
   templateUseRoute,
   settingsRoute,

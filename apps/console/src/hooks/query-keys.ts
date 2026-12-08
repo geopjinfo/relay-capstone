@@ -81,4 +81,8 @@ export const queryKeys = {
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,
+  integrations: () => ['integrations'] as const,
+  integration: (name: string) => ['integrations', name] as const,
+  integrationDiff: (name: string, from: number | null, to: number | null) =>
+    ['integrations', name, 'diff', from, to] as const,
 };
