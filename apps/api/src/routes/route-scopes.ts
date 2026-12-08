@@ -88,6 +88,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Sample capture sessions (REQ-336): opening one is a sample write; its status is a read.
   'POST /workflows/:workflowId/sample-captures': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/sample-captures/:captureId': on('workflows:read', 'workflow'),
+  // Review comments (REQ-331): a reviewer who may only read can still comment and resolve.
+  'GET /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/resolve': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/reopen': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.

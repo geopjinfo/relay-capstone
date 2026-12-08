@@ -150,6 +150,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_STEP_COMMENTS',
+    description:
+      'Review comments on steps: threads on a workflow step with replies, resolve and reopen, and @email mentions of workspace members (REQ-331)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_SCHEDULES',
     description:
       'Published schedule triggers fire: every api replica polls due schedules with SKIP LOCKED and starts each occurrence once (REQ-233)',
@@ -496,6 +505,7 @@ export const FLAG_NAMES = [
   'RELAY_LIVE_EDIT',
   'RELAY_BUILDER_PRESENCE',
   'RELAY_SECRETS',
+  'RELAY_STEP_COMMENTS',
   'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',

@@ -532,3 +532,9 @@ export {
   type ProjectMove,
   type Renamed,
 } from './repositories/hierarchy-repository.js';
+export {
+  createWorkflowCommentRepository,
+  type CommentRow,
+  type NewComment,
+  type WorkflowCommentRepository,
+} from './repositories/workflow-comment-repository.js';

@@ -129,6 +129,7 @@ describe('initial migration', () => {
       '0088_approval_assignees',
       '0090_sample_captures',
       '0091_builder_presence',
+      '0092_step_comments',
     ]);
   });
 

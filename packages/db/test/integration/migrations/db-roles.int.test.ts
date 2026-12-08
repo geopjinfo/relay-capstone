@@ -159,6 +159,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Review comments (REQ-331): written once; resolving is a column grant.
+    workflow_comments: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
@@ -241,6 +243,18 @@ describe('database roles', () => {
       `UPDATE sample_captures SET workflow_id = 'wf_other'`,
       `UPDATE sample_captures SET workspace_id = 'ws_other'`,
       `UPDATE sample_captures SET expires_at = now() + interval '1 day'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
+  it('REQ-331: the api can resolve a comment thread but never rewrite or delete a comment', async () => {
+    for (const sql of [
+      `UPDATE workflow_comments SET body = 'edited'`,
+      `UPDATE workflow_comments SET author = 'user:someone'`,
+      `UPDATE workflow_comments SET mention_user_ids = '{}'`,
+      `UPDATE workflow_comments SET workspace_id = 'ws_other'`,
+      `DELETE FROM workflow_comments`,
     ]) {
       await denied('relay_api', sql);
     }

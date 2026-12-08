@@ -30,6 +30,10 @@ import {
   type WorkflowGitSourceRepository,
 } from './workflow-git-source-repository.js';
 import {
+  createWorkflowCommentRepository,
+  type WorkflowCommentRepository,
+} from './workflow-comment-repository.js';
+import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
@@ -76,6 +80,8 @@ export interface Repositories {
   readonly workflowUi: WorkflowUiRepository;
   /** The api's Git links (REQ-504); the worker never calls it. */
   readonly workflowGitSources: WorkflowGitSourceRepository;
+  /** Review comments on steps (REQ-331); the worker never calls it. */
+  readonly workflowComments: WorkflowCommentRepository;
   readonly builderDrafts: BuilderDraftRepository;
   /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
   readonly builderPresence: BuilderPresenceRepository;
@@ -114,6 +120,7 @@ export function createRepositories(
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
+    workflowComments: createWorkflowCommentRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),

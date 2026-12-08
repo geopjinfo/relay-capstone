@@ -667,3 +667,13 @@ export {
   type RiskLevel,
   type RiskTouch,
 } from './workflow-risk.js';
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_ID,
+  StepComment,
+  StepCommentCreateRequest,
+  StepCommentListQuery,
+  StepThread,
+  StepThreadList,
+  StepThreadParams,
+} from './comments.js';
