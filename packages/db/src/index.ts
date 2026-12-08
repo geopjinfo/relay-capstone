@@ -255,6 +255,8 @@ export {
   type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
+  FAILURE_OUTPUT_MAX_BYTES,
+  type FailureStep,
   type NewRun,
   type RunChange,
   type RunError,
