@@ -135,6 +135,9 @@ import {
   createOpsController,
 } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
+import { createWaitReasonController } from './controllers/wait-reason-controller.js';
+import { createWaitReasonService } from './services/wait-reason-service.js';
+import { waitReasonRoutes } from './routes/wait-reason-routes.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
@@ -1866,6 +1869,15 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  // Workspace templates (REQ-345): their own routes, and a second source for the gallery.
+  const workspaceTemplates =
+    workspaceTemplatesOn && templateStore !== undefined
+      ? createWorkspaceTemplateService({
+          uow,
+          sandbox,
+          builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
+        })
+      : undefined;
   // ai steps on the real model, through the workspace's routes (REQ-338); config refuses the flag
   // without the gateway and provider connections.
   const sandboxLive =
@@ -1905,6 +1917,8 @@ export function wireApi(w: Wiring): WiredApi {
           sandbox,
           workflows,
           flagOn: (name) => flagOn(flags.flags, name),
+          // Saved workspace templates join the same gallery (REQ-345 part two).
+          ...(workspaceTemplates === undefined ? {} : { workspace: workspaceTemplates }),
         });
   const examplesOn = production && flagOn(flags.flags, 'RELAY_EXAMPLES');
   if (examplesOn && templateService === undefined) {
@@ -2558,18 +2572,8 @@ export function wireApi(w: Wiring): WiredApi {
           ]
         : []),
       // Workspace templates (REQ-345): production with RELAY_WORKSPACE_TEMPLATES only.
-      ...(workspaceTemplatesOn && templateStore !== undefined
-        ? [
-            workspaceTemplateRoutes(
-              createWorkspaceTemplateController(
-                createWorkspaceTemplateService({
-                  uow,
-                  sandbox,
-                  builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
-                }),
-              ),
-            ),
-          ]
+      ...(workspaceTemplates !== undefined
+        ? [workspaceTemplateRoutes(createWorkspaceTemplateController(workspaceTemplates))]
         : []),
       hierarchyRoutes(
         createHierarchyController(
@@ -2701,10 +2705,19 @@ export function wireApi(w: Wiring): WiredApi {
             pageKey: toRunPageKey,
             runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
             secretBindings: secretBindingsOn,
+            // The same rule the retries card explains (REQ-386), so the list and card agree.
+            retryCap: {
+              workerMaxAttempts: retryPolicy(w.retryRule ?? WORKER_RETRY_DEFAULTS).maxAttempts,
+              nodePolicies: retryUow !== undefined,
+            },
           }),
         ),
         production,
       ),
+      // REQ-382: only where keyed claims exist, so graded and flag-off apis have no such route.
+      ...(production && concurrencyKeysOn
+        ? [waitReasonRoutes(createWaitReasonController(createWaitReasonService({ uow })))]
+        : []),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
       // REQ-386: explains a step's retries from the trace; production only, like the run version.
       ...(production

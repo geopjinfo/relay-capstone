@@ -1050,6 +1050,23 @@ describe('workspace row-level security', () => {
   });
 });
 
+it('REQ-598: the API database role deletes only rollups past the kept window', async () => {
+  await asApi('ws_default', async (c) => {
+    await c.query(
+      `INSERT INTO ai_spend_daily (workspace_id, day, subject_kind, subject, cost_micros, runs,
+         calls, tokens, later_calls, fallback_calls, top_model)
+       SELECT 'ws_default', (now() AT TIME ZONE 'UTC')::date - d, 'workflow', 'wf_keep', 9, 1, 1, 1, 0, 0, 'm'
+       FROM unnest(ARRAY[0, 35, 36]) AS d`,
+    );
+    const gone = await c.query<{ day: string }>(
+      `DELETE FROM ai_spend_daily WHERE subject = 'wf_keep'
+       RETURNING ((now() AT TIME ZONE 'UTC')::date - day)::text AS day`,
+    );
+    // Only the day older than 35 days goes; today's and the 35th day's rows stay.
+    expect(gone.rows).toEqual([{ day: '36' }]);
+  });
+});
+
 it('REQ-435: the API database role cannot mutate members or read invites in another workspace', async () => {
   await asApi('ws_default', async (c) => {
     expect((await c.query('SELECT id FROM workspace_invites')).rows).toEqual([]);

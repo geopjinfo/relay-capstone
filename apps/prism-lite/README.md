@@ -211,7 +211,7 @@ services:
   prism-lite:
     environment:
       PRISM_EMBEDDER: onnx
-      PRISM_EMBED_VOCAB_SHA256: <vocab sha256>
+      PRISM_EMBED_VOCAB_SHA256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3
       PRISM_CACHE_TTL_SECONDS: "3600"
       PRISM_SEMANTIC_CACHE_THRESHOLD: <threshold from the eval>
 ```
@@ -220,7 +220,7 @@ Build the image with the model under the name compose uses, then start without r
 
 ```bash
 docker build -f apps/prism-lite/Dockerfile --build-arg PRISM_MODEL=minilm-1 \
-  --build-arg MINILM_VOCAB_SHA256=<vocab sha256> -t relay-prism-showcase:local .
+  -t relay-prism-showcase:local .
 docker compose -f compose.prism.yaml -f ~/prism-cache.yaml up -d --no-build --wait
 ```
 

@@ -90,6 +90,7 @@ import type {
   WorkflowPage,
   WorkflowStats,
   RunVersion,
+  RunWaitReason,
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
@@ -660,6 +661,17 @@ export async function getApprovalReceipts(
       `/runs/${seg(runId)}/approval-receipts`,
       signal ? { signal } : {},
     )
+  ).body;
+}
+
+/** Why a due run isn't being claimed (REQ-382); production with RELAY_CONCURRENCY_KEYS only. */
+export async function getRunWaitReason(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunWaitReason> {
+  return (
+    await client.request<RunWaitReason>(`/runs/${seg(runId)}/wait-reason`, signal ? { signal } : {})
   ).body;
 }
 

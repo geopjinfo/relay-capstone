@@ -10,6 +10,7 @@ import {
   MARK,
   markSvg,
   rasterise,
+  readCurrent,
 } from '../../../scripts/brand-assets.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -21,6 +22,12 @@ describe('the Trace logo and favicons (REQ-305)', () => {
     for (const [path, bytes] of brandFiles()) {
       expect(read(path).equals(bytes), `${path} is stale: run pnpm brand`).toBe(true);
     }
+  });
+
+  it('REQ-305: the check reads a missing brand file as empty and fails on any other read error', () => {
+    expect(readCurrent(`${root}/apps/console/src/brand/no-such-file.svg`).length).toBe(0);
+    // A directory where a file should be is a broken checkout, not a stale file.
+    expect(() => readCurrent(`${root}/apps/console/src/brand`)).toThrow(/EISDIR/);
   });
 
   it('REQ-305: the logo files are SVG with no style block, drawn in currentColor', () => {

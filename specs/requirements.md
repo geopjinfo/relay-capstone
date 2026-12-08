@@ -1453,6 +1453,13 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Under `RELAY_PROFILE=graded`, or with the flags off, nothing changes: the claim statements are REQ-263/265's byte for byte, pinned by a test.
 - With `RELAY_INTAKE_HOLD` on (REQ-385), a held run's job keeps its throttle while parked, counts no start while held, and is admitted through its window once released; a held run cancelled before release counts nothing (D-1766).
 
+### REQ-382 Why a queued run waits (v2 Could, G5, size S)
+- With `RELAY_CONCURRENCY_KEYS` on (production only), `GET /runs/{runId}/wait-reason` (scope `runs:read`) answers `{ "waiting": null }` or `{ "waiting": { "kind": "concurrency_key", "key", "limit", "leased" } }`. The route doesn't exist with the flag off or under `graded` (D-1763).
+- `waiting` is set only while the run's job is `ready` and due, carries a concurrency key, and the key's other leased jobs are at or over its limit, the keyed claim's recount rule. A delayed, leased, held or unkeyed job, or a key with room, answers null. It is worked out when asked: one read of the job by primary key and one count on `jobs_concurrency_leased_idx`, no locks, no migration.
+- An unknown run, or another workspace's, is 404 `not_found`.
+- Run detail in the console shows a chip beside the status, "Waiting: concurrency key tenant=42 (3/3)", while the run hasn't finished, read again with each poll of the run. A signed-in session on a production api with the flag on asks; a token tab, another profile, the flag off or a finished run makes no call.
+- A throttle reason is not shown: `throttle_buckets` is readable only by the worker role, and the job's columns alone can't tell a full window from a busy worker.
+
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook, a re-run or a recovery (REQ-581) that would start a new run is refused while the workspace has `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more `ready` and due jobs, that is, jobs waiting for a worker (D-400).
 - The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
@@ -1765,7 +1772,7 @@ Depends on REQ-301. Decision D-1508.
 - Light is designed first: the plain `:root` block in `tokens.css` is the light theme. Dark is complete: it defines every token light does, and is the same whether the device or the page chooses it (REQ-240).
 - Appearance offers Theme (System, Light, Dark) and Contrast (System, More), each kept in this browser (`relay.appearance.theme`, `relay.appearance.contrast`); a missing or unknown value means System. System follows the device's colour scheme and contrast setting.
 - The entry module puts both choices on `<html data-theme>` and `<html data-contrast>` before React renders; `index.html` has no inline script (CSP). A choice made in another tab applies at once.
-- More contrast moves muted and subtle text, borders and the ultraviolet roles to further steps on their brand C ramps, in light and in dark: no role pair has less contrast than the standard theme, muted text, subtle text and links reach 7:1 on the page, surface and subtle fills, and borders reach 3:1 on every fill they sit on. Body, muted and subtle text stay three distinct tiers, one ramp step apart.
+- More contrast moves muted and subtle text, borders and the ultraviolet roles to further steps on their brand C ramps, in light and in dark: no role pair has less contrast than the standard theme, muted text, subtle text and links reach 7:1 on the page, surface and subtle fills, and borders reach 3:1 on every fill they sit on. Body, muted and subtle text stay three distinct tiers, in that order; muted text keeps at least 1.1:1 from body text (about 1.2:1 in light and in dark), however many ramp steps that takes.
 - In Chromium, the device's colour scheme and contrast and the page's two choices land on the right tokens in every combination (48, counting a page with neither attribute set yet), including a dark choice on a device asking for more contrast.
 
 ## v2 G7e motion system
@@ -1947,13 +1954,13 @@ Decisions D-1680 (api), D-1681 (console).
 - Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
 - Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
 
-### REQ-369 Retrying facet and badge, part one (v2 Should, G7, size S)
-Decision D-1810.
+### REQ-369 Retrying facet and badge, parts one and two (v2 Should, G7, size S)
+Decisions D-1810, D-1875.
 - Production profile: `GET /runs?retrying=true` lists only `running` runs whose open step is in `retry_wait`, combined with the other filters as usual. A `retry_wait` row left behind by a run that ended doesn't count. The graded profile refuses the parameter (400) as before.
-- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
+- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, max_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
 - Console, production only: the runs list has a "Retries" facet with "Has a step retrying", kept in the URL as `retrying=1` and cleared by Clear filters. A row waiting to retry says "Retrying <step>: attempt N at <local time>", with the UTC time in its `datetime`. Outside production there is no facet and a link's `retrying=1` is not sent.
 - A row's badge says when against the list's read time: "at 14:02" today, with the date when the retry falls on another day, and "due now" once that time has passed (D-1814).
-- Not in part one: the attempt cap ("of 5"). It needs the step's retry policy, which REQ-386's retry explanation reads; part two adds it once that lands.
+- Part two (D-1875): each production `retry` also carries `max_attempts`, the attempts the step gets in all. That is the node's retry policy the run pinned at start with `RELAY_RETRY_POLICIES` on, else the worker's own rule. It is the same policy REQ-386's retry explanation shows for that step. The badge reads "attempt N of M". The graded row and `apps/api/openapi.json` are unchanged.
 
 ### REQ-376 AI node health panel (v2 Could, G7g, size M)
 Part one (D-1811) is the panel; the drift alert through REQ-238 is part two.
@@ -2985,6 +2992,7 @@ Decision D-1624. Behind `RELAY_STEP_COMMENTS` (production off, refused under gra
 - `POST …/comments/{threadId}/resolve` and `…/reopen` set or clear `resolved_at` and `resolved_by`; doing it again changes nothing. A reply id is 404.
 - All four routes take workflows:read, so a reviewer who may not edit can still comment and resolve.
 - A workflow holds at most 1,000 comments; the next is 409 `comment_limit_reached`. An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
+- Follow-up (D-1799): adds to one workflow count under a per-workflow transaction lock, so concurrent comments can't pass the cap together. A resolve or reopen changes a root only if it is still open (or still resolved), so of two at once the first keeps its time and name and both answer it. One list returns at most 1,100 comments, and mentioned users' emails are read in one query.
 
 ### REQ-331 Review comments on steps, console part (v2 Could, G7b)
 Decision D-1625. Only in production with `RELAY_STEP_COMMENTS` on; otherwise the step panel has no Comments section and asks for none.
@@ -3371,6 +3379,17 @@ Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the g
 - `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
 - Migration 0117 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
 - Console (D-1854): with the flag on, a workflow's page shows "Save as template…" to editors, admins and owners only. The dialog asks for a template id (suggested from the workflow id, checked against the id pattern before any call) and an optional name, then shows the preview: each stripped secret by pointer, each sample with how many values were replaced and its expected status, and what was left out and why. Save sends the previewed `preview_sha256`; a stale preview returns to the first step and asks for a new one, a taken id is a field error, and no runnable sample or the workspace limit is a plain message. On success the dialog closes and a status line names the saved template.
+
+### REQ-345 Workspace templates, part two: the gallery (v2 Could, G14, size S)
+
+Depends on REQ-345 part one. Decision D-1803. The console's gallery card and Save as template dialog are the console's.
+
+- With `RELAY_WORKSPACE_TEMPLATES` on, `GET /templates` lists the checked-in templates in id order, then the caller's workspace templates in id order, each marked `source: "workspace"`; `q`, `trigger` and `uses` filter both. Another workspace's templates are never listed or served.
+- `GET /templates/{templateId}`, `/thumbnail`, `/simulate` and `/instantiate` serve a workspace template as they serve a checked-in one. Its thumbnail is drawn from its definition on request, with the same renderer the build uses for checked-in ones.
+- A checked-in id wins: if a deploy ships an id a workspace already saved, the gallery lists and serves the checked-in template only.
+- Instantiate treats any string that holds `[Redacted]` as a value to fill, not only one that is exactly the marker. A partly masked URL is filled by sending the whole new string for its pointer; a value that still holds the marker is refused as missing.
+- With the flag off, the gallery is the checked-in set, even if rows exist.
+- Console (D-1856): the gallery shows saved templates in their own "Saved in this workspace" group after the showcases, and their cards say they were saved with secrets stripped and samples anonymised instead of claiming the repo's sample tests. The use form prefills a partly masked string and refuses it while it still holds `[Redacted]`; a whole stripped value that isn't a header is a hidden value with no stored-secret choice.
 
 ## v2 G14 failed-run recovery
 

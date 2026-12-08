@@ -85,15 +85,6 @@ export function createStepCommentService(deps: {
 }): StepCommentService {
   const { uow } = deps;
 
-  async function emailsOf(repos: Repos, ids: Iterable<string>): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
-    for (const id of new Set(ids)) {
-      const user = await repos.users.get(id);
-      if (user !== null) out.set(id, user.email);
-    }
-    return out;
-  }
-
   function viewOf(row: CommentRow, me: string, emails: ReadonlyMap<string, string>): CommentView {
     const myUserId = me.startsWith('user:') ? me.slice('user:'.length) : null;
     return {
@@ -116,10 +107,8 @@ export function createStepCommentService(deps: {
     rows: readonly CommentRow[],
     me: string,
   ): Promise<ThreadView[]> {
-    const emails = await emailsOf(
-      repos,
-      rows.flatMap((r) => r.mentionUserIds),
-    );
+    // One read for every mentioned user, not one per user.
+    const emails = await repos.workflowComments.emails(rows.flatMap((r) => r.mentionUserIds));
     const replies = new Map<string, CommentView[]>();
     for (const r of rows) {
       if (r.threadId === null) continue;
@@ -183,7 +172,7 @@ export function createStepCommentService(deps: {
             },
           ]);
         }
-        if ((await repos.workflowComments.count(id)) >= COMMENT_CAP) {
+        if ((await repos.workflowComments.countForAdd(id)) >= COMMENT_CAP) {
           return fail<ThreadView>(
             'comment_limit_reached',
             `Workflow ${id} already has ${String(COMMENT_CAP)} comments`,
@@ -227,7 +216,10 @@ export function createStepCommentService(deps: {
           threadId,
           resolved ? await actorLabel(repos, source) : null,
         );
-        if (row === null) return noThread<ThreadView>(threadId);
+        // Null when a concurrent request changed it first: answer the root as that left it.
+        if (row === null && (await repos.workflowComments.get(id, threadId)) === null) {
+          return noThread<ThreadView>(threadId);
+        }
         const thread = await threadOf(repos, id, root, me);
         return thread === undefined ? noThread<ThreadView>(threadId) : ok(thread);
       }),

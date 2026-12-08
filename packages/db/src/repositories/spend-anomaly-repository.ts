@@ -84,6 +84,8 @@ export type AcknowledgeOutcome =
 
 /** AI spend anomaly flags (REQ-598): the ledger read the sweep judges, and the flags it keeps. */
 export interface SpendAnomalyRepository {
+  /** The database's clock, which stamps the ledger rows the sweep rolls up. */
+  clock(): Promise<Date>;
   /** The days in [day - 28, day] not rolled up yet, oldest first. */
   unrolledDays(day: string): Promise<readonly string[]>;
   /**
@@ -161,6 +163,13 @@ export function createSpendAnomalyRepository(
 ): SpendAnomalyRepository {
   const ws = scope.workspaceId;
   return {
+    async clock() {
+      const rows = await sql<{ now: Date }>`SELECT now() AS now`.execute(db);
+      const now = rows.rows[0]?.now;
+      if (!(now instanceof Date)) throw new DomainError('unreachable', 'now() returned no time');
+      return now;
+    },
+
     async unrolledDays(day) {
       checkDay(day);
       const rows = await sql<{ day: string }>`
@@ -175,7 +184,8 @@ export function createSpendAnomalyRepository(
     async rollUp(day) {
       checkDay(day);
       // One day's rows only: GROUPING SETS rolls them up per workflow and run, per model and run,
-      // and per workflow and model (for the top model), then per subject.
+      // and per workflow and model (for the top model), then per subject. Price ids number every
+      // model's rows in one sequence, so a workflow takes its top model's newest id.
       await sql`
         WITH r AS (
           SELECT GROUPING(workflow_id, model_returned, run_id) AS g, workflow_id,
@@ -195,7 +205,7 @@ export function createSpendAnomalyRepository(
           GROUP BY GROUPING SETS ((workflow_id, run_id), (model_returned, run_id),
                                   (workflow_id, model_returned))
         ), top AS (
-          SELECT DISTINCT ON (workflow_id) workflow_id, model_returned
+          SELECT DISTINCT ON (workflow_id) workflow_id, model_returned, price_id
           FROM r WHERE g = 1
           ORDER BY workflow_id, calls DESC, model_returned COLLATE "C"
         ), s AS (
@@ -210,7 +220,9 @@ export function createSpendAnomalyRepository(
         INSERT INTO ai_spend_daily (workspace_id, day, subject_kind, subject, cost_micros, runs,
           calls, tokens, later_calls, fallback_calls, newest_price_id, top_model)
         SELECT ${ws}, ${day}::date, s.kind, s.subject, s.cost, s.runs, s.calls, s.tokens,
-               s.later_calls, s.fallback_calls, s.price_id, coalesce(top.model_returned, s.subject)
+               s.later_calls, s.fallback_calls,
+               CASE s.kind WHEN 'workflow' THEN top.price_id ELSE s.price_id END,
+               coalesce(top.model_returned, s.subject)
         FROM s LEFT JOIN top ON s.kind = 'workflow' AND top.workflow_id = s.subject
         ON CONFLICT DO NOTHING`.execute(db);
       await sql`

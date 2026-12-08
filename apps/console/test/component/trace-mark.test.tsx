@@ -37,9 +37,8 @@ describe('Trace mark (REQ-305)', () => {
   });
 
   it('REQ-305: the motion preference cuts the plot like any other motion (REQ-348)', () => {
-    expect(css).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion='full'\]\) \.trace-plot \* \{\s*animation: none;/,
-    );
-    expect(css).toMatch(/:root\[data-motion='reduced'\] \.trace-plot \* \{\s*animation: none;/);
+    // Through the motion-cut variant (ADR-0005 rule 6); the browser test checks the result.
+    expect(css).toMatch(/\.trace-plot \* \{\s*@variant motion-cut \{\s*animation: none;/);
+    expect(css).not.toMatch(/\.trace-plot \* \{\s*animation: none;/);
   });
 });

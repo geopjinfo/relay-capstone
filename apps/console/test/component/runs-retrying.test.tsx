@@ -15,6 +15,7 @@ const RETRY = {
   node_id: 'call',
   step_seq: 2,
   failed_attempts: 2,
+  max_attempts: 5,
   next_attempt_at: '2026-12-08T14:02:00.000Z',
 };
 const row = (run: Run, retry: typeof RETRY | null) => ({ ...summaryOf(run), retry });
@@ -68,7 +69,7 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
     const link = await screen.findByRole('link', { name: 'run_waiting' });
     const waitingRow = link.closest('tr');
     if (waitingRow === null) throw new Error('no row');
-    expect(waitingRow).toHaveTextContent(/Retrying call: attempt 3 at /);
+    expect(waitingRow).toHaveTextContent(/Retrying call: attempt 3 of 5 at /);
     // The time is local on screen and the wire's value in dateTime (REQ-081).
     const at = waitingRow.querySelector(`time[datetime="${RETRY.next_attempt_at}"]`);
     expect(at?.textContent).toMatch(/^at \S/);

@@ -186,6 +186,40 @@ describe('REQ-342: template gallery', () => {
     expect(within(triage).queryByText(/Tests pass/)).toBeNull();
   });
 
+  it('REQ-345: templates saved in this workspace get their own group, say so, and claim no repo tests', async () => {
+    const savedTriage: TemplateSummary = {
+      ...summaryOf(TRIAGE),
+      id: 'eu-triage',
+      name: 'EU support triage',
+      source: 'workspace',
+    };
+    await openGallery({
+      'GET /templates': () => json(200, { templates: [...LIST, savedTriage] }),
+    });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Saved in this workspace',
+      'Start from a webhook',
+      'Start by hand',
+    ]);
+    const group = screen.getByRole('region', { name: 'Saved in this workspace' });
+    const card = within(group).getByRole('article', { name: 'EU support triage' });
+    expect(card).toHaveTextContent(
+      'Saved in this workspace, with its secrets stripped and its samples anonymised.',
+    );
+    expect(within(card).queryByText(/Tests pass/)).toBeNull();
+    expect(within(card).getByRole('link', { name: /Use this template/ })).toHaveAttribute(
+      'href',
+      '#/templates/eu-triage/use',
+    );
+    // The shipped copy stays in its own category, untouched.
+    const webhook = screen.getByRole('region', { name: 'Start from a webhook' });
+    expect(
+      within(webhook).getByRole('article', { name: TRIAGE.definition.name }),
+    ).toHaveTextContent('Tests pass: 3 samples');
+    expect(screen.getByText('5 templates')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it('REQ-342: a template this deployment cannot run is disabled and says why', async () => {
     const user = userEvent.setup();
     await openGallery();

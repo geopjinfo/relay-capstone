@@ -223,6 +223,17 @@ export function brandFiles() {
   ]);
 }
 
+/** A brand file's bytes, or none when it is missing: a missing file is stale like a changed one. */
+export function readCurrent(file) {
+  try {
+    return readFileSync(file);
+  } catch (err) {
+    // Any other failure (permissions, a directory in the way) is a broken checkout, not staleness.
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return Buffer.alloc(0);
+    throw err;
+  }
+}
+
 function main() {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const check = process.argv.includes('--check');
@@ -230,13 +241,7 @@ function main() {
   for (const [path, bytes] of brandFiles()) {
     const file = join(root, path);
     if (check) {
-      let current = Buffer.alloc(0);
-      try {
-        current = readFileSync(file);
-      } catch {
-        // A missing file is stale like a changed one.
-      }
-      if (!current.equals(bytes)) stale.push(path);
+      if (!readCurrent(file).equals(bytes)) stale.push(path);
     } else {
       writeFileSync(file, bytes);
     }

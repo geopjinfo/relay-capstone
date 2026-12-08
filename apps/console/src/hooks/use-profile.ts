@@ -220,6 +220,19 @@ export function useApprovalReceiptsOn(signedIn: boolean): boolean {
   );
 }
 
+/**
+ * Whether run detail asks why a queued run waits (REQ-382): production with
+ * `RELAY_CONCURRENCY_KEYS` on, from the cache like Recover above.
+ */
+export function useWaitReasonOn(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_CONCURRENCY_KEYS' && value)
+  );
+}
+
 function useCachedBootFlagsStatus(): string | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
