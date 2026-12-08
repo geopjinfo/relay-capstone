@@ -1781,7 +1781,9 @@ export function wireApi(w: Wiring): WiredApi {
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
             ? [
                 evalSuiteRoutes(
-                  createEvalSuiteController(createEvalSuiteService({ uow })),
+                  createEvalSuiteController(
+                    createEvalSuiteService({ uow, promptRegistry: promptsOn }),
+                  ),
                   createEvalRunController(
                     createEvalRunService({
                       uow,

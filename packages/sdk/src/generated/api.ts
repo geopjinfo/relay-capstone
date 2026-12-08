@@ -17403,6 +17403,8 @@ export interface paths {
                 [key: string]: unknown;
               };
               prompt: string;
+              /** @description The sha256 of the prompt text: what {"$prompt": hash} names in the registry */
+              prompt_sha256: string;
               version: number;
             };
           };
@@ -18291,8 +18293,13 @@ export interface paths {
             output_schema: {
               [key: string]: unknown;
             };
-            /** @description The template an ai node takes; a case's input fills {{trigger.body.…}} */
-            prompt: string;
+            /** @description The template an ai node takes, or {"$prompt": "<sha256>"} with RELAY_PROMPT_REGISTRY on; a case's input fills {{trigger.body.…}} */
+            prompt:
+              | string
+              | {
+                  /** @description A prompt registry version; its text is frozen into the suite version */
+                  $prompt: string;
+                };
           };
         };
       };
@@ -18328,6 +18335,8 @@ export interface paths {
                 [key: string]: unknown;
               };
               prompt: string;
+              /** @description The sha256 of the prompt text: what {"$prompt": hash} names in the registry */
+              prompt_sha256: string;
               version: number;
             };
           };
@@ -18363,6 +18372,8 @@ export interface paths {
                 [key: string]: unknown;
               };
               prompt: string;
+              /** @description The sha256 of the prompt text: what {"$prompt": hash} names in the registry */
+              prompt_sha256: string;
               version: number;
             };
           };
@@ -24866,6 +24877,8 @@ export interface paths {
                 [key: string]: unknown;
               };
               prompt: string;
+              /** @description The sha256 of the prompt text: what {"$prompt": hash} names in the registry */
+              prompt_sha256: string;
               version: number;
             };
           };

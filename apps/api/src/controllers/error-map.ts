@@ -212,7 +212,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_operation:
     "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
   invalid_prompt_ref:
-    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile)',
+    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile); eval suite save: the prompt names a hash no prompt in the workspace has, or the prompt registry is off (REQ-500)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:
