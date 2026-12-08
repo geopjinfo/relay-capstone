@@ -57,17 +57,20 @@ function Tile(props: {
   label: string;
   /** Null while unknown. */
   value: string | null;
-  range: OverviewRange;
+  clock: Clock;
   children: ReactNode;
   detail?: ReactNode;
 }): JSX.Element {
-  const { value, range } = props;
-  // Only a poll's change to a known value of the same range is news: the first values, a new
-  // range's and those back after a failed read just appear.
-  const [seen, setSeen] = useState({ value, range, changes: 0 });
-  if (seen.value !== value || seen.range !== range) {
-    const news = seen.range === range && seen.value !== null && value !== null;
-    setSeen({ value, range, changes: seen.changes + (news ? 1 : 0) });
+  const { value } = props;
+  const { stamp, since } = props.clock;
+  // Only a poll's change is news: the value it replaces must itself have been fetched since the
+  // range was shown, so cached numbers and the first read after them just appear. A new range
+  // or a failed read remounts the tiles (Tiles' key), which clears any "updated" mark too.
+  const [seen, setSeen] = useState({ value, stamp, changes: 0 });
+  if (seen.value !== value || seen.stamp !== stamp) {
+    const news =
+      seen.value !== null && value !== null && seen.value !== value && seen.stamp > since;
+    setSeen({ value, stamp, changes: seen.changes + (news ? 1 : 0) });
   }
   const { ref, updated } = useChangeFlash<HTMLDivElement>(String(seen.changes));
   return (
@@ -93,15 +96,25 @@ function Unknown(): JSX.Element {
 }
 
 /** The KPI tiles; each shows a dash while the stats are unknown, so the grid never jumps. */
-function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.Element {
-  const { stats, range } = props;
+/** When the shown numbers were fetched, and what this range already had when it was shown. */
+interface Clock {
+  stamp: number;
+  since: number;
+}
+
+function Tiles(props: {
+  stats: Stats | undefined;
+  range: OverviewRange;
+  clock: Clock;
+}): JSX.Element {
+  const { stats, range, clock } = props;
   const failed = stats?.runs.by_status.failed;
   return (
     <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
       <Tile
         label="Runs"
         value={stats === undefined ? null : String(stats.runs.total)}
-        range={range}
+        clock={clock}
       >
         {stats === undefined ? (
           <Unknown />
@@ -115,12 +128,12 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
       <Tile
         label="Success rate"
         value={stats === undefined ? null : String(stats.success_rate)}
-        range={range}
+        clock={clock}
         detail="Of runs that ended"
       >
         {stats === undefined ? <Unknown /> : formatRate(stats.success_rate)}
       </Tile>
-      <Tile label="Failed" value={failed === undefined ? null : String(failed)} range={range}>
+      <Tile label="Failed" value={failed === undefined ? null : String(failed)} clock={clock}>
         {failed === undefined ? (
           <Unknown />
         ) : failed === 0 ? (
@@ -139,7 +152,7 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
             ? null
             : `${String(stats.duration_ms.p50)}/${String(stats.duration_ms.p95)}`
         }
-        range={range}
+        clock={clock}
       >
         {stats === undefined ? (
           <Unknown />
@@ -152,7 +165,7 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
       <Tile
         label="Approvals waiting"
         value={stats === undefined ? null : String(stats.approvals_pending)}
-        range={range}
+        clock={clock}
         detail="Right now, whatever the range"
       >
         {stats === undefined ? (
@@ -167,7 +180,7 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
       <Tile
         label="AI tokens"
         value={stats === undefined ? null : String(stats.ai_tokens_used)}
-        range={range}
+        clock={clock}
         detail="Cost comes with the usage ledger"
       >
         {stats === undefined ? <Unknown /> : COUNT.format(stats.ai_tokens_used)}
@@ -335,9 +348,23 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const showSpend = useAiUsageNav(useSignedIn());
   const title = useRef<HTMLHeadingElement>(null);
   // The chart grows on its first reveal only; after the range changes, a new chart fades in.
-  const [firstRange] = useState(range);
-  const [rangeChanged, setRangeChanged] = useState(false);
-  if (!rangeChanged && range !== firstRange) setRangeChanged(true);
+  const stamp = known === undefined ? 0 : stats.dataUpdatedAt;
+  // What this range had when it was shown (a cache hit or nothing); only later reads are polls.
+  const [armed, setArmed] = useState({ range, at: stamp });
+  if (armed.range !== range) setArmed({ range, at: stamp });
+  // Losing the numbers starts the tiles afresh, so a value back after a failed read isn't news.
+  const [lost, setLost] = useState({ times: 0, known: known !== undefined });
+  if (lost.known !== (known !== undefined)) {
+    setLost({ times: lost.times + (known === undefined ? 1 : 0), known: known !== undefined });
+  }
+  // The page's first chart grows; a chart for another range fades in (REQ-357). Decided when a
+  // range's chart first shows, so the prop never changes under a mounted chart.
+  const [entrance, setEntrance] = useState<{ range: OverviewRange; kind: 'grow' | 'fade' } | null>(
+    null,
+  );
+  if (known !== undefined && entrance?.range !== range) {
+    setEntrance({ range, kind: entrance === null ? 'grow' : 'fade' });
+  }
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -357,14 +384,19 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           title.current?.focus();
         }}
       />
-      <Tiles stats={known?.stats} range={range} />
+      <Tiles
+        key={`${range}:${String(lost.times)}`}
+        stats={known?.stats}
+        range={range}
+        clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
+      />
       {known === undefined ? (
         stats.isPending && <Loading />
       ) : (
         <Suspense fallback={<Loading />}>
           <RunsChart
             key={range}
-            entrance={rangeChanged ? 'fade' : 'grow'}
+            entrance={entrance?.range === range ? entrance.kind : 'grow'}
             label={chartLabel}
             bucket={bucket}
             // The last column holds whichever is later, the api's window end or this clock, so

@@ -1,4 +1,5 @@
-import { useId, useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type JSX, type KeyboardEvent } from 'react';
+import { MOTION } from '../motion/tokens.js';
 import { niceMax, type Bucket, type Column } from '../app/overview-range.js';
 
 const HOUR = new Intl.DateTimeFormat(undefined, {
@@ -152,7 +153,21 @@ export function RunsChart(props: {
   /** How it arrives (REQ-357): bars grow on the page's first reveal, a new range fades in. */
   entrance?: 'grow' | 'fade';
 }): JSX.Element {
-  const { columns, bucket, label } = props;
+  const { columns, bucket, label, entrance } = props;
+  // The entrance class goes once it has played, so a bar a later poll adds just appears.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (entrance === undefined) return;
+    const done = setTimeout(
+      () => {
+        setEntered(true);
+      },
+      entrance === 'grow' ? MOTION.watch : MOTION.base,
+    );
+    return () => {
+      clearTimeout(done);
+    };
+  }, [entrance]);
   const [active, setActive] = useState(columns.length - 1);
   const [shown, setShown] = useState<number | null>(null);
   const max = niceMax(Math.max(0, ...columns.map((c) => c.total)));
@@ -187,7 +202,7 @@ export function RunsChart(props: {
   const half = max / 2;
   return (
     <figure
-      className={`m-0 grid gap-2${props.entrance === undefined ? '' : ` chart-enter-${props.entrance}`}`}
+      className={`m-0 grid gap-2${entrance === undefined || entered ? '' : ` chart-enter-${entrance}`}`}
     >
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">{label}</span>

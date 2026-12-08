@@ -72,6 +72,8 @@ const figure = (name: string): HTMLElement => {
 const CHART_24H = 'Runs created in the last 24 hours, per hour';
 
 function poll(): void {
+  // Each read gets its own fetch time, as it would with a running clock.
+  vi.setSystemTime(Date.now() + 1000);
   act(() => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
@@ -125,6 +127,7 @@ describe('overview motion (REQ-357)', () => {
           n += 1;
           return json(200, stats(n === 1 ? 5 : 6));
         },
+        [`GET ${STATS_7D}`]: () => json(200, stats(40, { from: FROM_7D, bucket: 'day' })),
       }),
     });
     await screen.findByRole('list', { name: CHART_24H });
@@ -133,7 +136,11 @@ describe('overview motion (REQ-357)', () => {
       expect(tile('Runs')).toHaveTextContent('Runs6 runs, open the listupdated');
     });
     expect(tile('AI tokens')).not.toHaveTextContent('updated');
-    expect(figure(CHART_24H).className).toContain('chart-enter-grow');
+    // A new range starts its tiles afresh, so the mark doesn't carry over.
+    await userEvent.setup().click(screen.getByRole('link', { name: '7 days' }));
+    await screen.findByRole('list', { name: 'Runs created in the last 7 days, per day' });
+    expect(tile('Runs')).toHaveTextContent('40');
+    expect(tile('Runs')).not.toHaveTextContent('updated');
   });
 
   it('REQ-357: the chart grows on first reveal, a poll keeps it in place, and a new range fades in without flashing tiles', async () => {
@@ -173,5 +180,95 @@ describe('overview motion (REQ-357)', () => {
     expect(next.className).not.toContain('chart-enter-grow');
     expect(tile('Runs')).toHaveTextContent('40');
     expect(flashes).toEqual([]);
+  });
+
+  it('REQ-357: a value back after a failed read, or on a range shown again from the cache, does not flash', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'full');
+    let n = 0;
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () => {
+          n += 1;
+          if (n === 2) return json(500, { error: { code: 'internal', message: 'down' } });
+          return json(200, stats(n));
+        },
+        [`GET ${STATS_7D}`]: () => json(200, stats(40, { from: FROM_7D, bucket: 'day' })),
+      }),
+    });
+    await screen.findByRole('list', { name: CHART_24H });
+    poll();
+    await screen.findByText(/couldn’t load/);
+    poll();
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('3');
+    });
+    expect(flashes).toEqual([]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: '7 days' }));
+    await screen.findByRole('list', { name: 'Runs created in the last 7 days, per day' });
+    // Back to 24 hours: the cached 3 shows, the refetch brings 4, and neither is a poll's news.
+    vi.setSystemTime(Date.now() + 1000);
+    await user.click(screen.getByRole('link', { name: '24 hours' }));
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('4');
+    });
+    expect(flashes).toEqual([]);
+    poll();
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('5');
+    });
+    expect(flashes).toEqual([tile('Runs')]);
+  });
+
+  it('REQ-357: a bar a poll adds after the first reveal just appears', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'full');
+    let n = 0;
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () => {
+          n += 1;
+          const series = [
+            { start: '2026-12-01T11:00:00.000Z', by_status: { ...zero, succeeded: 2 } },
+            ...(n === 1
+              ? []
+              : [{ start: '2026-12-01T12:00:00.000Z', by_status: { ...zero, succeeded: 3 } }]),
+          ];
+          return json(200, stats(n === 1 ? 2 : 5, { series }));
+        },
+      }),
+    });
+    await screen.findByRole('list', { name: CHART_24H });
+    const chart = figure(CHART_24H);
+    expect(chart.className).toContain('chart-enter-grow');
+    expect(chart.querySelectorAll('svg g')).toHaveLength(1);
+    await waitFor(() => {
+      expect(chart.className).not.toContain('chart-enter-grow');
+    });
+    poll();
+    await waitFor(() => {
+      expect(chart.querySelectorAll('svg g')).toHaveLength(2);
+    });
+    expect(figure(CHART_24H)).toBe(chart);
+    expect(chart.className).not.toMatch(/chart-enter/);
+  });
+
+  it('REQ-357: the numbers and the words for each column are the same with motion cut', async () => {
+    const read = async (motion: string): Promise<string[]> => {
+      window.localStorage.setItem('relay.appearance.motion', motion);
+      const view = renderSignedIn({
+        hash: '#/',
+        routes: routes({ [`GET ${STATS_24H}`]: () => json(200, stats(5)) }),
+      });
+      const list = await screen.findByRole('list', { name: CHART_24H });
+      const words = [
+        ...[...list.querySelectorAll('li')].map((li) => li.textContent),
+        ...['Runs', 'Success rate', 'Failed', 'AI tokens'].map((t) => tile(t).textContent),
+      ];
+      view.unmount();
+      return words;
+    };
+    expect(await read('reduced')).toEqual(await read('full'));
   });
 });
