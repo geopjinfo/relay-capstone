@@ -237,9 +237,9 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 |---|---|---|---|
 | S | A spec declares an `Idempotency-Key` header so its operations look safe to retry | Imported operations default to idempotency `unknown`; `honoured` comes only from a verified vendor preset or an audited admin assertion | Planned (REQ-494) |
 | T | A remote `$ref` swaps in a schema the importer didn't fetch | `$ref`s resolve locally with a depth cap, and remote refs are refused | Planned (REQ-493, REQ-496) |
-| T | A re-import silently changes the steps of published workflows | Published steps pin the integration version; a re-import shows a diff and flags breaking changes on the workflows that use them | Planned (REQ-495) |
+| T | A re-import silently changes the steps of published workflows | Published steps pin the integration version; a re-import shows a diff and flags breaking changes on the workflows that use them | Partial. Versions are stored (REQ-493) and the diff with breaking changes is built (REQ-495 part one, D-1530); pinning is REQ-494 and the flags on workflows are planned (REQ-495) |
 | I | A spec's `summary` or descriptions carry script or an injected instruction into the console or the narration | Spec text is data: the console renders it through React escaping under the strict CSP with no markdown (REQ-203a), and narration treats it as untrusted input | Planned (REQ-494). Console escaping is built (REQ-203a) |
-| R | Nobody knows which spec version a step came from | The integration is versioned, and each import shows the operations it added, removed or changed | Planned (REQ-495) |
+| R | Nobody knows which spec version a step came from | The integration is versioned, and each import shows the operations it added, removed or changed | Partial. Versions and the diff between any two are built (REQ-493, REQ-495 part one); the step's pinned version is REQ-494 |
 | I | Importing by URL reaches an internal address | The URL is fetched through the SSRF guard, like an `http_request` step under production (REQ-268) | Planned (REQ-493) |
 | D | A billion-laughs YAML, a huge enum or a 2 GB spec stalls the api | JSON specs over 16 MB, YAML over 5 MB and specs over 2,000 operations are refused; imports run one at a time on a thread with a 192 MB heap and 15 s; the corpus's malicious specs each fail with their own code in under 3 s | Built (REQ-493, REQ-496) |
 | E | A spec's `securitySchemes` sends a connection's credential to a new host | Auth maps to a connection type, and the connection's allowed origins still decide where its credential goes (B10) | Planned (REQ-494, REQ-465) |
@@ -249,11 +249,11 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
 | S | A visitor without a demo session presses Kill worker | The page needs the REQ-486 `demo` capability, which acts only on runs the session started | Planned (REQ-490, REQ-486) |
-| T | The controller kills Postgres, the api or another host's containers | It reaches Docker only through a filtered proxy that allows `kill` on containers labelled `relay.chaos=allowed`, and nothing else | Planned (REQ-491) |
+| T | The controller kills Postgres, the api or another host's containers | It reaches Docker only through a filtered proxy that allows `kill` on containers labelled `relay.chaos=allowed`, and nothing else | Built (REQ-491): the gate is the only process with the socket and checks the label itself (D-1453) |
 | R | A visitor says the demo showed a duplicate it didn't have | The counters read runs, kills and duplicates from the mock-world ledger, the same source as the drill's duplication check | Planned (REQ-490) |
 | I | The demo leaks runs from other visitors or real data | The demo runs Mock AI with no BYOK, seeded data only, a nightly reset, and a session that can't read runs it didn't start | Planned (REQ-486) |
-| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Planned (REQ-491, REQ-490) |
-| E | The kill switch ships in a production or graded image | `apps/chaos` is its own service under a demo-only compose profile; an image test proves it's absent from the production and graded images, and neither api nor worker has a route to it | Planned (REQ-491) |
+| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Partial (REQ-491): the gate allows one kill per 30 s; the rate-limited run pool is planned (REQ-490) |
+| E | The kill switch ships in a production or graded image | `apps/chaos` is its own service under a demo-only compose profile; an image test proves it's absent from the production and graded images, and neither api nor worker has a route to it | Built (REQ-491): it runs only from `compose.demo.yaml`, and tests check the api, worker, core compose and Helm chart carry no trace of it |
 
 ### B15 Git flow and CI deploys (v2)
 

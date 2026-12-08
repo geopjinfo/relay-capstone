@@ -213,12 +213,21 @@ describe('voice and copy (REQ-307)', () => {
       ...Object.values(APPROVAL_LABELS),
       ...Object.values(WORKFLOW_LABELS),
       ...Object.values(VERBS),
-      ...GLOSSARY.flatMap((g) => [g.term, g.plain]),
+      ...GLOSSARY.flatMap((g) => [g.term, g.plain, g.example]),
     ];
     for (const text of catalogue) {
       for (const why of claimProblems(text)) problems.push(`copy.ts: "${text}" (${why})`);
     }
     expect(problems).toEqual([]);
+  });
+});
+
+describe('glossary examples (REQ-364)', () => {
+  it('REQ-364: every glossary term has one worked example, a full sentence', () => {
+    for (const g of GLOSSARY) {
+      expect(g.example).toMatch(/^[A-Z0-9].*\.$/);
+      expect(g.example).not.toBe(g.plain);
+    }
   });
 });
 

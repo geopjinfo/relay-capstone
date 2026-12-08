@@ -218,6 +218,7 @@ export async function startApi(
             respond: opts.slackRespond ?? (() => Promise.resolve()),
           },
         }),
+    ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
       : {

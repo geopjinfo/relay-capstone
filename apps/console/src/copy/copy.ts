@@ -80,6 +80,8 @@ export interface GlossaryEntry {
   readonly plain: string;
   /** The developer term, shown in mono in the Developer view. */
   readonly developer?: string;
+  /** One worked example under the sentence, from the demo workflows (REQ-364). */
+  readonly example: string;
 }
 
 export const GLOSSARY: readonly GlossaryEntry[] = [
@@ -87,62 +89,81 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: 'Workflow',
     plain: 'A set of steps that run in order each time something starts it.',
     developer: 'definition',
+    example: 'Support triage reads a new ticket, sorts it and routes it to the right team.',
   },
   {
     term: 'Run',
     plain: 'One go through a workflow, from the trigger to the last step.',
     developer: 'run_id',
+    example:
+      'One support ticket going through support triage, from the webhook call to the last step.',
   },
   {
     term: 'Step',
     plain: 'One action in a run, such as calling a service or asking for approval.',
     developer: 'step_seq',
+    example: 'In support triage, classify is one step and notify_support is another.',
   },
   {
     term: 'Trigger',
     plain: 'What starts a run: a webhook call, a schedule or someone pressing Run now.',
+    example: 'A helpdesk calls the workflow’s webhook when a ticket arrives.',
   },
   {
     term: 'Approval',
     plain: 'A step that waits for a person to approve or reject before the run goes on.',
+    example: 'An expense over $100 waits until someone in finance approves it.',
   },
   {
     term: 'Retry',
     plain: 'Relay tries a failed call again after a wait, up to the limit the step sets.',
+    example: 'A service answers 503, so Relay waits and calls it again.',
   },
   {
     term: 'Step key',
     plain:
       'A key sent with each outside call, so a service that honours it acts on the call once, even after a crash.',
     developer: 'idempotency key {run_id}:{step_seq}',
+    example:
+      'Run 41, step 4 sends key 41:4 every time, so a shop that honours the key refunds the order once.',
   },
   {
     term: 'Effectively once',
     plain:
       'A step whose service honours its key takes effect once, even if Relay has to send it again after a restart.',
+    example: 'The worker restarts mid-send; an email service that honours the key sends one email.',
   },
   {
     term: 'Checkpoint',
     plain: 'Relay saves each step as it finishes, so a run picks up where it stopped.',
+    example: 'After a crash at step 4, the run starts again at step 4, not step 1.',
   },
   {
     term: 'Step cap',
     plain: 'The most steps one run may take. A run that reaches it stops and fails.',
+    example: 'A loop that never ends stops at the cap and the run fails with a reason naming it.',
   },
   {
     term: 'AI step',
     plain: 'A step where the AI picks one of the options you defined, checked before it is used.',
     developer: 'output_schema',
+    example:
+      'Support triage’s AI sorts a ticket as a refund request, a complaint or a question, and nothing else gets through.',
   },
 ];
 
 /** Where the empty states' "learn more" links point: the README sections on the repo. */
 const README = 'https://github.com/geopjinfo/relay-capstone/blob/main/README.md';
 
-function plainFor(term: string): string {
+/** The glossary entry for a term; a missing one is a copy bug, so it throws. */
+export function glossaryEntry(term: string): GlossaryEntry {
   const entry = GLOSSARY.find((g) => g.term === term);
   if (entry === undefined) throw new Error(`No glossary entry for ${term}`);
-  return entry.plain;
+  return entry;
+}
+
+function plainFor(term: string): string {
+  return glossaryEntry(term).plain;
 }
 
 export interface EmptyStateCopy {

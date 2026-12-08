@@ -91,6 +91,7 @@ export {
   type DecisionLogPage,
   type GateApproval,
   type NewApproval,
+  type PendingGate,
   pendingApprovalCount,
 } from './repositories/approval-repository.js';
 export {
@@ -390,6 +391,8 @@ export {
   createIntegrationRepository,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
+  type IntegrationDiffOperationRecord,
+  type IntegrationDiffSideRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,
