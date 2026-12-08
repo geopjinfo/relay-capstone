@@ -7,6 +7,10 @@ import type {
   ConnectionRepository,
   StoredConnection,
 } from '../../src/repositories/connection-repository.js';
+import {
+  type ConnectionHealth,
+  createConnectionHealth,
+} from '../../src/domain/connection-health.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
@@ -74,6 +78,8 @@ async function setup(
     allowed?: string[];
     keyWorkspace?: string;
     answerReplay?: boolean;
+    health?: ConnectionHealth;
+    log?: pino.Logger;
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -167,9 +173,10 @@ async function setup(
       meter,
       requests,
       upstream: scriptedUpstream([]),
-      log: pino({ level: 'silent' }),
+      log: opts.log ?? pino({ level: 'silent' }),
       newId: randomUUID,
       now: () => 0,
+      ...(opts.health === undefined ? {} : { health: opts.health }),
       keys: fakeKeys({
         [KEY]: {
           ...VKEY,
@@ -403,5 +410,160 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     other.save([{ connection: 'a', model: 'vendor/smart' }]);
     expect((await other.chat({ model: 'smart', messages })).status).not.toBe(200);
     expect(other.calledWith()).toHaveLength(0);
+  });
+});
+
+describe('connection health and circuit breaker in the route chain (REQ-421 part one)', () => {
+  const breaker = (trip = true) => {
+    let clock = 0;
+    const health = createConnectionHealth(
+      { trip, failures: 2, coolDownMs: 30_000, windowMs: 300_000 },
+      () => clock,
+    );
+    return {
+      health,
+      tick: (ms: number) => {
+        clock += ms;
+      },
+    };
+  };
+
+  it('REQ-421: failures in a row open a connection, and its step is then skipped without a call while the chain moves on', async () => {
+    const b = breaker();
+    const lines: string[] = [];
+    const log = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    const s = await setup({ answers: { a: down }, health: b.health, log });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b', 'a', 'b']);
+    const reply = await s.chat({ model: 'smart', messages });
+    expect(reply.status).toBe(200);
+    expect(reply.headers['x-prism-fallback']).toBe('true');
+    // The third call never reached a.
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b', 'a', 'b', 'b']);
+    expect(s.requests.rows.at(-1)).toMatchObject({ provider: s.ids.b, attempts: 1 });
+    const skipped = lines
+      .map((l): unknown => JSON.parse(l))
+      .filter((l) => typeof l === 'object' && l !== null && 'reason' in l);
+    expect(skipped).toEqual([
+      expect.objectContaining({
+        msg: 'route step skipped',
+        reason: 'circuit_open',
+        provider: s.ids.a,
+        route: 'smart',
+        route_step: 0,
+      }),
+    ]);
+    expect(b.health.snapshot(workspace).connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ connectionId: s.ids.a, state: 'open', consecutiveFailures: 2 }),
+        expect.objectContaining({ connectionId: s.ids.b, state: 'closed' }),
+      ]),
+    );
+  });
+
+  it('REQ-421: with every step cooling down the call is a 502 naming the cool-down, and after it one trial call goes through', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    const skipped = await s.chat({ model: 'smart', messages });
+    expect(skipped.status).toBe(502);
+    expect(JSON.stringify(skipped.body)).toContain('cools down after repeated failures');
+    expect(s.calledWith()).toHaveLength(2);
+    b.tick(30_000);
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+    // The trial failed, so the next call is skipped again.
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+  });
+
+  it('REQ-421: a direct connection/model call is skipped the same way; a 4xx refusal never trips it', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down }, health: b.health });
+    const direct = `${s.ids.a}/vendor/smart`;
+    await s.chat({ model: direct, messages });
+    await s.chat({ model: direct, messages });
+    expect((await s.chat({ model: direct, messages })).status).toBe(502);
+    expect(s.calledWith()).toHaveLength(2);
+
+    const r = breaker();
+    const bad = await setup({ answers: { a: refused }, health: r.health });
+    bad.save([{ connection: 'a', model: 'vendor/smart' }]);
+    for (let i = 0; i < 3; i += 1) await bad.chat({ model: 'smart', messages });
+    expect(bad.calledWith()).toHaveLength(3);
+    expect(r.health.snapshot(workspace).connections[0]).toMatchObject({
+      state: 'closed',
+      window: { calls: 3, failures: 0 },
+    });
+  });
+
+  it('REQ-421: with the breaker off every step is still called, and the window still counts', async () => {
+    const b = breaker(false);
+    const s = await setup({ answers: { a: down }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    for (let i = 0; i < 3; i += 1) await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+    expect(b.health.snapshot(workspace)).toMatchObject({
+      breaker: false,
+      connections: [{ state: 'closed', window: { calls: 3, failures: 3, errorRate: 1 } }],
+    });
+  });
+
+  it("REQ-421: a timeout cut short by the caller's deadline, or a refusal made before any call, never counts against the connection", async () => {
+    const timedOut: UpstreamResult = {
+      kind: 'failed',
+      failure: 'timeout',
+      status: 0,
+      message: 'upstream timed out',
+    };
+    const b = breaker();
+    const s = await setup({ answers: { a: timedOut }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart', timeoutMs: 5_000 }]);
+    for (let i = 0; i < 3; i += 1)
+      await s.chat({ model: 'smart', messages }, { 'x-prism-timeout-ms': '1500' });
+    expect(s.calledWith()).toHaveLength(3);
+    expect(b.health.snapshot(workspace).connections[0]).toMatchObject({
+      state: 'closed',
+      consecutiveFailures: 0,
+      window: { calls: 0 },
+    });
+    // At its own full timeout the same failure counts.
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    expect(b.health.snapshot(workspace).connections[0]).toMatchObject({ state: 'open' });
+
+    const local: UpstreamResult = { ...refused, local: true };
+    const l = breaker();
+    const mapped = await setup({ answers: { a: local }, health: l.health });
+    mapped.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await mapped.chat({ model: 'smart', messages });
+    expect(l.health.snapshot(workspace).connections[0]?.window.calls).toBe(0);
+  });
+
+  it('REQ-421: a real failure earlier in the chain is the answer, not a later skip; a skipped step with fallback off ends the chain', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down, b: refused }, health: b.health });
+    // Open b's breaker by hand: b fails twice through a route of its own.
+    s.save([{ connection: 'b', model: 'vendor/smart' }]);
+    b.health.record(workspace, s.ids.b, 'failed', 1, false);
+    b.health.record(workspace, s.ids.b, 'failed', 1, false);
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart', fallback: false },
+      { connection: 'a', model: 'vendor/pricey' },
+    ]);
+    const reply = await s.chat({ model: 'smart', messages });
+    expect(reply.status).toBe(502);
+    expect(JSON.stringify(reply.body)).not.toContain('cools down');
+    // a was called, b skipped, and nothing after b's fallback-off step ran.
+    expect(s.calledWith()).toEqual([{ who: 'a', model: 'vendor/smart', timeoutMs: 5_000 }]);
+    expect(s.requests.rows.at(-1)).toMatchObject({ provider: s.ids.a, attempts: 1 });
   });
 });

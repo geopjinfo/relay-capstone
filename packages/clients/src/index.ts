@@ -109,6 +109,8 @@ export {
   ProviderAllowlist,
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealth,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,

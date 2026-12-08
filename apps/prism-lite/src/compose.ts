@@ -6,6 +6,7 @@ import { createConnectionClient } from './clients/connection-client.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import type { PrismConfig } from './config.js';
 import { loadConsoleAssets } from './console-assets.js';
+import { createConnectionHealth, HEALTH_WINDOW_MS } from './domain/connection-health.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createLocalSecretCipher } from './provider-connection-dependencies.js';
@@ -114,9 +115,17 @@ export async function composeGateway(
             limits: connectionSettings.runKey,
           }),
         };
+  // Only workspace connections have a breaker (REQ-421); the built-in chains keep their own retries.
+  const health =
+    connections === undefined
+      ? undefined
+      : createConnectionHealth({ ...config.breaker, windowMs: HEALTH_WINDOW_MS }, () =>
+          performance.now(),
+        );
   const gateway = createGatewayService(config.gateway, {
     keys: createKeyRepository(pool),
     ...(connections === undefined ? {} : { connections: connections.service }),
+    ...(health === undefined ? {} : { health }),
     ...(routeRepo === undefined ? {} : { routes: routeRepo }),
     meter,
     upstream,
@@ -132,7 +141,9 @@ export async function composeGateway(
   const app = buildApp({
     logger,
     chat: createChatController(gateway),
-    ...(connections === undefined ? {} : { connections }),
+    ...(connections === undefined
+      ? {}
+      : { connections: { ...connections, ...(health === undefined ? {} : { health }) } }),
     ...(routes === undefined ? {} : { routes }),
     ...(runKeys === undefined ? {} : { runKeys }),
     ...(config.adminToken === undefined

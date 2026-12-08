@@ -37,6 +37,10 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_CACHE_TTL_SECONDS: int(0, 2_592_000).default(0),
   // REQ-570: a step's retry gets its finished answer back for 24 h instead of a second paid call.
   PRISM_ANSWER_REPLAY: z.enum(['true', 'false']).default('false'),
+  // REQ-421: skip a workspace connection after failures in a row, for a cool-down. Off by default.
+  PRISM_CIRCUIT_BREAKER: z.enum(['true', 'false']).default('false'),
+  PRISM_BREAKER_FAILURES: int(1, 100).default(5),
+  PRISM_BREAKER_COOLDOWN_MS: int(1_000, 3_600_000).default(30_000),
   PRISM_MAX_RESPONSE_BYTES: int().default(1_048_576),
   // REQ-523: a stream's longest gap between events, and its longest total time.
   PRISM_STREAM_IDLE_MS: int(100, 300_000).default(15_000),
@@ -116,6 +120,11 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       streamMaxMs: e.PRISM_STREAM_MAX_MS,
       retryBaseMs: e.PRISM_RETRY_BASE_MS,
       retryCapMs: e.PRISM_RETRY_CAP_MS,
+    },
+    breaker: {
+      trip: e.PRISM_CIRCUIT_BREAKER === 'true',
+      failures: e.PRISM_BREAKER_FAILURES,
+      coolDownMs: e.PRISM_BREAKER_COOLDOWN_MS,
     },
     sweepMs: e.PRISM_SWEEP_MS,
     adminToken,
