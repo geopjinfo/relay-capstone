@@ -317,6 +317,18 @@ export function BuilderEditor(props: {
     () => Object.fromEntries(Object.entries(groupOf).filter(([step]) => liveIds.has(step))),
     [groupOf, liveIds],
   );
+  const foldGroup = (id: string, folded: boolean): void => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        // Unfolded is stored as no flag, as a group starts.
+        return folded ? { ...g, collapsed: true } : { id: g.id, label: g.label };
+      }),
+    );
+    const group = groups.find((g) => g.id === id);
+    const name = group === undefined ? 'the group' : groupName(group);
+    setStatus(folded ? `Folded ${name} into one card.` : `Unfolded ${name}.`);
+  };
   /** Applies new memberships and drops the groups they leave empty, saying which. */
   const regroup = (next: Readonly<Record<string, string>>, added?: Group): string => {
     const all = added === undefined ? groups : [...groups, added];
@@ -940,7 +952,13 @@ export function BuilderEditor(props: {
                     onPinnedChange={setPinned}
                     {...(props.layout == null
                       ? {}
-                      : { notes, onNotesChange: setNotes, groups, groupOf: liveGroupOf })}
+                      : {
+                          notes,
+                          onNotesChange: setNotes,
+                          groups,
+                          groupOf: liveGroupOf,
+                          onGroupFold: foldGroup,
+                        })}
                     showRef={showCard}
                   />
                 </TestRunContext.Provider>
@@ -1193,6 +1211,7 @@ export function BuilderEditor(props: {
             setSelected(new Set(steps));
             setStatus(selectionSaid(steps));
           }}
+          onFold={foldGroup}
           onUngroup={(id) => {
             const group = groups.find((g) => g.id === id);
             const label = group === undefined ? 'the group' : groupName(group);

@@ -11,6 +11,8 @@ export interface GroupsPanelProps {
   readonly onRename: (id: string, label: string) => void;
   readonly onSelect: (steps: readonly string[]) => void;
   readonly onUngroup: (id: string) => void;
+  /** Draws the group's steps as one card on the canvas, or as themselves again. */
+  readonly onFold: (id: string, folded: boolean) => void;
 }
 
 /**
@@ -62,6 +64,17 @@ export function GroupsPanel(props: GroupsPanelProps): JSX.Element {
                     }}
                   >
                     Select its steps
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className={SMALL}
+                    aria-label={`${group.collapsed === true ? 'Unfold' : 'Fold'} ${groupName(group)}`}
+                    disabled={steps.length === 0}
+                    onClick={() => {
+                      props.onFold(group.id, group.collapsed !== true);
+                    }}
+                  >
+                    {group.collapsed === true ? 'Unfold' : 'Fold'}
                   </Button>
                   <Button
                     variant="secondary"
