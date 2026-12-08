@@ -19,6 +19,10 @@ import {
   type LocalKeks,
   OTLP_ENV_SHAPE,
   otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -275,6 +279,8 @@ export const API_ENV_SCHEMA = z
     // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
     // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -451,6 +457,8 @@ export interface ApiConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
 }
 
 export interface DemoSettings {
@@ -695,6 +703,7 @@ export function loadApiConfig(
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
@@ -913,6 +922,7 @@ export function loadApiConfig(
       enabled: e.OTEL_ENABLED,
       ...otelTarget(e),
     },
+    errors: errorReportingConfig(e, profile.profile),
   });
 }
 

@@ -1,4 +1,5 @@
-import { pino, type DestinationStream, type Logger } from 'pino';
+import { reportFromLog, type ErrorReporter } from '@relay/clients';
+import { pino, type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { LogLevel } from '../config.js';
 import { logContextMixin } from './log-context.js';
 
@@ -46,13 +47,29 @@ export const REDACT_PATHS = [
 export function createLogger(
   config: { readonly level: LogLevel },
   destination?: DestinationStream,
+  reporter?: ErrorReporter | null,
 ): Logger {
-  const options = {
+  const options: LoggerOptions = {
     level: config.level,
     base: { service: 'relay-api' },
     timestamp: pino.stdTimeFunctions.isoTime,
     redact: { paths: REDACT_PATHS, censor: REDACTED },
     mixin: logContextMixin,
+    // Every error or fatal line that carries an `err` also goes to Sentry when it is on (REQ-474).
+    ...(reporter === undefined || reporter === null
+      ? {}
+      : {
+          hooks: {
+            logMethod(args, method, level) {
+              const found = reportFromLog(args, level, {
+                ...this.bindings(),
+                ...logContextMixin({}, level, this),
+              });
+              if (found !== null) reporter.capture(found.err, found.report);
+              method.apply(this, args);
+            },
+          },
+        }),
   };
   return destination === undefined ? pino(options) : pino(options, destination);
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
+import type { ErrorReport, ErrorReporter } from '@relay/clients';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createLogger, REDACTED } from '../../../src/observability/logger.js';
@@ -59,5 +60,36 @@ describe('api logger redaction', () => {
     const text = lines.join('');
     expect(text).not.toContain('up-9');
     expect(text).toContain('http://x');
+  });
+});
+
+describe('error lines to Sentry (REQ-474)', () => {
+  it('REQ-474: an error or fatal line with an err goes to the reporter with its message and ids; others do not', () => {
+    const got: { err: Error; report: ErrorReport }[] = [];
+    const reporter: ErrorReporter = {
+      capture: (err, report) => {
+        got.push({ err, report });
+      },
+      flush: () => Promise.resolve(true),
+    };
+    const lines: string[] = [];
+    const out = new Writable({
+      write(chunk: Buffer, _enc, done) {
+        lines.push(chunk.toString('utf8'));
+        done();
+      },
+    });
+    const log = createLogger({ level: 'debug' }, out, reporter).child({ run_id: 'run_7' });
+    const err = new Error('boom');
+    log.error({ err, step_seq: 2 }, 'checkpoint failed');
+    log.fatal(err, 'loop died');
+    log.warn({ err }, 'retrying');
+    log.error('no error object');
+    expect(got.map((g) => g.report.message)).toEqual(['checkpoint failed', 'loop died']);
+    expect(got[0]?.err).toBe(err);
+    expect(got[0]?.report.fields).toMatchObject({ run_id: 'run_7', step_seq: 2 });
+    // The line itself is still written, unchanged.
+    expect(lines.filter((l) => l.includes('checkpoint failed'))).toHaveLength(1);
+    expect(lines).toHaveLength(4);
   });
 });

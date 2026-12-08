@@ -39,7 +39,7 @@ import {
 } from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
-import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
+import { createErrorReporter, createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -76,7 +76,10 @@ function configOrExit(): ApiConfig {
 }
 
 const config = configOrExit();
-const logger = createLogger(config.log);
+// Off unless SENTRY_DSN is set; error lines with an `err` also go there (REQ-474, D-1772).
+const errors =
+  config.errors === null ? null : createErrorReporter({ ...config.errors, service: 'relay-api' });
+const logger = createLogger(config.log, undefined, errors);
 
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
@@ -403,6 +406,11 @@ const shutdown = createShutdown({
     async () => {
       const outcome = await tracing.shutdown();
       if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+    },
+    async () => {
+      if (errors !== null && !(await errors.flush(2_000))) {
+        logger.warn('error report flush incomplete');
+      }
     },
   ],
   exit: (code) => process.exit(code),

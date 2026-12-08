@@ -846,6 +846,16 @@ describe('worker OTLP export config (REQ-274)', () => {
     expect(err.message).not.toContain('k_throwaway');
   });
 
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadWorkerConfig({ ...BASE }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadWorkerConfig({ ...BASE, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({ ...BASE, SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway' });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
     const err = errorFor({ ...BASE, OTEL_EXPORTER_OTLP_HEADERS: 'k_throwaway' });
     expect(err.variables).toEqual(['OTEL_EXPORTER_OTLP_HEADERS']);
