@@ -40,6 +40,9 @@ export function routeOf(
       return { name: 'runs', workflowId: text(search['workflowId']) ?? null };
     case '/runs/$runId':
       return { name: 'run', runId: params['runId'] ?? '' };
+    case '/getting-started/sample-run':
+      if (signedIn) return { name: 'sample_run' };
+      break;
     case '/showcases/support':
       return { name: 'support_desk' };
     case '/approvals':

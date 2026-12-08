@@ -14,6 +14,8 @@ export type Route =
   | { name: 'builder'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
+  /** A recorded run to watch from the getting-started list (REQ-365); a signed-in session only. */
+  | { name: 'sample_run' }
   | { name: 'approvals' }
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
@@ -121,6 +123,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         : `#/runs?${new URLSearchParams({ workflowId: route.workflowId }).toString()}`;
     case 'run':
       return `#/runs/${encodeURIComponent(route.runId)}`;
+    case 'sample_run':
+      return '#/getting-started/sample-run';
     case 'approvals':
       return '#/approvals';
     case 'approval_card':

@@ -21,6 +21,8 @@ export function titleFor(route: Route): string {
         : `Runs of ${route.workflowId} · ${PRODUCT}`;
     case 'run':
       return `Run ${route.runId} · ${PRODUCT}`;
+    case 'sample_run':
+      return `Sample run · ${PRODUCT}`;
     case 'approvals':
       return `Approvals · ${PRODUCT}`;
     case 'approval_card':
@@ -65,6 +67,7 @@ export type NavSection =
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
     case 'overview':
+    case 'sample_run':
       return 'overview';
     case 'sign_in':
     case 'workflows':

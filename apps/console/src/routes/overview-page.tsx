@@ -1,4 +1,4 @@
-import { lazy, Suspense, type JSX, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, type JSX, type ReactNode } from 'react';
 import type { Approval, RunSummary, Stats } from '@relay/contract';
 import {
   fillColumns,
@@ -25,6 +25,7 @@ import {
 } from '../hooks/use-overview.js';
 import { useAiUsageNav } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
+import { GettingStartedPanel } from './getting-started-panel.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -280,10 +281,11 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const chartLabel = `Runs created in the last ${label}, per ${bucket}`;
   // Only where the usage page is linked: a signed-in session in production with the ledger on.
   const showSpend = useAiUsageNav(useSignedIn());
+  const title = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="overview-title" className="m-0">
+        <h1 id="overview-title" ref={title} tabIndex={-1} className="m-0">
           Overview
         </h1>
         <RangePicker range={range} />
@@ -294,6 +296,11 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           ? 'The numbers for this range couldn’t load, so the tiles and chart are blank. The lists below still work.'
           : null}
       </p>
+      <GettingStartedPanel
+        onHidden={() => {
+          title.current?.focus();
+        }}
+      />
       <Tiles stats={known?.stats} range={range} />
       {known === undefined ? (
         stats.isPending && <Loading />
