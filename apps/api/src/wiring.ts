@@ -224,7 +224,12 @@ import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
 } from './services/approval-expiry-service.js';
+import {
+  createApprovalReminderSweeper,
+  type ApprovalReminderSweeper,
+} from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
 import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
@@ -233,6 +238,7 @@ import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
+import { pinnedOperationReads } from './services/operation-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -312,6 +318,8 @@ import { createAuditReadService } from './services/audit-read-service.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
+/** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
+const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -619,6 +627,8 @@ export type WiredApi = ApiDeps & {
   readonly bulkProcessor?: BulkProcessor;
   /** RELAY_APPROVAL_POLICIES (REQ-287 part three): rejects gates past their policy's wait. */
   readonly approvalExpiry?: ApprovalExpirySweeper;
+  /** RELAY_APPROVAL_POLICIES with RELAY_WEBHOOKS (REQ-488 part two): reminders and escalations. */
+  readonly approvalReminders?: ApprovalReminderSweeper;
 };
 
 /**
@@ -856,6 +866,19 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
       ? { extension: w.extension, codeCheck: compileCodeStep }
+      : {}),
+    // The extension lists call_operation only with RELAY_OPENAPI_IMPORT on (REQ-494, D-1517).
+    ...(w.extension?.nodeTypes.includes('call_operation') === true
+      ? {
+          operationReads: pinnedOperationReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
       : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
@@ -1392,20 +1415,22 @@ export function wireApi(w: Wiring): WiredApi {
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
+  const builderService = createBuilderService({
+    uow,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    gitWorkflows,
+  });
+  // REQ-562: the compiler writes into a builder draft only, so the graded route stays v1's.
+  const describeService =
+    w.compile === undefined
+      ? undefined
+      : createDescribeDraftService({ compile: w.compile, builder: builderService });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
-          builderRoutes(
-            createBuilderController(
-              createBuilderService({
-                uow,
-                liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-                gitWorkflows,
-              }),
-            ),
-          ),
+          builderRoutes(createBuilderController(builderService, describeService)),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
           workflowDiscoveryRoutes(workflowController),
           ...(flagOn(flags.flags, 'RELAY_STEP_COMMENTS')
@@ -1531,6 +1556,23 @@ export function wireApi(w: Wiring): WiredApi {
     approvals: approvalService,
     access,
   });
+  // Notices go out as deliveries, so they need the endpoints RELAY_WEBHOOKS turns on.
+  const approvalReminders =
+    approvalUow === undefined || !flagOn(flags.flags, 'RELAY_WEBHOOKS')
+      ? undefined
+      : createApprovalReminderSweeper({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+              webhookDerive: createWebhookDeriveRepository(ex),
+            }),
+            hooks,
+          ),
+          everyMs: APPROVAL_REMINDER_SWEEP_MS,
+          batch: 200,
+          log: w.logger,
+        });
   const chatDeps = {
     approvals: approvalService,
     access,
@@ -1560,6 +1602,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
+    ...(approvalReminders === undefined ? {} : { approvalReminders }),
     apiKeys,
     sessions,
     access,

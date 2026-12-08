@@ -1,0 +1,63 @@
+import type { JSX } from 'react';
+import { hrefFor } from '../app/router.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { Loading } from '../components/loading.js';
+import { RelativeTime } from '../components/relative-time.js';
+import { useIntegrations } from '../hooks/use-integrations.js';
+
+/**
+ * The OpenAPI specs imported into this workspace (REQ-493), each with a link to what changed in
+ * its latest import (REQ-495). Shown only where the import flag is on.
+ */
+export function ImportedApis(): JSX.Element {
+  const list = useIntegrations();
+  return (
+    <section aria-labelledby="imported-apis-title" className="grid gap-3">
+      <h2 id="imported-apis-title" className="m-0 text-lg">
+        Imported APIs
+      </h2>
+      {list.isPending ? (
+        <Loading />
+      ) : list.isError ? (
+        <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
+      ) : list.data.integrations.length === 0 ? (
+        <p className="m-0 text-fg-muted">
+          No OpenAPI spec is imported yet. Import one with{' '}
+          <code>PUT /integrations/&#123;name&#125;</code>.
+        </p>
+      ) : (
+        <ul className="m-0 grid list-none gap-2 p-0" role="list">
+          {list.data.integrations.map((i) => (
+            <li
+              key={i.name}
+              className="flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-border bg-surface p-3"
+            >
+              <div className="grid gap-1">
+                <span className="font-mono wrap-anywhere">{i.name}</span>
+                <span className="text-sm text-fg-muted">
+                  {i.title}, version {i.current_version}, {i.operation_count}{' '}
+                  {i.operation_count === 1 ? 'operation' : 'operations'}, updated{' '}
+                  <RelativeTime value={i.updated_at} now={list.dataUpdatedAt} />
+                </span>
+              </div>
+              {i.current_version > 1 ? (
+                <a
+                  href={hrefFor({
+                    name: 'integration_changes',
+                    integration: i.name,
+                    from: null,
+                    to: null,
+                  })}
+                >
+                  What changed <span className="visually-hidden">in {i.name}</span>
+                </a>
+              ) : (
+                <span className="text-sm text-fg-muted">One version so far</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

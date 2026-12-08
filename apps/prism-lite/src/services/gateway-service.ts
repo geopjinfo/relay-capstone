@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
-import { hashKey, type VirtualKey } from '../domain/keys.js';
+import { ANY_ROUTE, hashKey, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import {
   costMicros,
@@ -467,9 +467,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
     row.routeReason = routed.reason ?? null;
-    const allowed = key.allowedModels.includes(alias);
     const schema = req.body['response_format'];
     const isRoute = workspaceId !== undefined && !alias.includes('/');
+    // A run key names no routes itself: it may call any route of its own workspace (REQ-416).
+    const allowed =
+      key.allowedModels.includes(alias) || (isRoute && key.allowedModels.includes(ANY_ROUTE));
     if (req.routeVersion !== undefined && !isRoute) {
       throw new PrismError('invalid_request', 'x-prism-route-version applies only to a route name');
     }

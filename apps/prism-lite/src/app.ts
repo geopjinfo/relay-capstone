@@ -7,6 +7,8 @@ import { errorType, type AppErrorCode } from './domain/errors.js';
 import { adminRoutes } from './routes/admin-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { workspaceRouteRoutes } from './routes/workspace-route-routes.js';
+import { runKeyRoutes } from './routes/run-key-routes.js';
+import type { RunKeys } from './services/run-keys.js';
 import type { ProviderConnections } from './services/provider-connections.js';
 import type { WorkspaceRoutes } from './services/workspace-routes.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
@@ -23,6 +25,8 @@ export interface AppDeps {
   readonly connections?: { readonly adminToken: string; readonly service: ProviderConnections };
   /** Workspace routes over those connections (REQ-415); present only beside them. */
   readonly routes?: { readonly adminToken: string; readonly service: WorkspaceRoutes };
+  /** Each workspace's run key for Relay's worker (REQ-416); present only beside connections. */
+  readonly runKeys?: { readonly adminToken: string; readonly service: RunKeys };
   /** The ops console page (REQ-531); served only beside the admin routes. */
   readonly console?: ConsoleAssets;
 }
@@ -52,5 +56,6 @@ export function buildApp(deps: AppDeps): PrismFastify {
     providerConnectionRoutes(app, deps.connections.adminToken, deps.connections.service);
   if (deps.routes !== undefined)
     workspaceRouteRoutes(app, deps.routes.adminToken, deps.routes.service);
+  if (deps.runKeys !== undefined) runKeyRoutes(app, deps.runKeys.adminToken, deps.runKeys.service);
   return app;
 }
