@@ -652,6 +652,7 @@ export {
   RecoveryImpact,
   RecoveryPreview,
   type RunLinks,
+  type RunSecretBinding,
 } from './recovery.js';
 export {
   HierarchyNameWrite,

@@ -4109,6 +4109,7 @@ Depends on REQ-223, REQ-224 and REQ-212. Decision D-1689 (redesigned per the wav
 - With the flag on, the production `GET /runs/{runId}` (full and `steps=summary`) shows a signed-in member or the operator token a tenant run's `secret_binding` (`{tenant, aliases}`, names only, D-1804), so the run page can name the tenant. An API key never sees it, whatever its tenant or scopes; a run without one has no such field, and nothing reads it with the flag off.
 - Under `graded`, routes, runs, hooks, triggers and the graded OpenAPI document are unchanged: no binding is read, and `/hooks` never answers 422 for one.
 - Console (part two, D-1831): in production with the flag on, the workflow page lists each tenant's bindings and saves one tenant's whole map, with one picker per secret name the definition references and only secrets with an active version offered; clearing every name removes the tenant, and a malformed tenant is refused before any call. The API keys form takes an optional tenant and each key shows its tenant. With the flag off or outside production neither control shows and no bindings read is made.
+- Console run page (D-1873): a run that carries `secret_binding` shows a Tenant fact with the tenant's name. The Developer view also lists each referenced secret name, with the bound secret it came from where that differs. A run without one shows no Tenant fact.
 
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 

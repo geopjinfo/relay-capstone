@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Approval, Run } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,8 @@ import { AttemptCompare } from '../../src/components/attempt-compare.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { toggleView } from '../../src/app/view.js';
+import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
 
 const T0 = '2026-11-27T10:00:00.000Z';
 const T1 = '2026-11-27T10:00:01.000Z';
@@ -208,6 +209,43 @@ describe('run detail v2', () => {
     );
     expect(within(called).getByText('Step 1')).toBeInTheDocument();
     expect(await axeViolations(called)).toEqual([]);
+  });
+
+  it('REQ-384: a tenant run names its tenant, and the Developer view lists the swapped secrets', async () => {
+    const tenanted = {
+      ...failed,
+      secret_binding: {
+        tenant: 'acme',
+        aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME', API_TOKEN: 'API_TOKEN' },
+      },
+    };
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, tenanted) },
+    });
+    await openRun('run_1');
+    const tenant = (await screen.findByText('Tenant', { selector: 'dt' })).nextElementSibling;
+    expect(tenant).toHaveTextContent(/^acme/);
+    expect(tenant).toHaveTextContent('API_TOKEN, STRIPE_KEY from STRIPE_KEY_ACME');
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      expect(tenant).toHaveTextContent(/^acme$/);
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
+  });
+
+  it('REQ-384: a run with no tenant binding shows no tenant', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await openRun('run_1');
+    expect(screen.queryByText('Tenant', { selector: 'dt' })).toBeNull();
   });
 
   it('REQ-285: a run with no links shows no call section', async () => {

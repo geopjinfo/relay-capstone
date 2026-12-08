@@ -138,3 +138,5 @@ const ProductionRunOverview = ProductionRun.extend({ steps: z.array(ProductionSt
 export const ProductionRunResponse = z.union([ProductionRun, ProductionRunOverview]);
 /** A production run's links to the run that called it and the runs it called (REQ-285). */
 export type RunLinks = Pick<z.infer<typeof ProductionRun>, 'parent_run' | 'child_runs'>;
+/** A tenant run's binding (REQ-384); only a production api with the flag sends it, to members. */
+export type RunSecretBinding = Pick<z.infer<typeof ProductionRun>, 'secret_binding'>;
