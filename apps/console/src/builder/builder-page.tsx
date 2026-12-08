@@ -33,7 +33,12 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       </h1>
       {/* Only beside a canvas: a tip about moving steps means nothing on a load error. */}
       {workflow.data !== undefined && layout !== 'loading' && (
-        <ContextualHint screen="builder" heading={() => document.getElementById('builder-title')} />
+        <ContextualHint
+          screen="builder"
+          heading={() => document.getElementById('builder-title')}
+          // The tip is about moving steps, which a viewer can't save.
+          hiddenFor={['viewer']}
+        />
       )}
       <p className="m-0 text-sm">
         <a href={hrefFor({ name: 'workflow', workflowId })}>Back to the workflow</a>

@@ -43,12 +43,13 @@ const TABLE: readonly (readonly [method: string, url: string, least: 'viewer' | 
 ];
 
 // Routes outside REQ-424's list: eval suites and prompts follow workflow scopes (REQ-501, REQ-
-// 525), and route gates and spend anomalies have their own REQs. Listed so a new AI route fails.
+// 525), and route gates, spend anomalies and insights have their own REQs. Listed so a new AI route fails.
 const ELSEWHERE = new Set([
   'GET /ai/run-key',
   'GET /ai/route-gates',
   'PUT /ai/route-gates',
   'GET /ai/spend-anomalies',
+  'GET /ai/insights',
   'POST /ai/spend-anomalies/:id/acknowledge',
   'GET /ai/prompts',
   'GET /ai/prompts/:name',

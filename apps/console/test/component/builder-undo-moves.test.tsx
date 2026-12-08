@@ -345,8 +345,9 @@ describe('moves are edits: undo and redo take them back (REQ-518 part one)', () 
       cardOf(canvas, 'classify').focus();
     });
     fireEvent.keyDown(cardOf(canvas, 'classify'), { key: 'ArrowDown' });
+    // Down goes to the next card in step order, which here is route.
     await waitFor(() => {
-      expect(cardOf(canvas, 'classify')).not.toHaveFocus();
+      expect(cardOf(canvas, 'route')).toHaveFocus();
     });
     expect(placeOf(canvas, 'classify')).toEqual(classify);
     expect(placeOf(canvas, 'route')).toEqual(route);

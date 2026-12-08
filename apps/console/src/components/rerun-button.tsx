@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from 'react';
 import type { RerunPreview, Run } from '@relay/contract';
 import { parseJsonObject } from '../app/json-input.js';
+import { useView } from '../app/view.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
 import { useRerun, useRerunPreview } from '../hooks/use-run-actions.js';
 import { Button } from './button.js';
@@ -52,13 +53,29 @@ function EffectList(props: {
   );
 }
 
+const plural = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+/**
+ * The preview's lead, agreeing with the acknowledgement below it: recorded sends when there are
+ * some, else the side effects that could still happen, else that nothing would repeat.
+ */
+export function impactHeadline(preview: RerunPreview): string {
+  const sends = preview.may_repeat_up_to;
+  const listed = preview.effects?.length ?? 0;
+  if (sends > 0) return `May repeat up to ${plural(sends, 'recorded send', 'recorded sends')}.`;
+  if (listed > 0) {
+    return `This run recorded no sends yet. ${plural(listed, 'side effect', 'side effects')} listed below could still happen on a re-run.`;
+  }
+  return 'No recorded side effects would repeat.';
+}
+
 function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
   const effects = new Map((preview.effects ?? []).map((e) => [e.node_id, e]));
+  const simple = useView() === 'simple';
   return (
     <section className="grid gap-2 text-sm" aria-label="Re-run impact preview">
-      <p className="m-0 font-medium">
-        May repeat up to {preview.may_repeat_up_to} recorded side effects.
-      </p>
+      <p className="m-0 font-medium">{impactHeadline(preview)}</p>
       <EffectList label="Already happened" entries={preview.already_happened} effects={effects} />
       <EffectList label="May have happened" entries={preview.may_have_happened} effects={effects} />
       <EffectList label="Could happen" entries={preview.could_happen} effects={effects} />
@@ -72,11 +89,13 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
           </ul>
         </div>
       )}
-      <p className="m-0">
-        Idempotency keys are per run (<code>{preview.idempotency_key_format}</code>), so a re-run's
-        sends are not deduplicated against the original run. Even a target that dedupes sees new
-        keys.
-      </p>
+      {!simple && (
+        <p className="m-0">
+          Idempotency keys are per run (<code>{preview.idempotency_key_format}</code>), so a
+          re-run's sends are not deduplicated against the original run. Even a target that dedupes
+          sees new keys.
+        </p>
+      )}
       {preview.acknowledgement_required === true && (
         <p className="m-0">
           To make a send safe to repeat, have the workflow{' '}
@@ -193,6 +212,9 @@ export function RerunButton(props: { run: Run }): JSX.Element {
         title={`Re-run ${run.run_id}?`}
         description="Starts a new run with its own id. Side effects this run made may happen again."
         submitDisabled={!canConfirm || (needsAck && !acknowledged)}
+        submitHint={
+          needsAck && !acknowledged ? 'Tick "Re-run anyway" above to turn on Re-run.' : undefined
+        }
         submit="Re-run"
         onCancel={() => {
           setOpen(false);

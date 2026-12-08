@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Run } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
@@ -24,6 +24,15 @@ const filters = () => screen.getByRole('complementary', { name: 'Filters' });
 const paths = (calls: { path: string }[]) => calls.map((c) => c.path);
 
 describe('runs waiting to retry (REQ-369 part one)', () => {
+  // A minute before the retry, so the row says when rather than "due now".
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-08T14:01:00.000Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('REQ-369: the Retries facet asks the api for retrying runs and keeps it in the URL', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
@@ -62,8 +71,7 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
     expect(waitingRow).toHaveTextContent(/Retrying call: attempt 3 at /);
     // The time is local on screen and the wire's value in dateTime (REQ-081).
     const at = waitingRow.querySelector(`time[datetime="${RETRY.next_attempt_at}"]`);
-    expect(at).not.toBeNull();
-    expect(waitingRow).toHaveTextContent(`at ${at?.textContent ?? 'missing'}`);
+    expect(at?.textContent).toMatch(/^at \S/);
     const doneRow = screen.getByRole('link', { name: 'run_done' }).closest('tr');
     expect(doneRow).not.toHaveTextContent('Retrying');
   });

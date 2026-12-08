@@ -3,7 +3,7 @@ import type { Run, Step } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
 import { useApproval, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
-import { explainRunError } from '../copy/errors.js';
+import { explainRunError, stepCapPlain } from '../copy/errors.js';
 import { Button } from './button.js';
 import { DecisionDialog, type DecisionRequest } from './decision-dialog.js';
 import { ErrorBanner } from './error-banner.js';
@@ -211,6 +211,9 @@ function RunErrorHero(props: {
       className={`${NOTE} border-danger-solid bg-danger-subtle`}
     >
       <h2 className="m-0 text-base">{entry.title}</h2>
+      {error.code === 'max_steps_exceeded' && (
+        <p className="m-0">{stepCapPlain(props.run.max_steps)}</p>
+      )}
       <p className="m-0">{entry.safe}</p>
       <p className="m-0">{entry.next}</p>
       {action !== null && <p className="m-0">{action}</p>}
