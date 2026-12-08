@@ -178,8 +178,8 @@ function walk(definition: unknown, body: unknown) {
 describe('undo handler (REQ-583)', () => {
   it('REQ-583: undoes what succeeded, newest first, each as its own keyed step', () => {
     const { definition, order } = compile();
-    // Reach order is charge, is_big, ship, confirm, mail; the undos run in its reverse.
-    expect(order).toEqual(['mail', 'ship', 'charge']);
+    // Run order puts charge before both branches; the two branches never run together.
+    expect(order).toEqual(['ship', 'mail', 'charge']);
     const big = walk(
       definition,
       failedRun({
@@ -283,6 +283,53 @@ describe('undo handler (REQ-583)', () => {
     expect(walk(res.definition, failedRun({ a: {} })).sent.map((s) => s.node)).toEqual(['undo_a']);
   });
 
+  it('REQ-583: where branches meet again, the later node is still undone first', () => {
+    const say = (id: string, next: string | null) => ({
+      id,
+      type: 'notify',
+      params: { channel: 'chat', to: '#x', message: id },
+      next,
+    });
+    // True: ship. False: mail, then ship. Either way ship is newer than mail.
+    const src: UndoSource = {
+      id: 'wf_meet',
+      entry: 'c',
+      nodes: [
+        {
+          id: 'c',
+          type: 'condition',
+          params: { left: '{{trigger.body.x}}', op: 'equals', right: '1' },
+          on_true: 'ship',
+          on_false: 'mail',
+        },
+        say('mail', 'ship'),
+        say('ship', 'confirm'),
+        say('confirm', null),
+      ],
+    };
+    const undo: UndoAction = {
+      type: 'notify',
+      params: { channel: 'chat', to: '#x', message: 'u' },
+    };
+    const res = compileUndoHandler(
+      src,
+      { mail: undo, ship: undo },
+      { id: 'wf_meet_undo', requiresApproval },
+    );
+    if (!res.ok) throw new Error(res.reason);
+    expect(res.order).toEqual(['ship', 'mail']);
+    expect(walk(res.definition, failedRun({ mail: {}, ship: {} })).sent.map((s) => s.node)).toEqual(
+      ['undo_ship', 'undo_mail'],
+    );
+  });
+
+  it('REQ-583: the default approval says that rejecting stops the remaining undos', () => {
+    const { definition } = compile();
+    expect(definition.nodes.find((n) => n.id === 'undo_approve_charge')?.params?.['message']).toBe(
+      'Undo charge of failed run {{trigger.body.failed_run.id}}? Rejecting stops the undos still to run.',
+    );
+  });
+
   it('REQ-583: templates are rewritten to the failed run, everything else kept', () => {
     expect(toHandlerTemplate('{{ trigger.body.x.y }} and {{nodes.n1.output}}')).toBe(
       '{{trigger.body.failed_run.input.x.y}} and {{trigger.body.failed_run.steps.n1.output}}',
@@ -320,6 +367,33 @@ describe('undo handler (REQ-583)', () => {
       ok: false,
       reason: 'bad_id',
       nodeId: 'a.b',
+    });
+    // `"q"` would match inside the JSON form of `p"q`, so a quote or backslash is refused.
+    for (const id of ['p"q', 'p\\q']) {
+      const quoted: UndoSource = {
+        ...SOURCE,
+        entry: id,
+        nodes: [{ id, type: 'notify', params: {}, next: null }],
+      };
+      expect(compileUndoHandler(quoted, { [id]: undo }, opts)).toEqual({
+        ok: false,
+        reason: 'bad_id',
+        nodeId: id,
+      });
+    }
+    // Node x's check and node check_x's undo would share an id.
+    const clash: UndoSource = {
+      ...SOURCE,
+      entry: 'x',
+      nodes: [
+        { id: 'x', type: 'notify', params: {}, next: 'check_x' },
+        { id: 'check_x', type: 'notify', params: {}, next: null },
+      ],
+    };
+    expect(compileUndoHandler(clash, { x: undo, check_x: undo }, opts)).toEqual({
+      ok: false,
+      reason: 'id_collision',
+      nodeId: 'undo_check_x',
     });
   });
 });

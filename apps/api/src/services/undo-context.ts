@@ -1,6 +1,9 @@
 import type { FailureStep } from '@relay/db';
 
-/** A step output past this many bytes of JSON goes to the handler as omitted (REQ-583). */
+/**
+ * A step output past this many bytes of JSON goes to the handler as omitted (REQ-583). The run
+ * repository's FAILURE_OUTPUT_MAX_BYTES is the same cap, applied before an output is read.
+ */
 export const UNDO_OUTPUT_MAX_BYTES = 32 * 1024;
 /** All outputs together; past it, later nodes (in id order) go as omitted. */
 export const UNDO_OUTPUTS_MAX_BYTES = 256 * 1024;
@@ -31,7 +34,7 @@ const bytes = (value: unknown): number =>
  * reads it fails and lands in the dead-letter view, where a person sees it.
  */
 export function undoContext(
-  input: Readonly<Record<string, unknown>>,
+  input: Readonly<Record<string, unknown>> | null,
   succeeded: readonly FailureStep[],
 ): UndoContext {
   // Entries, not assignment: a node id such as `__proto__` must stay an ordinary key.
@@ -39,14 +42,18 @@ export function undoContext(
   let total = 0;
   for (const s of succeeded) {
     const size = bytes(s.output);
-    if (size > UNDO_OUTPUT_MAX_BYTES || total + size > UNDO_OUTPUTS_MAX_BYTES) {
+    if (
+      s.outputOmitted === true ||
+      size > UNDO_OUTPUT_MAX_BYTES ||
+      total + size > UNDO_OUTPUTS_MAX_BYTES
+    ) {
       steps.push([s.nodeId, { step_seq: s.stepSeq, output_omitted: true }]);
       continue;
     }
     total += size;
     steps.push([s.nodeId, { step_seq: s.stepSeq, output: s.output }]);
   }
-  const inputFits = bytes(input) <= UNDO_INPUT_MAX_BYTES;
+  const inputFits = input !== null && bytes(input) <= UNDO_INPUT_MAX_BYTES;
   return {
     input: inputFits ? input : {},
     ...(inputFits ? {} : { input_omitted: true as const }),

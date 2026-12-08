@@ -53,7 +53,7 @@ export interface FailedRun {
   readonly nodeId: string | null;
   readonly failedAt: Date;
   /** The failed run's trigger input and the nodes that succeeded, for undo steps (REQ-583). */
-  readonly input: Readonly<Record<string, unknown>>;
+  readonly input: Readonly<Record<string, unknown>> | null;
   readonly succeeded: readonly FailureStep[];
 }
 

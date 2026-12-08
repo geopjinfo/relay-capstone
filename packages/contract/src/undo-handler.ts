@@ -39,7 +39,7 @@ export type UndoHandlerResult =
   | { readonly ok: true; readonly definition: UndoHandlerDefinition; readonly order: string[] }
   | {
       readonly ok: false;
-      readonly reason: 'no_undos' | 'unknown_node' | 'unreachable_node' | 'bad_id';
+      readonly reason: 'no_undos' | 'unknown_node' | 'unreachable_node' | 'bad_id' | 'id_collision';
       readonly nodeId?: string;
     };
 
@@ -88,39 +88,52 @@ function rewrite(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(rewrite);
   if (typeof value === 'object' && value !== null) {
     // A secret reference stays exactly as written.
-    if (Object.keys(value).length === 1 && '$secret' in value) return value;
+    if (Object.keys(value).length === 1 && Object.hasOwn(value, '$secret')) return value;
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewrite(v)]));
   }
   return value;
 }
 
-/** Depth-first from the entry, each node at its first visit: the order a run can reach them. */
-function reachOrder(source: PatternDefinition): string[] {
+/**
+ * The source's nodes in an order where, ignoring loop back edges, every node comes after all the
+ * nodes that can run before it (reverse postorder of a depth-first walk from the entry). Where
+ * branches meet again, a node on either branch still precedes the node they meet at.
+ */
+function runOrder(source: PatternDefinition): string[] {
   const byId = new Map(source.nodes.map((n) => [n.id, n]));
   const seen = new Set<string>();
-  const order: string[] = [];
-  const stack = [source.entry];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (id === undefined || seen.has(id)) continue;
-    const node = byId.get(id);
-    if (node === undefined) continue;
+  const post: string[] = [];
+  // Iterative, so a long chain can't overflow the stack: each frame keeps its next edge index.
+  const frames: { id: string; edge: number }[] = [];
+  const enter = (id: string) => {
+    if (seen.has(id) || !byId.has(id)) return;
     seen.add(id);
-    order.push(id);
-    // Pushed in reverse so `next` is visited before the branches, as a reader would list them.
-    for (const edge of [...EDGES].reverse()) {
-      const to = node[edge];
-      if (typeof to === 'string' && !seen.has(to)) stack.push(to);
+    frames.push({ id, edge: 0 });
+  };
+  enter(source.entry);
+  while (frames.length > 0) {
+    const top = frames[frames.length - 1];
+    if (top === undefined) break;
+    const node = byId.get(top.id);
+    const edge = EDGES[top.edge];
+    if (node === undefined || edge === undefined) {
+      frames.pop();
+      post.push(top.id);
+      continue;
     }
+    top.edge += 1;
+    const to = node[edge];
+    if (typeof to === 'string') enter(to);
   }
-  return order;
+  return post.reverse();
 }
 
 /**
  * Compiles the undo actions of `source`'s nodes into one failure handler. Each undoable node gets
  * a check on `failed_run.succeeded_nodes`, then its undo (behind an approval when asked for or
- * when its type needs one), and the checks run in the reverse of the order the source can reach
- * the nodes, so the newest work is undone first. A node that never succeeded is skipped.
+ * when its type needs one), and the checks run in the reverse of the order the source runs the
+ * nodes in, so the newest work is undone first. A node that never succeeded is skipped. Inside a
+ * loop no static order is exact; such a node is undone once, from its latest output.
  */
 export function compileUndoHandler(
   source: UndoSource,
@@ -132,9 +145,12 @@ export function compileUndoHandler(
   const known = new Set(source.nodes.map((n) => n.id));
   for (const id of ids) {
     if (!known.has(id)) return { ok: false, reason: 'unknown_node', nodeId: id };
-    if (!SEGMENT.test(id)) return { ok: false, reason: 'bad_id', nodeId: id };
+    // A quote or backslash in an id would let its JSON form match inside another id's.
+    if (!SEGMENT.test(id) || /["\\]/.test(id)) {
+      return { ok: false, reason: 'bad_id', nodeId: id };
+    }
   }
-  const reach = reachOrder(source);
+  const reach = runOrder(source);
   for (const id of ids) {
     if (!reach.includes(id)) return { ok: false, reason: 'unreachable_node', nodeId: id };
   }
@@ -164,7 +180,7 @@ export function compileUndoHandler(
           // The default is already in the handler's terms; only the author's message is rewritten.
           message:
             undo.approval === undefined
-              ? `Undo ${id} of failed run {{${FAILED}.id}}?`
+              ? `Undo ${id} of failed run {{${FAILED}.id}}? Rejecting stops the undos still to run.`
               : toHandlerTemplate(undo.approval.message),
         },
         next: names.action,
@@ -179,6 +195,12 @@ export function compileUndoHandler(
   }
   const first = order[0];
   if (first === undefined) return { ok: false, reason: 'no_undos' };
+  // `undo_check_x` for node x is also the action id of a node named `check_x`.
+  const taken = new Set<string>();
+  for (const n of nodes) {
+    if (taken.has(n.id)) return { ok: false, reason: 'id_collision', nodeId: n.id };
+    taken.add(n.id);
+  }
   return {
     ok: true,
     order,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FAILURE_OUTPUT_MAX_BYTES } from '@relay/db';
 import {
   UNDO_INPUT_MAX_BYTES,
   UNDO_OUTPUT_MAX_BYTES,
@@ -7,6 +8,10 @@ import {
 } from '../../../src/services/undo-context.js';
 
 describe('undo context for a failure handler (REQ-583)', () => {
+  it('REQ-583: the per-output cap is the one the run repository applies before reading', () => {
+    expect(UNDO_OUTPUT_MAX_BYTES).toBe(FAILURE_OUTPUT_MAX_BYTES);
+  });
+
   it('REQ-583: lists every node that succeeded with its latest step and output, and the run input', () => {
     const ctx = undoContext({ amount: 250 }, [
       { nodeId: 'charge', stepSeq: 1, output: { body: { id: 'ch_1' } } },
@@ -41,6 +46,18 @@ describe('undo context for a failure handler (REQ-583)', () => {
     expect(carried.length).toBeGreaterThan(0);
     expect(omitted.length).toBeGreaterThan(1);
     expect(JSON.stringify(carried).length).toBeLessThanOrEqual(UNDO_OUTPUTS_MAX_BYTES + 1_000);
+  });
+
+  it('REQ-583: an output the database already left out stays omitted, and a non-object input is omitted', () => {
+    const ctx = undoContext(null, [
+      { nodeId: 'big', stepSeq: 4, output: null, outputOmitted: true },
+    ]);
+    expect(ctx).toEqual({
+      input: {},
+      input_omitted: true,
+      succeeded_nodes: ['big'],
+      steps: { big: { step_seq: 4, output_omitted: true } },
+    });
   });
 
   it('REQ-583: an input too big goes as an empty object marked omitted', () => {
