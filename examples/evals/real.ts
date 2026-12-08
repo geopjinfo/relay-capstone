@@ -1,4 +1,5 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -10,9 +11,9 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runReal } from './real-run.js';
+import { runReal, type StepCommand } from './real-run.js';
 
-// `pnpm eval:real [--candidate] [--only nl,routing] [--out-dir <dir>]` (D-1780). Exit 0 every step
+// `pnpm eval:real` (D-1780, D-1781); flags in real-run.ts's USAGE. Exit 0 every step
 // passed or skipped without a key, 1 a step failed, 2 usage.
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -24,12 +25,32 @@ function realPath(path: string): string {
   return parent === path ? path : join(realPath(parent), basename(path));
 }
 
+// Ctrl-C mid-run must not leave a stack running with the model key in its environment.
+let armed: StepCommand | null = null;
+const stopped = (signal: NodeJS.Signals) => {
+  if (armed !== null) {
+    process.stderr.write(`eval:real: ${signal}, taking the TrustDesk stack down\n`);
+    spawnSync(process.execPath, [...armed.args], {
+      cwd: root,
+      env: armed.env,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+  }
+  process.exit(signal === 'SIGTERM' ? 143 : 130);
+};
+process.on('SIGINT', stopped);
+process.on('SIGTERM', stopped);
+
 const result = await runReal(process.argv.slice(2), {
   root,
   env: process.env,
   run: (step) =>
     new Promise((done) => {
-      process.stderr.write(`eval:real: running ${step.name}\n`);
+      const what =
+        step.phase === 'eval'
+          ? `${step.name} r${String(step.repeat)}`
+          : `${step.name} ${step.phase}`;
+      process.stderr.write(`eval:real: running ${what}\n`);
       // Child output goes to stderr, so stdout stays this command's summary.
       const child = spawn(process.execPath, [...step.args], {
         cwd: root,
@@ -66,6 +87,10 @@ const result = await runReal(process.argv.slice(2), {
     }
   },
   now: () => new Date(),
+  randomHex: (bytes) => randomBytes(bytes).toString('hex'),
+  armTeardown: (teardown) => {
+    armed = teardown;
+  },
 });
 process.stdout.write(result.stdout);
 process.stderr.write(result.stderr);
