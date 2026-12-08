@@ -261,6 +261,10 @@ function problemFromError(error: unknown): DraftProblem {
   if (error instanceof ApiError && error.code !== null && GATE_CODES.has(error.code)) {
     return { field: 'gate', message };
   }
+  // REQ-422: a zero-retention route can't take the cache, so the refusal sits on the cache box.
+  if (error instanceof ApiError && error.code === 'route_cache_zero_retention') {
+    return { field: 'cache', message };
+  }
   const at =
     error instanceof ApiError && error.code === 'invalid_route_step' ? refusedStep(message) : null;
   return at === null ? { field: 'steps', message } : { field: 'step', ...at, message };
@@ -475,7 +479,9 @@ function RouteEditor(props: {
     let target =
       next.field === 'name'
         ? `${id}-name`
-        : next.field === 'gate' && gated
+        : next.field === 'cache'
+          ? `${id}-cache`
+          : next.field === 'gate' && gated
           ? `${id}-gate-problem`
           : `${id}-problem`;
     if (next.field === 'step') {
@@ -629,20 +635,30 @@ function RouteEditor(props: {
       </fieldset>
       <label className="flex items-center gap-2 text-sm">
         <input
+          id={`${id}-cache`}
           type="checkbox"
           checked={draft.cache === true}
-          aria-describedby={`${id}-cache-hint`}
+          {...(problem?.field === 'cache'
+            ? { 'aria-invalid': true, 'aria-describedby': `${id}-cache-problem ${id}-cache-hint` }
+            : { 'aria-describedby': `${id}-cache-hint` })}
           onChange={(e) => {
             const cache = e.target.checked;
             setDraft((d) => ({ ...d, cache }));
+            // Either change answers the refusal, so it doesn't stay on a box that's now fine.
+            setProblem((p) => (p?.field === 'cache' ? null : p));
           }}
         />
         Answer repeat calls from the cache
       </label>
       <p id={`${id}-cache-hint`} className={HINT}>
         Only calls at temperature 0 from workflows that also turned the cache on, never a repair.
-        Each version keeps its own answers.
+        Each version keeps its own answers. Not for a route that needs no data retention.
       </p>
+      {problem?.field === 'cache' && (
+        <p id={`${id}-cache-problem`} role="alert" className={PROBLEM}>
+          {problem.message}
+        </p>
+      )}
       <ol className="m-0 grid list-none gap-2 p-0" aria-label="Steps">
         {draft.steps.map((step, index) => (
           <StepRow

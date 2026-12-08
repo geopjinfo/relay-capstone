@@ -53,7 +53,7 @@ The admin routes exist only when `PRISM_ADMIN_TOKEN` is set. The `/admin/workspa
 
 ### Errors
 
-Every refusal from the chat route is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529). The table lists every code it answers with. The admin routes answer `{"error": {"code", "message"}}` without a `type`, with codes of their own, such as `unauthorized` 401 for a wrong admin token, `invalid_request` 400, `not_found` 404, `internal` 500, and on the workspace routes `route_version_conflict`, `run_key_taken` or a limit such as `route_limit` (409).
+Every refusal from the chat route is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529). The table lists every code it answers with. The admin routes answer `{"error": {"code", "message"}}` without a `type`, with codes of their own, such as `unauthorized` 401 for a wrong admin token, `invalid_request` 400, `not_found` 404, `internal` 500, and on the workspace routes `route_cache_zero_retention` (400, a route that requires zero retention asking for the cache), `route_version_conflict`, `run_key_taken` or a limit such as `route_limit` (409).
 
 | Code | Status | Type | When | Relay retries |
 |---|---|---|---|---|

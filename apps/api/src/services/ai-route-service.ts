@@ -66,6 +66,25 @@ const STEP_MESSAGES = {
   data_controls: "names a connection that doesn't meet the route's data requirements",
 } as const;
 
+const CACHE_ZERO_RETENTION =
+  'A route that requires zero retention cannot keep answers in the cache; turn one of them off';
+
+/**
+ * A route that must leave nothing behind can't keep its answers in prism.cache (REQ-422, D-1892).
+ * Checked before the gate and the gateway, so a refused save runs no eval and stores no version.
+ */
+export function cacheRefusal(input: RouteInput): Result<never> | undefined {
+  return input.cache === true && input.requires?.zeroRetention === true
+    ? refuseCache()
+    : undefined;
+}
+
+function refuseCache<T>(): Result<T> {
+  return fail('route_cache_zero_retention', CACHE_ZERO_RETENTION, [
+    { code: 'cache_zero_retention', path: 'cache', message: CACHE_ZERO_RETENTION },
+  ]);
+}
+
 /** The gate a save went through, as its audit row records it; nothing when it had none. */
 function gateSummary(verdict: GateVerdict): Record<string, unknown> {
   switch (verdict.kind) {
@@ -164,6 +183,8 @@ export function createAiRouteService(deps: {
             },
           ],
         );
+      case 'cache_zero_retention':
+        return refuseCache();
       case 'route_limit':
         return fail('route_limit_reached', 'The workspace has reached its 100-route limit');
       case 'version_limit':
@@ -306,6 +327,8 @@ export function createAiRouteService(deps: {
       );
     },
     async save(workspaceId, alias, input, source, verdict) {
+      const refused = cacheRefusal(input);
+      if (refused) return refused;
       const res = await ask(
         workspaceId,
         { operation: 'save', alias, input },
