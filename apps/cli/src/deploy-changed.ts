@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { RelayClient } from '@relay/sdk';
 import { GIT_PULL_REQUEST_MAX, GIT_PULL_REQUEST_PATTERN } from '@relay/contract';
@@ -11,8 +12,8 @@ const NO_COMMIT = /^0+$/;
 
 export interface DeployChangedOptions {
   /**
-   * The commit the push started from (`github.event.before`); undefined, or all zeros (a new
-   * branch), deploys every file, and an unchanged one is only reported unchanged.
+   * The commit the push started from (`github.event.before`); all zeros (a new branch) deploys
+   * every file. Undefined: each file against the commit Relay last deployed it from.
    */
   readonly base: string | undefined;
   /** The branch being deployed, for the Git link when the checkout is detached. */
@@ -66,6 +67,51 @@ function changes(root: string, base: string | undefined, dirRel: string): readon
   return out;
 }
 
+/** The workflow id a definition file names, or null when it names none (deploy reports why). */
+function idOf(file: string): string | null {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const id = typeof raw === 'object' && raw !== null && 'id' in raw ? raw.id : null;
+    return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+const isAncestor = (root: string, a: string, b: string): boolean =>
+  gitOutput(root, ['merge-base', '--is-ancestor', a, b]) !== null;
+
+/**
+ * Whether a file needs deploying, judged against the commit Relay last deployed it from (its Git
+ * link), not against what serves: a version someone rolled back to stays until the file changes,
+ * and a re-run of an older push never overwrites a newer one. A reason means skip.
+ */
+async function skipReason(
+  client: RelayClient,
+  root: string,
+  path: string,
+  head: string,
+): Promise<string | null> {
+  const id = idOf(join(root, path));
+  if (id === null) return null;
+  const res = await client.GET('/workflows/{workflowId}/git-source', {
+    params: { path: { workflowId: id } },
+  });
+  // Unknown workflow, links off, or not linked yet: the deploy itself sorts it out.
+  const link = res.data?.git ?? null;
+  if (link === null) return null;
+  if (link.path !== path) return null;
+  const linked = link.commit;
+  if (linked === head) return `already deployed from ${head.slice(0, 12)}`;
+  if (gitOutput(root, ['cat-file', '-e', `${linked}^{commit}`]) === null) return null;
+  if (isAncestor(root, head, linked)) {
+    return `Relay already has it from ${linked.slice(0, 12)}, newer than ${head.slice(0, 12)}`;
+  }
+  if (!isAncestor(root, linked, head)) return null;
+  const diff = gitOutput(root, ['diff', '--name-only', linked, head, '--', path]);
+  return diff === '' ? `unchanged since ${linked.slice(0, 12)}` : null;
+}
+
 /** The merged pull request's link, or none; a failed lookup costs the link, never the deploy. */
 async function lookUp(
   io: FileIo,
@@ -97,8 +143,8 @@ async function lookUp(
 }
 
 /**
- * `relay deploy-changed [--base <commit> | --all]` (REQ-506): after a merge, deploys every workflow
- * file the push added or changed (or every file), each as a Git deploy that names the commit (and the pull request, when
+ * `relay deploy-changed [--base <commit>]` (REQ-506): after a merge, deploys every workflow file
+ * the push added or changed, or with no base each file changed since Relay last deployed it, each as a Git deploy that names the commit (and the pull request, when
  * the writer carries it). A deleted file is listed, never archived: retiring a workflow that may
  * still have runs is a person's call. Every file is tried; the exit code is 1 if any failed.
  */
@@ -141,6 +187,7 @@ export async function deployChanged(
       : `deploying ${head.slice(0, 12)} from ${JSON.stringify(pullRequest)}`,
   );
   let failed = 0;
+  let tried = 0;
   for (const change of found) {
     if (change.deleted) {
       io.out(
@@ -149,7 +196,16 @@ export async function deployChanged(
       continue;
     }
     const file = join(root, change.path);
+    tried += 1;
     try {
+      if (opts.base === undefined) {
+        const reason = await skipReason(writer(head, undefined), root, change.path, head);
+        if (reason !== null) {
+          io.out(`skipped ${JSON.stringify(change.path)}: ${reason}`);
+          tried -= 1;
+          continue;
+        }
+      }
       const git = gitDeployOf(file, opts.ref);
       if (git === null) throw new UsageError(`${change.path} is not in a configured repository`);
       const code = await deploy(writer(git.commit, pullRequest), io, file, false, git);
@@ -163,7 +219,7 @@ export async function deployChanged(
     }
   }
   if (failed > 0) {
-    io.err(`relay: ${String(failed)} of ${String(found.length)} workflow files failed to deploy`);
+    io.err(`relay: ${String(failed)} of ${String(tried)} workflow files failed to deploy`);
     return EXIT.failed;
   }
   return EXIT.ok;

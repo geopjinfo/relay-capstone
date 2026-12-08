@@ -100,7 +100,7 @@ describe('relay-deploy example (REQ-506)', () => {
     const action = steps(job).find((s) => String(field(s, 'uses')).includes('relay-preview@'));
     expect(field(action, 'with', 'mode')).toBe('deploy');
     expect(field(action, 'with', 'relay-api-key')).toBe('${{ secrets.RELAY_API_KEY }}');
-    // Empty base: every file, so a run the concurrency group replaced loses no change.
+    // Empty base: each file against the commit Relay last deployed it from.
     expect(field(action, 'with', 'base')).toBe('');
     const checkout = steps(job).find((s) =>
       String(field(s, 'uses')).startsWith('actions/checkout@'),
@@ -118,5 +118,6 @@ describe('relay-deploy example (REQ-506)', () => {
     expect(run).not.toContain('${{');
     expect(run).toContain('deploy-changed "${range[@]}" --ref "$REF"');
     expect(run).toContain('--find-pull-request');
+    expect(run).toContain('https://*) ;;');
   });
 });

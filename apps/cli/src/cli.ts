@@ -123,9 +123,10 @@ Commands:
                                   must be committed; the server records its commit)
       --pull-request <url>        The pull request that merged the commit, recorded
                                   on the new version (Git deploys only)
-  deploy-changed                  Deploy every workflow file a push added or changed
-      --base <commit>             The commit before the push (all zeros: every file), or
-      --all                       every file; an unchanged one is reported, not published
+  deploy-changed                  Deploy the workflow files that changed: by default
+                                  each file changed since Relay last deployed it
+      --base <commit>             Instead, the files changed since this commit, or
+      --all                       every file
       --ref <branch>              The branch deployed, for a detached checkout
       --pull-request <url>        The pull request that merged it, or
       --find-pull-request         ask GitHub which one did (GITHUB_TOKEN, GITHUB_REPOSITORY)
@@ -582,12 +583,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       }
       case 'deploy-changed': {
         if (positionals.length > 0) throw new UsageError('deploy-changed takes options only');
-        if ((values.base === undefined) === (values.all !== true)) {
-          throw new UsageError('deploy-changed needs one of --base <commit> or --all');
+        if (values.all === true && values.base !== undefined) {
+          throw new UsageError('deploy-changed takes --base or --all, not both');
+        }
+        if (values['pull-request'] !== undefined && values['find-pull-request'] === true) {
+          throw new UsageError('pass --pull-request or --find-pull-request, not both');
         }
         const github = io.config.github ?? {};
         return await deployChanged(gitWriter, io, {
-          base: values.all === true ? undefined : values.base,
+          // --all is the zero base: every file, as a branch's first push deploys.
+          base: values.all === true ? '0'.repeat(40) : values.base,
           ref: values.ref,
           cwd: io.cwd ?? process.cwd(),
           pullRequest: pullRequestOf(values['pull-request']),

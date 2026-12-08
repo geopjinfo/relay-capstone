@@ -42,6 +42,7 @@ function server(extra: Record<string, (call: Call) => Response> = {}) {
     routes[`GET /workflows/${id}`] = json({ error: { code: 'not_found', message: 'no' } }, 404);
     routes[`POST /workflows/${id}/publish`] = json({ ...workflow(id, 'published'), warnings: [] });
     routes[`PUT /workflows/${id}/git-source`] = json({ git: null });
+    routes[`GET /workflows/${id}/git-source`] = json({ git: null });
   }
   routes['POST /workflows'] = (call) => {
     const body: unknown = JSON.parse(call.body);
@@ -134,6 +135,77 @@ describe('relay deploy-changed', () => {
     }
   });
 
+  it('REQ-506: with no base, each file is judged against the commit Relay last deployed it from', async () => {
+    const { root, base } = repo();
+    write(root, 'wf_a', 'a2');
+    git(root, 'add', 'relay');
+    git(root, 'commit', '-q', '-m', 'Change wf_a');
+    const linkAt = (id: string, commit: string) =>
+      json({
+        git: {
+          workflow_id: id,
+          repository: 'https://github.com/acme/flows',
+          path: `relay/workflows/${id}.json`,
+          ref: 'main',
+          commit,
+          file_url: null,
+          updated_by: 'key_x',
+          updated_at: '2026-12-08T00:00:00.000Z',
+        },
+      });
+    // wf_b serves whatever it serves (maybe a rollback); its file hasn't changed since base.
+    const api = server({
+      'GET /workflows/wf_a/git-source': linkAt('wf_a', base),
+      'GET /workflows/wf_b/git-source': linkAt('wf_b', base),
+    });
+    const res = await run(['deploy-changed'], api.fetch, { cwd: root });
+    expect(res.err).toEqual([]);
+    expect(res.code).toBe(EXIT.ok);
+    expect(
+      writes(api.calls)
+        .filter((c) => c.path.endsWith('/publish'))
+        .map((c) => c.path),
+    ).toEqual(['/workflows/wf_a/publish']);
+    expect(api.calls.some((c) => c.path.startsWith('/workflows/wf_b') && c.method !== 'GET')).toBe(
+      false,
+    );
+    expect(res.out).toContain(
+      `skipped "relay/workflows/wf_b.json": unchanged since ${base.slice(0, 12)}`,
+    );
+  });
+
+  it('REQ-506: re-running an older push, detached with --ref, never overwrites what a newer one deployed', async () => {
+    const { root, base } = repo();
+    write(root, 'wf_a', 'a2');
+    git(root, 'add', 'relay');
+    git(root, 'commit', '-q', '-m', 'Newer');
+    const newer = git(root, 'rev-parse', 'HEAD');
+    git(root, 'checkout', '-q', '--detach', base);
+    const link = {
+      git: {
+        workflow_id: 'wf_a',
+        repository: 'https://github.com/acme/flows',
+        path: 'relay/workflows/wf_a.json',
+        ref: 'main',
+        commit: newer,
+        file_url: null,
+        updated_by: 'key_x',
+        updated_at: '2026-12-08T00:00:00.000Z',
+      },
+    };
+    const api = server({
+      'GET /workflows/wf_a/git-source': json(link),
+      'GET /workflows/wf_b/git-source': json({
+        git: { ...link.git, workflow_id: 'wf_b', path: 'relay/workflows/wf_b.json', commit: base },
+      }),
+    });
+    const res = await run(['deploy-changed', '--ref', 'main'], api.fetch, { cwd: root });
+    expect(res.code).toBe(EXIT.ok);
+    expect(writes(api.calls)).toEqual([]);
+    expect(res.out.join('\n')).toContain('Relay already has it from');
+    expect(res.out.join('\n')).toContain(`already deployed from ${base.slice(0, 12)}`);
+  });
+
   it('REQ-506: --find-pull-request asks GitHub which merged pull request made the commit', async () => {
     const { root, base } = repo();
     const head = merge(root);
@@ -192,14 +264,14 @@ describe('relay deploy-changed', () => {
     const res = await run(['deploy-changed', '--base', base], api.fetch, { cwd: root });
     expect(res.code).toBe(EXIT.failed);
     expect(api.calls.some((c) => c.path === '/workflows/wf_c/publish')).toBe(true);
-    expect(res.err.join('\n')).toContain('1 of 3 workflow files failed to deploy');
+    expect(res.err.join('\n')).toContain('1 of 2 workflow files failed to deploy');
   });
 
   it('REQ-506: bad options are usage errors before anything is sent', async () => {
     const { root, base } = repo();
     for (const args of [
-      [],
       ['--all', '--base', base],
+      ['--all', '--pull-request', PR, '--find-pull-request'],
       ['--base', '--all'],
       ['--base', 'f'.repeat(40)],
       ['--all', '--pull-request', 'https://x.test/pull/1?x'],
