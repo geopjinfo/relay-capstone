@@ -33,6 +33,9 @@ export {
   RouteStepChange,
   ROUTE_TEST_ANSWER_CHARS,
   RouteTestResult,
+  RouteCompleteRequest,
+  RouteCompleteResult,
+  ROUTE_COMPLETE_MAX_CHARS,
   RouteVersion,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';

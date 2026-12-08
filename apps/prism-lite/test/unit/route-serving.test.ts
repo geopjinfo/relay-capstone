@@ -14,6 +14,7 @@ import {
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
+import { ROUTE_COMPLETE_MAX_CHARS } from '@relay/clients';
 import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
 import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
 import {
@@ -675,5 +676,73 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
       });
       expect(limited.complete).not.toHaveBeenCalled();
     }
+  });
+
+  it("REQ-338: a simulator call sends the caller's messages as the run key and returns the whole answer and usage", async () => {
+    const s = await setup({
+      answers: {
+        a: {
+          kind: 'ok',
+          body: {
+            model: 'vendor/smart',
+            choices: [
+              { message: { role: 'assistant', content: '{"x":1}' }, finish_reason: 'stop' },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 3 },
+          },
+          usage: { prompt: 12, completion: 3 },
+        },
+      },
+    });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const sent = [
+      { role: 'system' as const, content: 'Classify.' },
+      { role: 'user' as const, content: 'A refund, please' },
+    ];
+    const out = await tester(s.gateway, runKey()).complete(workspace, 'smart', {
+      messages: sent,
+      maxTokens: 256,
+      temperature: 0,
+    });
+    expect(out).toEqual({
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 0,
+      connectionId: s.ids.a,
+      model: 'vendor/smart',
+      fallback: false,
+      text: '{"x":1}',
+      finishReason: 'stop',
+      usage: { prompt: 12, completion: 3 },
+    });
+    expect(s.complete.mock.calls.map(([, , call]) => call.body['messages'])).toEqual([sent]);
+    expect(s.requests.rows).toEqual([
+      expect.objectContaining({ keyId: `run:${workspace}`, workspaceId: workspace, status: 200 }),
+    ]);
+  });
+
+  it('REQ-338: a simulator call needs the run key and a live route, and an answer past the cap is refused, not cut', async () => {
+    // Counted in UTF-16 units, as the api's schema reads it: half as many emoji are already too long.
+    const long = '\u{1F600}'.repeat(ROUTE_COMPLETE_MAX_CHARS / 2 + 1);
+    const s = await setup({ answers: { a: ok(long) } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const req = {
+      messages: [{ role: 'user' as const, content: 'hi' }],
+      maxTokens: 8,
+      temperature: 0,
+    };
+    expect(await tester(s.gateway, undefined).complete(workspace, 'smart', req)).toEqual({
+      kind: 'run_key_missing',
+    });
+    expect(await tester(s.gateway, runKey(), true).complete(workspace, 'smart', req)).toEqual({
+      kind: 'not_found',
+    });
+    expect(s.complete).not.toHaveBeenCalled();
+    expect(await tester(s.gateway, runKey()).complete(workspace, 'smart', req)).toMatchObject({
+      ok: false,
+      status: 502,
+      error: { code: 'answer_too_large' },
+    });
   });
 });

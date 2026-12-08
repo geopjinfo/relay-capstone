@@ -25,6 +25,7 @@ export const ACTIONS = [
   'ai:read',
   'provider_connections:manage',
   'ai:manage',
+  'ai:simulate',
   'data:manage',
   'settings:manage',
   'members:manage',
@@ -96,6 +97,9 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   // Capture and call text hold every prompt the workspace sent; a leaked key must not turn it on
   // or read it (REQ-424).
   'ai:manage': NO_KEY,
+  // A live simulation spends the workspace's run key on the real model (REQ-338): a person in the
+  // builder runs it, never a key.
+  'ai:simulate': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
@@ -139,6 +143,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'webhooks:manage': 'admin',
   'audit:read': 'admin',
   'ai:manage': 'admin',
+  'ai:simulate': 'editor',
   'data:manage': 'admin',
   'settings:manage': 'admin',
   'members:manage': 'admin',

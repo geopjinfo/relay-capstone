@@ -559,6 +559,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SANDBOX_LIVE_AI',
+    description:
+      "A signed-in editor may run a simulation's ai steps on the real model: each call goes through the step's gateway route (else the workspace default) as the workspace run key, at most 10 per simulation, with one audit row; every other step stays simulated. Needs RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS (REQ-338)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -624,6 +633,7 @@ export const FLAG_NAMES = [
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
+  'RELAY_SANDBOX_LIVE_AI',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

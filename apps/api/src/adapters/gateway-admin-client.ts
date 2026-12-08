@@ -2,6 +2,7 @@ import {
   exchange,
   type ProviderConnectionInput,
   type ProviderKeyInput,
+  type RouteCompleteRequest,
   type RouteInput,
   type RouteRetire,
 } from '@relay/clients';
@@ -56,7 +57,13 @@ export type RouteRequest =
   | { readonly operation: 'save'; readonly alias: string; readonly input: RouteInput }
   | { readonly operation: 'retire'; readonly alias: string; readonly input: RouteRetire }
   /** One test prompt through the route as the workspace's run key (REQ-426). */
-  | { readonly operation: 'test'; readonly alias: string };
+  | { readonly operation: 'test'; readonly alias: string }
+  /** One simulator model call through the route as the run key (REQ-338). */
+  | {
+      readonly operation: 'complete';
+      readonly alias: string;
+      readonly input: RouteCompleteRequest;
+    };
 
 export type RouteStepReason =
   'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
@@ -103,7 +110,8 @@ export interface GatewayAdmin {
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 // A route's whole history: up to 1000 versions of 8 steps, about 1.3 MB, with room.
 const MAX_ROUTE_HISTORY_BYTES = 4 * 1024 * 1024;
-// The gateway cuts a route test to 30 s (REQ-426); the rest is room for its own answer.
+// The gateway cuts a route test or completion to 30 s (REQ-426, REQ-338); the rest is room for
+// its own answer.
 const ROUTE_TEST_TIMEOUT_MS = 35_000;
 
 const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
@@ -351,7 +359,12 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         method = 'POST';
         url.pathname += '/test';
         json = {};
+      } else if (request.operation === 'complete') {
+        method = 'POST';
+        url.pathname += '/complete';
+        json = request.input;
       }
+      const calls = request.operation === 'test' || request.operation === 'complete';
       try {
         const response = await exchange(
           {
@@ -361,7 +374,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             json,
           },
           {
-            timeoutMs: request.operation === 'test' ? ROUTE_TEST_TIMEOUT_MS : s.timeoutMs,
+            timeoutMs: calls ? ROUTE_TEST_TIMEOUT_MS : s.timeoutMs,
             maxResponseBytes:
               request.operation === 'history' ? MAX_ROUTE_HISTORY_BYTES : MAX_RESPONSE_BYTES,
             signal: new AbortController().signal,
@@ -370,11 +383,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
         if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
         if (response.status === 200) return { kind: 'ok', body: response.body };
-        if (
-          request.operation === 'test' &&
-          response.status === 409 &&
-          codeOf(response.body) === 'run_key_missing'
-        ) {
+        if (calls && response.status === 409 && codeOf(response.body) === 'run_key_missing') {
           return { kind: 'run_key_missing' };
         }
         if (response.status === 400 || response.status === 409) {

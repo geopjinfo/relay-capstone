@@ -1,4 +1,4 @@
-import { parentPort, workerData } from 'node:worker_threads';
+import { MessagePort, parentPort, workerData } from 'node:worker_threads';
 import { SimulateRequest } from '@relay/contract';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import {
@@ -10,11 +10,13 @@ import {
   NODE_TYPES,
   PARAM_TYPES,
   PACK_TRIGGER_TYPES,
+  UpstreamError,
+  type AiResponse,
   type Catalog,
 } from '@relay/engine';
-import { simulateRequest } from '@relay/sandbox';
+import { LiveModelRefusal, simulateRequest, type LiveModel } from '@relay/sandbox';
 import { z } from 'zod';
-import type { SimulationMessage } from './sandbox-worker.js';
+import { LiveAnswer, type LiveCall, type SimulationMessage } from './sandbox-worker.js';
 
 const port = parentPort;
 if (port === null) throw new Error('The simulation entry point requires a worker thread');
@@ -41,6 +43,8 @@ const Job = z.object({
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),
     priority: z.boolean().default(false),
+    // A routed definition (REQ-416) simulates as it publishes; a live one calls its routes (REQ-338).
+    aiRoutes: z.boolean().default(false),
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
   budget: z.object({ maxEvents: z.int(), maxMs: z.int(), maxBytes: z.int() }),
@@ -67,10 +71,14 @@ const Job = z.object({
   ),
   code: z.boolean().default(false),
   omitNodeTypes: z.array(z.string()).default([]),
+  live: z
+    .object({ port: z.instanceof(MessagePort), maxCalls: z.int().min(1) })
+    .nullable()
+    .default(null),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, stepCeiling, input, validation, code, omitNodeTypes } =
+const { nodes, triggers, budget, stepCeiling, input, validation, code, omitNodeTypes, live } =
   Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
@@ -86,7 +94,72 @@ const catalog: Catalog = {
 const post = (message: SimulationMessage) => {
   port.postMessage(message);
 };
+const LiveReply = z.object({ id: z.int(), answer: LiveAnswer });
+
+/** Sends each ai call to the api over the job's port and waits for its answer (REQ-338). */
+function liveModel(port: MessagePort, maxCalls: number): LiveModel {
+  let next = 0;
+  const waiting = new Map<number, (answer: LiveAnswer) => void>();
+  port.on('message', (raw: unknown) => {
+    const reply = LiveReply.parse(raw);
+    const settle = waiting.get(reply.id);
+    waiting.delete(reply.id);
+    settle?.(reply.answer);
+  });
+  return {
+    maxCalls,
+    async complete(nodeId, request, signal) {
+      next += 1;
+      const call: LiveCall = {
+        id: next,
+        nodeId,
+        messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
+        maxTokens: request.maxTokens,
+        temperature: request.temperature,
+      };
+      const stopped = () =>
+        new UpstreamError('upstream_timeout', 'transient', 'the live model call was stopped');
+      if (signal.aborted) throw stopped();
+      const answer = await new Promise<LiveAnswer>((resolve, reject) => {
+        const onAbort = () => {
+          waiting.delete(call.id);
+          reject(stopped());
+        };
+        waiting.set(call.id, (a) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(a);
+        });
+        signal.addEventListener('abort', onAbort, { once: true });
+        port.postMessage(call);
+      });
+      return answerOf(answer);
+    },
+  };
+}
+
+function answerOf(answer: LiveAnswer): AiResponse {
+  switch (answer.kind) {
+    case 'answer':
+      return {
+        text: answer.text,
+        model: answer.model,
+        finishReason: answer.finishReason,
+        usage: answer.usage,
+      };
+    case 'failed':
+      throw new UpstreamError(
+        answer.code,
+        answer.transient ? 'transient' : 'permanent',
+        answer.message,
+        answer.status === undefined ? {} : { status: answer.status },
+      );
+    case 'refused':
+      throw new LiveModelRefusal(answer.code, answer.message);
+  }
+}
+
 const result = await simulateRequest(catalog, input, {
+  ...(live === null ? {} : { live: liveModel(live.port, live.maxCalls) }),
   // Publish allows http_request's extra params exactly when connections are on.
   validation: { ...validation, httpRequestParams: validation.connections },
   stepCeiling,

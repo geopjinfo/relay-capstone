@@ -204,6 +204,9 @@ const GATEWAY_SCHEMAS = [
   'RouteRetire',
   'RouteStep',
   'RouteTestResult',
+  'RouteCompleteResult',
+  'RouteCompleteRequest',
+  'ROUTE_COMPLETE_MAX_CHARS',
 ];
 const LIB_CLIENTS = {
   group: ['@relay/clients'],

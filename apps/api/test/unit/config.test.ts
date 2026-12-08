@@ -335,6 +335,28 @@ describe('api config', () => {
     ).toEqual(['RELAY_SECRETS']);
   });
 
+  it('REQ-338: live simulations need the AI gateway and provider connections, and graded refuses them', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_SANDBOX_LIVE_AI: 'true',
+    };
+    expect(errorFor(env).variables).toEqual(['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS']);
+    const wired = {
+      ...env,
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(loadApiConfig(wired).aiGateway?.adminUrl).toBe(wired.AI_GATEWAY_ADMIN_URL);
+    expect(errorFor({ ...BASE, RELAY_SANDBOX_LIVE_AI: 'true' }).variables).toEqual([
+      'RELAY_SANDBOX_LIVE_AI',
+    ]);
+  });
+
   it('REQ-411: requires login and a secure or explicitly trusted local gateway admin URL', () => {
     const env = {
       ...BASE,

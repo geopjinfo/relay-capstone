@@ -58,6 +58,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
   'POST /sandbox/simulate': on('workflows:read'),
+  // Calls the real model and bills the workspace: editors in the builder only (REQ-338).
+  'POST /sandbox/simulate/live': on('ai:simulate'),
   'GET /catalog': on('workflows:read'),
   'GET /catalog/workflows': on('workflows:read'),
   'GET /catalog/connections': on('workflows:read'),

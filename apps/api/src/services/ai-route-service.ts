@@ -4,6 +4,8 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin, RouteRequest } from '../adapters/gateway-admin-client.js';
 import {
   RouteChange,
+  type RouteCompleteRequest,
+  RouteCompleteResult,
   RouteHistory,
   type RouteInput,
   RouteList,
@@ -43,6 +45,15 @@ export interface AiRouteService {
    * it answered: the call is billed like any other (REQ-426).
    */
   test(workspaceId: string, alias: string, source: AuditSource): Promise<Result<RouteTestResult>>;
+  /**
+   * One simulator model call through the route as the run key (REQ-338). Not audited here: the
+   * simulation that made it writes one row for all its calls.
+   */
+  complete(
+    workspaceId: string,
+    alias: string,
+    input: RouteCompleteRequest,
+  ): Promise<Result<RouteCompleteResult>>;
 }
 
 // The same words as any other internal error, so the reply doesn't say which service failed.
@@ -275,6 +286,14 @@ export function createAiRouteService(deps: {
       );
       if (res.ok) await auditTest(workspaceId, source, res.value);
       return res;
+    },
+    complete(workspaceId, alias, input) {
+      return ask(
+        workspaceId,
+        { operation: 'complete', alias, input },
+        RouteCompleteResult,
+        (r) => r.alias,
+      );
     },
     list(workspaceId) {
       return ask(workspaceId, { operation: 'list' }, RouteList, () => undefined);

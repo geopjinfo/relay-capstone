@@ -752,6 +752,11 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'is required with RELAY_PROVIDER_CONNECTIONS=true' }]
       : []),
+    ...(profile.ok && flagOn(profile.flags, 'RELAY_SANDBOX_LIVE_AI')
+      ? (['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'] as const)
+          .filter((name) => !flagOn(profile.flags, name))
+          .map((name) => ({ path: name, message: 'is required with RELAY_SANDBOX_LIVE_AI=true' }))
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&

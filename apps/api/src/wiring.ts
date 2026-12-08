@@ -116,7 +116,10 @@ import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import type { TemplateStore } from './lib/template-store.js';
 import { createMemoryCache } from './adapters/memory-cache.js';
-import { createSandboxController } from './controllers/sandbox-controller.js';
+import {
+  createSandboxController,
+  createSandboxLiveController,
+} from './controllers/sandbox-controller.js';
 import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
@@ -168,7 +171,7 @@ import {
 } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
-import { sandboxRoutes } from './routes/sandbox-routes.js';
+import { sandboxLiveRoutes, sandboxRoutes } from './routes/sandbox-routes.js';
 import { templateRoutes } from './routes/template-routes.js';
 import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
@@ -279,6 +282,7 @@ import {
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
+import { createSandboxLiveService } from './services/sandbox-live-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
 import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
@@ -1740,6 +1744,37 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  // ai steps on the real model, through the workspace's routes (REQ-338); config refuses the flag
+  // without the gateway and provider connections.
+  const sandboxLive =
+    flagOn(flags.flags, 'RELAY_SANDBOX_LIVE_AI') && w.aiGateway !== undefined
+      ? sandboxLiveRoutes(
+          createSandboxLiveController(
+            createSandboxLiveService({
+              sandbox,
+              routes: routeService(w, w.aiGateway, hooks),
+              defaultRoute: createAiDefaultRouteService({
+                routes: routeService(w, w.aiGateway, hooks),
+                uow: (workspaceId) =>
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      settings: createSettingsRepository(ex, { workspaceId }),
+                      audit: createAuditRepository(ex, { workspaceId }),
+                    }),
+                    { ...hooks, workspaceId },
+                  ),
+              }),
+              uow: (workspaceId) =>
+                createUnitOfWork(
+                  w.db,
+                  (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                  { ...hooks, workspaceId },
+                ),
+            }),
+          ),
+        )
+      : undefined;
   const workflowController = createWorkflowController(workflows);
   const statsController = createStatsController(
     createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
@@ -2260,6 +2295,7 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       sandboxRoutes(createSandboxController(sandbox)),
+      ...(sandboxLive === undefined ? [] : [sandboxLive]),
       ...(templateStore !== undefined
         ? [
             templateRoutes(
