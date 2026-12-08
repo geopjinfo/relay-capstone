@@ -2423,7 +2423,8 @@ Decision D-1622. Behind `RELAY_BUILDER_PRESENCE` (production off, refused under 
 - Migration `0099_builder_presence` (placeholder number, renumbered at queue time) adds `builder_presence` (one row per workflow and principal: `label`, `editing`, `seen_at`) and `builder_locks` (one row per workflow: `holder`, `holder_label`, `expires_at`, `taken_from`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - `PUT /workflows/{id}/builder/presence` (workflows:read) is an open tab's heartbeat. It answers `{viewers, lock, taken_from_you, heartbeat_seconds}`: everyone seen in the last 30 seconds by label (a user's email, `API key <name>`, or `Demo token`), each with `editing` and `you`, and the lock with its holder's label, `yours` and `expires_at`. Principal ids are never sent.
 - `PUT /workflows/{id}/builder/lock` (workflows:write) with `{take_over?}` takes a free or expired lock, or extends the caller's own, for 30 seconds. A lock someone else holds stays theirs unless `take_over` is true; the answer is 200 either way and says who holds it. Of several callers claiming a free lock at once, exactly one gets it.
-- After a take-over, the old holder's next heartbeat says `taken_from_you: true`. A lock that simply expired and was claimed again says false.
+- After a take-over, the old holder's next heartbeat says `taken_from_you: true`, once; later heartbeats say false. A lock that simply expired and was claimed again says false.
+- Leaving and claiming take the lock row before the presence row, so a tab's leave racing its own claim never deadlocks.
 - `DELETE /workflows/{id}/builder/presence` (workflows:read) drops the caller from the list and lets go of its lock (204).
 - The lock is soft: saves, draft commits and publishes never read either table.
 - An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.

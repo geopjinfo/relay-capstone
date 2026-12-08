@@ -33,8 +33,8 @@ export const BuilderPresence = z.strictObject({
   /** Null when nobody edits, or the last editor stopped long enough ago that it expired. */
   lock: BuilderLock.nullable(),
   /**
-   * True when someone took the lock over from the caller while the caller held it, so its tab
-   * can say so instead of quietly carrying on.
+   * True on the caller's first heartbeat after someone took the lock over from it, so its tab
+   * can say so instead of quietly carrying on. Later heartbeats say false.
    */
   taken_from_you: z.boolean(),
   /** Send a presence heartbeat at least this often, or drop out of everyone else's list. */

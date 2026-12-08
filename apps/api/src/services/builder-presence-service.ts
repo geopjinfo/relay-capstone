@@ -28,7 +28,10 @@ export interface PresenceView {
 
 /** Builder presence and the soft edit lock (REQ-330). Nothing that saves or runs reads either. */
 export interface BuilderPresenceService {
-  /** Says the caller has the builder open; it keeps editing only if it still holds the lock. */
+  /**
+   * Says the caller has the builder open; it keeps editing only if it still holds the lock. A
+   * take-over is reported on the first heartbeat after it, then cleared.
+   */
   heartbeat(workflowId: string, source: AuditSource): Promise<Result<PresenceView>>;
   /** Takes or extends the lock; a lock someone else holds is left alone unless `takeOver`. */
   edit(workflowId: string, source: AuditSource, takeOver: boolean): Promise<Result<PresenceView>>;
@@ -86,9 +89,13 @@ export function createBuilderPresenceService(deps: {
       uow.transaction(async (repos) => {
         if ((await repos.workflows.get(id)) === null) return notFound<PresenceView>(id);
         const me = await presenceOf(repos, source);
-        const lock = await repos.builderPresence.lock(id);
-        await repos.builderPresence.touch(id, me, lock?.holder === me.principal);
-        return ok(await viewOf(repos, id, me.principal));
+        const view = await viewOf(repos, id, me.principal);
+        // Lock row before presence row, as a claim takes them, so the two never deadlock.
+        if (view.takenFromYou) await repos.builderPresence.acknowledge(id, me.principal);
+        await repos.builderPresence.touch(id, me, view.lock?.yours === true);
+        // Read again so a first heartbeat lists the caller too.
+        const seen = await viewOf(repos, id, me.principal);
+        return ok({ ...seen, takenFromYou: view.takenFromYou });
       }),
     edit: (id, source, takeOver) =>
       uow.transaction(async (repos) => {

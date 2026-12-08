@@ -136,7 +136,7 @@ describe('builder presence (REQ-330)', () => {
     expect(Date.parse(again.lock?.expires_at ?? '')).toBeGreaterThanOrEqual(before);
   });
 
-  it('REQ-330: take over moves the lock and tells the old holder on its next heartbeat', async () => {
+  it('REQ-330: take over moves the lock and tells the old holder once, on its next heartbeat', async () => {
     await workflow('wf_pres_take');
     const cy = await key('cy', ['workflows:read', 'workflows:write']);
     await lock('wf_pres_take');
@@ -150,6 +150,9 @@ describe('builder presence (REQ-330)', () => {
       { label: 'API key cy', editing: true, you: false },
       { label: 'Demo token', editing: false, you: true },
     ]);
+    // Told once: the next heartbeat no longer repeats it while cy keeps the lock.
+    await lock('wf_pres_take', cy);
+    expect(view((await beat('wf_pres_take')).body).taken_from_you).toBe(false);
     // Taking it back clears the notice for both sides.
     const back = view((await lock('wf_pres_take', AUTH, true)).body);
     expect(back.lock?.yours).toBe(true);
@@ -177,6 +180,16 @@ describe('builder presence (REQ-330)', () => {
     const views = answers.map((r) => view(r.body));
     expect(views.filter((v) => v.lock?.yours === true)).toHaveLength(1);
     expect(new Set(views.map((v) => v.lock?.label)).size).toBe(1);
+  });
+
+  it('REQ-330: leaving while a lock claim runs for the same caller finishes both without a deadlock', async () => {
+    await workflow('wf_pres_order');
+    await lock('wf_pres_order');
+    for (let i = 0; i < 10; i += 1) {
+      const [claimed, left] = await Promise.all([lock('wf_pres_order'), leave('wf_pres_order')]);
+      expect(claimed.statusCode).toBe(200);
+      expect(left.statusCode).toBe(204);
+    }
   });
 
   it('REQ-330: leaving drops the caller and lets go of its lock', async () => {
@@ -208,6 +221,8 @@ describe('builder presence (REQ-330)', () => {
     const reader = await key('reader', ['workflows:read']);
     expect((await beat('wf_pres_scope', reader)).statusCode).toBe(200);
     expect((await lock('wf_pres_scope', reader)).statusCode).toBe(403);
+    const writer = await key('writer', ['workflows:write']);
+    expect((await leave('wf_pres_scope', writer)).statusCode).toBe(403);
     expect((await beat('wf_pres_scope', {})).statusCode).toBe(401);
   });
 
@@ -215,6 +230,11 @@ describe('builder presence (REQ-330)', () => {
     expect((await beat('wf_pres_none')).statusCode).toBe(404);
     expect((await lock('wf_pres_none')).statusCode).toBe(404);
     expect((await leave('wf_pres_none')).statusCode).toBe(404);
+    const rows = await h.tdb.pool.query<{ n: string }>(
+      `SELECT (SELECT count(*) FROM builder_presence WHERE workflow_id = 'wf_pres_none')
+            + (SELECT count(*) FROM builder_locks WHERE workflow_id = 'wf_pres_none') AS n`,
+    );
+    expect(rows.rows[0]?.n).toBe('0');
   });
 
   it('REQ-330: the routes exist only in production with RELAY_BUILDER_PRESENCE on', async () => {

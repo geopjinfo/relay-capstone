@@ -38,6 +38,11 @@ export interface BuilderPresenceRepository {
   claim(workflowId: string, who: Presence, ttlSeconds: number, takeOver: boolean): Promise<LockRow>;
   /** Ends `who`'s presence and lets go of the lock if it holds it. */
   leave(workflowId: string, principal: string): Promise<void>;
+  /**
+   * Clears the take-over notice for `principal` once its tab has been told, so it shows once,
+   * not on every heartbeat while the new holder keeps the lock.
+   */
+  acknowledge(workflowId: string, principal: string): Promise<void>;
   /** Lets go of the lock if `principal` holds it. */
   release(workflowId: string, principal: string): Promise<void>;
 }
@@ -117,41 +122,55 @@ export function createBuilderPresenceRepository(
       return row === undefined ? null : toLock(row);
     },
     async claim(workflowId, who, ttlSeconds, takeOver) {
-      const claimed = await sql<RawLock>`
-        INSERT INTO builder_locks AS l (workspace_id, workflow_id, holder, holder_label, expires_at)
-        VALUES (${ws}, ${workflowId}, ${who.principal}, ${who.label},
-                now() + make_interval(secs => ${ttlSeconds}))
-        ON CONFLICT (workspace_id, workflow_id) DO UPDATE SET
-          holder = EXCLUDED.holder,
-          holder_label = EXCLUDED.holder_label,
-          expires_at = EXCLUDED.expires_at,
-          taken_from = CASE
-            WHEN l.holder = EXCLUDED.holder THEN l.taken_from
-            WHEN l.expires_at > now() THEN l.holder
-            ELSE NULL
-          END,
-          updated_at = now()
-        WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now() OR ${takeOver}
-        RETURNING holder, holder_label, expires_at, taken_from`.execute(db);
-      const row = claimed.rows[0];
-      if (row !== undefined) return toLock(row);
-      // Someone else holds a live lock: answer it as it is.
-      const held = await db
-        .selectFrom('builder_locks')
-        .select(['holder', 'holder_label', 'expires_at', 'taken_from'])
-        .where('workspace_id', '=', ws)
-        .where('workflow_id', '=', workflowId)
-        .executeTakeFirstOrThrow();
-      return toLock(held);
+      // Twice at most: the holder may let go between a refused upsert and the read after it.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const claimed = await sql<RawLock>`
+          INSERT INTO builder_locks AS l (workspace_id, workflow_id, holder, holder_label, expires_at)
+          VALUES (${ws}, ${workflowId}, ${who.principal}, ${who.label},
+                  now() + make_interval(secs => ${ttlSeconds}))
+          ON CONFLICT (workspace_id, workflow_id) DO UPDATE SET
+            holder = EXCLUDED.holder,
+            holder_label = EXCLUDED.holder_label,
+            expires_at = EXCLUDED.expires_at,
+            taken_from = CASE
+              WHEN l.holder = EXCLUDED.holder THEN l.taken_from
+              WHEN l.expires_at > now() THEN l.holder
+              ELSE NULL
+            END,
+            updated_at = now()
+          WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now() OR ${takeOver}
+          RETURNING holder, holder_label, expires_at, taken_from`.execute(db);
+        const row = claimed.rows[0];
+        if (row !== undefined) return toLock(row);
+        // Someone else holds a live lock: answer it as it is.
+        const held = await db
+          .selectFrom('builder_locks')
+          .select(['holder', 'holder_label', 'expires_at', 'taken_from'])
+          .where('workspace_id', '=', ws)
+          .where('workflow_id', '=', workflowId)
+          .executeTakeFirst();
+        if (held !== undefined) return toLock(held);
+      }
+      throw new Error(`builder lock of ${workflowId} changed hands twice during one claim`);
     },
     async leave(workflowId, principal) {
+      // The lock row before the presence row, the order a claim takes them, so the two can't deadlock.
+      await release(workflowId, principal);
       await db
         .deleteFrom('builder_presence')
         .where('workspace_id', '=', ws)
         .where('workflow_id', '=', workflowId)
         .where('principal', '=', principal)
         .execute();
-      await release(workflowId, principal);
+    },
+    async acknowledge(workflowId, principal) {
+      await db
+        .updateTable('builder_locks')
+        .set({ taken_from: null })
+        .where('workspace_id', '=', ws)
+        .where('workflow_id', '=', workflowId)
+        .where('taken_from', '=', principal)
+        .execute();
     },
     release,
   };
