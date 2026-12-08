@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { Agent } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exchange, fetchText } from '../../src/http/exchange.js';
+import { exchange, fetchText, transportError } from '../../src/http/exchange.js';
 import { HttpSideEffectClient } from '../../src/http/side-effect-client.js';
 
 // Real sockets: MockAgent sends no content-length and never trips undici's own timeouts.
@@ -252,5 +252,80 @@ describe('fetchText over a real socket', () => {
     await expect(fetchText(`${base}/x`, '*/*', { ...opts, timeoutMs: 0 })).rejects.toThrow(
       RangeError,
     );
+  });
+});
+
+describe('a connection that was never made', () => {
+  const idle = new AbortController().signal;
+  const errno = (code: string): Error =>
+    Object.assign(new Error(`connect ${code}`), { code, syscall: 'connect' });
+
+  it('REQ-585: a refused port is upstream_network, transient, and marked not sent', async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const address: AddressInfo | string | null = closed.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    await new Promise<void>((resolve) => {
+      closed.close(() => {
+        resolve();
+      });
+    });
+    const err = await http
+      .send(
+        {
+          method: 'POST',
+          url: `http://127.0.0.1:${String(address.port)}/x`,
+          headers: {},
+          body: {},
+        },
+        signal,
+      )
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'transient', notSent: true });
+  });
+
+  it('REQ-585: a name that does not resolve is marked not sent', async () => {
+    const err = await http
+      .send(
+        { method: 'POST', url: 'http://relay-unresolved.invalid/x', headers: {}, body: {} },
+        signal,
+      )
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'transient', notSent: true });
+  });
+
+  it('REQ-585: a connection dropped after the request was written is not marked not sent', async () => {
+    const url = route('/drop', (req) => {
+      req.socket.destroy();
+    });
+    const err = await http
+      .send({ method: 'POST', url, headers: {}, body: { a: 1 } }, signal)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'transient', notSent: false });
+  });
+
+  it('REQ-585: several addresses count as not sent only when every one refused', () => {
+    const all = new AggregateError([errno('ECONNREFUSED'), errno('ECONNREFUSED')]);
+    expect(transportError(all, idle, idle)).toMatchObject({ notSent: true });
+    const mixed = new AggregateError([errno('ECONNREFUSED'), errno('ECONNRESET')]);
+    expect(transportError(mixed, idle, idle)).toMatchObject({ notSent: false });
+    expect(transportError(new AggregateError([]), idle, idle)).toMatchObject({ notSent: false });
+  });
+
+  it('REQ-585: a reset, an unreachable route or a TLS failure is not proof', () => {
+    for (const code of ['ECONNRESET', 'EHOSTUNREACH', 'EPIPE', 'ERR_TLS_CERT_ALTNAME_INVALID']) {
+      expect(transportError(errno(code), idle, idle), code).toMatchObject({
+        code: 'upstream_network',
+        notSent: false,
+      });
+    }
+  });
+
+  it('REQ-585: a refusal after the call timed out reads as a timeout, never as proof', () => {
+    const timedOut = AbortSignal.abort();
+    expect(transportError(errno('ECONNREFUSED'), timedOut, idle)).toMatchObject({
+      code: 'upstream_timeout',
+      notSent: false,
+    });
   });
 });

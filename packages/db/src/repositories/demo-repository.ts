@@ -64,6 +64,7 @@ export interface DemoRepository {
    * otherwise a few visitors could park runs and keep everyone else out for a day.
    */
   activeRuns(seconds: number): Promise<number>;
+  /** Links a run to the visitor who started it; linking the same run again does nothing. */
   recordRun(runId: string, visitorId: string): Promise<void>;
   /** The visitor's runs, newest first. */
   runsOf(visitorId: string, limit: number): Promise<readonly DemoRunRecord[]>;
@@ -207,6 +208,8 @@ export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope
       await db
         .insertInto('demo_runs')
         .values({ run_id: runId, workspace_id: ws, visitor_id: visitorId })
+        // A recovery retried, or two at once, resolves the same child: link it once (REQ-585).
+        .onConflict((oc) => oc.column('run_id').doNothing())
         .execute();
     },
 

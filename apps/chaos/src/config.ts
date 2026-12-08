@@ -63,6 +63,17 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   // How slowly the mock world answers, so a visitor can catch a step holding its lease. Below
   // the worker's 5 s HTTP_TIMEOUT_MS, or every call would time out. 0 leaves it alone.
   RELAY_DEMO_MOCK_LATENCY_MS: int(0, 4_000).default(0),
+  // The switchable email provider (REQ-585): the port the worker's NOTIFY_EMAIL_URL names.
+  // 0 runs no relay and offers no outage. An outage closes it for RELAY_DEMO_EMAIL_OUTAGE_MS,
+  // and a new one can start a minute after the last.
+  RELAY_DEMO_EMAIL_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_EMAIL_OUTAGE_MS: int(1_000, 55_000).default(45_000),
+  // Reset the mock world once any seeded order is refunded and no demo run is live, so the
+  // refund showcase keeps working (REQ-585). Off unless the demo overlay turns it on.
+  RELAY_DEMO_ORDER_RESET: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 // One leaked token must not open both doors: the gate's token reaches Docker directly.

@@ -53,6 +53,7 @@ function setup(
       ),
     },
     auditRead: { latest: vi.fn(() => Promise.resolve([])) },
+    acceptances: { list: vi.fn(() => Promise.resolve([])) },
   } satisfies SecurityPostureRepositories;
   const uow: UnitOfWork<SecurityPostureRepositories> = { transaction: (fn) => fn(repos) };
   const service = createSecurityPostureService({

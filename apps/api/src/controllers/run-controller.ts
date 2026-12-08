@@ -4,6 +4,7 @@ import type {
   RunAcknowledgement,
   RunList,
   RunOverview,
+  RunVersion,
   Step,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
@@ -14,6 +15,7 @@ import { toRun, toRunList, toRunOverview, toStep } from './run-mappers.js';
 export interface RunController {
   get(runId: string, summary?: boolean): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
   getStep(runId: string, stepSeq: number): Promise<HttpResult<Step | ErrorBody>>;
+  version(runId: string): Promise<HttpResult<RunVersion | ErrorBody>>;
   list(req: RunListRequest): Promise<HttpResult<RunList | ErrorBody>>;
   acknowledge(
     runId: string,
@@ -30,6 +32,20 @@ export function createRunController(service: RunService): RunController {
         status: SUCCESS_STATUS.getRun,
         body: summary ? toRunOverview(res.value) : toRun(res.value),
       };
+    },
+    async version(runId) {
+      const res = await service.version(runId);
+      return res.ok
+        ? {
+            status: SUCCESS_STATUS.getRunVersion,
+            body: {
+              run_id: res.value.runId,
+              workflow_id: res.value.workflowId,
+              workflow_version: res.value.workflowVersion,
+              current_version: res.value.currentVersion,
+            },
+          }
+        : toErrorResult(res.error);
     },
     async getStep(runId, stepSeq) {
       const res = await service.getStep(runId, stepSeq);

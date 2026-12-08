@@ -144,4 +144,25 @@ describe('REQ-491: chaos controller wiring', () => {
       'RELAY_DEMO_MOCK_LATENCY_MS',
     );
   });
+
+  it('REQ-585: the email relay and the order reset are off unless the demo turns them on', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    const config = loadControllerConfig(env);
+    expect(config.RELAY_DEMO_EMAIL_PORT).toBe(0);
+    expect(config.RELAY_DEMO_EMAIL_OUTAGE_MS).toBe(45_000);
+    expect(config.RELAY_DEMO_ORDER_RESET).toBe(false);
+    expect(
+      loadControllerConfig({ ...env, RELAY_DEMO_ORDER_RESET: 'true' }).RELAY_DEMO_ORDER_RESET,
+    ).toBe(true);
+    for (const [name, bad] of [
+      ['RELAY_DEMO_EMAIL_OUTAGE_MS', '60000'],
+      ['RELAY_DEMO_ORDER_RESET', 'yes'],
+    ] as const) {
+      expect(() => loadControllerConfig({ ...env, [name]: bad })).toThrow(name);
+    }
+  });
 });

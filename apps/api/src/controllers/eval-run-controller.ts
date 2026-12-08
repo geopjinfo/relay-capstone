@@ -2,11 +2,21 @@ import type {
   ErrorBody,
   EvalCaseResult,
   EvalRun as EvalRunBody,
+  EvalCaseChange as EvalCaseChangeBody,
+  EvalRunComparison as EvalRunComparisonBody,
   EvalRunDetail,
   EvalRunList,
+  EvalSchedule,
+  EvalScheduleSave,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { EvalResult, EvalRun, EvalRunService } from '../services/eval-run-service.js';
+import type {
+  EvalCaseChange,
+  EvalResult,
+  EvalRun,
+  EvalRunService,
+  EvalScheduleRow,
+} from '../services/eval-run-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 /** Eval runs (REQ-283 part two). */
@@ -19,6 +29,14 @@ export interface EvalRunController {
   list(suite: string | undefined): Promise<HttpResult<EvalRunList | ErrorBody>>;
   get(id: string): Promise<HttpResult<EvalRunDetail | ErrorBody>>;
   cancel(id: string, source: AuditSource): Promise<HttpResult<EvalRunBody | ErrorBody>>;
+  compare(id: string, against: string): Promise<HttpResult<EvalRunComparisonBody | ErrorBody>>;
+  schedule(name: string): Promise<HttpResult<EvalSchedule | ErrorBody>>;
+  setSchedule(
+    name: string,
+    body: EvalScheduleSave,
+    source: AuditSource,
+  ): Promise<HttpResult<EvalSchedule | ErrorBody>>;
+  removeSchedule(name: string, source: AuditSource): Promise<HttpResult<null | ErrorBody>>;
 }
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
@@ -38,6 +56,33 @@ const runOf = (r: EvalRun): EvalRunBody => ({
   created_at: r.createdAt.toISOString(),
   started_at: iso(r.startedAt),
   finished_at: iso(r.finishedAt),
+  scheduled_for: iso(r.scheduledFor),
+});
+
+const sideOf = (r: EvalResult): EvalCaseChangeBody['base'] => ({
+  outcome: r.outcome,
+  output: r.output,
+  mismatched: [...r.mismatched],
+  error_code: r.errorCode,
+});
+
+const changeOf = (c: EvalCaseChange): EvalCaseChangeBody => ({
+  case_id: c.caseId,
+  change: c.change,
+  base: sideOf(c.base),
+  head: sideOf(c.head),
+});
+
+const scheduleOf = (s: EvalScheduleRow): EvalSchedule => ({
+  suite: s.suiteName,
+  cron: s.cron,
+  timezone: s.timezone,
+  paused: s.pausedAt !== null,
+  next_fire_at: iso(s.nextFireAt),
+  last_fired_at: iso(s.lastFiredAt),
+  last_run_id: s.lastRunId,
+  created_by: s.createdBy,
+  updated_at: s.updatedAt.toISOString(),
 });
 
 const resultOf = (r: EvalResult): EvalCaseResult => ({
@@ -93,6 +138,49 @@ export function createEvalRunController(service: EvalRunService): EvalRunControl
           results: results.map(resultOf),
         },
       };
+    },
+    async compare(id, against) {
+      const res = await service.compare(id, against);
+      if (!res.ok) return toErrorResult(res.error);
+      const c = res.value;
+      return {
+        status: SUCCESS_STATUS.compareEvalRuns,
+        body: {
+          base: runOf(c.base),
+          head: runOf(c.head),
+          pass_rate: c.passRate,
+          counts: {
+            compared: c.counts.compared,
+            fixed: c.counts.fixed,
+            broke: c.counts.broke,
+            answer_changed: c.counts.answerChanged,
+            unchanged: c.counts.unchanged,
+          },
+          changes: c.changes.map(changeOf),
+          only_in_base: [...c.onlyInBase],
+          only_in_head: [...c.onlyInHead],
+        },
+      };
+    },
+    async schedule(name) {
+      const res = await service.schedule(name);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.getEvalSchedule, body: scheduleOf(res.value) };
+    },
+    async setSchedule(name, body, source) {
+      const res = await service.setSchedule(name, body, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: res.value.created
+          ? SUCCESS_STATUS.createEvalSchedule
+          : SUCCESS_STATUS.updateEvalSchedule,
+        body: scheduleOf(res.value.row),
+      };
+    },
+    async removeSchedule(name, source) {
+      const res = await service.removeSchedule(name, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.deleteEvalSchedule, body: null };
     },
     async cancel(id, source) {
       const res = await service.cancel(id, source);

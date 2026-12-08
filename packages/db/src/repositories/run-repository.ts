@@ -220,7 +220,7 @@ export interface RunListFilter {
   readonly createdTo?: string;
   /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
   readonly idPrefix?: string;
-  /** Only runs with no `acknowledged` audit row (REQ-372); served by 0096's partial index. */
+  /** Only runs with no `acknowledged` audit row (REQ-372); served by 0099's partial index. */
   readonly unacknowledged?: boolean;
 }
 
@@ -471,7 +471,7 @@ export function checkRunFilter(f: RunListFilter): void {
 }
 
 /**
- * The audit rows that acknowledge the outer `runs` row (REQ-372). The predicate is 0096's partial
+ * The audit rows that acknowledge the outer `runs` row (REQ-372). The predicate is 0099's partial
  * index word for word, so the planner can serve the NOT EXISTS from it.
  */
 const ACKNOWLEDGEMENTS_OF = sql`SELECT occurred_at FROM audit_events

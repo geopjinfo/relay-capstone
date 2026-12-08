@@ -109,6 +109,29 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
     expect(expired.statusCode).toBe(401);
   });
 
+  it('REQ-585: without RELAY_RECOVERY the trial offers no recovery', async () => {
+    const v = await visitor();
+    const runId = await started(v);
+    for (const method of ['GET', 'POST'] as const) {
+      const res = await h.app.inject({
+        method,
+        url: `/demo/runs/${runId}/recover`,
+        headers: { ...bearer(v), ...(method === 'POST' ? JSON_TYPE : {}) },
+        ...(method === 'POST' ? { payload: JSON.stringify({ confirm: true }) } : {}),
+      });
+      expect(res.statusCode, `${method} ${res.body}`).toBe(404);
+      expect(errorOf(res.body).code).toBe('not_found');
+    }
+    // A registered route would answer 413 to this body before any handler could say 404.
+    const big = await h.app.inject({
+      method: 'POST',
+      url: `/demo/runs/${runId}/recover`,
+      headers: { ...bearer(v), ...JSON_TYPE },
+      payload: JSON.stringify({ confirm: true, pad: 'x'.repeat(4096) }),
+    });
+    expect(big.statusCode, big.body).toBe(404);
+  });
+
   it('REQ-486: the platform never accepts a visitor token', async () => {
     const v = await visitor();
     for (const url of ['/runs', '/workflows', '/approvals?status=pending']) {

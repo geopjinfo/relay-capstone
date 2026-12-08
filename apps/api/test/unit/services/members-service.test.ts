@@ -55,6 +55,8 @@ it.each([
         list: vi.fn(),
         member,
         memberByEmail: vi.fn(),
+        statuses: vi.fn(),
+        mightDecide: vi.fn(),
         ownerCount: vi.fn(),
         withoutTotp: vi.fn(),
         changeRole: vi.fn(),

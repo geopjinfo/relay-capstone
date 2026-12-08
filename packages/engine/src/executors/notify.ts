@@ -15,13 +15,14 @@ const deliveredSchema = z.object({ delivered: z.boolean(), notification_id: z.st
 function request(
   step: PlannedStep,
   worldUrl: string,
+  emailUrl: string,
 ): { url: string; body: Record<string, unknown> } {
   const to = String(step.input['to']);
   const message = String(step.input['message']);
   if (step.input['channel'] === 'email') {
     const subject = step.input['subject'];
     return {
-      url: `${worldUrl}/email/send`,
+      url: `${emailUrl}/email/send`,
       body: typeof subject === 'string' ? { to, subject, message } : { to, message },
     };
   }
@@ -31,8 +32,11 @@ function request(
 export function notifyExecutor(deps: {
   client: SideEffectClient;
   mockWorldUrl: string;
+  /** Where email notifications go; the mock world when unset (REQ-585, D-1605). */
+  emailUrl?: string;
 }): NodeExecutor {
   const worldUrl = deps.mockWorldUrl.replace(/\/+$/, '');
+  const emailUrl = (deps.emailUrl ?? deps.mockWorldUrl).replace(/\/+$/, '');
   return {
     type: 'notify',
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
@@ -42,7 +46,7 @@ export function notifyExecutor(deps: {
           `notify step ${String(step.stepSeq)} has no idempotency key`,
         );
       }
-      const { url, body } = request(step, worldUrl);
+      const { url, body } = request(step, worldUrl, emailUrl);
       let response;
       try {
         response = await deps.client.send(

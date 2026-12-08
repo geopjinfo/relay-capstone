@@ -1,3 +1,5 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { RecoveryChild } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -25,8 +27,9 @@ afterAll(async () => {
   await api.close();
 });
 
-function runWorker() {
+function runWorker(extra: Record<string, string> = {}) {
   return spawnWorker('../../apps/worker/src/main.ts', {
+    ...extra,
     NODE_ENV: 'test',
     RELAY_PROFILE: 'production',
     DATABASE_URL: api.tdb.url,
@@ -203,6 +206,115 @@ describe('worker recovery from committed prefix', { timeout: 40_000 }, () => {
           reclaimed
             ? { outcome: 'ineligible', reason: 'unknown_dispatch_outcome' }
             : { outcome: 'eligible' },
+        );
+      } finally {
+        await worker.kill();
+      }
+    },
+  );
+});
+
+function portOf(server: Server): number {
+  const address: AddressInfo | string | null = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return address.port;
+}
+
+// An email host that takes one request, drops it after reading it, and then stops listening.
+async function dropsOnceThenRefuses(): Promise<{ url: string; seen: () => number }> {
+  let seen = 0;
+  const server = createServer((req) => {
+    seen++;
+    req.resume();
+    req.on('end', () => {
+      req.socket.destroy();
+      server.close();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = portOf(server);
+  return { url: `http://127.0.0.1:${String(port)}`, seen: () => seen };
+}
+
+async function refusedPort(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = portOf(server);
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+  return `http://127.0.0.1:${String(port)}`;
+}
+
+describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () => {
+  it.each(['fresh', 'dropped', 'reclaimed'] as const)(
+    'REQ-585: proves no effect only when no attempt could have reached the host (%s)',
+    async (mode) => {
+      const { source } = await failedRecoverySource(api.tdb.pool);
+      const dropped = mode === 'dropped';
+      const host = dropped ? await dropsOnceThenRefuses() : { url: await refusedPort() };
+      const node = {
+        id: 'retry',
+        type: 'notify',
+        params: { channel: 'email', to: 'ops@example.com', message: 'm' },
+        next: null,
+      };
+      await api.tdb.pool.query(
+        `UPDATE runs SET status = 'running', finished_at = NULL, steps_executed = $2,
+           definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1}', $3)
+         WHERE id = $1`,
+        [source, mode === 'reclaimed' ? 2 : 1, node],
+      );
+      await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 2', [source]);
+      if (mode === 'reclaimed') {
+        // A lost lease holder may have sent before dying: a refusal now can't prove its send.
+        await api.tdb.pool.query(
+          `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+           VALUES ($1, 2, 'retry', 'notify', 'dispatching', $1 || ':2')`,
+          [source],
+        );
+        await api.tdb.pool.query(
+          `UPDATE jobs SET state = 'leased', lease_owner = 'lost-worker', lease_version = 1,
+             lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+          [source],
+        );
+      } else {
+        await api.tdb.pool.query(
+          `UPDATE jobs SET state = 'ready', run_at = now() WHERE run_id = $1`,
+          [source],
+        );
+      }
+      // Two attempts: a retry after a refusal must keep the proof, and must not make it.
+      const worker = runWorker({
+        NOTIFY_EMAIL_URL: host.url,
+        HTTP_MAX_RETRIES: '1',
+        RETRY_BASE_MS: '50',
+        RETRY_CAP_MS: '50',
+      });
+      try {
+        await worker.waitFor(
+          isMsg('run ended', { run_id: source, status: 'failed', error_code: 'upstream_network' }),
+        );
+        if ('seen' in host) expect(host.seen()).toBe(1);
+        const step = await api.tdb.pool.query(
+          'SELECT attempt, dispatch_state FROM steps WHERE run_id = $1 AND step_seq = 2',
+          [source],
+        );
+        expect(step.rows).toEqual([
+          { attempt: 2, dispatch_state: mode === 'fresh' ? 'no_effect' : 'unknown' },
+        ]);
+        const preview = await api.app.inject({
+          method: 'GET',
+          url: `/runs/${source}/recover`,
+          headers: AUTH,
+        });
+        expect(preview.statusCode, preview.body).toBe(200);
+        expect(preview.json()).toMatchObject(
+          mode === 'fresh'
+            ? { outcome: 'eligible' }
+            : { outcome: 'ineligible', reason: 'unknown_dispatch_outcome' },
         );
       } finally {
         await worker.kill();

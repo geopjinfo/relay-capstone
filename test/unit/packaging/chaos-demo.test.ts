@@ -57,6 +57,26 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(latency).toBeLessThan(5_000);
   });
 
+  it('REQ-585: workers send email through the chaos relay, and fail an email step inside one outage', () => {
+    const relay = new URL(String(env('worker')['NOTIFY_EMAIL_URL']));
+    expect(relay.hostname).toBe('chaos');
+    expect(relay.port).toBe(String(env('chaos')['RELAY_DEMO_EMAIL_PORT']));
+    // No published port: only the workers on the compose network reach the relay.
+    expect(service('chaos').ports).toBeUndefined();
+    const outage = Number(env('chaos')['RELAY_DEMO_EMAIL_OUTAGE_MS']);
+    const retries = Number(env('worker')['HTTP_MAX_RETRIES']);
+    const base = Number(env('worker')['RETRY_BASE_MS'] ?? 2_000);
+    // Each retry waits base * 2^n at most (D-012); all of them must end before email is back.
+    let waits = 0;
+    for (let n = 0; n < retries; n++) waits += Math.min(base * 2 ** n, 30_000);
+    expect(waits).toBeLessThan(outage / 2);
+    expect(outage).toBeLessThan(60_000);
+  });
+
+  it('REQ-585: the demo resets its refunded orders, which nothing else turns on', () => {
+    expect(env('chaos')['RELAY_DEMO_ORDER_RESET']).toBe('true');
+  });
+
   it('REQ-490: the edge is the one way in, with no socket, no privileges and a pinned image', () => {
     const edge = service('demo-edge');
     expect(list(edge.profiles)).toEqual(['demo']);
@@ -67,6 +87,11 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(edge.read_only).toBe(true);
     // The chaos services themselves still publish nothing.
     for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
+  });
+
+  it('REQ-585: the rule-based refund copy leads the Try page, seeded because RELAY_SEED_DEMO is on', () => {
+    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',')[0]).toBe('wf_refund_once_demo');
+    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
   });
 
   it('REQ-490: the edge passes only /chaos/demo/* to the controller, and the rest to the api', () => {

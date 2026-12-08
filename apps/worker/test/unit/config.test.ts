@@ -241,7 +241,11 @@ describe('worker config', () => {
   it('REQ-067: the migrate step reads only DATABASE_URL', () => {
     // Under graded, the URL is all that changes what migrate does: it always seeds.
     const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
-    expect(loadMigrateConfig(url)).toEqual({ databaseUrl: url.DATABASE_URL, seed: true });
+    expect(loadMigrateConfig(url)).toEqual({
+      databaseUrl: url.DATABASE_URL,
+      seed: true,
+      showcase: false,
+    });
     expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).seed).toBe(true);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
   });
@@ -286,6 +290,18 @@ describe('worker config', () => {
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }).seed,
     ).toBe(true);
     expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(/RELAY_SEED_DEMO/);
+  });
+
+  it('REQ-585: the trial refund showcase is seeded only with RELAY_SEED_DEMO=true, under any profile', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: '' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'graded' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).showcase).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
+    ).toMatchObject({ seed: true, showcase: true });
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {
@@ -402,6 +418,24 @@ describe('worker config', () => {
       RELAY_SSRF_GUARD: 'false',
     });
     expect(off.ssrf.enabled).toBe(false);
+  });
+
+  it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.notifyEmailUrl).toBeNull();
+    expect(loadWorkerConfig({ ...BASE, NOTIFY_EMAIL_URL: '' }).mockWorld.notifyEmailUrl).toBeNull();
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://Chaos:9211',
+    });
+    expect(prod.mockWorld.notifyEmailUrl).toBe('http://Chaos:9211');
+    expect(prod.ssrf.allow).toEqual(['chaos:9211', 'mock-world:9210']);
+    for (const bad of ['not a url', 'http://chaos:9211/']) {
+      expect(errorFor({ ...BASE, NOTIFY_EMAIL_URL: bad }).variables, bad).toEqual([
+        'NOTIFY_EMAIL_URL',
+      ]);
+    }
   });
 
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {

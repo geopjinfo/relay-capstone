@@ -490,7 +490,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_EVAL_SUITES',
     description:
-      'Eval suites: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites (REQ-283)',
+      'Eval suites and runs: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites, run by the worker (REQ-283)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_SUBWORKFLOWS',
+    description:
+      "The extension catalog's call_workflow node may be published: a step starts another published workflow of the workspace as a child run, at most 3 calls deep, and waits for its result; needs RELAY_EXT_CATALOG. Publish refuses the node until the api's child-run router lands (REQ-285 part two)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -554,6 +563,7 @@ export const FLAG_NAMES = [
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',
   'RELAY_EVAL_SUITES',
+  'RELAY_SUBWORKFLOWS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

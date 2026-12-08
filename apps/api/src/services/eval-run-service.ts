@@ -4,23 +4,28 @@ import type {
   EvalResult,
   EvalRun,
   EvalRunRepository,
+  EvalScheduleRepository,
+  EvalScheduleRow,
   EvalSuite,
   EvalSuiteRepository,
   UnitOfWork,
 } from '@relay/db';
+import { canonicalTimeZone, checkCron, nextFireAfter } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
-export type { EvalResult, EvalRun } from '@relay/db';
+export type { EvalResult, EvalRun, EvalScheduleRow } from '@relay/db';
 
 /** Runs a workspace may have queued or running at once, and runs one list shows. */
+// EVAL_SUITE_LIMITS.activeRuns in the contract; the worker's schedule fire holds the same cap.
 export const EVAL_RUN_ACTIVE_LIMIT = 3;
 const RUNS_LISTED = 100;
 
 export interface EvalRunRepos {
   readonly evalSuites: EvalSuiteRepository;
   readonly evalRuns: EvalRunRepository;
+  readonly evalSchedules: EvalScheduleRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -46,6 +51,33 @@ export interface EvalRunSummary {
   readonly latencyMs: { readonly p50: number; readonly p95: number } | null;
 }
 
+export interface EvalCaseChange {
+  readonly caseId: string;
+  readonly change: 'fixed' | 'broke' | 'answer_changed';
+  readonly base: EvalResult;
+  readonly head: EvalResult;
+}
+
+export interface EvalRunComparison {
+  readonly base: EvalRun;
+  readonly head: EvalRun;
+  readonly passRate: {
+    readonly base: number | null;
+    readonly head: number | null;
+    readonly delta: number | null;
+  };
+  readonly counts: {
+    readonly compared: number;
+    readonly fixed: number;
+    readonly broke: number;
+    readonly answerChanged: number;
+    readonly unchanged: number;
+  };
+  readonly changes: readonly EvalCaseChange[];
+  readonly onlyInBase: readonly string[];
+  readonly onlyInHead: readonly string[];
+}
+
 export interface EvalRunView {
   readonly run: EvalRun;
   readonly summary: EvalRunSummary;
@@ -58,10 +90,101 @@ export interface EvalRunService {
   list(suite: string | undefined): Promise<Result<readonly EvalRun[]>>;
   get(id: string): Promise<Result<EvalRunView>>;
   cancel(id: string, source: AuditSource): Promise<Result<EvalRun>>;
+  /**
+   * Run `id` against the earlier run `against` of the same suite, case by case (REQ-501). Either
+   * may be unfinished: only cases both have scored are compared.
+   */
+  compare(id: string, against: string): Promise<Result<EvalRunComparison>>;
+  /** A suite's schedule (REQ-500 part two, D-1676). */
+  schedule(name: string): Promise<Result<EvalScheduleRow>>;
+  /** Saves it, starting again from now; `created` when the suite had none. */
+  setSchedule(
+    name: string,
+    spec: {
+      readonly cron: string;
+      readonly timezone?: string | undefined;
+      readonly paused?: boolean | undefined;
+    },
+    source: AuditSource,
+  ): Promise<Result<{ readonly row: EvalScheduleRow; readonly created: boolean }>>;
+  removeSchedule(name: string, source: AuditSource): Promise<Result<null>>;
 }
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** JSON text with object keys sorted, so two answers compare by value, not key order. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (isObject(v)) {
+    const keys = Object.keys(v).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+const ratio = (n: number, of: number): number | null => (of === 0 ? null : n / of);
+
+/**
+ * Case-by-case diff of two runs' results, matched by case id so versions that reorder or add
+ * cases still line up. Pass rates are over the cases both scored (REQ-501).
+ */
+export function compareResults(
+  base: readonly EvalResult[],
+  head: readonly EvalResult[],
+): Omit<EvalRunComparison, 'base' | 'head'> {
+  const before = new Map(base.map((r) => [r.caseId, r]));
+  const headIds = new Set(head.map((r) => r.caseId));
+  const changes: EvalCaseChange[] = [];
+  let compared = 0;
+  let basePassed = 0;
+  let headPassed = 0;
+  let unchanged = 0;
+  for (const now of [...head].sort((a, b) => a.caseIndex - b.caseIndex)) {
+    const was = before.get(now.caseId);
+    if (was === undefined) continue;
+    compared += 1;
+    const wasPass = was.outcome === 'pass';
+    const isPass = now.outcome === 'pass';
+    if (wasPass) basePassed += 1;
+    if (isPass) headPassed += 1;
+    if (!wasPass && isPass)
+      changes.push({ caseId: now.caseId, change: 'fixed', base: was, head: now });
+    else if (wasPass && !isPass)
+      changes.push({ caseId: now.caseId, change: 'broke', base: was, head: now });
+    else if (
+      was.outcome !== now.outcome ||
+      was.errorCode !== now.errorCode ||
+      canonical(was.output) !== canonical(now.output) ||
+      canonical([...was.mismatched].sort()) !== canonical([...now.mismatched].sort())
+    )
+      changes.push({ caseId: now.caseId, change: 'answer_changed', base: was, head: now });
+    else unchanged += 1;
+  }
+  const b = ratio(basePassed, compared);
+  const h = ratio(headPassed, compared);
+  const count = (c: EvalCaseChange['change']): number =>
+    changes.filter((x) => x.change === c).length;
+  return {
+    passRate: { base: b, head: h, delta: b === null || h === null ? null : h - b },
+    counts: {
+      compared,
+      fixed: count('fixed'),
+      broke: count('broke'),
+      answerChanged: count('answer_changed'),
+      unchanged,
+    },
+    changes,
+    onlyInBase: [...base]
+      .sort((x, y) => x.caseIndex - y.caseIndex)
+      .filter((r) => !headIds.has(r.caseId))
+      .map((r) => r.caseId),
+    onlyInHead: [...head]
+      .sort((x, y) => x.caseIndex - y.caseIndex)
+      .filter((r) => !before.has(r.caseId))
+      .map((r) => r.caseId),
+  };
+}
 
 /** Nearest-rank percentile of sorted values. */
 function percentile(sorted: readonly number[], p: number): number {
@@ -201,6 +324,92 @@ export function createEvalRunService(deps: {
           return ok({ run, summary: summarize(suite, results), results });
         },
       );
+    },
+
+    async compare(id, against) {
+      return deps.uow.transaction(async ({ evalRuns }): Promise<Result<EvalRunComparison>> => {
+        const head = await evalRuns.get(id);
+        if (head === null) return fail('not_found', `eval run ${id} not found`);
+        const base = await evalRuns.get(against);
+        if (base === null) return fail('not_found', `eval run ${against} not found`);
+        if (base.suiteName !== head.suiteName) {
+          return fail(
+            'eval_runs_not_comparable',
+            `eval run ${against} is of suite ${base.suiteName}, not ${head.suiteName}`,
+          );
+        }
+        const diff = compareResults(await evalRuns.results(against), await evalRuns.results(id));
+        return ok({ base, head, ...diff });
+      });
+    },
+
+    async schedule(name) {
+      return deps.uow.transaction(async ({ evalSchedules }): Promise<Result<EvalScheduleRow>> => {
+        const row = await evalSchedules.get(name);
+        return row === null ? fail('not_found', `eval suite ${name} has no schedule`) : ok(row);
+      });
+    },
+
+    async setSchedule(name, spec, source) {
+      const zone = spec.timezone ?? 'UTC';
+      const problem = checkCron(spec.cron, zone);
+      if (problem !== null) {
+        return fail('invalid_eval_schedule', problem.message, [
+          { code: 'invalid_eval_schedule', path: problem.field, message: problem.message },
+        ]);
+      }
+      const cron = spec.cron.trim();
+      const timezone = canonicalTimeZone(zone);
+      const paused = spec.paused === true;
+      return deps.uow.transaction(
+        async ({
+          evalSuites,
+          evalSchedules,
+          audit,
+        }): Promise<Result<{ readonly row: EvalScheduleRow; readonly created: boolean }>> => {
+          if ((await evalSuites.latest(name)) === null) {
+            return fail('not_found', `eval suite ${name} not found`);
+          }
+          // From the database clock; a paused schedule has no next occurrence until resumed.
+          const next = paused ? null : nextFireAfter(cron, timezone, await evalSchedules.now());
+          const saved = await evalSchedules.put(
+            name,
+            { cron, timezone, paused },
+            next,
+            source.actorId,
+          );
+          await recordAudit(audit, source, {
+            area: 'platform',
+            action: 'eval_schedule_saved',
+            targetType: 'eval_suite',
+            targetId: name,
+            summary: {
+              suite: name,
+              cron,
+              timezone,
+              paused,
+              next_fire_at: next?.toISOString() ?? null,
+            },
+          });
+          return ok(saved);
+        },
+      );
+    },
+
+    async removeSchedule(name, source) {
+      return deps.uow.transaction(async ({ evalSchedules, audit }): Promise<Result<null>> => {
+        if (!(await evalSchedules.remove(name))) {
+          return fail('not_found', `eval suite ${name} has no schedule`);
+        }
+        await recordAudit(audit, source, {
+          area: 'platform',
+          action: 'eval_schedule_removed',
+          targetType: 'eval_suite',
+          targetId: name,
+          summary: { suite: name },
+        });
+        return ok(null);
+      });
     },
 
     async cancel(id, source) {

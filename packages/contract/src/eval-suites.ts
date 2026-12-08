@@ -9,6 +9,8 @@ export const EVAL_SUITE_LIMITS = Object.freeze({
   outputSchemaBytes: 16 * 1024,
   caseInputBytes: 8 * 1024,
   bodyBytes: 1024 * 1024,
+  /** Runs queued or running per workspace; the api's start and the schedule fire both hold it. */
+  activeRuns: 3,
 });
 
 const NAME = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
@@ -52,7 +54,7 @@ export const EvalCase = z.strictObject({
     .string()
     .regex(/^[a-z0-9_.-]{1,64}$/)
     .describe('Unique within the suite'),
-  input: JsonObject.describe('Fills the prompt as {{input.…}}; at most 8 KiB'),
+  input: JsonObject.describe('Fills the prompt as {{trigger.body.…}}; at most 8 KiB'),
   expected: z
     .record(z.string().min(1).max(200), ExpectedValue)
     .refine(
@@ -79,7 +81,7 @@ export const EvalSuiteSave = z
       .string()
       .min(1)
       .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB')
-      .describe("The template an ai node takes; a case's input fills {{input.…}}"),
+      .describe("The template an ai node takes; a case's input fills {{trigger.body.…}}"),
     output_schema: JsonObject.describe(
       "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
     ),
@@ -155,6 +157,9 @@ export const EvalRun = z.strictObject({
   created_at: Timestamp,
   started_at: Timestamp.nullable(),
   finished_at: Timestamp.nullable(),
+  scheduled_for: Timestamp.nullable().describe(
+    'The schedule occurrence the run fired for; null when started by hand',
+  ),
 });
 
 const Micros = z.string().regex(/^\d{1,30}$/);
@@ -207,6 +212,70 @@ export const EvalRunDetail = EvalRun.extend({
 });
 
 export const EvalRunList = z.strictObject({ runs: z.array(EvalRun) });
+
+/** `PUT /ai/eval-suites/{name}/schedule` (REQ-500): a cron read the way a schedule trigger's is. */
+export const EvalScheduleSave = z.strictObject({
+  cron: z.string().min(9).max(200).describe('Five fields, as a schedule trigger takes'),
+  timezone: z.string().min(1).max(64).optional().describe('An IANA zone; UTC when left out'),
+  paused: z.boolean().optional().describe('Saved paused; false when left out'),
+});
+
+export const EvalSchedule = z.strictObject({
+  suite: EvalSuiteName,
+  cron: z.string(),
+  timezone: z.string(),
+  paused: z.boolean(),
+  next_fire_at: Timestamp.nullable().describe('Null when paused or when the cron has no more'),
+  last_fired_at: Timestamp.nullable(),
+  last_run_id: z.string().nullable(),
+  created_by: z.string().nullable(),
+  updated_at: Timestamp,
+});
+/** `GET /ai/eval-runs/{id}/compare?against=` (REQ-501): the run to compare with. */
+export const EvalRunCompareQuery = z.strictObject({
+  against: z.string().min(1).max(64).describe('The earlier run, read as the baseline'),
+});
+
+const CaseSide = z.strictObject({
+  outcome: z.enum(['pass', 'fail', 'error']),
+  output: z.unknown(),
+  mismatched: z.array(z.string()),
+  error_code: z.string().nullable(),
+});
+
+export const EvalCaseChange = z.strictObject({
+  case_id: z.string(),
+  change: z
+    .enum(['fixed', 'broke', 'answer_changed'])
+    .describe(
+      'fixed: passes now and did not; broke: passed and does not now; answer_changed: same pass or not, different answer or outcome',
+    ),
+  base: CaseSide,
+  head: CaseSide,
+});
+
+export const EvalRunComparison = z.strictObject({
+  base: EvalRun.describe('The run named by `against`'),
+  head: EvalRun.describe('The run in the path'),
+  pass_rate: z
+    .strictObject({
+      base: z.number().min(0).max(1).nullable(),
+      head: z.number().min(0).max(1).nullable(),
+      delta: z.number().min(-1).max(1).nullable().describe('head minus base; null if either is'),
+    })
+    .describe('Over the cases both runs scored, so a missing case moves neither side'),
+  counts: z.strictObject({
+    compared: z.int().min(0),
+    fixed: z.int().min(0),
+    broke: z.int().min(0),
+    answer_changed: z.int().min(0),
+    unchanged: z.int().min(0),
+  }),
+  changes: z.array(EvalCaseChange).describe("In the head run's case order"),
+  only_in_base: z.array(z.string()).describe('Case ids scored by the base run only'),
+  only_in_head: z.array(z.string()).describe('Case ids scored by the head run only'),
+});
+
 export const EvalRunParams = z.strictObject({ id: z.string().min(1).max(64) });
 export const EvalRunListQuery = z.strictObject({ suite: EvalSuiteName.optional() });
 
@@ -216,7 +285,12 @@ export type EvalCaseResult = z.infer<typeof EvalCaseResult>;
 export type EvalRunSummary = z.infer<typeof EvalRunSummary>;
 export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
 export type EvalRunList = z.infer<typeof EvalRunList>;
+export type EvalScheduleSave = z.infer<typeof EvalScheduleSave>;
+export type EvalSchedule = z.infer<typeof EvalSchedule>;
 export type EvalRunParams = z.infer<typeof EvalRunParams>;
+export type EvalRunCompareQuery = z.infer<typeof EvalRunCompareQuery>;
+export type EvalCaseChange = z.infer<typeof EvalCaseChange>;
+export type EvalRunComparison = z.infer<typeof EvalRunComparison>;
 export type EvalRunListQuery = z.infer<typeof EvalRunListQuery>;
 export type EvalCase = z.infer<typeof EvalCase>;
 export type EvalSuiteSave = z.infer<typeof EvalSuiteSave>;
