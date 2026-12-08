@@ -356,6 +356,22 @@ describe('database roles', () => {
     });
   });
 
+  it("REQ-285: the worker opens a child_run waitpoint with its request, but can't mark it received or rewrite its request", async () => {
+    const runId = await gateStep();
+    await allowed(
+      'relay_worker',
+      `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at, kind, request)
+        VALUES ('wpt_c1', $1, 'ws_default', 'gate', 1, 'relay:child_run', 'wf_child', now() + interval '1 hour', 'child_run', '{"workflow_id":"wf_child","input":{}}')`,
+      [runId],
+    );
+    await denied(
+      'relay_worker',
+      `UPDATE waitpoints SET status = 'received', payload = '{}', settled_at = now() WHERE id = 'wpt_c1'`,
+    );
+    await denied('relay_worker', `UPDATE waitpoints SET request = '{}' WHERE id = 'wpt_c1'`);
+    await denied('relay_worker', `UPDATE waitpoints SET kind = 'event' WHERE id = 'wpt_c1'`);
+  });
+
   it('REQ-284: the worker opens a pending waitpoint and may time it out or close it, but never mark it received', async () => {
     const runId = await gateStep();
     const insert = `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, status, payload, deadline_at, settled_at)

@@ -55,6 +55,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `sheets_append_row_step` is the same for a `sheets_append_row` node (REQ-487 part two), and
  * `airtable_record_step` for an `airtable_create_record` node and `notion_page_step` for a
  * `notion_create_page` node (REQ-473).
+ * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
+ * RELAY_SUBWORKFLOWS (REQ-285).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -81,6 +83,7 @@ export const ENGINE_FEATURES = [
   'sheets_append_row_step',
   'airtable_record_step',
   'notion_page_step',
+  'call_workflow_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -115,6 +118,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     sheets_append_row: 'sheets_append_row_step',
     airtable_create_record: 'airtable_record_step',
     notion_create_page: 'notion_page_step',
+    call_workflow: 'call_workflow_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */

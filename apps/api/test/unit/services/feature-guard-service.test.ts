@@ -91,6 +91,22 @@ describe('feature guard for limits (REQ-234)', () => {
     ]);
   });
 
+  it('REQ-285: RELAY_SUBWORKFLOWS on while a live worker lacks call_workflow_step is refused', async () => {
+    const p = presence([{ owner: 'worker-a', workerVersion: 'claim-features/2' }]);
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_SUBWORKFLOWS',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'sub-workflows',
+      },
+    ];
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['call_workflow_step', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'call_workflow_step', flag: 'RELAY_SUBWORKFLOWS' }]);
+  });
+
   it('REQ-234: the secrets flag alone never asks about enforced_limits', async () => {
     const p = presence([]);
     await featureRefusals(secretsOn, p);

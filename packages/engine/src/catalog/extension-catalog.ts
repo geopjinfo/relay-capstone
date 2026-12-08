@@ -342,5 +342,40 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'Text over 2,000 characters is split into several text items, up to 200,000. An empty value clears a select, date, url, email or phone number. Requests pin Notion-Version 2026-03-11.',
     }),
+    Object.freeze({
+      type: 'call_workflow',
+      description:
+        'Starts another published workflow of the workspace as a child run, waits for it to end and outputs its result (REQ-285). The run stays running and holds no worker while it waits. Needs RELAY_SUBWORKFLOWS.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        workflow_id: Object.freeze({
+          type: 'string',
+          required: true,
+          description: "the workflow to start; never templated, so a run can't pick its own target",
+        }),
+        input: Object.freeze({
+          type: 'object',
+          required: false,
+          templatable: true,
+          description: "the child's trigger body, {} when left out",
+        }),
+        timeout_seconds: Object.freeze({
+          type: 'number',
+          required: true,
+          description: 'how long to wait for the child, from 1 second to 30 days',
+        }),
+        on_failure: Object.freeze({
+          type: 'string',
+          required: false,
+          enum: ['fail', 'continue'],
+          description:
+            "fail (the default) fails the step when the child fails, is cancelled or can't start; continue outputs its status instead",
+        }),
+      }),
+      output: '{ run_id, status, output, error }',
+      notes:
+        "The child starts from the workflow's serving version with its own step cap and limits, at most 3 calls deep. output is the child's last succeeded step output when it succeeded, else null. A timeout fails the step with child_run_timed_out and cancels the child; so does any other end of the parent while the child runs.",
+    }),
   ]),
 });

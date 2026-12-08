@@ -3703,6 +3703,20 @@ Part two, delivery over the api (D-1192):
 - Both routes take the `runs:trigger` action, so an API key needs `runs:write` and a person needs editor; a per-workflow grant doesn't reach them. Each delivery appends an audit row (area `runs`, `event_delivered` or `waitpoint_completed`) with the run, node and event, never the payload.
 - Under graded, or without the extension catalog, neither route exists (404), and the graded `apps/api/openapi.json` is unchanged. The routes and `waitpoint_not_pending` are in `apps/api/openapi.production.json` and the SDK.
 
+### REQ-285 Sub-workflow node (v2 Could, G6, GR, size L)
+
+Extends REQ-207 and REQ-284 with a `call_workflow` extension node, behind `RELAY_SUBWORKFLOWS`. Decisions D-1650 onward. Built in three parts: the engine, database and worker; the api's child-run router; the simulator, console and the T19 template. The REQ is done when all three have landed.
+
+Part one, the step, its waitpoint and the worker (D-1650):
+
+- The extension catalog lists `call_workflow` (no side effect, no approval) with `workflow_id` (required, a workflow id, never templated), `input` (optional object, templatable, `{}` when left out), `timeout_seconds` (required, 1 to 2,592,000) and `on_failure` (`fail` or `continue`, optional). Publish accepts it only with the extension catalog loaded and `RELAY_SUBWORKFLOWS` on, which graded forces off; otherwise it is `invalid_node_type`. Until part two's router can start children, the api leaves the node out of its catalog with the flag on too. A bad target id or timeout is `invalid_param_type`.
+- One checkpoint writes the step `waiting`, a `pending` waitpoint of kind `child_run` bound to `(run_id, node_id, step_seq)` that holds the request (`{workflow_id, input}` with the input resolved), and releases the job `ready`, due at the deadline. The worker starts no run. The run stays `running` and counts the step once.
+- Event deliveries (`POST /wait-events`, `POST /waitpoints/{id}/complete`) reach `event` waitpoints only, so no sender can settle a `child_run` one. Only the child's end, keyed by the parent run and step, moves it to `received`, before its deadline and while the parent is `running`, after locking the parent's job row only.
+- A child that succeeded ends the step `succeeded` with output `{run_id, status, output, error}`, where `output` is the child's result. A child that failed, was cancelled or couldn't start fails the step with `child_run_failed` or `child_run_refused`, never retried; with `on_failure: continue` the step succeeds with the child's status and `output: null`. A timeout fails the step with `child_run_timed_out` even with `continue`. The resumed step doesn't count again.
+- A job made due early, or a reclaimed parent, parks again on the same waitpoint and never opens a second one. Every end of the parent closes a pending `child_run` waitpoint, as for `wait_event`.
+- Runs gain `parent_run_id`, `parent_step_seq` and `call_depth` (0 to 3), and `trigger_type` gains `call_workflow`, which a run has exactly when it names a parent. A unique key on `(parent_run_id, parent_step_seq)` allows one child per parent step, and no role can change a run's parent columns after the insert.
+- A run whose snapshot holds a `call_workflow` node needs the engine feature `call_workflow_step`, which a worker declares when its extension catalog lists the node. With `RELAY_SUBWORKFLOWS` on, the api refuses to start while a live worker lacks it.
+
 ### REQ-286 Bounded agent loop node (v2 Could, G6, GR, size L)
 
 Extends REQ-207 with an `agent` extension node, behind `RELAY_AGENT_NODE`. It is the per-call `step_seq` core that the MCP client node (REQ-470, REQ-487) builds on. Decisions D-1472 to D-1475.

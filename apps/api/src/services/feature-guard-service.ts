@@ -32,6 +32,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   sheets_append_row_step: 'RELAY_EXT_CATALOG',
   airtable_record_step: 'RELAY_EXT_CATALOG',
   notion_page_step: 'RELAY_EXT_CATALOG',
+  call_workflow_step: 'RELAY_SUBWORKFLOWS',
 };
 
 export interface FeatureRefusal {

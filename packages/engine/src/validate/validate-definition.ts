@@ -22,6 +22,7 @@ import {
   SHEETS_COLUMNS_MAX,
   SPREADSHEET_ID,
 } from '../executors/sheets-append-row.js';
+import { CALLED_WORKFLOW_ID } from '../executors/call-workflow.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -537,7 +538,24 @@ function checkParams(
         continue;
       }
     }
-    if (spec.type === 'wait_event' && p.name === 'timeout_seconds' && typeof value === 'number') {
+    if (
+      spec.type === 'call_workflow' &&
+      p.name === 'workflow_id' &&
+      typeof value === 'string' &&
+      !CALLED_WORKFLOW_ID.test(value)
+    ) {
+      issues.error(
+        'invalid_param_type',
+        path,
+        'param "workflow_id" must be a workflow id: 1 to 60 letters, digits, _ or -, starting with a letter or digit',
+      );
+      continue;
+    }
+    if (
+      (spec.type === 'wait_event' || spec.type === 'call_workflow') &&
+      p.name === 'timeout_seconds' &&
+      typeof value === 'number'
+    ) {
       // At least a second: a zero wait would time out before any sender could answer.
       if (value < 1 || value > MAX_DELAY_SECONDS) {
         issues.error(

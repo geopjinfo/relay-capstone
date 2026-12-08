@@ -76,6 +76,7 @@ import {
   recoveryCeilingFeature,
   UpstreamError,
   waitEventExecutor,
+  callWorkflowExecutor,
   type AiProvider,
   type EmailTransport,
   type OperationSource,
@@ -369,6 +370,10 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-285: it only parks; the api's router starts the child, so the worker needs no flag.
+    ...(deps.extensionNodeTypes?.includes('call_workflow') === true
+      ? { call_workflow: callWorkflowExecutor }
       : {}),
     // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
     ...(deps.extensionNodeTypes?.includes('agent') === true
