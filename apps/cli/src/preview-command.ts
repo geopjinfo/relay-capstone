@@ -7,7 +7,7 @@ import { diffLines, redactLocal } from './definition-json.js';
 import { EXIT, UsageError, type ExitCode } from './common.js';
 import { gitOutput, previewRoots } from './git-repo.js';
 import { ALL_FEATURES, describeEvent, fixtureProblems, packCatalog } from './test-command.js';
-import { renderPreview, type CaseResult, type FileReport } from './preview-markdown.js';
+import { layoutPreview, totalsOf, type CaseResult, type FileReport } from './preview-markdown.js';
 
 /** Where test cases live: `relay/tests/<workflowId>/<case>.json`, each a `relay test` fixtures file. */
 export const TESTS_DIR = join('relay', 'tests');
@@ -365,10 +365,20 @@ export async function previewCommand(
       });
     }
   }
-  const markdown = renderPreview({ base: commit, reports });
-  // For a comment posted by a job that never checks out the pull request (D-1597).
+  const layout = layoutPreview({ base: commit, reports });
+  const markdown = layout.text;
+  // For a comment posted by a job that never checks out the pull request (D-1597): only what
+  // the comment shows, so the report stays within the bounds that job checks.
   if (opts.json !== undefined) {
-    writeFileSync(opts.json, `${JSON.stringify({ version: 1, base: commit, reports })}\n`);
+    const report = {
+      version: 1,
+      base: commit,
+      totals: totalsOf(reports),
+      reports: layout.shown,
+      left: layout.left.slice(0, 10),
+      leftCount: layout.left.length,
+    };
+    writeFileSync(opts.json, `${JSON.stringify(report)}\n`);
   }
   if (opts.out === undefined) io.out(markdown);
   else {

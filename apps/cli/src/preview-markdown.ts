@@ -145,45 +145,84 @@ function fileSection(r: FileReport): string {
   return out.join('\n');
 }
 
-function summary(base: string, reports: readonly FileReport[]): string {
-  if (reports.length === 0) return `No workflow changes against ${code(base.slice(0, 12))}.`;
+/** The counts the summary line shows, over every workflow, shown in the comment or not. */
+export interface PreviewTotals {
+  readonly workflows: number;
+  readonly valid: number;
+  readonly invalid: number;
+  readonly deleted: number;
+  readonly cases: number;
+  readonly passed: number;
+}
+
+export function totalsOf(reports: readonly FileReport[]): PreviewTotals {
   const count = (v: FileReport['verdict']): number => reports.filter((r) => r.verdict === v).length;
   const cases = reports.flatMap((r) => r.cases);
-  const passed = cases.filter((c) => c.status === 'passed').length;
-  const parts = [`${String(count('valid'))} valid`, `${String(count('invalid'))} invalid`];
-  if (count('deleted') > 0) parts.push(`${String(count('deleted'))} deleted`);
+  return {
+    workflows: reports.length,
+    valid: count('valid'),
+    invalid: count('invalid'),
+    deleted: count('deleted'),
+    cases: cases.length,
+    passed: cases.filter((c) => c.status === 'passed').length,
+  };
+}
+
+function summary(base: string, t: PreviewTotals): string {
+  if (t.workflows === 0) return `No workflow changes against ${code(base.slice(0, 12))}.`;
+  const parts = [`${String(t.valid)} valid`, `${String(t.invalid)} invalid`];
+  if (t.deleted > 0) parts.push(`${String(t.deleted)} deleted`);
   const caseText =
-    cases.length === 0
+    t.cases === 0
       ? 'no test cases'
-      : `${String(cases.length)} test cases, ${String(passed)} passed, ${String(cases.length - passed)} failed`;
-  const noun = reports.length === 1 ? 'workflow' : 'workflows';
-  return `${String(reports.length)} ${noun} changed against ${code(base.slice(0, 12))}: ${parts.join(', ')}; ${caseText}.`;
+      : `${String(t.cases)} test cases, ${String(t.passed)} passed, ${String(t.cases - t.passed)} failed`;
+  const noun = t.workflows === 1 ? 'workflow' : 'workflows';
+  return `${String(t.workflows)} ${noun} changed against ${code(base.slice(0, 12))}: ${parts.join(', ')}; ${caseText}.`;
+}
+
+export interface PreviewInput {
+  readonly base: string;
+  /** The workflows to show, in order, while they fit. */
+  readonly reports: readonly FileReport[];
+  /** Counts over every workflow; worked out from `reports` when absent. */
+  readonly totals?: PreviewTotals | undefined;
+  /** Workflows already left out, by path (the first ten), and how many in all. */
+  readonly left?: readonly string[] | undefined;
+  readonly leftCount?: number | undefined;
 }
 
 /**
- * The preview comment. Sections are added whole until the next would pass the size limit; the
- * rest are named in a closing line, and the job log keeps the full text.
+ * The preview comment, and which workflows it shows. Sections are added whole until the next
+ * would pass the size limit; the rest are named in a closing line, and the job log lists each.
  */
-export function renderPreview(input: {
-  readonly base: string;
-  readonly reports: readonly FileReport[];
-}): string {
-  const head = [PREVIEW_MARKER, '### Relay preview', '', summary(input.base, input.reports), ''];
+export function layoutPreview(input: PreviewInput): {
+  readonly text: string;
+  readonly shown: readonly FileReport[];
+  readonly left: readonly string[];
+} {
+  const totals = input.totals ?? totalsOf(input.reports);
+  const head = [PREVIEW_MARKER, '### Relay preview', '', summary(input.base, totals), ''];
   let text = head.join('\n');
+  const shown: FileReport[] = [];
   const left: string[] = [];
   for (const r of input.reports) {
     const section = `\n${fileSection(r)}`;
     if (left.length === 0 && text.length + section.length <= MAX_COMMENT_CHARS - NOTE_RESERVE) {
       text += section;
+      shown.push(r);
     } else left.push(r.path);
   }
-  if (left.length > 0) {
-    const names = left
+  const named = [...(input.left ?? []), ...left];
+  const count = (input.leftCount ?? input.left?.length ?? 0) + left.length;
+  if (count > 0) {
+    const names = named
       .slice(0, 10)
       .map((p) => code(p, 60))
       .join(', ');
-    const more = left.length > 10 ? ` and ${String(left.length - 10)} more` : '';
+    const more = count > 10 ? ` and ${String(count - 10)} more` : '';
     text += `\n\nNot shown, the comment would be too long: ${names}${more}. The job log lists the result of each.`;
   }
-  return text;
+  return { text, shown, left };
 }
+
+export const renderPreview = (input: PreviewInput): string => layoutPreview(input).text;

@@ -26,6 +26,9 @@ const report = (path = 'relay/workflows/wf_a.json') => ({
       cases: [{ name: 'one.json', status: 'passed', lines: ['end succeeded after 1 steps'] }],
     },
   ],
+  totals: { workflows: 1, valid: 1, invalid: 0, deleted: 0, cases: 1, passed: 1 },
+  left: [],
+  leftCount: 0,
 });
 
 function file(value: unknown): string {
@@ -199,8 +202,48 @@ describe('relay preview-comment', () => {
       apiUrl: 'https://github.test',
       summaryFile: '/tmp/summary.md',
     });
-    expect(loadCliConfig({ GITHUB_API_URL: 'not a url', XDG_CONFIG_HOME: '/nonexistent' }).ok).toBe(
-      false,
+    const empty = loadCliConfig({
+      GITHUB_TOKEN: '',
+      GITHUB_API_URL: '',
+      XDG_CONFIG_HOME: '/nonexistent',
+    });
+    expect(empty.ok && empty.config.github).toBeUndefined();
+  });
+
+  it('REQ-505: refuses an oversized report, both --pr and --head, a bad --head and a bad API URL before any call', async () => {
+    const big = file(' '.repeat(2 * 1024 * 1024 + 1));
+    for (const args of [
+      [big, '--head-sha', HEAD, '--pr', '7'],
+      [file(report()), '--head-sha', HEAD, '--pr', '7', '--head', 'fork:main'],
+      [file(report()), '--head-sha', HEAD, '--head', 'no-branch'],
+      [file(report()), '--head-sha', HEAD, '--head', 'a b:main'],
+    ]) {
+      const api = github();
+      const res = await post(args, api);
+      expect(res.code).toBe(EXIT.usage);
+      expect(api.calls).toEqual([]);
+    }
+    const api = github();
+    const res = await run(
+      ['preview-comment', file(report()), '--head-sha', HEAD, '--pr', '7'],
+      api.fetch,
+      {
+        config: {
+          ...testConfig(),
+          github: { token: 'ghs_test', repository: 'acme/flows', apiUrl: 'not a url' },
+        },
+      },
     );
+    expect(res.code).toBe(EXIT.usage);
+    expect(api.calls).toEqual([]);
+  });
+
+  it('REQ-505: stops looking for its earlier comment after 30 full pages and creates a new one', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => comment(i + 10, 'someone', 'hi'));
+    const api = github({ [`GET ${REPO}/issues/7/comments`]: json(full) });
+    const res = await post([file(report()), '--head-sha', HEAD, '--pr', '7'], api);
+    expect(res.code).toBe(EXIT.ok);
+    expect(api.calls.filter((c) => c.path.includes('/issues/7/comments?'))).toHaveLength(30);
+    expect(writes(api.calls).map((c) => c.method)).toEqual(['POST']);
   });
 });

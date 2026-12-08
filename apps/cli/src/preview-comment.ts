@@ -4,7 +4,7 @@ import { PREVIEW_MARKER, renderPreview } from './preview-markdown.js';
 import { PreviewReport } from './preview-report.js';
 
 /** The report file is small; anything bigger didn't come from `relay preview --report`. */
-const MAX_REPORT_BYTES = 8 * 1024 * 1024;
+const MAX_REPORT_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 30;
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
@@ -60,7 +60,12 @@ class GitHub {
     if (!res.ok) {
       throw new ApiFailure([`GitHub answered ${String(res.status)} to ${method} ${path}`]);
     }
-    return res.status === 204 ? null : res.json();
+    if (res.status === 204) return null;
+    try {
+      return await res.json();
+    } catch (err) {
+      throw new ApiFailure([`GitHub's answer to ${method} ${path} wasn't JSON: ${String(err)}`]);
+    }
   }
 }
 
@@ -158,7 +163,22 @@ export async function previewComment(
   if (opts.head !== undefined && !/^[A-Za-z0-9-]{1,39}:[^\s]{1,255}$/.test(opts.head)) {
     throw new UsageError('--head must be owner:branch');
   }
-  const markdown = renderPreview(readReport(opts.report));
+  if ((opts.pr === undefined) === (opts.head === undefined)) {
+    throw new UsageError('preview-comment needs one of --pr or --head');
+  }
+  try {
+    new URL(env.apiUrl);
+  } catch {
+    throw new UsageError('GITHUB_API_URL must be a URL');
+  }
+  const report = readReport(opts.report);
+  const markdown = renderPreview({
+    base: report.base,
+    reports: report.reports,
+    totals: report.totals,
+    left: report.left,
+    leftCount: report.leftCount,
+  });
   if (env.summaryFile !== undefined) appendFileSync(env.summaryFile, `${markdown}\n`);
   const gh = new GitHub(env, fetch);
   const pr = await pullRequest(gh, env.repository, opts);

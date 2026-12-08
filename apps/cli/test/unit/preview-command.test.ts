@@ -215,6 +215,41 @@ describe('relay preview', () => {
     ]);
   });
 
+  it('REQ-505: a preview too big for one comment still round-trips: the report renders the same text as --out', async () => {
+    const wide = (id: string, word: string) => ({
+      ...notify(id, word),
+      entry: 'say0',
+      limits: { max_steps: 500 },
+      nodes: Array.from({ length: 300 }, (_, i) => ({
+        id: `say${String(i)}`,
+        type: 'notify',
+        params: { channel: 'chat', to: '#c', message: `${word} ${'x'.repeat(150)} ${String(i)}` },
+      })),
+    });
+    const { root, base } = repo();
+    for (let n = 0; n < 12; n++)
+      write(root, `${W}wf_w${String(n)}.json`, wide(`wf_w${String(n)}`, 'a'));
+    git(root, 'add', 'relay');
+    git(root, 'commit', '-q', '-m', 'Wide');
+    const wideBase = git(root, 'rev-parse', 'HEAD');
+    for (let n = 0; n < 12; n++)
+      write(root, `${W}wf_w${String(n)}.json`, wide(`wf_w${String(n)}`, 'b'));
+    const dir = mkdtempSync(join(tmpdir(), 'relay-505-max-'));
+    const res = await run(
+      ['preview', '--base', wideBase, '--out', join(dir, 'p.md'), '--report', join(dir, 'p.json')],
+      noServer,
+      { cwd: root },
+    );
+    expect(res.code).toBe(EXIT.ok);
+    const md = readFileSync(join(dir, 'p.md'), 'utf8');
+    expect(md).toContain('Not shown, the comment would be too long: ');
+    const parsed = PreviewReport.parse(JSON.parse(readFileSync(join(dir, 'p.json'), 'utf8')));
+    expect(parsed.leftCount).toBeGreaterThan(0);
+    expect(parsed.totals.workflows).toBe(12);
+    expect(`${renderPreview(parsed)}\n`).toBe(md);
+    expect(base).not.toBe(wideBase);
+  });
+
   it('REQ-505: a base that is not a commit, or looks like an option, is a usage error', async () => {
     const { root } = repo();
     const unknown = await run(['preview', '--base', 'f'.repeat(40)], noServer, { cwd: root });

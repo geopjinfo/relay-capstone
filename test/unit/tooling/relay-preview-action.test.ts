@@ -71,6 +71,9 @@ describe('relay-preview Action (REQ-505)', () => {
     const all = steps(field(action, 'runs'));
     const build = all.find((s) => field(s, 'name') === 'Build the relay CLI');
     expect(field(build, 'working-directory')).toBe('${{ github.action_path }}/../../..');
+    // Corepack runs this commit's packageManager pin, whatever pnpm the caller set up.
+    expect(String(field(build, 'run'))).toContain('corepack pnpm install --frozen-lockfile');
+    expect(uses(ACTION).some((u) => u.startsWith('pnpm/action-setup@'))).toBe(false);
     for (const s of all) {
       const run = field(s, 'run');
       // An expression inside `run` is pasted into the script, so a branch name could inject code.
@@ -81,5 +84,6 @@ describe('relay-preview Action (REQ-505)', () => {
     expect(String(field(comment, 'run'))).toContain(
       '--head-sha "$HEAD_SHA" --head "$HEAD_OWNER:$HEAD_BRANCH"',
     );
+    expect(String(field(comment, 'run'))).toContain('if [ -z "$HEAD_OWNER" ]');
   });
 });

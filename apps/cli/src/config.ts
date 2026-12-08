@@ -8,11 +8,12 @@ const CLI_ENV_SCHEMA = z.object({
   RELAY_URL: z.url().optional(),
   RELAY_TOKEN: z.string().min(1).optional(),
   XDG_CONFIG_HOME: z.string().min(1).optional(),
-  // Read by `relay preview-comment` only, in the job that posts the pull request comment.
-  GITHUB_TOKEN: z.string().min(1).optional(),
-  GITHUB_REPOSITORY: z.string().min(1).optional(),
-  GITHUB_API_URL: z.url().optional(),
-  GITHUB_STEP_SUMMARY: z.string().min(1).optional(),
+  // Read by `relay preview-comment` only, which checks them; an odd value must not stop the
+  // other commands, so these are taken as text and an empty one counts as unset.
+  GITHUB_TOKEN: z.string().optional(),
+  GITHUB_REPOSITORY: z.string().optional(),
+  GITHUB_API_URL: z.string().optional(),
+  GITHUB_STEP_SUMMARY: z.string().optional(),
 });
 
 /** What `relay login` saves (REQ-502). */
@@ -78,12 +79,13 @@ export function loadCliConfig(
     };
   }
   const { RELAY_URL, RELAY_TOKEN, XDG_CONFIG_HOME } = parsed.data;
+  const set = (v: string | undefined): v is string => v !== undefined && v !== '';
   const g = parsed.data;
   const github = {
-    ...(g.GITHUB_TOKEN === undefined ? {} : { token: g.GITHUB_TOKEN }),
-    ...(g.GITHUB_REPOSITORY === undefined ? {} : { repository: g.GITHUB_REPOSITORY }),
-    ...(g.GITHUB_API_URL === undefined ? {} : { apiUrl: g.GITHUB_API_URL }),
-    ...(g.GITHUB_STEP_SUMMARY === undefined ? {} : { summaryFile: g.GITHUB_STEP_SUMMARY }),
+    ...(set(g.GITHUB_TOKEN) ? { token: g.GITHUB_TOKEN } : {}),
+    ...(set(g.GITHUB_REPOSITORY) ? { repository: g.GITHUB_REPOSITORY } : {}),
+    ...(set(g.GITHUB_API_URL) ? { apiUrl: g.GITHUB_API_URL } : {}),
+    ...(set(g.GITHUB_STEP_SUMMARY) ? { summaryFile: g.GITHUB_STEP_SUMMARY } : {}),
   };
   const loginFile = loginFilePath(XDG_CONFIG_HOME);
   const read = readLogin(loginFile);
