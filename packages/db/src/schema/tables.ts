@@ -958,6 +958,21 @@ export interface WorkflowGitSourcesTable {
   updated_at: Generated<Date>;
 }
 
+/** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
+export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
+export interface WorkflowReviewsTable {
+  id: string;
+  workspace_id: string;
+  workflow_id: string;
+  definition_sha256: string;
+  status: ColumnType<WorkflowReviewStatus, WorkflowReviewStatus | undefined, WorkflowReviewStatus>;
+  requested_by: string;
+  requested_at: Generated<Date>;
+  decided_by: string | null;
+  decided_at: Date | null;
+  note: string | null;
+}
+
 export interface RetryPoliciesTable {
   workspace_id: string;
   workflow_id: string;
@@ -1079,6 +1094,7 @@ export interface Database {
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;
+  workflow_reviews: WorkflowReviewsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

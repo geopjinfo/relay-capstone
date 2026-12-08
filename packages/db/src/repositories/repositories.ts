@@ -40,6 +40,10 @@ import {
   type WorkflowCommentRepository,
 } from './workflow-comment-repository.js';
 import {
+  createWorkflowReviewRepository,
+  type WorkflowReviewRepository,
+} from './workflow-review-repository.js';
+import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
@@ -92,6 +96,7 @@ export interface Repositories {
   readonly workflowGitSources: WorkflowGitSourceRepository;
   /** Review comments on steps (REQ-331); the worker never calls it. */
   readonly workflowComments: WorkflowCommentRepository;
+  readonly workflowReviews: WorkflowReviewRepository;
   readonly builderDrafts: BuilderDraftRepository;
   /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
   readonly builderPresence: BuilderPresenceRepository;
@@ -135,6 +140,7 @@ export function createRepositories(
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
     workflowComments: createWorkflowCommentRepository(executor, scope),
+    workflowReviews: createWorkflowReviewRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),

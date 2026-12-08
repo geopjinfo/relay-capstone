@@ -111,6 +111,8 @@ const TENANT_TABLES = [
   'security_acceptances',
   // A suite's cron schedule (REQ-500): the api keeps it, workers fire it.
   'eval_schedules',
+  // Draft reviews (REQ-591).
+  'workflow_reviews',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -254,6 +256,12 @@ beforeAll(async () => {
     `INSERT INTO security_acceptances (id, workspace_id, code, subject, reason, accepted_by)
      VALUES ('acc_home', 'ws_default', 'demo_token_accepted', 'platform|||', 'r', 'usr_x'),
             ('acc_other', 'ws_other', 'demo_token_accepted', 'platform|||', 'r', 'usr_x')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_reviews (id, workspace_id, workflow_id, definition_sha256, requested_by)
+     VALUES ('rev_home', 'ws_default', $1, repeat('a', 64), 'usr_x'),
+            ('rev_other', 'ws_other', $2, repeat('a', 64), 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(

@@ -461,6 +461,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_DRAFT_REVIEW',
+    description:
+      'Draft review: /workflows/{id}/reviews asks for a review of the stored draft, another member approves or asks for changes, and with publish_requires_review on, publish needs an approved review of the exact draft (REQ-591)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_HOSTED_DEMO',
     description:
       'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
@@ -559,6 +568,7 @@ export const FLAG_NAMES = [
   'RELAY_MCP_CLIENT',
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
+  'RELAY_DRAFT_REVIEW',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',

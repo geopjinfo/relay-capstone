@@ -2935,6 +2935,16 @@ Depends on REQ-600 and REQ-215. Decision D-1577. The console's accept and revoke
 - `GET /security/acceptances` (`audit:read`) lists live acceptances. `POST /security/acceptances/{acceptanceId}/revoke` (`settings:manage`) revokes one; a second revoke, or an unknown id, is 404. Revoked rows stay as history.
 - Accepting and revoking are audited (`platform` area, `security_risk_accepted`, `security_risk_revoked`) in the same transaction as the write. Migration 0096 adds `security_acceptances` with one live row per warning, workspace RLS, and no delete grant. Under `graded` the routes don't exist.
 
+### REQ-591 Draft review and approve-to-publish, part one (v2 Should, G14, size M)
+
+Depends on REQ-314 and REQ-215. Decision D-1703. Comments on nodes (REQ-331), the soft lock (REQ-330) and the publish dialog's display are later parts and the console's.
+
+- With the production profile and `RELAY_DRAFT_REVIEW` on, `POST /workflows/{workflowId}/reviews` (`workflows:write`) asks for a review of the stored draft and binds it to the sha256 of that draft's canonical JSON. A new request answers 201. Asking again on the same draft answers 200 with the open review. Asking on a changed draft withdraws the open request on the old draft and opens a new one.
+- `POST /workflows/{workflowId}/reviews/{reviewId}/approve` and `/request-changes` (`workflows:publish`, optional `note` up to 2,000 characters) decide an open review. The reviewer must be a signed-in member other than the requester. Asking needs a signed-in member too, so a key can't stand in for its owner; a key or the demo token gets 403 on both. Approving a review whose draft changed since the request is 409 `review_stale`; deciding a review that isn't open is 409 `review_not_open`. Only the requester can `/withdraw`.
+- `GET /workflows/{workflowId}/reviews` (`workflows:read`) lists up to 50 reviews, newest first, each with `current` (it covers the draft as stored now), and `requires_review`.
+- A workspace runtime setting `publish_requires_review` (0 or 1, default 0, env `RELAY_PUBLISH_REQUIRES_REVIEW`, security section) makes `POST /workflows/{workflowId}/publish` answer 409 `review_required` unless an approved review covers the exact draft being published. Git deploys are held like any publish; rollback is not. With the flag off nothing asks, and the setting can't be turned on (400).
+- Requests, decisions and withdrawals are audited on the workflow in the same transaction. Migration 0099 adds `workflow_reviews`: one open request per workflow, a CHECK that a decider differs from the requester, no delete grant, workspace RLS. Under `graded` the routes don't exist and the graded OpenAPI document is unchanged.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

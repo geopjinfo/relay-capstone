@@ -318,6 +318,15 @@ export {
   PutGitSourceRequest,
 } from './git-sources.js';
 export {
+  REVIEW_LIST_MAX,
+  REVIEW_NOTE_MAX,
+  ReviewDecisionRequest,
+  ReviewParams,
+  WORKFLOW_REVIEW_STATUSES,
+  WorkflowReview,
+  WorkflowReviewList,
+} from './workflow-reviews.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileQuestions,

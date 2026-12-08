@@ -186,6 +186,15 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
     'workflows:publish',
     'workflow',
   ),
+  // Draft review (REQ-591): an editor asks; a reviewer needs what publishing needs.
+  'GET /workflows/:workflowId/reviews': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/approve': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/request-changes': on(
+    'workflows:publish',
+    'workflow',
+  ),
+  'POST /workflows/:workflowId/reviews/:reviewId/withdraw': on('workflows:write', 'workflow'),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
