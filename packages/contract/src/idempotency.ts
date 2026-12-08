@@ -39,15 +39,17 @@ export const SIDE_EFFECT_NODE_TYPES: readonly string[] = [
   'slack_message',
   'sheets_append_row',
   'airtable_create_record',
+  'notion_create_page',
 ];
 
 // First-party steps always reach one vendor, whatever their connection declares: none of Slack's
-// chat.postMessage, Sheets' values.append or Airtable's create records keeps a key, so a resend
-// posts, appends or creates again.
+// chat.postMessage, Sheets' values.append, Airtable's create records or Notion's create a page
+// keeps a key, so a resend posts, appends or creates again.
 const FIRST_PARTY_VENDOR: Readonly<Record<string, VendorPreset>> = {
   slack_message: { vendor: 'Slack', support: 'not_honoured' },
   sheets_append_row: { vendor: 'Google Sheets', support: 'not_honoured' },
   airtable_create_record: { vendor: 'Airtable', support: 'not_honoured' },
+  notion_create_page: { vendor: 'Notion', support: 'not_honoured' },
 };
 
 // A call_operation with one of these methods sends no step key, so a badge would mean nothing.

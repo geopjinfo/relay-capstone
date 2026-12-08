@@ -262,6 +262,11 @@ export {
   type FirstPartyNodeType,
 } from './executors/first-party.js';
 export {
+  NOTION_PROPERTY_TYPES,
+  NOTION_VERSION,
+  notionCreatePageExecutor,
+} from './executors/notion-create-page.js';
+export {
   AIRTABLE_BASE_ID,
   AIRTABLE_FIELDS_MAX,
   airtableCreateRecordExecutor,

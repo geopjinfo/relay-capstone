@@ -2970,6 +2970,17 @@ Builds on REQ-487's first-party steps; its Sheets append is REQ-487 part two. Pa
 - A base id that isn't `app` and 14 letters or digits, a blank table or one named `.` or `..`, a `fields` that isn't an object or is over 1,000,000 characters of JSON fails `invalid_params` before anything is sent; literal ones are refused at publish. The table name is URL-encoded whole. An answer without the record id or its `createdTime` fails `upstream_invalid_response`. The output is `{record_id, created_time}`.
 - Workers with the extension catalog declare the engine feature `airtable_record_step`.
 
+### REQ-473 Sheets, Airtable and Notion steps, part two: Notion page (v2 Could, G10, size S, GR)
+
+Depends on part one. Find and update steps stay open. Decision D-1538.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, a `notion_create_page` step creates one page in the Notion data source `data_source_id` (a UUID, with or without dashes) with `POST /v1/pages`, pinned to `Notion-Version: 2026-03-11`. The api leaves the step out of its catalog while `RELAY_CONNECTIONS` is off.
+- The page comes from `properties`, keyed by property name (1 to 100 names), each holding one type and a plain value: `title` and `rich_text` take text, split into 2,000-character items (never inside a character) up to 100 items; `number` a number; `checkbox` a boolean; `select` and `status` a name; `multi_select` a list of up to 100 names; `date` an ISO 8601 date or date-time; `url` text up to 2,000 characters, `email` and `phone_number` up to 200. An empty value clears the property (`''`, or `[]` for a multi_select). A select or multi_select name with a comma is refused, as Notion refuses it. A property named `__proto__` is sent like any other. Whole-value templates keep their type. Publish refuses an unknown type, a property with no type or two, and an empty `properties`.
+- Its only credential is `auth.authorization`, a `$connection` reference to a bearer connection holding an integration token, or an OAuth2 connection, checked at publish as for the other first-party steps. The worker opens it only when the connection allows `https://api.notion.com`; otherwise the step fails `destination_blocked` and nothing is sent. The stored step input keeps the reference, never the token.
+- The step is a side effect: the dispatching checkpoint stores `{run_id}:{step_seq}` before the call. Notion keeps no idempotency key, so a step reclaimed after dispatch can create the page twice; the badge shows "May repeat" (vendor Notion). Only a 429 or 503 is retried.
+- A data source id that isn't a UUID, a value of the wrong kind for its type, text past the limits, or properties over 450,000 bytes of JSON (Notion refuses requests over 500 KB) fails `invalid_params` before anything is sent; a literal id is refused at publish. An answer without the page id and url fails `upstream_invalid_response`. The output is `{page_id, url}`.
+- Workers with the extension catalog declare the engine feature `notion_page_step`.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

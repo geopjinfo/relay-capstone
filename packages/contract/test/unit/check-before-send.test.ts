@@ -226,15 +226,12 @@ describe('check-before-send pattern', () => {
 });
 
 describe('check-before-send for first-party steps', () => {
-  it('REQ-473: an Airtable record is a send that may repeat, so a lookup can go in front', () => {
-    const step: PatternNode = {
-      id: 'send',
-      type: 'airtable_create_record',
-      params: {},
-      next: null,
-    };
-    expect(isSendNode(step)).toBe(true);
-    expect(addCheckFirst(def('send', [step]), 'send', LOOKUP).ok).toBe(true);
+  it('REQ-473: an Airtable record or a Notion page is a send that may repeat, so a lookup can go in front', () => {
+    for (const type of ['airtable_create_record', 'notion_create_page']) {
+      const step: PatternNode = { id: 'send', type, params: {}, next: null };
+      expect(isSendNode(step), type).toBe(true);
+      expect(addCheckFirst(def('send', [step]), 'send', LOOKUP).ok, type).toBe(true);
+    }
   });
 
   it('REQ-487: a Slack message or a Sheets row is a send that may repeat, so a lookup can go in front', () => {
