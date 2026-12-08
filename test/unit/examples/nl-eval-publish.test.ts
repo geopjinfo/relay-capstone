@@ -283,6 +283,16 @@ describe('pnpm eval:publish --suite nl (REQ-563)', () => {
       JSON.parse(readFileSync(join(ok.root, 'docs/evals/runs/nl-2026-12-08.json'), 'utf8')),
     );
     expect(run.model.reasoning_effort).toBe('none');
+    // Reports that sent none, against a shell that exports one, are refused too.
+    const plain = setup();
+    const back = publishRun(plain.input({ env: { ...ENV, AI_REASONING_EFFORT: 'none' } }));
+    expect(back.code === 2 ? back.reason : 'written').toContain('ran on a different AI_MODEL');
+    // A blank export is the same as none.
+    expect(publishRun(setup().input({ env: { ...ENV, AI_REASONING_EFFORT: '  ' } }))).toMatchObject(
+      {
+        code: 0,
+      },
+    );
   });
 
   it('REQ-563: a report the fold refuses is exit 2 with nothing written', () => {

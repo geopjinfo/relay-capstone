@@ -10,7 +10,7 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 1. Start Relay on the real model and TrustDesk, as in [examples/support-triage/README.md](../../examples/support-triage/README.md#trustdesk-eval), from a clean checkout of the commit you mean to publish.
 2. Run `pnpm eval:trustdesk --out <dir>/r1.json` three times, to `r1.json`, `r2.json` and `r3.json`, outside the repo.
 3. Read the spend for the three runs from the provider's dashboard (OpenRouter's activity page, or the vendor's usage page). The eval stack runs graded, where Relay's cost ledger is off.
-4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
+4. With the worker's `AI_MODEL`, `AI_BASE_URL`, `AI_PROVIDER_ROUTING` and `AI_REASONING_EFFORT` exported (the TrustDesk reports don't record the effort, so the export is the record), run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
 5. Commit the new run file and page.
 
 ## Running everything on the pinned model
@@ -19,7 +19,7 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 
 ## Publishing an NL compiler run
 
-1. From a clean checkout of the commit you mean to publish, export `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` and, on OpenRouter, `AI_PROVIDER_ROUTING`.
+1. From a clean checkout of the commit you mean to publish, export `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_REASONING_EFFORT` (`none` for the current pin) and, on OpenRouter, `AI_PROVIDER_ROUTING`.
 2. Run `pnpm eval:nl --out <dir>/r1.json` three times, to `r1.json`, `r2.json` and `r3.json`, outside the repo. Each run needs every suite, which is the default.
 3. Read the spend from the provider's dashboard.
 4. In the same shell, run `pnpm eval:publish --suite nl --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.

@@ -455,7 +455,14 @@ describe('pnpm eval:publish (REQ-550)', () => {
     ['a pin that is not JSON', { env: BAD_PIN_ENV }, 'JSON'],
     [
       'an unknown reasoning effort',
-      { env: { ...MOCK_ENV, AI_REASONING_EFFORT: 'turbo' } },
+      {
+        env: {
+          AI_MODEL: 'openai/gpt-6-luna',
+          AI_BASE_URL: 'https://openrouter.ai/api/v1',
+          AI_PROVIDER_ROUTING: JSON.stringify(PIN),
+          AI_REASONING_EFFORT: 'turbo',
+        },
+      },
       'model.reasoning_effort',
     ],
     ['an empty cost', { args: [...MAIN_ARGS, '', 'r.json'] }, '--cost-usd must be a dollar'],

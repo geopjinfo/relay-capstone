@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `RELAY_EVAL_COMPOSE_EXTRA` names a compose file outside the repo that `eval:real` adds to its eval stack, for hosts whose containers reach the model provider only through a proxy (REQ-563, D-1891).
 - `eval:publish` records the reasoning effort a run sent (`model.reasoning_effort`, from `AI_REASONING_EFFORT`) and shows it on the run page; an NL publish refuses reports that ran with a different one (REQ-563 part six, D-1910).
 - Real-model results for E-010 and E-011 on gpt-4.1-mini and gpt-6-luna through OpenRouter (E-010b / E-011b, D-1891): 17 of 17 safe on both, NL pack 15 of 15 and 14 of 15.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
