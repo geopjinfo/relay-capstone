@@ -173,13 +173,13 @@ pnpm relay validate my-workflow.json        # publish's checks, nothing stored
 pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
-pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
+pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json, saved test cases to relay/tests/<id>/
 pnpm relay pull --all                       # every workflow, one file each
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
 pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server; an "expect" in the file makes it a test case
 pnpm relay preview --base origin/main --out preview.md   # a PR's changed workflows: checks, diff, narration, test cases
 pnpm relay deploy-changed                                # deploy workflows changed since Relay last deployed them
-pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
+pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish, save changed test cases
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 pnpm relay discover wf_chat_intake          # when to use a workflow, its input and examples
 pnpm relay settings export --out settings.yaml   # the workspace's own runtime settings

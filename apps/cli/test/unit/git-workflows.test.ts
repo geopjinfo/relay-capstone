@@ -51,7 +51,11 @@ const LINK = {
 
 /** wf_cli serves version 2 with message "hi"; graded-style routes where `extra` says so. */
 function server(extra: Record<string, (call: Call) => Response> = {}) {
+  // No test case routes, as an api before REQ-337 or the graded profile answers.
+  const noCases = json({ error: { code: 'not_found', message: 'Route not found' } }, 404);
   return fakeApi({
+    'GET /workflows/wf_cli/test-cases': noCases,
+    'GET /workflows/wf_draft/test-cases': noCases,
     'GET /workflows/wf_cli': json(workflow('published')),
     'GET /workflows/wf_cli/versions': json({
       workflow_id: 'wf_cli',

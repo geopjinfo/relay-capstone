@@ -61,6 +61,8 @@ const notFound = json({ error: { code: 'not_found', message: 'Workflow wf_cli no
 /** A server that serves version 2 of wf_cli, plus whatever `extra` adds or replaces. */
 function server(extra: Record<string, (call: Call) => Response> = {}) {
   return fakeApi({
+    // No test case routes, as an api before REQ-337 or the graded profile answers.
+    'GET /workflows/wf_cli/test-cases': notFound,
     'GET /workflows/wf_cli': json(workflow('published')),
     'GET /workflows/wf_cli/versions': json(versions(2)),
     'GET /workflows/wf_cli/versions/2': json({
