@@ -65,9 +65,9 @@ describe('Sentry error reporting (REQ-474)', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       printed.push(...args);
     });
-    SCHEMA.safeParse({ SENTRY_DSN: 'https://k@o1.ingest.sentry.io/k_throwaway' });
+    SCHEMA.safeParse({ SENTRY_DSN: 'https://k-ey_throwaway@o1.ingest.sentry.io/1' });
     spy.mockRestore();
-    expect(JSON.stringify(printed)).not.toContain('k_throwaway');
+    expect(JSON.stringify(printed)).not.toContain('ey_throwaway');
     expect(SCHEMA.safeParse({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'has space' }).success).toBe(
       false,
     );
@@ -212,12 +212,14 @@ describe('Sentry error reporting (REQ-474)', () => {
       fetch,
     });
     reporter.capture(
-      new Error('invalid row\n rejected at column email\n token sk_live_123 at /secret/path:1:2'),
+      new Error(
+        'invalid row\n rejected at column email\n token sk_live_123 at /secret/path:1:2\n    at evil (/secret/sk_live_9:1:2)',
+      ),
       { message: 'unhandled error', fields: {} },
     );
     await reporter.flush(2_000);
     const raw = JSON.stringify(sent);
-    for (const leak of ['column email', '/secret/path', 'sk_live_123'])
+    for (const leak of ['column email', '/secret/path', 'sk_live_123', 'sk_live_9', 'evil'])
       expect(raw).not.toContain(leak);
     expect(raw).toContain('error-reporter.test.ts');
   });

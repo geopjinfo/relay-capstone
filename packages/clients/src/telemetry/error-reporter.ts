@@ -187,7 +187,14 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
 function stackOnly(err: Error): Error {
   const safe = new Error(REDACTED_VALUE);
   safe.name = err.name;
-  const frames = (err.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
+  // Skip the header (`Name: message`, as many lines as the message has) before looking for frames:
+  // a message line of its own can read like "    at fn (/path:1:2)".
+  const stack = err.stack ?? '';
+  const head = err.message === '' ? err.name : `${err.name}: ${err.message}`;
+  const body = stack.startsWith(head)
+    ? stack.slice(head.length)
+    : stack.split('\n').slice(head.split('\n').length).join('\n');
+  const frames = body.split('\n').filter((line) => /^\s+at /.test(line));
   safe.stack = [`${err.name}: ${REDACTED_VALUE}`, ...frames].join('\n');
   return safe;
 }
