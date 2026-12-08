@@ -1,11 +1,19 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { ApprovalReceipt, ListedApproval, NewAuditEvent, RunState } from '@relay/db';
+import type {
+  ApprovalPolicy,
+  ApprovalReceipt,
+  ListedApproval,
+  NewAuditEvent,
+  RunState,
+} from '@relay/db';
+import type { Actor } from '../../../src/lib/permissions.js';
 import { TEST_SOURCE } from '../../support/audit-fakes.js';
 import { approvalContextSha256, checkChain } from '../../../src/lib/approval-receipt.js';
 import {
   createApprovalService,
   type ApprovalRepositories,
+  type DecisionInput,
 } from '../../../src/services/approval-service.js';
 
 const log = pino({ level: 'silent' });
@@ -238,5 +246,125 @@ describe('approval receipts in the decision (REQ-383)', () => {
       receipts: true,
     });
     await expect(svc.decide('apr_1', 'approved', {}, log, TEST_SOURCE)).rejects.toThrow(/no store/);
+  });
+
+  describe('with approval policies', () => {
+    const policy: ApprovalPolicy = {
+      workflowId: 'wf_a',
+      nodeId: 'gate',
+      version: 1,
+      requiredApprovals: 2,
+      approverUserIds: ['usr_1', 'usr_2'],
+      createdBy: 'usr_admin',
+      createdAt: new Date(0),
+      formSchema: null,
+      expiresAfterSeconds: 60,
+      escalateAfterSeconds: null,
+      escalationUserIds: [],
+      remindEverySeconds: null,
+      assigneeInputPath: null,
+    };
+    const person = (userId: string): Actor => ({
+      kind: 'session',
+      sessionId: `ses_${userId}`,
+      userId,
+      workspaceId: 'ws_default',
+      role: 'approver',
+      grants: new Map(),
+      caps: new Map(),
+    });
+
+    function withPolicies(w: World, votes: string[]): ApprovalRepositories {
+      return {
+        ...repos(w),
+        policies: {
+          pinnedFor: () => Promise.resolve(policy),
+          castVote: (_id, vote) => {
+            w.calls.push('vote');
+            if (votes.includes(vote.userId)) return Promise.resolve(false);
+            votes.push(vote.userId);
+            return Promise.resolve(true);
+          },
+          listVotes: () =>
+            Promise.resolve(
+              votes.map((userId) => ({
+                userId,
+                role: 'approver' as const,
+                comment: null,
+                votedAt: new Date(0),
+              })),
+            ),
+          saveAnswer: () => {
+            w.calls.push('answer');
+            return Promise.resolve();
+          },
+          isExpired: () => Promise.resolve(true),
+          isEscalated: () => Promise.resolve(false),
+          assigneeOf: () => Promise.resolve(null),
+        },
+      };
+    }
+    const svc = (w: World, votes: string[]) =>
+      createApprovalService({
+        pageKey: () => null,
+        uow: uowOf(withPolicies(w, votes)),
+        receipts: true,
+      });
+    const as = (userId: string, contextSha256?: string): DecisionInput => ({
+      actor: person(userId),
+      ...(contextSha256 === undefined ? {} : { contextSha256 }),
+    });
+
+    it('REQ-383: a wrong header on a 2-of-2 gate is refused before any vote is cast', async () => {
+      const w = world();
+      const votes: string[] = [];
+      const res = await svc(w, votes).decide(
+        'apr_1',
+        'approved',
+        as('usr_1', 'f'.repeat(64)),
+        log,
+        TEST_SOURCE,
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe('approval_context_mismatch');
+      expect(w.calls).not.toContain('vote');
+      expect(w.calls).not.toContain('answer');
+      expect(votes).toEqual([]);
+    });
+
+    it('REQ-383: the first vote is audited with its context and no receipt; the deciding vote appends link 1', async () => {
+      const w = world();
+      const votes: string[] = [];
+      expect(
+        (await svc(w, votes).decide('apr_1', 'approved', as('usr_1', CONTEXT), log, TEST_SOURCE))
+          .ok,
+      ).toBe(true);
+      expect(w.receipts).toEqual([]);
+      expect(w.audited[0]?.action).toBe('vote_recorded');
+      expect(w.audited[0]?.summary).toMatchObject({
+        context_sha256: CONTEXT,
+        context_verified: true,
+      });
+      expect(
+        (await svc(w, votes).decide('apr_1', 'approved', as('usr_2'), log, TEST_SOURCE)).ok,
+      ).toBe(true);
+      expect(w.receipts.map((r) => [r.chainIndex, r.decidedBy, r.contextVerified])).toEqual([
+        [1, 'usr_2', false],
+      ]);
+    });
+
+    it('REQ-383: an expiry is receipted as the system, unverified, and the link checks', async () => {
+      const w = world();
+      const res = await svc(w, []).expire('apr_1', log, TEST_SOURCE);
+      expect(res.ok).toBe(true);
+      expect(w.receipts).toHaveLength(1);
+      expect(w.receipts[0]).toMatchObject({
+        decision: 'rejected',
+        decidedBy: 'approval-expiry',
+        decidedVia: null,
+        contextVerified: false,
+      });
+      expect(checkChain(w.receipts)).toEqual({ consistent: true, brokenAt: null });
+    });
   });
 });
