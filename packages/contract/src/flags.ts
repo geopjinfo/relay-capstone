@@ -452,6 +452,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_AI_NODE_MODELS',
+    description:
+      'ai nodes and agent turns may ask for a model other than AI_MODEL: AI_NODE_MODELS maps workflow_id/node_id to a model on AI_MODEL_ALLOWLIST, and a model off the list refuses start (REQ-289)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_SPEND_ANOMALIES',
     description:
       "AI spend anomaly flags: an hourly api sweep judges yesterday's spend and cost per run of each workflow and model against its 28-day median (robust z-score 3.5, $1 floor), records each flag with its driver, queues an ai.spend_anomaly delivery and serves /ai/spend-anomalies for acknowledging; needs RELAY_COST_LEDGER (REQ-598)",
@@ -513,6 +522,7 @@ export const FLAG_NAMES = [
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
   'RELAY_HOSTED_DEMO',
+  'RELAY_AI_NODE_MODELS',
   'RELAY_SPEND_ANOMALIES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

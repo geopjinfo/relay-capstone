@@ -313,6 +313,7 @@ export {
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
+  CompileQuestions,
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
@@ -605,6 +606,16 @@ export {
   type WithNodes,
 } from './check-before-send.js';
 export {
+  compileUndoHandler,
+  toHandlerTemplate,
+  undoNodeIds,
+  type UndoAction,
+  type UndoHandlerDefinition,
+  type UndoHandlerOptions,
+  type UndoHandlerResult,
+  type UndoSource,
+} from './undo-handler.js';
+export {
   DEMO_RUN_LIST_MAX,
   DEMO_TOKEN_PATTERN,
   DEMO_TOKEN_PREFIX,
@@ -626,3 +637,33 @@ export {
   PendingApprovalSla,
   WorkflowApprovalStats,
 } from './approval-sla.js';
+export {
+  POSTURE_EVENT_DAYS,
+  POSTURE_EVENT_MAX,
+  POSTURE_HIGHLIGHT_DAYS,
+  POSTURE_KEY_ROTATION_DAYS,
+  POSTURE_KEY_UNUSED_DAYS,
+  POSTURE_SECRET_ROTATION_DAYS,
+  POSTURE_SEVERITIES,
+  POSTURE_TARGET_TYPES,
+  POSTURE_WARNING_CODES,
+  POSTURE_WORKFLOW_MAX,
+  PostureWarning,
+  SecurityPostureResponse,
+  type PostureSeverity,
+  type PostureWarningCode,
+} from './security-posture.js';
+export {
+  RISK_BOUNDS,
+  RISK_GUARD_CODES,
+  RISK_GUARDS,
+  RISK_LEVELS,
+  RISK_TOUCH_CODES,
+  RISK_TOUCHES,
+  RiskReason,
+  WorkflowRisk,
+  WorkflowRiskQuery,
+  type RiskGuard,
+  type RiskLevel,
+  type RiskTouch,
+} from './workflow-risk.js';

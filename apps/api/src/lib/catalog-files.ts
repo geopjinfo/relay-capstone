@@ -1,5 +1,5 @@
 import { flagOn, type ResolvedFlag } from '@relay/contract';
-import { EXTENSION_CATALOG_FILE, extensionFileWithout } from '@relay/engine';
+import { EXTENSION_CATALOG_FILE, extensionFileWithout, FIRST_PARTY_ORIGINS } from '@relay/engine';
 
 /** The catalog files the api loaded at startup, as read; main.ts passes them (REQ-222). */
 export interface CatalogFiles {
@@ -13,12 +13,12 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
 
 /**
  * Extension types no worker runs under these flags, so publish must not accept them: without
- * the import flag call_operation (REQ-494), without connections slack_message (REQ-487).
+ * the import flag call_operation (REQ-494), without connections every first-party step (REQ-487, REQ-473), whose credential is always one.
  */
 export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
   return [
     ...(flagOn(flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation']),
-    ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : ['slack_message']),
+    ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : Object.keys(FIRST_PARTY_ORIGINS)),
   ];
 }
 

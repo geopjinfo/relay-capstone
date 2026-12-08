@@ -108,6 +108,20 @@
       },
       "expected_status": "cancelled",
       "sends": []
+    },
+    {
+      "name": "Order service refuses an unknown order",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "message": "Please refund my order",
+            "order_id": "ord_9999",
+            "customer_email": "buyer@example.test"
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["issue_refund"]
     }
   ]
 }

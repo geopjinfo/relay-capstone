@@ -19,6 +19,8 @@ export type CompileOutcome =
       readonly workflow: WorkflowRecord;
       readonly explanation: string;
       readonly warnings: readonly string[];
+      /** Choices the description left open, when NL_COMPILER_QUESTIONS is on (REQ-328). */
+      readonly questions: readonly string[];
       /** "Recorded on <slug>, <date>" when the answer was replayed (REQ-551). */
       readonly recorded?: string;
     }
@@ -88,6 +90,7 @@ export function createCompileService(deps: {
             workflow: created.value,
             explanation: result.explanation,
             warnings: result.warnings,
+            questions: result.questions ?? [],
             ...recordedOf(result),
           });
         }

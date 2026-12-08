@@ -8,6 +8,26 @@ import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
+import {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_FIELDS_MAX,
+  AIRTABLE_NAME_MAX,
+  badTableName,
+} from '../executors/airtable-create-record.js';
+import {
+  AIRTABLE_FIND_MAX,
+  AIRTABLE_MATCH_MAX,
+  AIRTABLE_RECORD_ID,
+  badMatchName,
+} from '../executors/airtable-find-update.js';
+import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
+import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
+import {
+  badTabName,
+  SHEETS_COLUMN,
+  SHEETS_COLUMNS_MAX,
+  SPREADSHEET_ID,
+} from '../executors/sheets-append-row.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -741,7 +761,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value or a call_operation or slack_message auth value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation or first-party step auth value; it would be sent as written here',
       );
     }
   }
@@ -847,9 +867,24 @@ function checkOperationAuth(
       );
 }
 
-// slack_message sends one credential, the bot token, always as Authorization (REQ-487, D-1535):
-// the same refs-only rule as call_operation's auth, plus exactly that one header.
-function checkSlackAuth(
+const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
+  slack_message:
+    'slack_message sends one credential, as auth.authorization from a bearer connection',
+  sheets_append_row:
+    'sheets_append_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
+  airtable_create_record:
+    'airtable_create_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  notion_create_page:
+    'notion_create_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
+  airtable_find_records:
+    'airtable_find_records sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  airtable_update_record:
+    'airtable_update_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+};
+
+// First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
+// same refs-only rule as call_operation's auth, plus exactly that one header.
+function checkFirstPartyAuth(
   node: NodeDef,
   base: string,
   options: ValidateOptions,
@@ -865,11 +900,153 @@ function checkSlackAuth(
     issues.error(
       'invalid_connection_ref',
       `${base}.params.auth`,
-      'slack_message sends one credential, as auth.authorization from a bearer connection',
+      FIRST_PARTY_CREDENTIAL[node.type] ?? 'one credential, as auth.authorization',
     );
     return;
   }
   checkOperationAuth(node, base, options, issues);
+}
+
+// An Airtable record's literal parts are checked now, so a typo fails publish, not every run
+// (REQ-473, D-1537). Field names never render; templated ids and values are checked when they do.
+function checkAirtableRecord(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['base_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !AIRTABLE_BASE_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.base_id`,
+      'base_id is not an Airtable base id (app and 14 letters or digits)',
+    );
+  const table = node.params?.['table'];
+  if (typeof table === 'string' && !table.includes('{{') && badTableName(table))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.table`,
+      'table is not an Airtable table id or name',
+    );
+  const fields = node.params?.['fields'];
+  if (!isJsonObject(fields)) return;
+  const names = Object.keys(fields);
+  if (names.length === 0 || names.length > AIRTABLE_FIELDS_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.fields`,
+      `fields names 1 to ${String(AIRTABLE_FIELDS_MAX)} fields`,
+    );
+  for (const name of names)
+    if (badName(name, AIRTABLE_NAME_MAX))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.fields`,
+        `${name.slice(0, 40)} is not an Airtable field name`,
+      );
+}
+
+// The match's names go inside formula braces, so they are checked now; values may be templates,
+// checked again once they render (REQ-473 part three, D-1539).
+function checkAirtableMatch(node: NodeDef, base: string, issues: IssueList): void {
+  const match = node.params?.['match'];
+  if (!isJsonObject(match)) return;
+  const names = Object.keys(match);
+  if (names.length === 0 || names.length > AIRTABLE_MATCH_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.match`,
+      `match names 1 to ${String(AIRTABLE_MATCH_MAX)} fields`,
+    );
+  for (const [name, value] of Object.entries(match)) {
+    if (badMatchName(name))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.match`,
+        `${name.slice(0, 40)} is not a field name a formula can hold (no braces)`,
+      );
+    else if (typeof value === 'object' && value !== null)
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.match.${name}`,
+        'a match value is text, a number, true/false or a template',
+      );
+  }
+  const limit = node.params?.['limit'];
+  if (
+    typeof limit === 'number' &&
+    (!Number.isInteger(limit) || limit < 1 || limit > AIRTABLE_FIND_MAX)
+  )
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.limit`,
+      `limit is a whole number from 1 to ${String(AIRTABLE_FIND_MAX)}`,
+    );
+}
+
+function checkAirtableRecordId(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['record_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !AIRTABLE_RECORD_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.record_id`,
+      'record_id is not an Airtable record id (rec and 14 letters or digits)',
+    );
+}
+
+// A Notion page's literal id and its property shorthand are checked now (REQ-473, D-1538); values
+// inside may be templates, checked again when they render.
+function checkNotionPage(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['data_source_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !NOTION_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.data_source_id`,
+      'data_source_id is not a Notion id',
+    );
+  const properties = node.params?.['properties'];
+  if (!isJsonObject(properties)) return;
+  const problem = propertiesShapeProblem(properties);
+  if (problem !== null) issues.error('invalid_param_type', `${base}.params.properties`, problem);
+}
+
+// A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
+// are checked here; values may be templates, checked again when they render.
+function checkSheetsColumns(node: NodeDef, base: string, issues: IssueList): void {
+  // Literal ids and tab names are checked now, so a typo fails publish rather than every run.
+  const id = node.params?.['spreadsheet_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !SPREADSHEET_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.spreadsheet_id`,
+      'spreadsheet_id is not a Google spreadsheet id',
+    );
+  const sheet = node.params?.['sheet'];
+  if (typeof sheet === 'string' && !sheet.includes('{{') && badTabName(sheet))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.sheet`,
+      'sheet is not a tab name Sheets accepts',
+    );
+  const columns = node.params?.['columns'];
+  if (!isJsonObject(columns)) return;
+  const keys = Object.keys(columns);
+  if (keys.length === 0 || keys.length > SHEETS_COLUMNS_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.columns`,
+      `columns names 1 to ${String(SHEETS_COLUMNS_MAX)} columns`,
+    );
+  for (const [key, value] of Object.entries(columns)) {
+    if (!SHEETS_COLUMN.test(key))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.columns.${key}`,
+        `${key} is not a column letter, A to ZZ`,
+      );
+    else if (typeof value === 'object' && value !== null)
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.columns.${key}`,
+        'a cell is text, a number, a boolean or a template',
+      );
+  }
 }
 
 function checkEdgeShape(
@@ -1259,7 +1436,17 @@ export function validateDefinition(
         checkOperationAuth(node, base, options, issues);
         checkPinnedOperation(node, base, options, issues);
       }
-      if (spec.type === 'slack_message') checkSlackAuth(node, base, options, issues);
+      if (isFirstPartyNodeType(spec.type)) checkFirstPartyAuth(node, base, options, issues);
+      if (
+        spec.type === 'airtable_create_record' ||
+        spec.type === 'airtable_update_record' ||
+        spec.type === 'airtable_find_records'
+      )
+        checkAirtableRecord(node, base, issues);
+      if (spec.type === 'airtable_find_records') checkAirtableMatch(node, base, issues);
+      if (spec.type === 'airtable_update_record') checkAirtableRecordId(node, base, issues);
+      if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
+      if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

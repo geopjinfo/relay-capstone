@@ -37,6 +37,7 @@ describe('template drafts (REQ-341)', () => {
       'new_hire_onboarding',
       'order_fraud_hold',
       'refund_risk_check',
+      'research_agent',
       'scheduled_health_check',
       'signup_enrichment',
       'stripe_dispute_review',

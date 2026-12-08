@@ -1,0 +1,95 @@
+{
+  "results": [
+    {
+      "id": "throughput-slow-upstream",
+      "what": "Runs finished a second when every run makes one 200 ms outside call",
+      "figure": "50 runs/s sustained, 53.1 runs/s peak",
+      "setup": "2 apis started with RELAY_DEMO_TOKEN_DISABLED=false and RELAY_ENFORCE_LIMITS=false, 3 workers with 4 slots each, Postgres and the mock world on one shared 4 vCPU host; the commit plus the scenario 5 script, which merged after it",
+      "status": "measured",
+      "date": "2026-12-01",
+      "commit": "3d0098ef",
+      "command": "RELAY_DEMO_TOKEN=... pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds 30 --latency-ms 200",
+      "source": "E-013",
+      "caveat": "One shared 4 vCPU host that also ran the load generator, one outside call per run, and \"sustained\" judged by hand from an early cut of the script. A later run of the same shape under a stricter rule (E-024) gave 45 runs/s sustained and 47.1 peak. A floor for that shape of work, not a figure for yours.",
+      "source_path": "EXPERIMENTS.md#e-013-saturation-with-injected-upstream-latency-where-throughput-stops-growing"
+    },
+    {
+      "id": "throughput-ten-workers",
+      "what": "Runs finished a second at 10 workers, same 200 ms outside call",
+      "figure": "81 to 85 runs/s peak, 0 duplicates in 19,726 runs",
+      "setup": "2 apis, 10 workers with 4 slots each, production profile, one 4 vCPU host; one arm on Postgres alone (81) and one with the Redis adapters (85)",
+      "status": "measured",
+      "date": "2026-12-07",
+      "commit": "77d63678",
+      "command": "pnpm bench:scale --streams 0",
+      "source": "E-024",
+      "caveat": "Sustained was 50 runs/s: from 100 runs/s offered, part of every stage was refused with 503. The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open, peak at 3 workers fell from 47 to 23 runs/s, and at 10 workers the apis stopped answering.",
+      "source_path": "EXPERIMENTS.md#e-024-scale-benchmark-postgres-against-redis-adapters-at-1-3-and-10-workers-req-588"
+    },
+    {
+      "id": "gate-duplicates",
+      "what": "Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers",
+      "figure": "0 duplicates in 32 sends",
+      "setup": "Core docker compose on a fresh volume, graded profile, the pack's mock world: the smoke test, a kill -9 while a run waits on a delay, and 20 runs across two workers",
+      "status": "measured",
+      "date": "2026-12-08",
+      "commit": "bac8fe3b",
+      "command": "pnpm gate:graded --skip-suite",
+      "source": "Verification report, section 11",
+      "caveat": "The kill comes while a run waits on a delay, with no call in flight; the drill below and the verification report cover that window. The mock world honours the step key, so this shows what Relay sends, not what a service that ignores the key does with it.",
+      "source_path": "docs/verification-report.md#11-published-proof-gate-run-req-484"
+    },
+    {
+      "id": "drill-ignores-key",
+      "what": "Repeats after kill -9 against a receiver that ignores Idempotency-Key",
+      "figure": "10 repeats from 10 kills",
+      "setup": "Production profile, worker killed right after its call returned and before the checkpoint, another worker resumes with the same key",
+      "status": "measured",
+      "date": "2026-12-08",
+      "commit": "bac8fe3b",
+      "command": "STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api",
+      "source": "E-025",
+      "caveat": "This is the cost of a service that ignores the key: one repeat for each crash in that window. The idempotency badge marks such a step as one that may repeat.",
+      "source_path": "EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483"
+    },
+    {
+      "id": "drill-stripe",
+      "what": "Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key",
+      "figure": "Waiting on a Stripe sandbox key",
+      "setup": "The same drill against a Stripe sandbox, one customer per round",
+      "status": "waiting",
+      "date": null,
+      "commit": null,
+      "command": "STRIPE_TEST_SECRET_KEY=sk_test_... RELAY_DRILL_ROUNDS=10 pnpm drill:real-api",
+      "source": "E-025",
+      "caveat": "Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents gave 0 repeats, which checks the drill, not Stripe.",
+      "source_path": "EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483"
+    }
+  ],
+  "limits": [
+    {
+      "id": "step-cap",
+      "what": "Steps a run may take",
+      "value": "limits.max_steps, at most 1,000",
+      "set_by": "ENGINE_MAX_STEPS_CEILING"
+    },
+    {
+      "id": "request-body",
+      "what": "Request body for webhooks and triggers",
+      "value": "1 MiB",
+      "set_by": "fixed in the api; other routes set their own, from 1 KiB to 32 MiB for OpenAPI imports"
+    },
+    {
+      "id": "rate-limits",
+      "what": "Requests per 60 s window under the production profile",
+      "value": "300 per address on /hooks, 600 per workflow, 600 per API key",
+      "set_by": "RELAY_RATE_HOOK_IP, RELAY_RATE_HOOK_WORKFLOW, RELAY_RATE_API_KEY and RELAY_RATE_WINDOW_SECONDS, or the runtime settings an admin changes"
+    },
+    {
+      "id": "queue-admission",
+      "what": "Ready jobs before triggers get 503 with Retry-After, production profile",
+      "value": "10,000",
+      "set_by": "RELAY_MAX_READY_JOBS"
+    }
+  ]
+}

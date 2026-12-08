@@ -18,6 +18,7 @@
     "../apps/console/src/builder/condition-model.ts",
     "../apps/console/src/builder/data-sources.ts",
     "../apps/console/src/builder/template-parts.ts",
+    "../apps/console/src/components/illustration-layers.ts",
     "../apps/console/src/narrator/narrate.ts",
     "../apps/site/vite.config.ts",
     "../apps/site/plugins/**/*.ts",

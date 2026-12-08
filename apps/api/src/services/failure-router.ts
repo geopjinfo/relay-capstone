@@ -83,6 +83,8 @@ export function createFailureRouter(deps: FailureRouterDeps): ChangeFeedConsumer
         errorCode: run.errorCode ?? e.errorCode,
         nodeId: run.nodeId ?? e.currentNodeId,
         failedAt: run.finishedAt ?? e.createdAt,
+        input: run.input,
+        succeeded: run.succeeded,
       },
       deps.log,
     );

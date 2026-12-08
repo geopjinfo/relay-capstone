@@ -17,6 +17,7 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createAiBudgetRepository,
   createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
@@ -327,6 +328,12 @@ import { createApprovalSlaController } from './controllers/approval-sla-controll
 import { createApprovalSlaService } from './services/approval-sla-service.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
+import { securityPostureRoutes } from './routes/security-posture-routes.js';
+import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import { createSecurityPostureService } from './services/security-posture-service.js';
+import { workflowRiskRoutes } from './routes/workflow-risk-routes.js';
+import { createWorkflowRiskController } from './controllers/workflow-risk-controller.js';
+import { createWorkflowRiskService } from './services/workflow-risk-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1306,6 +1313,18 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const production = flags.profile === 'production';
+  // A failed connections read leaves every badge unknown, so a risk score can only go up (REQ-601).
+  const riskDeclarations =
+    declarations === undefined
+      ? undefined
+      : async () => {
+          try {
+            return await declarations();
+          } catch (err) {
+            w.logger.warn({ err }, 'connection declarations unreadable for risk scores');
+            return new Map<string, IdempotencySupport>();
+          }
+        };
   const requireTotpForAdmins = async () =>
     (await settings.runtime('require_totp_for_admins')).value === 1;
   const lifetimesFor = settings.sessionLimits;
@@ -1463,8 +1482,10 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {
       ...publishFlags,
+      aiInputGuard: false,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
@@ -1618,6 +1639,55 @@ export function wireApi(w: Wiring): WiredApi {
                   hooks,
                 ),
                 policies: approvalUow !== undefined,
+              }),
+            ),
+          ),
+          // Risk per workflow version (REQ-601, D-1576): read-only.
+          workflowRiskRoutes(
+            createWorkflowRiskController(
+              createWorkflowRiskService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
+                  }),
+                  hooks,
+                ),
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
+              }),
+            ),
+          ),
+          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+          securityPostureRoutes(
+            createSecurityPostureController(
+              createSecurityPostureService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    members: createMembersRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
+                  }),
+                  hooks,
+                ),
+                catalog: w.catalog,
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
+                // With the off switch off, config refuses to start without the token.
+                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+                ssoMfaUnchecked:
+                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+                totpRequired: requireTotpForAdmins,
               }),
             ),
           ),

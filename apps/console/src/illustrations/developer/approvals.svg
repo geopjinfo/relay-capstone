@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
+  <title>An approval drawn as a gate on the line of a run</title>
+  <g id="ink" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M8 48 H60"/>
+    <path d="M100 48 H152" stroke-dasharray="4 4"/>
+    <rect x="60" y="24" width="4" height="48"/>
+    <rect x="96" y="24" width="4" height="48"/>
+  </g>
+  <g id="accent" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M70 48 L77 55 L90 40"/>
+  </g>
+</svg>

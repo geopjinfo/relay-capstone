@@ -90,4 +90,7 @@ export const queryKeys = {
   integration: (name: string) => ['integrations', name] as const,
   integrationDiff: (name: string, from: number | null, to: number | null) =>
     ['integrations', name, 'diff', from, to] as const,
+  aiRoutes: () => ['ai', 'routes'] as const,
+  aiRoute: (alias: string) => ['ai', 'routes', alias] as const,
+  aiModels: (connectionId: string) => ['ai', 'connections', connectionId, 'models'] as const,
 };

@@ -97,3 +97,103 @@ export async function deleteAiBudget(
     })
   ).body;
 }
+
+/**
+ * Routes over provider connections (REQ-415), restated from packages/clients like the
+ * connection above.
+ */
+export interface RouteStep {
+  connectionId: string;
+  model: string;
+  timeoutMs: number;
+  /** When this step fails, try the next one; off means the call fails here. */
+  fallback: boolean;
+}
+
+export interface RouteVersion {
+  alias: string;
+  version: number;
+  steps: RouteStep[];
+  retired: boolean;
+  createdAt: string;
+}
+
+export interface RouteHistory {
+  alias: string;
+  versions: RouteVersion[];
+}
+
+export type RouteStepChange =
+  | { kind: 'added'; index: number; step: RouteStep }
+  | { kind: 'removed'; index: number; step: RouteStep }
+  | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
+  | { kind: 'moved'; from: number; to: number; step: RouteStep };
+
+export interface RouteChange {
+  route: RouteVersion;
+  previousVersion: number | null;
+  changes: RouteStepChange[];
+}
+
+export interface RouteInput {
+  steps: RouteStep[];
+  expectedVersion?: number;
+}
+
+export interface ProviderModel {
+  model: string;
+  structuredOutput: boolean;
+  contextTokens: number | null;
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+const routePath = (alias: string) => `/ai/routes/${encodeURIComponent(alias)}`;
+
+export async function listRoutes(client: ApiClient, signal: AbortSignal): Promise<RouteVersion[]> {
+  return (await client.request<RouteVersion[]>('/ai/routes', { ...SESSION, signal })).body;
+}
+
+export async function getRouteHistory(
+  client: ApiClient,
+  alias: string,
+  signal: AbortSignal,
+): Promise<RouteHistory> {
+  return (await client.request<RouteHistory>(routePath(alias), { ...SESSION, signal })).body;
+}
+
+export async function saveRoute(
+  client: ApiClient,
+  alias: string,
+  body: RouteInput,
+): Promise<RouteChange> {
+  return (await client.request<RouteChange>(routePath(alias), { ...SESSION, method: 'POST', body }))
+    .body;
+}
+
+export async function retireRoute(
+  client: ApiClient,
+  alias: string,
+  expectedVersion: number,
+): Promise<RouteChange> {
+  return (
+    await client.request<RouteChange>(`${routePath(alias)}/retire`, {
+      ...SESSION,
+      method: 'POST',
+      body: { expectedVersion },
+    })
+  ).body;
+}
+
+export async function listConnectionModels(
+  client: ApiClient,
+  id: string,
+  signal: AbortSignal,
+): Promise<ProviderModel[]> {
+  return (
+    await client.request<{ connectionId: string; models: ProviderModel[] }>(
+      `/ai/connections/${encodeURIComponent(id)}/models`,
+      { ...SESSION, signal },
+    )
+  ).body.models;
+}
