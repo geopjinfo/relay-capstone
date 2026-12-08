@@ -101,6 +101,9 @@ import {
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
+import { StepRoutePicker } from './step-route-picker.js';
+import { pruneRoutes, routeOf, setRoute } from './step-routes.js';
+import { useRouteChoices } from '../hooks/use-ai-settings.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -471,7 +474,9 @@ export function BuilderEditor(props: {
       setStatus(result.message);
       return;
     }
-    setHistory((h) => record(h, result.definition));
+    // Every command's result drops routes of steps it removed, fixes and pastes included, so
+    // publish never sees an `ai_routes` entry for a missing step (D-1645).
+    setHistory((h) => record(h, pruneRoutes(result.definition)));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
@@ -514,6 +519,13 @@ export function BuilderEditor(props: {
   const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const exampleInput = example?.input;
+  // Routes are served only in production with the gateway and provider connections on.
+  const routesOn =
+    boot?.profile === 'production' &&
+    ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'].every((flag) =>
+      boot.flags.some(({ name, value }) => name === flag && value),
+    );
+  const routeChoices = useRouteChoices(routesOn);
   const schedulesOn =
     boot === undefined
       ? undefined
@@ -638,7 +650,16 @@ export function BuilderEditor(props: {
     apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
   };
   const insert = (edge: EdgeRef, type: string): void => {
-    const result = insertStep(definition, edge, { type });
+    const added = insertStep(definition, edge, { type });
+    // A new AI step starts on the live default route (D-1642), and never on a route left behind
+    // under a reused id; one undo takes the step and its route back.
+    const fallback = routeChoices.fallback.data?.route ?? null;
+    const live = routeChoices.routes.data?.some((r) => r.alias === fallback && !r.retired);
+    const start = routesOn && live === true ? fallback : null;
+    const result =
+      added.ok && added.id !== undefined && type === 'ai'
+        ? { ...setRoute(added.definition, added.id, start), id: added.id }
+        : added;
     if (result.id !== undefined) forget([result.id]);
     apply(
       result,
@@ -1014,6 +1035,22 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {routesOn && only.type === 'ai' && (
+              <StepRoutePicker
+                key={`${only.id}:route`}
+                value={routeOf(definition, only.id)}
+                routes={routeChoices.routes.data}
+                failed={routeChoices.routes.isError}
+                onChange={(route) => {
+                  apply(
+                    setRoute(definition, only.id, route),
+                    route === null
+                      ? `${only.id} now uses the worker's model.`
+                      : `${only.id} now calls ${route}.`,
+                  );
+                }}
+              />
+            )}
             {onlyTest !== undefined && (
               <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
             )}

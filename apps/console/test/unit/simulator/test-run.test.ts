@@ -143,6 +143,17 @@ describe('test run overlay', () => {
     });
   });
 
+  it('REQ-416: a routed AI step keeps the route a real run would call, and an unrouted one none', () => {
+    const events: SimulationEvent[] = [
+      step(1, 'classify', 'succeeded', 0, { route: 'fast' }),
+      step(2, 'route', 'succeeded', 0),
+    ];
+    const run = testRunOf(DEF, events);
+    expect(run.steps.get('classify')?.route).toBe('fast');
+    expect(run.steps.get('route')?.route).toBeNull();
+    expect(run.steps.get('tell')?.route).toBeNull();
+  });
+
   it('REQ-517: no line claims a send happened', () => {
     const events: SimulationEvent[] = [
       step(1, 'classify', 'succeeded', 0),
