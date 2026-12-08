@@ -3824,6 +3824,23 @@ Part one, capture and call content (D-1261):
 - The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, the gateway's own `not_found` on a content lookup the caller's 404, and anything else (a bare 404 from a gateway without the route included) 500 `internal_error` with the api's generic message, as in REQ-419 part four.
 - No migration: the rows use the existing `platform` area, so the audit log's area filter needs no change and `action` tells them apart.
 
+### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
+
+Evidence that the gateway keeps provider keys secret, holds its limits under load and keeps a step effectively once when a provider or the gateway dies. Everything runs in `pnpm ci:local` on the production profile, against the same stub providers the gateway tests already use, so no real provider key is needed. Dependencies REQ-411..REQ-419. Decisions D-1646 onward. Built in four parts; the REQ is done when all four have landed.
+
+Part one, the key-leak check (D-1646):
+
+- One e2e test drives the gateway, Relay's api and a Relay worker through every path that handles a secret: registering a provider connection, rotating and revoking its key, testing a connection whose key the provider refuses with a 401 that repeats the key, minting the run key, a routed run with it, a routed run whose provider repeats the key in its answer, prompt capture on, and the admin token on every admin call.
+- The gateway runs as its own process, composed as `main.ts` composes it, against an OpenAI-compatible test provider served over HTTPS on loopback. The only difference from production is that its connection client may reach that one loopback address.
+- Every log line the gateway, the api and the worker write at `trace`, every span the worker exports over OTLP, every api answer and every row of every table in the `public` and `prism` schemas, read as text (what `pg_dump` would write), are searched for each secret: the provider keys up to their last four characters (which are shown on purpose), the run key, the gateway admin token, Relay's demo token, the session tokens, the workers' built-in gateway key and both key-encryption keys. Each secret is also searched in hex (a `bytea`'s text) and base64. The test fails on any hit and names the secret and where it was found. The secrets are long random strings, so a hit can't be a coincidence.
+- Each haystack must also hold a marker the scenario put there (the connection id in the gateway log, the run id in the worker log and spans, the prompt text and a key fingerprint in the rows), so a capture that silently caught nothing can't pass.
+
+Part two, the adapter contract (D-1647): one table of cases runs against both adapter families (OpenAI-compatible and Messages). Each family maps a success to the same completion shape with usage, and maps a provider 401, 403, 429, 5xx, a timeout, an oversize body and a body that isn't JSON to the same Prism failure; a structured-output request reaches each provider in its native form.
+
+Part three, races on workspace keys (D-1648): 50 parallel calls through a provider connection whose workspace budget fits fewer never admit more than fit, and 50 parallel calls with a run key never pass `PRISM_RUN_KEY_RPM` in a minute or `PRISM_RUN_KEY_BUDGET_MICROS` in a month. The built-in key races (REQ-123, REQ-124) stay as they are.
+
+Part four, the drills (D-1649): a provider killed mid-run on a route with two steps fails over to the second step and the run's step executes once; a gateway killed mid-call on a routed step (run key) is retried by Relay and the step still succeeds once, with every paid call counted (the REQ-570 drill covers built-in keys).
+
 ### REQ-570 Replay a finished AI answer after a crash (v2 Should, G8, size M)
 
 A worker that dies after the gateway answered but before the step's checkpoint runs the `ai` step again and pays for the same answer twice. The gateway keeps each finished answer under the step's key for 24 hours and hands it back to the retry instead of calling the provider again. This reduces double spend; it doesn't close it, since a call the gateway itself loses mid-flight is still paid for twice. Dependencies REQ-416 (run keys) and REQ-419 (step headers). Decisions D-1545 onward.
