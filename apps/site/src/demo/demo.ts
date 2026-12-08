@@ -1,4 +1,5 @@
 import { animate } from 'motion/mini';
+import { mountTemplateFilter } from '../templates/filter.js';
 import { CAPTIONS, HINTS } from './copy.js';
 import { drawGraph } from './graph.js';
 import {
@@ -292,3 +293,6 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
 
 const root = document.getElementById('demo');
 if (root !== null) mountDemo(root);
+// The page's one script also wires the template filter, so the site still ships one file.
+const templates = document.getElementById('templates');
+if (templates !== null) mountTemplateFilter(templates);

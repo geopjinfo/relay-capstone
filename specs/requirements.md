@@ -1979,6 +1979,16 @@ Depends on REQ-390. Decision D-1509.
 ### REQ-396 Two audiences (v2 Should, G7h)
 - Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
 
+### REQ-395 Template showcase (v2 Should, G7h)
+
+Depends on REQ-340 and REQ-327. Decision D-1758.
+
+- "Start from a template" on the landing page has one card per checked-in template in `templates/`, except the two demo flows built to show the step cap and a crash mid-run (`wf_runaway`, `wf_slow_fulfillment`). The three showcase templates come first in rank order, then the rest by name.
+- Each card has the template's thumbnail, its team (Finance, Support, Ops or IT), its name, one paragraph (the showcase story, else the manifest's `why`, else the definition's description), and "How it runs": the narrator's plain-English reading of the definition (REQ-327) in a disclosure. Manifest text is escaped.
+- The cards are recorded into `index.html` from the manifests by `pnpm --filter @relay/site templates:record`. A test fails while the page differs from what the manifests make, so a template change can't leave the page stale. The page reads fully with JavaScript off: every card shows.
+- A template with no team, or a team entry naming a template that is gone, stops the build. Thumbnails ship as same-origin files at `/templates/<id>.svg`.
+- With the page's one script, a "Show templates for" group of toggle buttons (All, Finance, Support, Ops, IT, each with its count) shows one team's cards. A polite live line says how many show.
+
 ### REQ-397 Trust and security (v2 Should, G7h)
 - A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
 - Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
