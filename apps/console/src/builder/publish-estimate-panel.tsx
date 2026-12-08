@@ -10,7 +10,11 @@ const count = (n: number, one: string, many: string): string =>
  * The publish dialog's estimate (REQ-373): the most one run of this definition can take, from
  * the definition alone, so it shows before anything is saved. Cost waits for part two.
  */
-export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.Element {
+export function PublishEstimate(props: {
+  definition: WorkflowDefinition;
+  /** RELAY_ENFORCE_LIMITS: the timeout and AI token caps stop a run, not just get recorded. */
+  limitsEnforced: boolean;
+}): JSX.Element {
   const { limits } = props.definition;
   const headingId = useId();
   const e = estimatePublish(props.definition);
@@ -42,15 +46,22 @@ export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.
           .filter((p) => p !== null)
           .join(', plus ')
           .replace(/^./, (c) => c.toUpperCase()) + '.';
-  const caps = [
-    count(limits.max_steps, 'step', 'steps'),
+  // Without RELAY_ENFORCE_LIMITS the engine only records these two, and publish warns so.
+  const recorded = [
     ...(limits.timeout_seconds === undefined
       ? []
       : [`${formatSpan(limits.timeout_seconds)} to finish`]),
     ...(limits.max_ai_tokens === undefined
       ? []
       : [count(limits.max_ai_tokens, 'AI token', 'AI tokens')]),
-  ].join(', ');
+  ];
+  const caps =
+    count(limits.max_steps, 'step', 'steps') +
+    (recorded.length === 0
+      ? ''
+      : props.limitsEnforced
+        ? `, ${recorded.join(', ')}`
+        : `. Recorded, not enforced yet: ${recorded.join(', ')}`);
   return (
     <section aria-labelledby={headingId} className="grid gap-1 text-sm">
       <h3 id={headingId} className="m-0 text-sm">

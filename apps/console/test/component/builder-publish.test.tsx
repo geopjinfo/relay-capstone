@@ -273,7 +273,9 @@ describe('builder checks and publish', () => {
     expect(rows['Approvals']).toBe('Up to 1 approval, each waiting for a person.');
     expect(rows['Delays']).toBe('None.');
     expect(rows['Steps']).toBe('Up to 5 (the cap is 50).');
-    expect(rows['Caps']).toBe('50 steps, 5 min to finish, 10,000 AI tokens.');
+    expect(rows['Caps']).toBe(
+      '50 steps. Recorded, not enforced yet: 5 min to finish, 10,000 AI tokens.',
+    );
     expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
   });
 
