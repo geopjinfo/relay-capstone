@@ -34,7 +34,7 @@ type Remote =
       readonly draftChanged: boolean;
     };
 
-async function remoteOf(client: RelayClient, workflowId: string): Promise<Remote> {
+export async function remoteOf(client: RelayClient, workflowId: string): Promise<Remote> {
   const path = { workflowId };
   const wf = await client.GET('/workflows/{workflowId}', { params: { path } });
   if (wf.data === undefined) {
@@ -175,7 +175,7 @@ const workflowsDir = (cwd: string): string =>
   repoSettings(cwd)?.workflowsDir ?? resolve(cwd, 'relay', 'workflows');
 
 /** Every workflow id the server has, following next_cursor (graded answers one list). */
-async function allWorkflowIds(client: RelayClient): Promise<string[]> {
+export async function allWorkflowIds(client: RelayClient): Promise<string[]> {
   const ids: string[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -346,7 +346,21 @@ export async function deploy(
   /** Set when the file is committed in a repository with a relay config (REQ-504). */
   git: GitDeploy | null = null,
 ): Promise<ExitCode> {
-  const local = await definitionFile(file);
+  return deployDefinition(client, io, await definitionFile(file), force, git);
+}
+
+/** `deploy` of a definition already read: a file's, or one from a bundle (REQ-380). */
+export async function deployDefinition(
+  client: RelayClient,
+  io: FileIo,
+  local: Record<string, unknown>,
+  force: boolean,
+  git: GitDeploy | null = null,
+  /** A bundle carries no test cases, so an import leaves the folder's alone. */
+  withCases = true,
+): Promise<ExitCode> {
+  const cases = (id: string): Promise<ExitCode> | ExitCode =>
+    withCases ? deployCases(client, io, id, io.cwd ?? process.cwd()) : EXIT.ok;
   if (!isDefinition(local)) {
     printShapeIssues(local, io.out);
     return EXIT.failed;
@@ -371,7 +385,7 @@ export async function deploy(
   ) {
     io.out(`unchanged ${workflowId}${versionText(remote.version)}`);
     await linkGit(client, io, workflowId, git);
-    return deployCases(client, io, workflowId, io.cwd ?? process.cwd());
+    return cases(workflowId);
   }
   const saved =
     remote.kind === 'missing'
@@ -398,5 +412,5 @@ export async function deploy(
   const after = await remoteOf(client, workflowId);
   io.out(`deployed ${workflowId}${after.kind === 'serving' ? versionText(after.version) : ''}`);
   await linkGit(client, io, workflowId, git);
-  return deployCases(client, io, workflowId, io.cwd ?? process.cwd());
+  return cases(workflowId);
 }

@@ -331,6 +331,22 @@ describe('relay CLI workflow files', () => {
     ]);
   });
 
+  it('REQ-378: a pulled file is the dry run of a push: diff shows no change until it is edited, then deploy publishes it', async () => {
+    const cwd = tmp();
+    const api = server();
+    expect((await run(['pull', 'wf_cli'], api.fetch, { cwd })).code).toBe(EXIT.ok);
+    const path = join(cwd, 'relay', 'workflows', 'wf_cli.json');
+    expect((await run(['diff', path, '--exit-code'], api.fetch)).code).toBe(EXIT.ok);
+    writeFileSync(path, JSON.stringify({ ...served, name: 'Edited' }));
+    expect((await run(['diff', path, '--exit-code'], api.fetch)).code).toBe(EXIT.changed);
+    expect(writes(api.calls)).toEqual([]);
+    expect((await run(['deploy', path], api.fetch, { cwd })).code).toBe(EXIT.ok);
+    expect(writes(api.calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      'PUT /workflows/wf_cli',
+      'POST /workflows/wf_cli/publish',
+    ]);
+  });
+
   it('REQ-502: deploy updates and publishes a changed workflow, and creates a new one', async () => {
     const changed = { ...served, name: 'Renamed' };
     const api = server();

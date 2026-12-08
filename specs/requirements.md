@@ -3252,6 +3252,19 @@ Part two (b) (D-1657), the CLI:
 - `relay deploy <file>`, after the workflow deploys or is unchanged, saves each case file in that folder whose content differs from the server's saved case, by name, and names each case the server has but the folder doesn't, which it leaves alone. A case file is read only as a regular file inside the folder (the preview's rule), and a link there is named; a bad name, invalid JSON, a body that isn't a case file, or a refused save is named and makes the exit 1, while the rest are still saved. A server without test case routes (graded) is named once and the exit stays 0. With no case files, deploy asks nothing about cases.
 - A case pulled and deployed again unchanged sends no write.
 
+### REQ-378 Git sync via the CLI (v2 Should, G12, size M)
+
+Covered by REQ-502 and REQ-504, closed with D-1658.
+
+- `relay pull` writes stable sorted JSON; `relay diff --exit-code` is the dry run of a push (exit 4 on changes, nothing written); `relay deploy` publishes through the API; a Git deploy's commit is kept on the workflow's Git link and in its audit row.
+
+### REQ-380 Bundle export and import (v2 Could, G12, size S)
+
+Depends on REQ-502 and REQ-223. Decision D-1658.
+
+- `relay export [workflowId ...] --out <bundle.json>` writes `{relay_bundle: 1, workflows, secrets}`: the serving definition of each named workflow, or of every workflow, as the api reads it, and the sorted names of every `{"$secret": NAME}` they reference. No secret value is in a bundle. `--draft` takes stored drafts. A missing workflow, or one with nothing serving without `--draft`, is named and skipped with exit 1. A workflow holding a redacted literal value is named, since an import must send that value again.
+- `relay import <bundle.json>` renames references by `--map-secrets OLD=NEW,...`, then checks every referenced name against the target's secrets (one with every version revoked counts as missing) where the target lists secrets. A missing name, a mapping no workflow uses, or a bundle entry that isn't a definition is named and nothing is written (exit 1). Otherwise each workflow deploys as `relay deploy` does; one refused workflow is named and the rest still import (exit 1). `--dry-run` prints `would create` or `would update` per workflow and writes nothing. A file that isn't a bundle, or a malformed map, is a usage error (exit 2).
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.
