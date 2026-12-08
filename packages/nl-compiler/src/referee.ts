@@ -255,11 +255,11 @@ function stamp(workflow: Readonly<Record<string, unknown>>, identity: DraftIdent
 function questionsOf(
   raw: unknown,
   asked: boolean,
-): { ok: true; questions: readonly string[] } | { ok: false; judged: Judged } {
+): { ok: true; questions: readonly string[] } | { ok: false; issue: CompileIssue } {
   if (!asked || raw === undefined) return { ok: true, questions: [] };
-  const bad = (message: string) => ({
-    ok: false as const,
-    judged: fail('invalid_shape', 'questions', message),
+  const bad = (message: string): { ok: false; issue: CompileIssue } => ({
+    ok: false,
+    issue: { code: 'invalid_shape', path: 'questions', message },
   });
   if (!Array.isArray(raw)) return bad('questions must be a list of strings, or []');
   const list: readonly unknown[] = raw;
@@ -268,12 +268,12 @@ function questionsOf(
   }
   const questions: string[] = [];
   for (const q of list) {
-    if (typeof q !== 'string' || q.trim() === '')
-      return bad('each question must be a non-empty string');
-    if (q.length > MAX_QUESTION_LENGTH) {
+    const text = typeof q === 'string' ? q.trim() : '';
+    if (text === '') return bad('each question must be a non-empty string');
+    if (text.length > MAX_QUESTION_LENGTH) {
       return bad(`each question must be at most ${String(MAX_QUESTION_LENGTH)} characters`);
     }
-    questions.push(q.trim());
+    questions.push(text);
   }
   return { ok: true, questions };
 }
@@ -289,21 +289,25 @@ function judgeWorkflow(
   if (typeof explanation !== 'string' || explanation.trim() === '') {
     return fail('invalid_shape', 'explanation', 'a workflow needs a short explanation');
   }
+  // A bad list is reported beside the workflow's own issues, so one repair round fixes both.
   const questions = questionsOf(raw.questions, asked);
-  if (!questions.ok) return questions.judged;
+  const asking: CompileIssue[] = questions.ok ? [] : [questions.issue];
   const parsed = parseDefinition(stamp(workflow, identity));
   if (!parsed.ok) {
     return {
       ok: false,
-      issues: parsed.issues.map((i) => ({
-        code: 'invalid_definition',
-        path: i.path,
-        message: i.message,
-      })),
+      issues: [
+        ...asking,
+        ...parsed.issues.map((i): CompileIssue => ({
+          code: 'invalid_definition',
+          path: i.path,
+          message: i.message,
+        })),
+      ],
     };
   }
   const def = parsed.definition;
-  const issues: CompileIssue[] = [];
+  const issues: CompileIssue[] = [...asking];
   const invented = new Set<string>();
   def.nodes.forEach((n, i) => {
     if (active.nodeSpec(n.type) === undefined) {
@@ -362,7 +366,7 @@ function judgeWorkflow(
       definition: def,
       explanation,
       warnings: result.warnings.map((w) => w.message),
-      questions: questions.questions,
+      questions: questions.ok ? questions.questions : [],
     },
   };
 }

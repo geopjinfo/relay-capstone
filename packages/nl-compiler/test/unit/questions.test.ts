@@ -75,6 +75,23 @@ describe('clarifying questions (REQ-328)', () => {
       }
     }
     expect(judge(asked(['x'.repeat(300)]), ctx(true)).ok).toBe(true);
+    // The limit is on the trimmed question, the one the response carries.
+    expect(judge(asked([` ${'x'.repeat(300)}  `]), ctx(true)).ok).toBe(true);
+  });
+
+  it("REQ-328: a bad list is sent back beside the workflow's own issues, so one repair fixes both", () => {
+    const broken = JSON.stringify({
+      kind: 'workflow',
+      explanation: 'x',
+      questions: 'Who approves?',
+      workflow: { ...ORDER_FLOW, nodes: 'none' },
+    });
+    const judged = judge(broken, ctx(true));
+    expect(judged.ok).toBe(false);
+    if (!judged.ok) {
+      expect(judged.issues[0]).toMatchObject({ code: 'invalid_shape', path: 'questions' });
+      expect(judged.issues.some((i) => i.code === 'invalid_definition')).toBe(true);
+    }
   });
 
   it('REQ-328: unasked, questions in an answer are ignored, even malformed ones', () => {
