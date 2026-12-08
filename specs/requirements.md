@@ -1708,6 +1708,7 @@ Depends on REQ-301. Decision D-1508.
 - Each entry says what happened, what is safe, what to do and names one action: open the failed step, open the workflow, or none. A step action with no failed step falls back to the workflow. The sentences pass the REQ-307 voice check, and a title never repeats the raw code. An unknown code gets a plain fallback that points at the failed step.
 - On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
 - No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
+- A step cap also says, in plain words beside its title, how many steps ran and that this is the most the workflow allows, so it may be stuck in a loop. The engine's reason, naming the cap, stays as sent under Technical details (D-1815).
 - Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
 
 ### REQ-309 Theme engine (v2 Should, G7a, size M)
@@ -1917,6 +1918,7 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - `GET /runs/{runId}/rerun/preview` adds `effects`: one row per side-effect node named in "Already happened", "May have happened" or "Could happen", in that order, with the node's REQ-480 badge (`support`, `source`, `by`) from the source snapshot and the connections' current declarations. It also adds `acknowledgement_required`, true when any of the three lists has an entry.
 - A re-run is a new run with a new `run_id`, so every key it sends is new and no target can dedupe it against the source run. The console's preview therefore marks every listed side effect "May repeat on a re-run", whatever its badge, and shows the badge only as how the target behaves within one run.
 - When `acknowledgement_required` is true, the console keeps Re-run disabled until the person ticks an acknowledgement naming how many side effects may repeat. It sends `acknowledge_repeats: true` with the re-run, and the `rerun` audit row records `acknowledged_repeats: true`. The preview links to the integration guide's check-before-send pattern, which is how a workflow avoids repeating a send.
+- The preview's lead agrees with that acknowledgement: "May repeat up to N recorded sends" when the run recorded sends, "This run recorded no sends yet. N side effects listed below could still happen on a re-run" when only listed effects remain, else "No recorded side effects would repeat". While Re-run waits for the box, a hint beside it, tied to the button, says to tick it. The Simple view leaves out the idempotency key format (D-1815).
 - The api keeps accepting a re-run without the acknowledgement (bulk re-run and API clients are unchanged); only the console requires it. A reconciliation step that clears the need stays a follow-up (D-1267).
 - Graded serves no re-run routes, so its OpenAPI document is unchanged.
 

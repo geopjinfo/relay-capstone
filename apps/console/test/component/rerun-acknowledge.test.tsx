@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RerunPreview } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
+import { toggleView } from '../../src/app/view.js';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
@@ -117,6 +118,48 @@ describe('re-run preview badges (REQ-482)', () => {
         name: 'Re-run anyway: 1 side effect listed above may happen again.',
       }),
     ).not.toBeChecked();
+    // The headline agrees with the box: no "up to 0" beside "1 side effect".
+    expect(
+      dialog.getByText(
+        'This run recorded no sends yet. 1 side effect listed below could still happen on a re-run.',
+      ),
+    ).toBeVisible();
+    expect(dialog.queryByText(/up to 0/)).toBeNull();
+  });
+
+  it('REQ-482: a disabled Re-run says the box must be ticked first, and the hint goes once it is', async () => {
+    const user = userEvent.setup();
+    open(withSends);
+    await openRun('run_done');
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const ack = await dialog.findByRole('checkbox');
+    const submit = dialog.getByRole('button', { name: 'Re-run' });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAccessibleDescription('Tick "Re-run anyway" above to turn on Re-run.');
+    await user.click(ack);
+    expect(submit).toBeEnabled();
+    expect(dialog.queryByText(/Tick "Re-run anyway"/)).toBeNull();
+  });
+
+  it('REQ-482: the Simple view leaves out the idempotency key format', async () => {
+    const user = userEvent.setup();
+    open(withSends);
+    await openRun('run_done');
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      await dialog.findByRole('checkbox');
+      expect(dialog.queryByText(/Idempotency keys/)).toBeNull();
+      expect(dialog.getByText('May repeat up to 2 recorded sends.')).toBeVisible();
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
   });
 
   it('REQ-482: reopening the confirm asks for the acknowledgement again', async () => {
@@ -147,7 +190,7 @@ describe('re-run preview badges (REQ-482)', () => {
     await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = within(await screen.findByRole('alertdialog'));
-    await dialog.findByText(/May repeat up to 0/);
+    await dialog.findByText('No recorded side effects would repeat.');
     expect(dialog.queryByRole('checkbox')).toBeNull();
     await user.click(dialog.getByRole('button', { name: 'Re-run' }));
     await screen.findByRole('link', { name: 'Open run run_again' });

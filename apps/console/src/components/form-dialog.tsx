@@ -1,5 +1,5 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import type { JSX, ReactNode, SyntheticEvent } from 'react';
+import { useId, type JSX, type ReactNode, type SyntheticEvent } from 'react';
 import { buttonClass } from './button.js';
 
 /**
@@ -14,12 +14,16 @@ export function FormDialog(props: {
   description: ReactNode;
   submit: string;
   submitDisabled?: boolean;
+  /** Said beside a disabled submit: what turns it on. */
+  submitHint?: string | undefined;
   onCancel: () => void;
   onSubmit: () => void;
   returnFocus: boolean;
   children: ReactNode;
 }): JSX.Element {
   const { open, onCancel, onSubmit } = props;
+  const hintId = useId();
+  const hint = props.submitDisabled === true ? props.submitHint : undefined;
   const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
     e.preventDefault();
     onSubmit();
@@ -44,11 +48,17 @@ export function FormDialog(props: {
                 {props.description}
               </AlertDialog.Description>
               {props.children}
+              {hint !== undefined && (
+                <p id={hintId} className="m-0 text-right text-sm text-fg-muted">
+                  {hint}
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <AlertDialog.Close className={buttonClass('secondary')}>Cancel</AlertDialog.Close>
                 <button
                   type="submit"
                   disabled={props.submitDisabled}
+                  aria-describedby={hint === undefined ? undefined : hintId}
                   className={buttonClass('primary')}
                 >
                   {props.submit}
