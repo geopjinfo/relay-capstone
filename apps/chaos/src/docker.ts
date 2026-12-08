@@ -8,7 +8,8 @@ export interface Target {
 
 /** The Docker Engine calls the gate makes, and nothing else. */
 export interface DockerPort {
-  listLabelled(label: string): Promise<Target[]>;
+  /** Running containers that carry every one of these `key=value` labels. */
+  listLabelled(labels: string | readonly string[]): Promise<Target[]>;
   kill(id: string): Promise<void>;
   /** Starts a container the gate killed itself; Docker treats a kill as a manual stop. */
   start(id: string): Promise<void>;
@@ -57,18 +58,26 @@ export function dockerOverSocket(socketPath: string, timeoutMs = 5_000): DockerP
   }
 
   return {
-    async listLabelled(label) {
-      const filters = encodeURIComponent(JSON.stringify({ label: [label], status: ['running'] }));
+    async listLabelled(labels) {
+      const wanted = typeof labels === 'string' ? [labels] : [...labels];
+      const pairs: (readonly [string, string])[] = [];
+      for (const l of wanted) {
+        const at = l.indexOf('=');
+        // Docker reads a bare key as "has the label"; the gate only ever asks for exact values.
+        if (at < 1) throw new DockerError(`not a key=value label: ${l}`, 400);
+        pairs.push([l.slice(0, at), l.slice(at + 1)]);
+      }
+      if (pairs.length === 0) throw new DockerError('no label to list by', 400);
+      const filters = encodeURIComponent(JSON.stringify({ label: wanted, status: ['running'] }));
       const res = await call('GET', `/containers/json?filters=${filters}`);
       if (res.status !== 200)
         throw new DockerError(`docker list answered ${String(res.status)}`, 502);
       const parsed: unknown = JSON.parse(res.body);
       if (!Array.isArray(parsed)) throw new DockerError('docker list was not an array', 502);
-      // Docker applied the filter, but the gate checks the label again rather than trust it.
-      const [key, value] = label.split('=');
+      // Docker applied the filter, but the gate checks every label again rather than trust it.
       return parsed
         .filter(isSummary)
-        .filter((c) => key !== undefined && c.Labels?.[key] === value)
+        .filter((c) => pairs.every(([k, v]) => c.Labels?.[k] === v))
         .map((c) => ({ id: c.Id, name: (c.Names?.[0] ?? c.Id).replace(/^\//, '') }));
     },
     async kill(id) {

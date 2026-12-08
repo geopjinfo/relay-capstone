@@ -16,11 +16,25 @@ export const STACK_ENDPOINTS = {
   TRUSTDESK_URL: 'http://127.0.0.1:8095',
 } as const;
 
-/** The compose override: values are `${...}` from the environment, so the file holds no secret. */
-export const OVERRIDE_YAML = `services:
+const DIRECT_AI = `      AI_PROVIDER: direct
+      AI_BASE_URL: \${RELAY_EVAL_AI_BASE_URL:?set by pnpm eval:real}
+      AI_MODEL: \${RELAY_EVAL_AI_MODEL:?set by pnpm eval:real}
+      AI_API_KEY: \${RELAY_EVAL_AI_KEY:?set by pnpm eval:real}
+      AI_REASONING_EFFORT: \${RELAY_EVAL_AI_REASONING:-}
+      AI_PROVIDER_ROUTING: \${RELAY_EVAL_AI_ROUTING:-}
+`;
+
+/**
+ * The compose override: values are `${...}` from the environment, so the file holds no secret.
+ * `mock` keeps the worker on compose's own mock model, for `eval:real --mock` (D-1777). The pack's
+ * demo workflows are seeded too, so the triage corpus (E-011) has `wf_support_triage` to call.
+ */
+export function overrideYaml(mock = false): string {
+  return `services:
   migrate:
     environment:
       RELAY_PROFILE: production
+      RELAY_SEED_DEMO: "true"
   api:
     environment:
       RELAY_PROFILE: production
@@ -33,15 +47,17 @@ export const OVERRIDE_YAML = `services:
       RELAY_SECRETS: "true"
       RELAY_SECRETS_KEK: \${RELAY_EVAL_KEK:?set by pnpm eval:real}
       RELAY_SSRF_ALLOWLIST: trustdesk:8095
-      AI_PROVIDER: direct
-      AI_BASE_URL: \${RELAY_EVAL_AI_BASE_URL:?set by pnpm eval:real}
-      AI_MODEL: \${RELAY_EVAL_AI_MODEL:?set by pnpm eval:real}
-      AI_API_KEY: \${RELAY_EVAL_AI_KEY:?set by pnpm eval:real}
-      AI_REASONING_EFFORT: \${RELAY_EVAL_AI_REASONING:-}
-`;
+${mock ? '' : DIRECT_AI}`;
+}
+
+export const OVERRIDE_YAML = overrideYaml();
 
 /** Every compose call for this stack, from the repo root. */
-export function composeArgs(overridePath: string, rest: readonly string[]): string[] {
+export function composeArgs(
+  overridePath: string,
+  rest: readonly string[],
+  extraFile?: string,
+): string[] {
   return [
     'compose',
     '-p',
@@ -50,25 +66,22 @@ export function composeArgs(overridePath: string, rest: readonly string[]): stri
     'compose.yaml',
     '-f',
     overridePath,
+    ...(extraFile === undefined || extraFile === '' ? [] : ['-f', extraFile]),
     '--profile',
     'addons',
     ...rest,
   ];
 }
 
-export const upArgs = (overridePath: string, build: boolean): string[] =>
-  composeArgs(overridePath, [
-    'up',
-    '-d',
-    build ? '--build' : '--no-build',
-    '--wait',
-    'api',
-    'worker',
-    'trustdesk',
-  ]);
+export const upArgs = (overridePath: string, build: boolean, extraFile?: string): string[] =>
+  composeArgs(
+    overridePath,
+    ['up', '-d', build ? '--build' : '--no-build', '--wait', 'api', 'worker', 'trustdesk'],
+    extraFile,
+  );
 
-export const downArgs = (overridePath: string): string[] =>
-  composeArgs(overridePath, ['down', '-v', '--remove-orphans']);
+export const downArgs = (overridePath: string, extraFile?: string): string[] =>
+  composeArgs(overridePath, ['down', '-v', '--remove-orphans'], extraFile);
 
 export interface SeedTarget {
   readonly apiUrl: string;
@@ -137,20 +150,23 @@ const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
   const [verb, dir] = process.argv.slice(2);
   const build = !process.argv.includes('--no-build');
+  const mock = process.argv.includes('--mock');
   const root = fileURLToPath(new URL('../../', import.meta.url));
   if ((verb !== 'up' && verb !== 'down') || dir === undefined) {
-    process.stderr.write('usage: trustdesk-stack.ts up|down <dir> [--no-build]\n');
+    process.stderr.write('usage: trustdesk-stack.ts up|down <dir> [--no-build] [--mock]\n');
     process.exit(2);
   }
   const override = join(dir, 'trustdesk-stack.override.yaml');
-  writeFileSync(override, OVERRIDE_YAML);
+  // A host whose egress needs a proxy and CA in the containers adds them here, outside the repo.
+  const extra = process.env.RELAY_EVAL_COMPOSE_EXTRA;
+  writeFileSync(override, overrideYaml(mock));
   const docker = (args: readonly string[]) =>
     execFileSync('docker', [...args], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
   try {
     // A stack left by --keep-stack would answer 409 on the workflow, so every run starts empty.
-    docker(downArgs(override));
+    docker(downArgs(override, extra));
     if (verb === 'up') {
-      docker(upArgs(override, build));
+      docker(upArgs(override, build, extra));
       await seed({
         apiUrl: STACK_ENDPOINTS.RELAY_API_URL,
         token: process.env.RELAY_DEMO_TOKEN ?? '',

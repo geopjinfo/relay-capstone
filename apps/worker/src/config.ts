@@ -543,6 +543,10 @@ export interface WorkerConfig {
   readonly aiBudgets: boolean;
   /** RELAY_RETRY_POLICIES: a failed attempt retries by its run's pinned node policy (REQ-584). */
   readonly retryPolicies: boolean;
+  /** RELAY_CONCURRENCY_KEYS: the claim keeps each concurrency key under its limit (REQ-264). */
+  readonly concurrencyKeys: boolean;
+  /** RELAY_THROTTLE_KEYS: the keyed claim also holds each throttle key to its starts per window (REQ-266). */
+  readonly throttleKeys: boolean;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -643,6 +647,12 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // Only the keyed claim counts starts, and it runs only with concurrency keys on (REQ-266).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_THROTTLE_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
+      ? [{ path: 'RELAY_THROTTLE_KEYS', message: 'needs RELAY_CONCURRENCY_KEYS=true' }]
       : []),
     // The bot posts approval cards as a delivery (REQ-462 part two).
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
@@ -772,6 +782,8 @@ export function loadWorkerConfig(
     costLedger: flagOn(profile.flags, 'RELAY_COST_LEDGER'),
     aiBudgets: flagOn(profile.flags, 'RELAY_AI_BUDGETS'),
     retryPolicies: flagOn(profile.flags, 'RELAY_RETRY_POLICIES'),
+    concurrencyKeys: flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS'),
+    throttleKeys: flagOn(profile.flags, 'RELAY_THROTTLE_KEYS'),
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,

@@ -39,6 +39,8 @@ export const AUTH_LIMITS = Object.freeze({
   maxSchemeName: 100,
   maxScopes: 100,
   maxScopeLength: 200,
+  /** All suggested scopes joined by spaces, as a connection's `scope` holds them. */
+  maxScopesLength: 1000,
   maxAlternatives: 20,
   /** Scheme names one alternative may need together. */
   maxSchemesPerAlternative: 5,
@@ -59,6 +61,8 @@ const RESERVED_HEADERS = new Set([
   'transfer-encoding',
 ]);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+// eslint-disable-next-line no-control-regex -- control characters are what it looks for
+const CONTROL = /[\x00-\x1f\x7f]/;
 // RFC 6749 scope-token: printable ASCII except space, `"` and `\`.
 const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
@@ -78,6 +82,9 @@ function unsupported(reason: string): AuthScheme {
 /** https with no user info, query or fragment, at most 2,048 characters once normalised. */
 function httpsUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > AUTH_LIMITS.maxUrlLength) return undefined;
+  // The URL parser rewrites these into a URL the spec never named (a lone surrogate to U+FFFD,
+  // NUL percent-encoded, tab and newlines dropped), so such a URL is left out instead.
+  if (CONTROL.test(value) || LONE_SURROGATE.test(value)) return undefined;
   const url = URL.parse(value.trim());
   if (url?.protocol !== 'https:' || url.username !== '' || url.password !== '') return undefined;
   if (url.search !== '' || url.hash !== '' || url.href.length > AUTH_LIMITS.maxUrlLength)
@@ -85,12 +92,27 @@ function httpsUrl(value: unknown): string | undefined {
   return url.href;
 }
 
+/** Space-separated length of the scopes kept so far. */
+function joinedLength(scopes: ReadonlySet<string>): number {
+  let n = Math.max(0, scopes.size - 1);
+  for (const s of scopes) n += s.length;
+  return n;
+}
+
 function scopesOf(flow: Readonly<Record<string, unknown>>, into: Set<string>): void {
   if (!isObject(flow['scopes'])) return;
+  let length = joinedLength(into);
   for (const scope of Object.keys(flow['scopes'])) {
     if (into.size >= AUTH_LIMITS.maxScopes) return;
     // A cut scope would name a different scope, so one that doesn't fit is left out whole.
-    if (scope.length <= AUTH_LIMITS.maxScopeLength && SCOPE_TOKEN.test(scope)) into.add(scope);
+    if (scope.length > AUTH_LIMITS.maxScopeLength || !SCOPE_TOKEN.test(scope)) continue;
+    if (into.has(scope)) continue;
+    // A connection's `scope` is one string of at most 1,000 characters, so every suggestion
+    // together must fit it.
+    const grown = length + (into.size === 0 ? 0 : 1) + scope.length;
+    if (grown > AUTH_LIMITS.maxScopesLength) continue;
+    into.add(scope);
+    length = grown;
   }
 }
 
@@ -195,9 +217,10 @@ export function authSchemes(
 /**
  * A `security` list as alternatives, each the scheme names needed together (at most 5). `[]`
  * needs no auth and an empty alternative makes auth optional. An alternative naming a scheme
- * that wasn't kept can't be met and is left out; when that leaves none of a non-empty list, the
- * answer is null: auth is needed and no connection can carry it. Call it once per list, since
- * operations without their own share the spec's answer.
+ * that wasn't kept, or one that is unsupported, can't be met and is left out, as is a repeat of
+ * one already kept. When that leaves none of a non-empty list, the answer is null: auth is needed
+ * and no connection can carry it. Call it once per list, since operations without their own share
+ * the spec's answer.
  */
 export function securityAlternatives(
   value: unknown,
@@ -205,13 +228,21 @@ export function securityAlternatives(
 ): string[][] | null {
   if (!Array.isArray(value) || value.length === 0) return [];
   const out: string[][] = [];
+  const seen = new Set<string>();
   const end = Math.min(value.length, AUTH_LIMITS.maxEntriesRead);
   for (let i = 0; i < end && out.length < AUTH_LIMITS.maxAlternatives; i += 1) {
     const requirement: unknown = value[i];
     if (!isObject(requirement)) continue;
     const names = Object.keys(requirement);
     if (names.length > AUTH_LIMITS.maxSchemesPerAlternative) continue;
-    if (names.every((n) => Object.hasOwn(schemes, n))) out.push(names);
+    // An unsupported scheme has no connection to carry it, so it can't meet an alternative.
+    if (!names.every((n) => Object.hasOwn(schemes, n) && schemes[n]?.kind !== 'unsupported'))
+      continue;
+    // The same set of schemes in another order is the same alternative.
+    const key = JSON.stringify([...names].sort());
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(names);
   }
   return out.length === 0 ? null : out;
 }

@@ -724,6 +724,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // Only the keyed claim counts starts, and it runs only with concurrency keys on (REQ-266).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_THROTTLE_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
+      ? [{ path: 'RELAY_THROTTLE_KEYS', message: 'needs RELAY_CONCURRENCY_KEYS=true' }]
+      : []),
     // Flags are judged from the cost ledger (REQ-598), so without it there is nothing to judge.
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_SPEND_ANOMALIES') &&

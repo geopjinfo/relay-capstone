@@ -174,6 +174,29 @@ describe('app shell', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('REQ-241: a page that mounts after the flags call failed reads the failure, not the api again', async () => {
+    const { calls } = renderSignedIn({
+      'GET /ops/flags': () => apiError(503, 'database_unavailable', 'down'),
+    });
+    const flagCalls = () => calls.filter((c) => c.path === '/ops/flags');
+    await waitFor(() => {
+      expect(flagCalls()).toHaveLength(1);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Workflows' });
+    // Another reader of the flags mounts only now, after the failure is cached.
+    window.location.hash = '#/new';
+    await screen.findByRole('heading', { level: 1, name: 'New workflow' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(flagCalls()).toHaveLength(1);
+    // The page shows the failure and leaves the next read to its own Try again.
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(flagCalls()).toHaveLength(1);
+    await userEvent.setup().click(retry);
+    await waitFor(() => {
+      expect(flagCalls()).toHaveLength(2);
+    });
+  });
+
   it('REQ-241, REQ-084: the shell has no axe violations when signed in', async () => {
     renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
     await screen.findByText('production');

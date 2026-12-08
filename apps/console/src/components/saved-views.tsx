@@ -118,6 +118,18 @@ export function SavedViews(props: {
             if (to instanceof Node && e.currentTarget.contains(to)) return;
             setDrag({ name: drag.name, over: null });
           }}
+          // The 4 px gap between rows belongs to the list: the line stays on the last row
+          // passed, so a release there lands on that row instead of snapping back (#714).
+          onDragOver={(e) => {
+            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            e.preventDefault();
+            row.drop(drag.over);
+          }}
         >
           {views.map((view, index) => (
             <ViewRow
@@ -232,7 +244,7 @@ function ViewRow(props: {
             <Button
               key={dir}
               variant="ghost"
-              className={`${TARGET} aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent`}
+              className={TARGET}
               data-move={dir}
               aria-label={`Move view ${view.name} ${dir}`}
               // aria-disabled, not disabled, so focus stays on a view moved to the end.

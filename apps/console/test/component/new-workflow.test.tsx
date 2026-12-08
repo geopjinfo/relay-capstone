@@ -217,6 +217,68 @@ describe('new workflow start screen', () => {
     expect(writes(calls)).toHaveLength(1);
   });
 
+  it('REQ-519: pressing Start blank again after a refused create stores the workflow', async () => {
+    let refuse = true;
+    let created: Workflow | null = null;
+    const { calls, user } = open({
+      'POST /workflows': (call) => {
+        if (refuse) return apiError(503, 'unavailable', 'Try again in a moment');
+        created = stored(call);
+        return json(201, created);
+      },
+      [`GET /workflows/${BLANK}`]: () =>
+        created === null ? apiError(404, 'not_found', 'Not found') : json(200, created),
+    });
+    const blank = await section('Blank');
+    await user.click(within(blank).getByRole('button', { name: 'Start blank' }));
+    await within(blank).findByText(/Try again in a moment/);
+    refuse = false;
+    await user.click(within(blank).getByRole('button', { name: 'Start blank' }));
+    await screen.findByRole('group', { name: 'Builder canvas' });
+    expect(window.location.hash).toBe(`#/workflows/${BLANK}/builder`);
+    expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /workflows',
+      'POST /workflows',
+    ]);
+  });
+
+  it('REQ-519: while the flags load the page shows Loading, and a failed read offers a retry', async () => {
+    let answer: (() => void) | undefined;
+    let fail = true;
+    const { user } = open({
+      'GET /ops/flags': () =>
+        new Promise<Response>((resolve) => {
+          answer = () => {
+            resolve(
+              fail
+                ? apiError(500, 'internal', 'Flags are unavailable')
+                : flags('production', true, true),
+            );
+          };
+        }),
+    });
+    const page = await screen.findByRole('region', { name: 'New workflow' });
+    expect(await within(page).findByRole('status')).toHaveTextContent(/Loading/);
+    expect(within(page).queryByRole('region', { name: 'Blank' })).toBeNull();
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    act(() => answer?.());
+    const retry = await within(page).findByRole('button', { name: 'Try again' });
+    expect(within(page).getByRole('alert')).toHaveTextContent('Flags are unavailable');
+    expect(within(page).queryByRole('region', { name: 'Blank' })).toBeNull();
+    fail = false;
+    answer = undefined;
+    await user.click(retry);
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    act(() => answer?.());
+    expect(
+      within(await section('Blank')).getByRole('button', { name: 'Start blank' }),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-519: a template list that fails shows a retry, and the other options still work', async () => {
     let fail = true;
     const { user } = open({

@@ -650,6 +650,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_CONCURRENCY_KEYS',
+    description:
+      'A trigger may set concurrency: { key, limit }, and at most limit runs of one key hold a worker lease at once while other keys run past them (REQ-264)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_THROTTLE_KEYS',
+    description:
+      'A trigger may set throttle: { key, limit, period_seconds }, and at most limit runs of one key start per window while the rest wait in the queue (REQ-266); needs RELAY_CONCURRENCY_KEYS',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -725,6 +743,8 @@ export const FLAG_NAMES = [
   'RELAY_GATEWAY_KEYS',
   'RELAY_WORKSPACE_TEMPLATES',
   'RELAY_AI_INSIGHTS_WORDING',
+  'RELAY_CONCURRENCY_KEYS',
+  'RELAY_THROTTLE_KEYS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
