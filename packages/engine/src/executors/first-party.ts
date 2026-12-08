@@ -8,6 +8,7 @@ export const FIRST_PARTY_ORIGINS = Object.freeze({
   slack_message: 'https://slack.com',
   sheets_append_row: 'https://sheets.googleapis.com',
   airtable_create_record: 'https://api.airtable.com',
+  notion_create_page: 'https://api.notion.com',
 } as const);
 export type FirstPartyNodeType = keyof typeof FIRST_PARTY_ORIGINS;
 

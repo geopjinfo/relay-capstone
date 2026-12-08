@@ -310,5 +310,37 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'Airtable checks each value against its field: a value that does not fit fails the step (422) rather than being converted. A 429 is retried after the backoff; Airtable allows 5 requests a second per base.',
     }),
+    Object.freeze({
+      type: 'notion_create_page',
+      description:
+        'Creates one page in a Notion data source (a database), with the token a bearer or OAuth2 connection holds (REQ-473). A side effect: Notion does not dedupe, so a send cut off by a crash can create the page twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding an internal integration token, or an OAuth2 connection, which allows https://api.notion.com; needs RELAY_CONNECTIONS',
+        }),
+        data_source_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            "the data source's id, from the database's Manage data sources menu; share the database with the integration first",
+        }),
+        properties: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the page, keyed by property name, each one type and a plain value: {"Name": {"title": "{{trigger.body.subject}}"}, "Score": {"number": 3}, "Tags": {"multi_select": ["new"]}}. Types: title, rich_text, number, checkbox, select, status, multi_select, date, url, email, phone_number',
+        }),
+      }),
+      output: Object.freeze({ page_id: 'string', url: 'string' }),
+      notes:
+        'Text over 2,000 characters is split into several text items, up to 200,000. An empty value clears a select, date, url, email or phone number. Requests pin Notion-Version 2026-03-11.',
+    }),
   ]),
 });

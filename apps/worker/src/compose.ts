@@ -59,6 +59,7 @@ import {
   slackMessageExecutor,
   sheetsAppendRowExecutor,
   airtableCreateRecordExecutor,
+  notionCreatePageExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -402,6 +403,9 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('airtable_create_record') === true
       ? { airtable_create_record: airtableCreateRecordExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('notion_create_page') === true
+      ? { notion_create_page: notionCreatePageExecutor({ client }) }
       : {}),
   };
 }

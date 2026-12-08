@@ -54,6 +54,7 @@ describe('omittedNodeTypes for Airtable', () => {
       return r.flags;
     };
     expect(omittedNodeTypes(flags({}))).toContain('airtable_create_record');
+    expect(omittedNodeTypes(flags({}))).toContain('notion_create_page');
     expect(omittedNodeTypes(flags({ RELAY_CONNECTIONS: 'true' }))).not.toContain(
       'airtable_create_record',
     );

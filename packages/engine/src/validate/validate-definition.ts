@@ -15,6 +15,7 @@ import {
   badTableName,
 } from '../executors/airtable-create-record.js';
 import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
+import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
 import {
   badTabName,
   SHEETS_COLUMN,
@@ -867,6 +868,8 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'sheets_append_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
   airtable_create_record:
     'airtable_create_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  notion_create_page:
+    'notion_create_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -927,6 +930,22 @@ function checkAirtableRecord(node: NodeDef, base: string, issues: IssueList): vo
         `${base}.params.fields`,
         `${name.slice(0, 40)} is not an Airtable field name`,
       );
+}
+
+// A Notion page's literal id and its property shorthand are checked now (REQ-473, D-1538); values
+// inside may be templates, checked again when they render.
+function checkNotionPage(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['data_source_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !NOTION_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.data_source_id`,
+      'data_source_id is not a Notion id',
+    );
+  const properties = node.params?.['properties'];
+  if (!isJsonObject(properties)) return;
+  const problem = propertiesShapeProblem(properties);
+  if (problem !== null) issues.error('invalid_param_type', `${base}.params.properties`, problem);
 }
 
 // A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
@@ -1361,6 +1380,7 @@ export function validateDefinition(
       }
       if (isFirstPartyNodeType(spec.type)) checkFirstPartyAuth(node, base, options, issues);
       if (spec.type === 'airtable_create_record') checkAirtableRecord(node, base, issues);
+      if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
       if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
