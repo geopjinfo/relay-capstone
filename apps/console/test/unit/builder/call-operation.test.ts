@@ -46,6 +46,12 @@ describe('REQ-494: operation search', () => {
     expect(searchOperations(OPS, 'nothing here')).toEqual([]);
   });
 
+  it('REQ-494: TRACE operations are never offered, since the step has no TRACE method', () => {
+    expect(
+      searchOperations([op('Trace', 'trace', '/v1/charges'), ...OPS], 'charges'),
+    ).not.toContainEqual(expect.objectContaining({ id: 'Trace' }));
+  });
+
   it('REQ-494: an empty query lists operations in spec order, capped', () => {
     expect(searchOperations(OPS, '  ', 2).map((o) => o.id)).toEqual(['ListCharges', 'PostCharges']);
   });
@@ -81,7 +87,7 @@ describe('REQ-494: operation pin', () => {
     });
     const next = pickOperation(
       {
-        integration: 'old',
+        integration: 'stripe',
         version: 1,
         operation: 'A',
         method: 'POST',
@@ -101,6 +107,14 @@ describe('REQ-494: operation pin', () => {
       path: { id: '{{input.id}}' },
       auth: { Authorization: { $connection: 'stripe' } },
     });
+  });
+  it('REQ-494: a connection chosen for another integration is dropped on re-pick', () => {
+    const next = pickOperation(
+      { integration: 'github', auth: { Authorization: { $connection: 'gh' } } },
+      { integration: 'stripe', version: 1, operation: 'A', method: 'GET' },
+      operationForm(undefined),
+    );
+    expect(next).not.toHaveProperty('auth');
   });
 });
 

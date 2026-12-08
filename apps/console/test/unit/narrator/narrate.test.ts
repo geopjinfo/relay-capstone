@@ -235,7 +235,7 @@ describe('REQ-494: imported operation narration', () => {
     const step = {
       id: 'c',
       type: 'call_operation',
-      params: { integration: 'git‮hub' },
+      params: { integration: 'git\u202ehub' },
       next: null,
     };
     expect(stepSentence(step)).toBe('Calls (no operation) on git hub.');

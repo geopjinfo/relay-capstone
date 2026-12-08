@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
 import { plainText } from '../narrator/narrate.js';
 import {
@@ -46,7 +46,10 @@ function OperationLine(props: { op: OperationSummary }): JSX.Element {
  */
 export function OperationPicker(props: {
   params: Readonly<Record<string, unknown>> | undefined;
-  onPick: (params: Record<string, unknown>) => void;
+  /** Called with an update that builds the new params from the step's latest ones. */
+  onPick: (
+    update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
+  ) => void;
 }): JSX.Element {
   const id = useId();
   const pin = pinIn(props.params);
@@ -60,6 +63,25 @@ export function OperationPicker(props: {
   const [query, setQuery] = useState('');
   const fetchOperation = useFetchOperation();
   const [picking, setPicking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // A read that lands after the step was closed or changed must not edit it.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  // Each view's heading takes focus when the other view's button disappears under it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const switched = useRef(false);
+  useEffect(() => {
+    if (switched.current) heading.current?.focus();
+  }, [changing]);
+  const switchTo = (next: boolean): void => {
+    switched.current = true;
+    setChanging(next);
+  };
 
   if (!changing && pin !== null) {
     const newer =
@@ -68,7 +90,7 @@ export function OperationPicker(props: {
         : null;
     return (
       <section aria-labelledby={`${id}-op`} className="grid gap-1 text-sm">
-        <h4 id={`${id}-op`} className="m-0 text-sm">
+        <h4 id={`${id}-op`} ref={heading} tabIndex={-1} className="m-0 text-sm">
           Operation
         </h4>
         {pinned.data !== undefined ? (
@@ -91,7 +113,7 @@ export function OperationPicker(props: {
           variant="secondary"
           className="justify-self-start px-2! py-0.5! text-xs"
           onClick={() => {
-            setChanging(true);
+            switchTo(true);
           }}
         >
           Change operation
@@ -106,17 +128,21 @@ export function OperationPicker(props: {
     if (detail.data === undefined || picking) return;
     const next = pinOf(detail.data.name, detail.data.current_version, op);
     setPicking(true);
-    // Values the new operation still takes are kept; when its read fails, none are.
+    setFailed(false);
+    // Its form decides which typed values the new operation keeps, so nothing changes without it.
     void fetchOperation(next)
-      .then((full) => operationForm(full.params_schema))
-      .catch(() => operationForm(undefined))
-      .then((form) => {
-        props.onPick(pickOperation(props.params, next, form));
-        setChanging(false);
+      .then((full) => {
+        if (!alive.current) return;
+        const form = operationForm(full.params_schema);
+        props.onPick((params) => pickOperation(params, next, form));
         setQuery('');
+        switchTo(false);
+      })
+      .catch(() => {
+        if (alive.current) setFailed(true);
       })
       .finally(() => {
-        setPicking(false);
+        if (alive.current) setPicking(false);
       });
   };
   return (
@@ -130,8 +156,8 @@ export function OperationPicker(props: {
       )}
       {list.isSuccess && integrations.length === 0 && (
         <p className="m-0">
-          No integrations are imported yet. An admin imports an OpenAPI spec under{' '}
-          <a href="#/integrations">Integrations</a>.
+          No integrations are imported yet. An admin imports an OpenAPI spec with{' '}
+          <code>PUT /integrations/{'{name}'}</code>, then it can be picked here.
         </p>
       )}
       {integrations.length > 0 && (
@@ -156,6 +182,7 @@ export function OperationPicker(props: {
           </select>
         </div>
       )}
+      {chosen !== '' && detail.isPending && <p className="m-0">Loading its operations…</p>}
       {chosen !== '' && detail.isError && (
         <p className="m-0">This integration didn’t load. Try another or reload the page.</p>
       )}
@@ -177,8 +204,13 @@ export function OperationPicker(props: {
           <p className="m-0 text-xs text-fg-muted" aria-live="polite">
             {results.length === 0
               ? 'No operation matches.'
-              : `${String(results.length)} of ${String(detail.data.operations.length)} operations.`}
+              : `${String(results.length)} ${results.length === 1 ? 'operation' : 'operations'} shown.`}
           </p>
+          {failed && (
+            <p role="alert" className="m-0 text-danger-text">
+              That operation couldn’t be read, so nothing changed. Try again.
+            </p>
+          )}
           <ul
             aria-label="Operations"
             className="m-0 grid max-h-72 list-none gap-1 overflow-auto p-0"
@@ -205,7 +237,7 @@ export function OperationPicker(props: {
           variant="secondary"
           className="justify-self-start px-2! py-0.5! text-xs"
           onClick={() => {
-            setChanging(false);
+            switchTo(false);
             setQuery('');
           }}
         >

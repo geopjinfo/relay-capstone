@@ -391,6 +391,19 @@ export function BuilderEditor(props: {
     );
   };
 
+  // The picker's read may resolve after other edits, so it applies to the latest draft, not the
+  // one it was clicked on.
+  const pickParams = (
+    id: string,
+    update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
+  ): void => {
+    setHistory((h) => {
+      const node = h.present.nodes.find((n) => n.id === id);
+      const result = node === undefined ? null : setParams(h.present, id, update(node.params));
+      return result?.ok === true ? record(h, result.definition) : h;
+    });
+    setStatus(`Picked an operation for ${id}.`);
+  };
   // The new schema and every reference to the old name change together, as one undo step.
   const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
     const moved =
@@ -680,11 +693,8 @@ export function BuilderEditor(props: {
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
-              onParams={(params) => {
-                apply(
-                  setParams(definition, only.id, params),
-                  `Picked an operation for ${only.id}.`,
-                );
+              onParams={(update) => {
+                pickParams(only.id, update);
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}

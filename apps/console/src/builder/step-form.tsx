@@ -342,8 +342,10 @@ export function StepForm(props: {
   approval?: ApprovalData;
   /** A code step's last sample run and how to start one (REQ-498). */
   codeRun?: CodeRun;
-  /** Every param replaced as one edit, for picking an imported operation (REQ-494). */
-  onParams?: (params: Record<string, unknown>) => void;
+  /** Every param replaced as one edit from the latest params, for picking an operation (REQ-494). */
+  onParams?: (
+    update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
+  ) => void;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -431,8 +433,8 @@ export function StepForm(props: {
         <OperationPicker
           key={node.id}
           params={node.params}
-          onPick={(params) => {
-            props.onParams?.(params);
+          onPick={(update) => {
+            props.onParams?.(update);
           }}
         />
       )}

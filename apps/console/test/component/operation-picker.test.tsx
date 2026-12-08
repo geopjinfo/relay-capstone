@@ -241,13 +241,52 @@ describe('imported operation picker (REQ-494)', () => {
     expect(await within(form).findByText(/This operation couldn’t be read/)).toBeVisible();
   });
 
-  it('REQ-494: with nothing imported the picker points to Integrations', async () => {
+  it('REQ-494: with nothing imported the picker says how a spec is imported', async () => {
     const { form } = await openStep(withStep({}), {
       'GET /integrations': () => json(200, { integrations: [] }),
     });
-    expect(await within(form).findByRole('link', { name: 'Integrations' })).toHaveAttribute(
-      'href',
-      '#/integrations',
+    expect(await within(form).findByText(/No integrations are imported yet/)).toHaveTextContent(
+      'PUT /integrations/{name}',
     );
+  });
+
+  it('REQ-494: a pick whose operation read fails changes nothing and says so', async () => {
+    const { user, form, calls } = await openStep(withStep({ body: { amount: 5 } }), {
+      'GET /integrations': LIST,
+      'GET /integrations/stripe': detail(3),
+    });
+    await user.selectOptions(
+      await within(form).findByRole('combobox', { name: 'Integration' }),
+      'stripe',
+    );
+    const list = await within(form).findByRole('list', { name: 'Operations' });
+    await user.click(within(list).getByRole('button', { name: /PostCustomerCharge/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('nothing changed');
+    expect(within(form).queryByRole('button', { name: 'Change operation' })).toBeNull();
+    expect(calls.some((c) => c.path.startsWith('/integrations/stripe/operations/'))).toBe(true);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('REQ-494: one Undo takes a whole pick back, and focus moves to the new view', async () => {
+    const { user, form, latest } = await openStep(withStep({ body: { amount: 5 } }), {
+      'GET /integrations': LIST,
+      'GET /integrations/stripe': detail(3),
+      [OPERATION_PATH]: OPERATION,
+    });
+    await user.selectOptions(
+      await within(form).findByRole('combobox', { name: 'Integration' }),
+      'stripe',
+    );
+    const list = await within(form).findByRole('list', { name: 'Operations' });
+    await user.click(within(list).getByRole('button', { name: /PostCustomerCharge/ }));
+    await within(form).findByRole('button', { name: 'Change operation' });
+    expect(within(form).getByRole('heading', { name: 'Operation' })).toHaveFocus();
+    await latest((d) => {
+      expect(step(d)?.params?.['operation']).toBe('PostCustomerCharge');
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    // The draft is back to one already checked, so the unpinned picker shows it.
+    expect(await within(form).findByRole('heading', { name: 'Choose an operation' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

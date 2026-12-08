@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ValidateResponse } from '@relay/contract';
@@ -211,7 +211,12 @@ describe('idempotency badge for imported operations (REQ-494)', () => {
   });
 
   it('REQ-494: an operation that fails to read is never sent once', async () => {
-    const { canvas } = await openBuilder(withOperationStep());
+    const { canvas, calls } = await openBuilder(withOperationStep());
+    // Badged only once the read has failed, not while it is still loading.
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === OPERATION_PATH.slice(4))).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 50));
     expect(
       await within(card(canvas, 'notify_support')).findByText('May repeat, not known'),
     ).toBeVisible();

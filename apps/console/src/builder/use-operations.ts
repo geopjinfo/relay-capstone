@@ -5,8 +5,8 @@ import { pinIn, type OperationPin } from './call-operation.js';
 
 const seg = encodeURIComponent;
 
-// The same keys as the Integrations page's reads, so its invalidations reach the builder too;
-// an operation nests under its integration, so invalidating the integration covers it.
+// The integration reads' shared key layout: an operation nests under its integration, so
+// invalidating the integration covers it.
 const keys = {
   list: ['integrations'] as const,
   detail: (name: string) => ['integrations', name] as const,
@@ -52,6 +52,7 @@ export function usePinnedOperation(pin: OperationPin | null): UseQueryResult<Int
       return (await client.request<IntegrationOperation>(operationPath(pin), { signal })).body;
     },
     staleTime: Infinity,
+    gcTime: Infinity,
     retry: false,
   });
 }
@@ -66,6 +67,7 @@ export function useFetchOperation(): (pin: OperationPin) => Promise<IntegrationO
       queryFn: async ({ signal }) =>
         (await client.request<IntegrationOperation>(operationPath(pin), { signal })).body,
       staleTime: Infinity,
+      gcTime: Infinity,
     });
 }
 
@@ -87,6 +89,7 @@ export function usePinnedServers(
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await client.request<IntegrationOperation>(operationPath(pin), { signal })).body,
       staleTime: Infinity,
+      gcTime: Infinity,
       retry: false,
     })),
   });

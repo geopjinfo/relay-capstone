@@ -38,7 +38,7 @@ const isObject = (v: unknown): v is Json =>
 const MAX_RESULTS = 50;
 
 /**
- * Operations matching every word of the query, by name, id, path, method, tag or description.
+ * Pickable operations matching every word of the query, by name, id, path, method, tag or description.
  * Name and id hits sort first, then spec order, so the list doesn't jump while typing.
  */
 export function searchOperations(
@@ -46,10 +46,12 @@ export function searchOperations(
   query: string,
   limit = MAX_RESULTS,
 ): OperationSummary[] {
+  // The step has no TRACE method, so publish would refuse one.
+  const pickable = operations.filter((op) => op.method !== 'trace');
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return operations.slice(0, limit);
+  if (words.length === 0) return pickable.slice(0, limit);
   const scored: { op: OperationSummary; rank: number; at: number }[] = [];
-  operations.forEach((op, at) => {
+  pickable.forEach((op, at) => {
     const strong = `${op.name} ${op.id}`.toLowerCase();
     const weak = [op.method, op.path, ...op.tags, op.description ?? ''].join(' ').toLowerCase();
     let rank = 0;
@@ -100,7 +102,9 @@ export function pickOperation(
     if (Object.keys(kept).length > 0) next[group] = kept;
   }
   if (form.body !== null && prev['body'] !== undefined) next['body'] = prev['body'];
-  if (prev['auth'] !== undefined) next['auth'] = prev['auth'];
+  // A connection was chosen for this integration's server; another one's origin would refuse it.
+  if (prev['auth'] !== undefined && prev['integration'] === pin.integration)
+    next['auth'] = prev['auth'];
   return next;
 }
 
