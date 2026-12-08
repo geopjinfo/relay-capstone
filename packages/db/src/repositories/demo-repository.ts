@@ -16,6 +16,12 @@ export interface NewDemoVisitor {
   readonly ttlSeconds: number;
 }
 
+/** A run whose visitor has expired, for the trial sweep to end and erase. */
+export interface ExpiredDemoRun {
+  readonly runId: string;
+  readonly status: RunStatus;
+}
+
 export interface DemoRunRecord {
   readonly runId: string;
   readonly workflowId: string;
@@ -33,7 +39,7 @@ const SWEEP_BATCH = 500;
  */
 export interface DemoRepository {
   /**
-   * Sweeps a batch of expired visitors, then adds this one unless `perHour` visitors from the
+   * Sweeps a batch of expired visitors that have no runs left, then adds this one unless `perHour` visitors from the
    * same address were added in the last hour; null then. The count and insert are one
    * statement, but two at once can both pass the count, so the limit can overshoot by the
    * number of requests racing.
@@ -54,29 +60,73 @@ export interface DemoRepository {
   runsOf(visitorId: string, limit: number): Promise<readonly DemoRunRecord[]>;
   /** Whether the visitor started this run. */
   owns(visitorId: string, runId: string): Promise<boolean>;
+  /** Up to `limit` runs of expired visitors, oldest first: what the trial sweep clears. */
+  expiredRuns(limit: number): Promise<readonly ExpiredDemoRun[]>;
+  /** Deletes up to `limit` expired visitors with no runs left; returns how many went. */
+  dropExpired(limit: number): Promise<number>;
 }
 
 export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope): DemoRepository {
   const ws = scope.workspaceId;
+
+  // A visitor with runs left keeps its row: deleting it would drop the links, and the sweep
+  // could no longer find its runs to end and erase (D-1457).
+  async function dropExpired(limit: number): Promise<number> {
+    const gone = await db
+      .deleteFrom('demo_visitors')
+      .where('workspace_id', '=', ws)
+      .where(
+        'id',
+        'in',
+        db
+          .selectFrom('demo_visitors as v')
+          .select('v.id')
+          .where('v.workspace_id', '=', ws)
+          .where('v.expires_at', '<=', sql<Date>`now()`)
+          .where((eb) =>
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('demo_runs as d')
+                  .select('d.run_id')
+                  .whereRef('d.visitor_id', '=', 'v.id')
+                  .whereRef('d.workspace_id', '=', 'v.workspace_id'),
+              ),
+            ),
+          )
+          .orderBy('v.id')
+          // No FOR UPDATE: it needs an UPDATE grant the api doesn't hold. Two sweeps at once
+          // can deadlock; the unit of work retries a deadlock once.
+          .limit(limit),
+      )
+      .executeTakeFirst();
+    return Number(gone.numDeletedRows);
+  }
+
   return {
-    async addVisitor(v, perHour) {
-      await db
-        .deleteFrom('demo_visitors')
-        .where('workspace_id', '=', ws)
-        .where(
-          'id',
-          'in',
-          db
-            .selectFrom('demo_visitors')
-            .select('id')
-            .where('workspace_id', '=', ws)
-            .where('expires_at', '<=', sql<Date>`now()`)
-            .orderBy('id')
-            // No FOR UPDATE: it needs an UPDATE grant the api doesn't hold. Two sweeps at once
-            // can deadlock; the unit of work retries a deadlock once.
-            .limit(SWEEP_BATCH),
+    dropExpired,
+
+    async expiredRuns(limit) {
+      const rows = await db
+        .selectFrom('demo_runs as d')
+        .innerJoin('demo_visitors as v', (j) =>
+          j.onRef('v.id', '=', 'd.visitor_id').onRef('v.workspace_id', '=', 'd.workspace_id'),
         )
+        .innerJoin('runs as r', (j) =>
+          j.onRef('r.id', '=', 'd.run_id').onRef('r.workspace_id', '=', 'd.workspace_id'),
+        )
+        .select(['r.id', 'r.status'])
+        .where('d.workspace_id', '=', ws)
+        .where('v.expires_at', '<=', sql<Date>`now()`)
+        .orderBy('d.created_at')
+        .orderBy('d.run_id')
+        .limit(limit)
         .execute();
+      return rows.map((r) => ({ runId: r.id, status: r.status }));
+    },
+
+    async addVisitor(v, perHour) {
+      await dropExpired(SWEEP_BATCH);
       const recent = db
         .selectFrom('demo_visitors')
         .select((eb) => eb.fn.countAll<string>().as('n'))

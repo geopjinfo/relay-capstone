@@ -1198,6 +1198,7 @@ describe('REQ-433: what System health says about the instance', () => {
       activeRuns: 50,
       visitorsPerAddressHour: 10,
       visitorSeconds: 86_400,
+      sweepMs: 300_000,
     });
     expect(
       loadApiConfig({
@@ -1208,6 +1209,7 @@ describe('REQ-433: what System health says about the instance', () => {
         RELAY_DEMO_ACTIVE_RUNS: '7',
         RELAY_DEMO_VISITORS_PER_HOUR: '2',
         RELAY_DEMO_VISITOR_HOURS: '1',
+        RELAY_DEMO_SWEEP_SECONDS: '60',
       }).demo,
     ).toEqual({
       workflowIds: ['wf_a', 'wf_b'],
@@ -1215,12 +1217,14 @@ describe('REQ-433: what System health says about the instance', () => {
       activeRuns: 7,
       visitorsPerAddressHour: 2,
       visitorSeconds: 3_600,
+      sweepMs: 60_000,
     });
     for (const [name, value] of [
       ['RELAY_DEMO_WORKFLOWS', ' , '],
       ['RELAY_DEMO_STARTS_PER_HOUR', '0'],
       ['RELAY_DEMO_ACTIVE_RUNS', '10001'],
       ['RELAY_DEMO_VISITOR_HOURS', '169'],
+      ['RELAY_DEMO_SWEEP_SECONDS', '9'],
     ] as const) {
       expect(errorFor({ ...PROD, RELAY_HOSTED_DEMO: 'true', [name]: value }).variables).toEqual([
         name,

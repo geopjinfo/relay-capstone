@@ -43,6 +43,22 @@ async function added(address = 'addr-1') {
   return { ...v, ...rec };
 }
 
+async function expire(ids: readonly string[]): Promise<void> {
+  await db.pool.query(
+    `UPDATE demo_visitors SET created_at = now() - interval '2 days',
+       expires_at = now() - interval '1 second' WHERE id = ANY($1)`,
+    [ids],
+  );
+}
+
+async function visitorCount(id: string): Promise<number> {
+  const r = await db.pool.query<{ n: string }>(
+    'SELECT count(*) AS n FROM demo_visitors WHERE id = $1',
+    [id],
+  );
+  return Number(r.rows[0]?.n);
+}
+
 beforeAll(async () => {
   db = await createTestDatabase();
   wf = await insertWorkflow(db.pool);
@@ -99,23 +115,52 @@ describe('demo repository', () => {
     expect(await asApi((d) => d.addVisitor(visitor(address), 2))).not.toBeNull();
   });
 
-  it('REQ-486: adding a visitor sweeps expired ones and their run links, never the runs', async () => {
-    const old = await added();
+  it('REQ-486: adding a visitor sweeps expired ones with no runs left, and keeps the rest', async () => {
+    const withRun = await added();
+    const empty = await added();
     const run = await insertQueuedRun(db.pool, { workflowId: wf });
-    await asApi((d) => d.recordRun(run, old.id));
-    await db.pool.query(
-      `UPDATE demo_visitors SET created_at = now() - interval '2 days',
-         expires_at = now() - interval '1 second' WHERE id = $1`,
-      [old.id],
-    );
+    await asApi((d) => d.recordRun(run, withRun.id));
+    await expire([withRun.id, empty.id]);
     await added();
     const left = await db.pool.query(
-      `SELECT (SELECT count(*) FROM demo_visitors WHERE id = $1) AS v,
-              (SELECT count(*) FROM demo_runs WHERE run_id = $2) AS l,
-              (SELECT count(*) FROM runs WHERE id = $2) AS r`,
-      [old.id, run],
+      `SELECT (SELECT count(*) FROM demo_visitors WHERE id = $1) AS kept,
+              (SELECT count(*) FROM demo_visitors WHERE id = $2) AS swept,
+              (SELECT count(*) FROM demo_runs WHERE run_id = $3) AS link`,
+      [withRun.id, empty.id, run],
     );
-    expect(left.rows[0]).toEqual({ v: '0', l: '0', r: '1' });
+    expect(left.rows[0]).toEqual({ kept: '1', swept: '0', link: '1' });
+  });
+
+  it('REQ-486: the trial sweep sees only runs of expired visitors, oldest first, and drops emptied visitors', async () => {
+    const gone = await added();
+    const live = await added();
+    const older = await insertQueuedRun(db.pool, { workflowId: wf });
+    const newer = await insertQueuedRun(db.pool, { workflowId: wf });
+    const current = await insertQueuedRun(db.pool, { workflowId: wf });
+    await asApi((d) => d.recordRun(older, gone.id));
+    await asApi((d) => d.recordRun(newer, gone.id));
+    await asApi((d) => d.recordRun(current, live.id));
+    await db.pool.query(
+      `UPDATE demo_runs SET created_at = now() - interval '1 hour' WHERE run_id = $1`,
+      [older],
+    );
+    await db.pool.query(`UPDATE runs SET status = 'waiting_approval' WHERE id = $1`, [newer]);
+    await expire([gone.id]);
+    const expired = (await asApi((d) => d.expiredRuns(100))).filter((r) =>
+      [older, newer, current].includes(r.runId),
+    );
+    expect(expired).toEqual([
+      { runId: older, status: 'queued' },
+      { runId: newer, status: 'waiting_approval' },
+    ]);
+    expect(await asApi((d) => d.expiredRuns(1))).toHaveLength(1);
+    // With runs left the visitor stays; once they are gone it goes, and a live one never does.
+    await asApi((d) => d.dropExpired(500));
+    expect(await visitorCount(gone.id)).toBe(1);
+    await db.pool.query(`DELETE FROM runs WHERE id = ANY($1)`, [[older, newer]]);
+    expect(await asApi((d) => d.dropExpired(500))).toBeGreaterThanOrEqual(1);
+    expect(await visitorCount(gone.id)).toBe(0);
+    expect(await visitorCount(live.id)).toBe(1);
   });
 
   it('REQ-486: a visitor reads only the runs it started, newest first, and counts its starts', async () => {

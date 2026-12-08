@@ -1006,8 +1006,8 @@ Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `appr
 
 The public demo (REQ-486, D-1454) is its own deployment: production profile, Mock AI, the seeded workflows, no provider keys and no real connections. Never turn it on in a deployment that holds real data: every visitor shares the default workspace, and only the `/demo` routes keep them to their own runs.
 
-1. Close the seeded webhooks first. The pack's seeds publish their webhook secrets (`whsec_expense_774` and `whsec_triage_501` in `pack/data/seed_workflows.json`), so on a public host `POST /hooks/{id}` would start runs past every demo limit. Block `/hooks/` at the proxy. Giving each seeded workflow a new secret (`PUT /workflows/{id}` and publish, as under "Start the database over") also works, but a re-seed brings the public secrets back, so the proxy block is the one that lasts.
-2. Set `RELAY_HOSTED_DEMO=true` on the api, with `RELAY_DEMO_TOKEN_DISABLED=true` and no API keys handed out, so the platform answers no one but the operator. Behind a proxy, set `RELAY_TRUSTED_PROXIES`, or every visitor counts against the proxy's address.
+1. Know that webhooks are off. The pack's seeds publish their webhook secrets (`whsec_expense_774` and `whsec_triage_501` in `pack/data/seed_workflows.json`), so with the trial on the api serves no `POST /hooks/{id}` at all (D-1457); a trial deployment can't take webhooks. Blocking `/hooks/` at a proxy too does no harm.
+2. Set `RELAY_HOSTED_DEMO=true` on the api, with `RELAY_DEMO_TOKEN_DISABLED=true` and no API keys handed out, so the platform answers no one but the operator. Set `DATABASE_PURGE_URL` to a `relay_purge` login (see "Run retention"): the sweep erases through it, and without it the api logs `the hosted trial is on but DATABASE_PURGE_URL is not set` and keeps everything. Behind a proxy, set `RELAY_TRUSTED_PROXIES`, or every visitor counts against the proxy's address.
 3. List what visitors may start in `RELAY_DEMO_WORKFLOWS` (default `wf_support_triage,wf_expense_approval,wf_slow_fulfillment`). An id that isn't published is left out of `GET /demo/workflows`.
 4. Size the limits: `RELAY_DEMO_STARTS_PER_HOUR` (20 per visitor), `RELAY_DEMO_ACTIVE_RUNS` (50 queued or running demo runs in all; a run parked on an approval doesn't count), `RELAY_DEMO_VISITORS_PER_HOUR` (10 new visitors per address) and `RELAY_DEMO_VISITOR_HOURS` (24). The pool cap is the one that protects the workers; keep it under what they finish in a minute or two.
 5. Check it: `curl -s -X POST https://demo.example.com/demo/visitors` answers a token; `curl -s -H "Authorization: Bearer <token>" https://demo.example.com/demo/workflows` lists the workflows; the same token on `/runs` is a 401.
@@ -1020,7 +1020,13 @@ docker compose exec -T postgres psql -U relay -c \
   "SELECT v.id, v.created_at, count(d.run_id) AS runs FROM demo_visitors v LEFT JOIN demo_runs d ON d.visitor_id = v.id GROUP BY v.id ORDER BY v.created_at DESC LIMIT 20"
 ```
 
-Expired visitors are swept as new ones arrive; their runs stay until retention purges them. The nightly reset and the Render and Railway templates come with part three.
+The trial resets per visitor rather than at a fixed hour. Every `RELAY_DEMO_SWEEP_SECONDS` (300) each api takes up to 100 runs of visitors whose token has expired: it cancels the live ones (a run a worker holds ends at its next checkpoint), erases the finished ones through the purge login, and deletes a visitor once none of its runs are left. Each pass that did something leaves a `demo_sweep` audit row with the counts. To wipe everything at once instead, expire every visitor and let the next passes clear them:
+
+```sh
+docker compose exec -T postgres psql -U relay -c "UPDATE demo_visitors SET expires_at = now()"
+```
+
+The seeded workflows aren't reset: visitors can't change them. The Render and Railway templates come with part four.
 
 ## Limits
 

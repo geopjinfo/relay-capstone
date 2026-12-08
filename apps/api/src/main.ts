@@ -45,7 +45,13 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
+import {
+  changeFeedRepositories,
+  wireApi,
+  wireDemoSweep,
+  wireLimitsSweeper,
+  wireRetentionJob,
+} from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -336,6 +342,17 @@ const retentionJob =
         metrics,
         retention: config.retention,
       });
+// The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
+// without one would keep every visitor's runs; say so loudly rather than fail the start.
+if (config.demo !== null && purgeDb === null) {
+  logger.error(
+    'the hosted trial is on but DATABASE_PURGE_URL is not set: expired visitors and their runs will not be cleared (RUNBOOK, Hosted trial)',
+  );
+}
+const demoSweep =
+  config.demo === null || purgeDb === null
+    ? null
+    : wireDemoSweep({ db, purgeDb, logger, metrics, everyMs: config.demo.sweepMs });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -364,6 +381,7 @@ const shutdown = createShutdown({
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
       await retentionJob?.stop();
+      await demoSweep?.stop();
       await purgePool?.end();
     },
     // After the server, so no stream reads it; it hands its lease back before the clients go.
@@ -404,3 +422,5 @@ wired.bulkProcessor?.start();
 wired.approvalExpiry?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
+// The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
+demoSweep?.start();

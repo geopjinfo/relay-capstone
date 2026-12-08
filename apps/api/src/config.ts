@@ -239,6 +239,8 @@ export const API_ENV_SCHEMA = z
     RELAY_DEMO_ACTIVE_RUNS: int(1, 10_000).default(50),
     RELAY_DEMO_VISITORS_PER_HOUR: int(1, 1_000).default(10),
     RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
+    // How often the trial sweep clears expired visitors' runs (REQ-486 part three, D-1457).
+    RELAY_DEMO_SWEEP_SECONDS: int(10, 86_400).default(300),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -448,6 +450,8 @@ export interface DemoSettings {
   /** New visitors one address may get in an hour. */
   readonly visitorsPerAddressHour: number;
   readonly visitorSeconds: number;
+  /** How often expired visitors' runs are cancelled and erased (needs DATABASE_PURGE_URL). */
+  readonly sweepMs: number;
 }
 
 export class ConfigError extends Error {
@@ -810,6 +814,7 @@ export function loadApiConfig(
           activeRuns: e.RELAY_DEMO_ACTIVE_RUNS,
           visitorsPerAddressHour: e.RELAY_DEMO_VISITORS_PER_HOUR,
           visitorSeconds: e.RELAY_DEMO_VISITOR_HOURS * 3_600,
+          sweepMs: e.RELAY_DEMO_SWEEP_SECONDS * 1_000,
         }
       : null,
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
