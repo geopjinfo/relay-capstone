@@ -358,6 +358,13 @@ export {
   type TeamsRedeemed,
 } from './repositories/teams-link-repository.js';
 export {
+  createDemoRepository,
+  type DemoRepository,
+  type DemoRunRecord,
+  type DemoVisitorRecord,
+  type NewDemoVisitor,
+} from './repositories/demo-repository.js';
+export {
   createTeamsConversationRepository,
   type TeamsConversation,
   type TeamsConversationRepository,
@@ -395,10 +402,12 @@ export {
 } from './repositories/connection-repository.js';
 export {
   createIntegrationRepository,
+  PINNED_NAME_MAX,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
   type IntegrationDiffOperationRecord,
   type IntegrationDiffSideRecord,
+  type IntegrationPinnedStepRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,

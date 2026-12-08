@@ -2,8 +2,14 @@ import { z } from 'zod';
 import { hashKey, mintExternalKey } from '../domain/keys.js';
 import type { ExternalKeyRepository, ExternalKeyView } from './ports.js';
 
-/** Active external keys per workspace; revoked ones don't count (D-1610). */
+/**
+ * Active external keys per workspace; revoked ones don't count (D-1610). The database function
+ * prism.mint_external_key holds the same number, so the gateway login can't raise it.
+ */
 export const MAX_ACTIVE_EXTERNAL_KEYS = 20;
+
+/** A million dollars a month, in micro-dollars. */
+export const MAX_MONTHLY_BUDGET_MICROS = 1_000_000_000_000n;
 
 // The same shape as a provider connection's route selector (`<connection>/<model>`), bounded.
 const Route = z
@@ -22,7 +28,8 @@ export const ExternalKeyInput = z.strictObject({
   monthly_budget_micros: z
     .string()
     .regex(/^\d{1,13}$/)
-    .transform(BigInt),
+    .transform(BigInt)
+    .refine((v) => v <= MAX_MONTHLY_BUDGET_MICROS, { error: 'at most 1000000000000 micros' }),
 });
 export type ExternalKeyInput = z.infer<typeof ExternalKeyInput>;
 
@@ -55,18 +62,15 @@ export function createExternalKeys(deps: ExternalKeysDeps): ExternalKeys {
         if (!(await deps.routeExists(workspaceId, route))) return { kind: 'unknown_route', route };
       }
       const key = mintExternalKey();
-      const out = await deps.repo.insert(
-        {
-          id: `ext_${deps.newId()}`,
-          workspaceId,
-          keyHash: hashKey(key),
-          label: input.label,
-          routes: input.routes,
-          rpmLimit: input.rpm_limit,
-          monthlyBudgetMicros: input.monthly_budget_micros,
-        },
-        MAX_ACTIVE_EXTERNAL_KEYS,
-      );
+      const out = await deps.repo.insert({
+        id: `ext_${deps.newId()}`,
+        workspaceId,
+        keyHash: hashKey(key),
+        label: input.label,
+        routes: input.routes,
+        rpmLimit: input.rpm_limit,
+        monthlyBudgetMicros: input.monthly_budget_micros,
+      });
       return out === 'key_limit' ? { kind: 'key_limit' } : { kind: 'minted', key, view: out };
     },
     list: (workspaceId) => deps.repo.list(workspaceId),

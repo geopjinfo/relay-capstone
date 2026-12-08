@@ -551,6 +551,8 @@ export {
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
   IntegrationDiff,
+  IntegrationDiffWorkflow,
+  INTEGRATION_DIFF_STEPS_LISTED,
   IntegrationDiffQuery,
   IntegrationOperationChange,
   IntegrationSchemaChange,
@@ -582,3 +584,15 @@ export {
   type PatternNode,
   type WithNodes,
 } from './check-before-send.js';
+export {
+  DEMO_RUN_LIST_MAX,
+  DEMO_TOKEN_PATTERN,
+  DEMO_TOKEN_PREFIX,
+  DemoRunList,
+  DemoRunParams,
+  DemoRunRequest,
+  DemoRunSummary,
+  DemoVisitor,
+  DemoWorkflow,
+  DemoWorkflowList,
+} from './demo.js';

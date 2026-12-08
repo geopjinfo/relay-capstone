@@ -1,4 +1,4 @@
-import { UNDO_0018 } from '../support/prism-db.js';
+import { UNDO_0020 } from '../support/prism-db.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPurgeRepository } from '@relay/db';
 import { runner } from 'node-pg-migrate';
@@ -34,7 +34,8 @@ const MIGRATIONS = [
   '0015_backfill_request_workspaces',
   '0016_index_request_workspaces',
   '0017_provider_keys',
-  '0018_external_keys',
+  '0018_workspace_routes',
+  '0020_external_keys',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -70,6 +71,7 @@ describe('prism migrate', () => {
       'reservations',
       'routes',
       'usage',
+      'workspace_routes',
     ]);
   }, 60_000);
 
@@ -98,11 +100,12 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP INDEX prism.requests_step_key;
@@ -119,8 +122,9 @@ ${UNDO_0018}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
         ALTER TABLE prism.provider_credentials
           DROP COLUMN connection_id, DROP COLUMN key_last_four, DROP COLUMN key_fingerprint,
@@ -171,8 +175,9 @@ ${UNDO_0018}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
       `);
       await createKeyRepository(upgrade.pool).upsert({
@@ -219,8 +224,9 @@ ${UNDO_0018}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.requests DROP COLUMN workspace_id, DROP COLUMN cache, DROP COLUMN route_reason,
@@ -258,8 +264,9 @@ ${UNDO_0018}
       }
       // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.requests DROP COLUMN workspace_id, DROP COLUMN cache;
@@ -277,11 +284,12 @@ ${UNDO_0018}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.reservations
@@ -382,11 +390,12 @@ ${UNDO_0018}
     try {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
@@ -421,11 +430,12 @@ ${UNDO_0018}
       try {
         await migratePrism({ databaseUrl: upgrade.url });
         await upgrade.pool.query(`
-${UNDO_0018}
+${UNDO_0020}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.workspace_routes;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);

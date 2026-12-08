@@ -8,12 +8,15 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
 const ClientStatus = z.object({
   statusCode: z.union([z.literal(400), z.literal(413), z.literal(415)]),
 });
+// Only a SQLSTATE: a database error's detail or message can quote the row, hash included.
+const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 const error = (code: string, message: string) => ({ error: { code, message } });
 const send = (reply: FastifyReply, out: KeyReply) => reply.code(out.status).send(out.body);
 
 /**
- * Keys for apps outside Relay (REQ-423), served only with PRISM_EXTERNAL_KEYS on. The Relay api
- * is the only caller: it checks who may ask and audits each mint and revoke.
+ * Keys for apps outside Relay (REQ-423), served only with PRISM_EXTERNAL_KEYS on, to the holder
+ * of the admin token. Part two puts the Relay api in front, to check who may ask and audit each
+ * mint and revoke; until then nothing here writes an audit row.
  */
 export function externalKeyRoutes(
   app: PrismFastify,
@@ -37,8 +40,11 @@ export function externalKeyRoutes(
           .code(parsed.data.statusCode)
           .send(error('invalid_request', 'invalid gateway key request'));
       }
-      // No error detail: a failed insert's context can quote the row, hash included.
-      req.log.error('gateway key request failed');
+      const state = SqlState.safeParse(err);
+      req.log.error(
+        state.success ? { sqlstate: state.data.code } : {},
+        'gateway key request failed',
+      );
       return reply.code(500).send(error('internal', 'internal error'));
     });
     routes.get<{ Params: { workspaceId: string } }>(base, async (req, reply) =>

@@ -5,6 +5,7 @@ import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
 
 export type {
   ChatBody,
+  ProviderApi,
   UpstreamCall,
   UpstreamFailure,
   UpstreamResult,
@@ -76,11 +77,12 @@ export interface NewExternalKey {
 /** Minting, listing and revoking keys for apps outside Relay (REQ-423). */
 export interface ExternalKeyRepository {
   /**
-   * Inserts the key unless the workspace already holds `maxActive` unrevoked ones. The count
-   * and the insert share one statement under a per-workspace advisory lock, so two mints can't
-   * both pass the limit.
+   * Inserts the key unless the workspace already holds MAX_ACTIVE_EXTERNAL_KEYS unrevoked ones.
+   * The database function counts and inserts under a per-workspace advisory lock, so two mints
+   * can't both pass the limit.
    */
-  insert(key: NewExternalKey, maxActive: number): Promise<ExternalKeyView | 'key_limit'>;
+  insert(key: NewExternalKey): Promise<ExternalKeyView | 'key_limit'>;
+  /** At most EXTERNAL_LIST_LIMIT keys: active ones first, then newest first. */
   list(workspaceId: string): Promise<readonly ExternalKeyView[]>;
   /** Undefined when the workspace has no such key; revoking twice keeps the first time. */
   revoke(workspaceId: string, id: string): Promise<ExternalKeyView | undefined>;

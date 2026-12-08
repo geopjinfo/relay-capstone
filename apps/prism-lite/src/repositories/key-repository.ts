@@ -96,50 +96,31 @@ async function inTransaction<T>(
   }
 }
 
-const INSERT_EXTERNAL = `
-INSERT INTO prism.keys (
-  id, key_hash, enabled, allowed_models, rpm_limit, monthly_budget_micros, origin, workspace_id, label
-)
-SELECT $1, $2, true, $3, $4, $5, 'external', $6, $7
-WHERE (
-  SELECT count(*) FROM prism.keys
-  WHERE origin = 'external' AND workspace_id = $6 AND revoked_at IS NULL
-) < $8
-RETURNING id`;
+// Both writes go through the migration's SECURITY DEFINER functions (D-1610): the gateway login
+// holds no INSERT or UPDATE on prism.keys, and the active-key limit is checked inside, under a
+// per-workspace lock.
+const MINT_EXTERNAL = `SELECT prism.mint_external_key($1, $2, $3, $4, $5, $6, $7) AS minted`;
+const REVOKE_EXTERNAL = `SELECT prism.revoke_external_key($1, $2) AS found`;
+const Minted = z.object({ minted: z.boolean() });
+const Found = z.object({ found: z.boolean() });
 
-// RETURNING carries the new revoked_at: the outer SELECT of a data-modifying CTE reads the
-// table as it was before the UPDATE.
-const REVOKE_EXTERNAL = `
-WITH changed AS (
-  UPDATE prism.keys
-  SET enabled = false, revoked_at = coalesce(revoked_at, now())
-  WHERE id = $2 AND workspace_id = $1 AND origin = 'external'
-  RETURNING id, label, allowed_models, rpm_limit, monthly_budget_micros, created_at, revoked_at
-)
-SELECT k.id, k.label, k.allowed_models, k.rpm_limit, k.monthly_budget_micros::text AS budget,
-  coalesce(u.spent_micros, 0)::text AS spent, k.created_at, k.revoked_at
-FROM changed k
-LEFT JOIN prism.usage u ON u.key_id = k.id AND u.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date`;
+/** The admin list's page: newest first, revoked keys after active ones. */
+export const EXTERNAL_LIST_LIMIT = 100;
 
 export function createExternalKeyRepository(pool: pg.Pool): ExternalKeyRepository {
   return {
-    insert: (key, maxActive) =>
+    insert: (key) =>
       inTransaction(pool, async (client) => {
-        // Serialises mints per workspace, so the count below can't be passed twice at once.
-        await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-          `prism.keys:${key.workspaceId}`,
-        ]);
-        const res = await client.query(INSERT_EXTERNAL, [
+        const res = await client.query(MINT_EXTERNAL, [
           key.id,
           key.keyHash,
+          key.workspaceId,
+          key.label,
           key.routes,
           key.rpmLimit,
           key.monthlyBudgetMicros.toString(),
-          key.workspaceId,
-          key.label,
-          maxActive,
         ]);
-        if (res.rowCount !== 1) return 'key_limit' as const;
+        if (!Minted.parse(res.rows[0]).minted) return 'key_limit' as const;
         const view = await client.query(`SELECT ${EXTERNAL_COLUMNS} WHERE k.id = $1`, [key.id]);
         return toView(view.rows[0]);
       }),
@@ -147,15 +128,22 @@ export function createExternalKeyRepository(pool: pg.Pool): ExternalKeyRepositor
       const res = await pool.query(
         `SELECT ${EXTERNAL_COLUMNS}
          WHERE k.origin = 'external' AND k.workspace_id = $1
-         ORDER BY k.created_at DESC, k.id`,
-        [workspaceId],
+         ORDER BY k.revoked_at IS NOT NULL, k.created_at DESC, k.id
+         LIMIT $2`,
+        [workspaceId, EXTERNAL_LIST_LIMIT],
       );
       return res.rows.map(toView);
     },
-    async revoke(workspaceId, id) {
-      const res = await pool.query(REVOKE_EXTERNAL, [workspaceId, id]);
-      return res.rows[0] === undefined ? undefined : toView(res.rows[0]);
-    },
+    revoke: (workspaceId, id) =>
+      inTransaction(pool, async (client) => {
+        const res = await client.query(REVOKE_EXTERNAL, [workspaceId, id]);
+        if (!Found.parse(res.rows[0]).found) return undefined;
+        const view = await client.query(
+          `SELECT ${EXTERNAL_COLUMNS} WHERE k.id = $1 AND k.workspace_id = $2`,
+          [id, workspaceId],
+        );
+        return toView(view.rows[0]);
+      }),
   };
 }
 

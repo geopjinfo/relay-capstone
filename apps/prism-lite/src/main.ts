@@ -20,6 +20,8 @@ import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
+import { createWorkspaceRoutes } from './services/workspace-routes.js';
+import { createRouteRepository } from './repositories/route-repository.js';
 import { createRequestLogService } from './services/request-log-service.js';
 import { startSweeper } from './services/sweep-service.js';
 
@@ -87,17 +89,31 @@ const connections =
             connectionSettings.keks.previous,
           ),
           allowlist: connectionSettings.allowlist,
-          probe: (baseUrl, apiKey, models) => connectionClient.probe(baseUrl, apiKey, models),
-          complete: (baseUrl, apiKey, request) =>
-            connectionClient.complete(baseUrl, apiKey, request),
+          probe: (baseUrl, apiKey, models, api) =>
+            connectionClient.probe(baseUrl, apiKey, models, api),
+          complete: (baseUrl, apiKey, request, api) =>
+            connectionClient.complete(baseUrl, apiKey, request, api),
           newId: randomUUID,
           log: logger,
+        }),
+      };
+// Workspace routes ride on the connections they name (REQ-415).
+const routeRepo = connections === undefined ? undefined : createRouteRepository(pool);
+const routes =
+  connections === undefined || routeRepo === undefined
+    ? undefined
+    : {
+        adminToken: connections.adminToken,
+        service: createWorkspaceRoutes({
+          repo: routeRepo,
+          models: (workspaceId, id) => connections.service.models(workspaceId, id),
         }),
       };
 const gateway = createGatewayService(config.gateway, {
   keys,
   externalKeys: config.externalKeys,
   ...(connections === undefined ? {} : { connections: connections.service }),
+  ...(routeRepo === undefined ? {} : { routes: routeRepo }),
   meter,
   upstream,
   streamer: upstream,
@@ -113,6 +129,7 @@ const app = buildApp({
   logger,
   chat: createChatController(gateway),
   ...(connections === undefined ? {} : { connections }),
+  ...(routes === undefined ? {} : { routes }),
   // Config refuses external keys without provider connections, so connections is set here.
   ...(config.externalKeys && connections !== undefined
     ? {

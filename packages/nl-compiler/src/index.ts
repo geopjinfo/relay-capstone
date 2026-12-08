@@ -2,6 +2,7 @@ export {
   compile,
   MAX_REPAIRS,
   PROMPT_VERSION,
+  promptTemplate,
   type CompileDeps,
   type CompileResult,
 } from './compile.js';

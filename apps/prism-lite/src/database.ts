@@ -91,6 +91,8 @@ export async function createPrismPool(
         AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
         AND (
           SELECT bool_and(pg_catalog.has_column_privilege(pg_catalog.to_regclass(t), c, 'UPDATE'))
           FROM (VALUES
@@ -105,9 +107,16 @@ export async function createPrismPool(
         false
       ) ELSE true END AS provider_grants_ready,
       CASE WHEN $3 THEN coalesce(
-        pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.keys'), 'INSERT')
-        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.keys'), 'enabled', 'UPDATE')
-        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.keys'), 'revoked_at', 'UPDATE'),
+        pg_catalog.has_function_privilege(
+          pg_catalog.to_regprocedure(
+            'prism.mint_external_key(text, text, text, text, text[], integer, bigint)'
+          ),
+          'EXECUTE'
+        )
+        AND pg_catalog.has_function_privilege(
+          pg_catalog.to_regprocedure('prism.revoke_external_key(text, text)'),
+          'EXECUTE'
+        ),
         false
       ) ELSE true END AS external_grants_ready
     `,
@@ -126,12 +135,12 @@ export async function createPrismPool(
     }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'prism_gateway needs the provider connection and credential table grants (RUNBOOK)',
+        'With provider connections on, Prism needs migration 0018_workspace_routes and prism_gateway needs the provider connection, credential and route table grants (RUNBOOK)',
       );
     }
     if (!check.external_grants_ready) {
       throw new Error(
-        'prism_gateway needs migration 0018_external_keys and its key grants (RUNBOOK)',
+        'prism_gateway needs migration 0020_external_keys and EXECUTE on its key functions (RUNBOOK)',
       );
     }
     return pool;

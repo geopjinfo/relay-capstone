@@ -58,13 +58,15 @@ export async function awayFromMinuteEdge(): Promise<void> {
   if (s >= 50) await new Promise((r) => setTimeout(r, (61 - s) * 1_000));
 }
 
-/** Takes 0018 back out, so a test can re-run an earlier migration (checkOrder refuses gaps). */
-export const UNDO_0018 = `
-  DROP INDEX prism.keys_external_workspace;
+/** Takes 0020 back out, so a test can re-run an earlier migration (checkOrder refuses gaps). */
+export const UNDO_0020 = `
+  DROP FUNCTION prism.mint_external_key(text, text, text, text, text[], integer, bigint);
+  DROP FUNCTION prism.revoke_external_key(text, text);
+  DROP INDEX prism.keys_external_workspace, prism.keys_external_active;
   ALTER TABLE prism.keys
     DROP CONSTRAINT keys_external_shape, DROP CONSTRAINT keys_revoked_disabled,
     DROP COLUMN label, DROP COLUMN revoked_at,
     DROP CONSTRAINT keys_origin_check,
     ADD CONSTRAINT keys_origin_check CHECK (origin IN ('relay', 'showcase'));
-  DELETE FROM prism.pgmigrations WHERE name = '0018_external_keys';
+  DELETE FROM prism.pgmigrations WHERE name = '0020_external_keys';
 `;

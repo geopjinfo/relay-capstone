@@ -2,9 +2,22 @@ import { z } from 'zod';
 import { errorBody, PrismError } from '../domain/errors.js';
 import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
-// OpenAI-compatible, and only fields whose cost the hold covers (D-237). A field that could
+// OpenAI-compatible, and only fields whose cost the hold covers (D-237, D-1524). A field that could
 // multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is a 400, never
-// forwarded: the hold counts message text and max_tokens, nothing else.
+// forwarded: the hold counts message text, max_tokens and a json_schema format, nothing else.
+const MAX_SCHEMA_BYTES = 16_384;
+const MAX_SCHEMA_DEPTH = 32;
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** A plain JSON value no deeper than the limit, with no key a parser would treat specially. */
+function plainJson(value: unknown, depth = 0): boolean {
+  if (depth > MAX_SCHEMA_DEPTH) return false;
+  if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true;
+  if (Array.isArray(value)) return value.every((v) => plainJson(v, depth + 1));
+  if (typeof value !== 'object') return false;
+  return Object.entries(value).every(([k, v]) => !UNSAFE_KEYS.has(k) && plainJson(v, depth + 1));
+}
+
 const ChatCompletionRequest = z
   .strictObject({
     model: z.string().min(1).max(100),
@@ -23,6 +36,24 @@ const ChatCompletionRequest = z
     frequency_penalty: z.number().min(-2).max(2).optional(),
     seed: z.int().optional(),
     user: z.string().max(200).optional(),
+    // Only json_schema, and only on a workspace model the operator marked as supporting it
+    // (REQ-414); the hold counts the schema's bytes as prompt tokens.
+    response_format: z
+      .strictObject({
+        type: z.literal('json_schema'),
+        json_schema: z.strictObject({
+          name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+          // Checked on the raw value: a record schema would drop an own __proto__ key unseen.
+          schema: z.custom<Record<string, unknown>>(
+            (v) => typeof v === 'object' && v !== null && !Array.isArray(v) && plainJson(v),
+          ),
+          strict: z.boolean().optional(),
+        }),
+      })
+      .refine((v) => Buffer.byteLength(JSON.stringify(v)) <= MAX_SCHEMA_BYTES, {
+        error: `over ${String(MAX_SCHEMA_BYTES)} bytes`,
+      })
+      .optional(),
   })
   .refine((b) => b.stream_options === undefined || b.stream === true, {
     path: ['stream_options'],
@@ -72,6 +103,20 @@ export function createChatController(gateway: GatewayService) {
           body: errorBody(err),
         };
       }
+      const pin = input.header('x-prism-route-version');
+      const routeVersion =
+        pin === undefined || !/^[1-9]\d{0,3}$/.test(pin.trim()) ? undefined : Number(pin.trim());
+      // A pin that doesn't parse would silently serve the latest version instead (REQ-415).
+      if (
+        pin !== undefined &&
+        (routeVersion === undefined || routeVersion < 1 || routeVersion > 1000)
+      ) {
+        const err = new PrismError(
+          'invalid_request',
+          'x-prism-route-version must be a whole number from 1 to 1000',
+        );
+        return { status: err.status, headers: {}, body: errorBody(err) };
+      }
       const { model, messages, max_tokens: maxTokens, stream, ...rest } = parsed.data;
       // The upstream client sets the stream fields itself (REQ-523).
       const forward = Object.fromEntries(
@@ -89,6 +134,7 @@ export function createChatController(gateway: GatewayService) {
         otelTraceId: otelTraceId(input.header('traceparent')),
         cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',
         stream: stream === true,
+        ...(routeVersion === undefined ? {} : { routeVersion }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
     },

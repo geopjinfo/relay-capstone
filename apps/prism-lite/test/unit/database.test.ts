@@ -102,7 +102,7 @@ it('REQ-423: fails startup if external keys are on without their key grants', as
       },
     ],
   });
-  await expect(createPrismPool(url, true, true)).rejects.toThrow(/0018_external_keys/);
+  await expect(createPrismPool(url, true, true)).rejects.toThrow(/0020_external_keys/);
   expect(query).toHaveBeenCalledWith(expect.any(String), [PRISM_POOL_MAX, true, true]);
   expect(end).toHaveBeenCalledOnce();
 });

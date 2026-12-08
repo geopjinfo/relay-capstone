@@ -41,9 +41,9 @@ function memoryRepo(): ExternalKeyRepository & { readonly rows: NewExternalKey[]
   });
   return {
     rows,
-    insert(key, maxActive) {
+    insert(key) {
       const active = rows.filter((r) => r.workspaceId === key.workspaceId && !revoked.has(r.id));
-      if (active.length >= maxActive) return Promise.resolve('key_limit');
+      if (active.length >= MAX_ACTIVE_EXTERNAL_KEYS) return Promise.resolve('key_limit');
       rows.push(key);
       return Promise.resolve(view(key));
     },
@@ -118,6 +118,45 @@ describe('external gateway keys (REQ-423)', () => {
     ).toThrow(/PRISM_EXTERNAL_KEYS/);
   });
 
+  it('REQ-423: a failed mint is a 500 that logs only the SQLSTATE, never the row', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'trace' }, { write: (line: string) => void lines.push(line) });
+    const hash = 'f'.repeat(64);
+    const service = createExternalKeys({
+      repo: {
+        insert: () =>
+          Promise.reject(
+            Object.assign(new Error(`new row violates check: (ext_1, ${hash})`), {
+              code: '23514',
+              detail: `Failing row contains (ext_1, ${hash}).`,
+            }),
+          ),
+        list: () => Promise.resolve([]),
+        revoke: () => Promise.resolve(undefined),
+      },
+      routeExists: () => Promise.resolve(true),
+      newId: randomUUID,
+    });
+    const chat = createChatController({ chat: () => Promise.reject(new Error('unused')) });
+    const app = buildApp({
+      logger,
+      chat,
+      externalKeys: { adminToken: TOKEN, controller: createExternalKeyController(service) },
+    });
+    apps.push(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/admin/workspaces/${WS}/gateway-keys`,
+      headers: AUTH,
+      payload: body(),
+    });
+    expect(res.statusCode).toBe(500);
+    const failed = lines.filter((l) => l.includes('gateway key request failed'));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain('"sqlstate":"23514"');
+    expect(lines.join('\n')).not.toMatch(new RegExp(`${hash}|Failing row|prism_`));
+  });
+
   it('REQ-423: no gateway-key route exists unless the flag wired the service', async () => {
     const chat = createChatController({ chat: () => Promise.reject(new Error('unused')) });
     const app = buildApp({ logger: silent, chat });
@@ -186,6 +225,7 @@ describe('external gateway keys (REQ-423)', () => {
     ['a zero rate', { rpm_limit: 0 }],
     ['a numeric budget', { monthly_budget_micros: 5 }],
     ['a negative budget', { monthly_budget_micros: '-1' }],
+    ['a budget over a million dollars', { monthly_budget_micros: '1000000000001' }],
     ['an empty label', { label: '  ' }],
     ['an unknown field', { stream: true }],
   ])('REQ-423: a mint with %s is a 400 and stores nothing', async (_name, over) => {
@@ -323,6 +363,7 @@ describe('external keys at the gateway (REQ-423)', () => {
                 model: 'chat',
                 price: { inputPerMillion: 1n, outputPerMillion: 1n },
               },
+              structuredOutput: false,
               call: () => Promise.resolve(ok()),
             });
           },

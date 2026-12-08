@@ -190,6 +190,8 @@ export async function startTrustdeskStack(opts: {
 
     await migrateTrustdesk({ databaseUrl: opts.databaseUrl });
     const trustdeskPool = new pg.Pool({ connectionString: opts.databaseUrl, max: 4 });
+    // The test database's DROP ... WITH (FORCE) can kill a socket still closing after end() (D-1553).
+    trustdeskPool.on('error', () => undefined);
     cleanups.push(() => trustdeskPool.end());
     const auth = createAuthService(
       createRelayAuthClient({ baseUrl: relayUrl, timeoutMs: 5_000, onUnavailable: () => {} }),
