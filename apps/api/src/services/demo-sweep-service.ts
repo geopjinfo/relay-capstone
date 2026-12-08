@@ -55,7 +55,7 @@ export function createDemoSweep(opts: DemoSweepOptions): DemoSweep {
   async function cancelOne(runId: string): Promise<boolean> {
     try {
       const res = await opts.cancel.cancel(runId, opts.log, DEMO_SWEEP_SOURCE);
-      // A held run is only flagged; it ends at its worker's next checkpoint and counts then.
+      // A held run is only flagged; it ends at its worker's next checkpoint and a later pass erases it.
       if (res.ok) return res.value.kind === 'ended';
       if (res.error.code === 'run_already_terminal' || res.error.code === 'not_found') return false;
       opts.log.warn({ run_id: runId, code: res.error.code }, 'demo sweep cancel refused');

@@ -1485,19 +1485,16 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
     publicRoutes: [
       opsRoutes(ops),
-      // A hosted trial has no webhooks (D-1457): the seeded secrets are public, and a re-seed or
-      // a missing proxy rule would otherwise reopen a way in past every demo limit.
-      ...(demoOn
-        ? []
-        : [
-            webhookRoutes(triggers, {
-              signing: secretsOn,
-              inputCheck: usageOn,
-              limiter: rateLimiter ?? null,
-              admission: admissionOn,
-              ...eventsDep,
-            }),
-          ]),
+      // A hosted trial takes no webhooks (D-1457): the seeded secrets are public, and a re-seed
+      // or a missing proxy rule would otherwise reopen a way in past every demo limit.
+      webhookRoutes(triggers, {
+        signing: secretsOn,
+        inputCheck: usageOn,
+        limiter: rateLimiter ?? null,
+        admission: admissionOn,
+        closed: demoOn,
+        ...eventsDep,
+      }),
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
