@@ -1742,6 +1742,15 @@ Decision D-1486.
 - The story is the same for the same run every time, and output text is made safe as the narrator's is (one line, no control or bidi characters, capped).
 - On a live run the newest step's line is said once through the shared announcer as it lands; the first load says nothing.
 
+### REQ-370 AI decision card (v2 Should, G7f, size S)
+Decision D-1629.
+- An `ai` step's AI tab opens with an "AI decision" card, in both views, built only from the run's stored steps and snapshot (no new api field, no new checkpoint write).
+- First try: "Matched the schema on the first try", "Call 1 didn't match the schema; the repair call did", or "Neither call matched the schema", with call 1's validation errors listed when there are any.
+- Choices: each top-level output field whose schema has an `enum`, with the value picked and the values it could pick from. A step with no output or no enum fields has none.
+- Way taken: the first later condition step that reads this step's output (its params name `nodes.<id>.output`), with its result and where it went, read from the snapshot; otherwise the step that ran next, or that nothing ran after it. The search stops at the next run of the same node, so a loop never borrows a later pass.
+- Repair diff: when a repair call ran, call 1's output against call 2's, one row per field, as the attempt comparison shows it (REQ-245). Text that isn't JSON compares as one value.
+- Final JSON and the step's tokens. Model text is shown escaped, never as HTML (REQ-040). A prompt can't hold a stored secret, since publish refuses a `$secret` reference outside a sending step's allowed params (D-311).
+
 ### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
 - Each console action that changes something gets one safety form, chosen by whether its effect can be taken back:
 
