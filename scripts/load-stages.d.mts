@@ -30,7 +30,8 @@ export interface Trace {
 export interface StageRow {
   readonly offered_rps: number;
   readonly responses_by_status: Record<string, number>;
-  readonly refusals_by_code: Record<string, number>;
+  // Absent from outputs written before D-1842.
+  readonly refusals_by_code?: Record<string, number>;
   readonly admitted_rps: number;
   readonly completed_rps: number;
   readonly unsettled: number;
