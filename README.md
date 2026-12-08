@@ -370,6 +370,35 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 [docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
+## Published proof
+
+The numbers the [landing page](apps/site/index.html) publishes, each with the date, commit and command it came from. `apps/site/src/measured.json` is the list, and `test/unit/tooling/published-proof.test.ts` fails when this table, the page or a limit in the code drifts from it.
+
+| What | Result | Date | Commit | Command | Record |
+|---|---|---|---|---|---|
+| Runs finished a second when every run makes one 200 ms outside call | 50 runs/s sustained, 53.1 runs/s peak | 2026-12-01 | [`3d0098ef`](https://github.com/geopjinfo/relay-capstone/commit/3d0098ef) | `RELAY_DEMO_TOKEN=... pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds 30 --latency-ms 200` | [E-013](EXPERIMENTS.md#e-013-saturation-with-injected-upstream-latency-where-throughput-stops-growing) |
+| Runs finished a second at 10 workers, same 200 ms outside call | 81 to 85 runs/s peak, 0 duplicates in 19,726 runs | 2026-12-07 | [`77d63678`](https://github.com/geopjinfo/relay-capstone/commit/77d63678) | `pnpm bench:scale --streams 0` | [E-024](EXPERIMENTS.md#e-024-scale-benchmark-postgres-against-redis-adapters-at-1-3-and-10-workers-req-588) |
+| Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers | 0 duplicates in 32 sends | 2026-12-08 | [`bac8fe3b`](https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b) | `pnpm gate:graded --skip-suite` | [Verification report, section 11](docs/verification-report.md#11-published-proof-gate-run-req-484) |
+| Repeats after kill -9 against a receiver that ignores Idempotency-Key | 10 repeats from 10 kills | 2026-12-08 | [`bac8fe3b`](https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b) | `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api` | [E-025](EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483) |
+| Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key | Waiting on a Stripe sandbox key | Not run yet | none | `STRIPE_TEST_SECRET_KEY=sk_test_... RELAY_DRILL_ROUNDS=10 pnpm drill:real-api` | [E-025](EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483) |
+
+What each one doesn't show:
+
+- **50 runs/s sustained, 53.1 runs/s peak.** One shared 4 vCPU host that also ran the load generator, one outside call per run, and "sustained" judged by hand from an early cut of the script. A later run of the same shape under a stricter rule (E-024) gave 45 runs/s sustained and 47.1 peak. A floor for that shape of work, not a figure for yours.
+- **81 to 85 runs/s peak, 0 duplicates in 19,726 runs.** Sustained was 50 runs/s: from 100 runs/s offered, part of every stage was refused with 503. The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open, peak at 3 workers fell from 47 to 23 runs/s, and at 10 workers the apis stopped answering.
+- **0 duplicates in 32 sends.** The kill comes while a run waits on a delay, with no call in flight; the drill below and the verification report cover that window. The mock world honours the step key, so this shows what Relay sends, not what a service that ignores the key does with it.
+- **10 repeats from 10 kills.** This is the cost of a service that ignores the key: one repeat for each crash in that window. The idempotency badge marks such a step as one that may repeat.
+- **Waiting on a Stripe sandbox key.** Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents gave 0 repeats, which checks the drill, not Stripe.
+
+Documented limits, as the code sets them by default:
+
+| Limit | Default | Set by |
+|---|---|---|
+| Steps a run may take | limits.max_steps, at most 1,000 | `ENGINE_MAX_STEPS_CEILING` |
+| Request body for webhooks and triggers | 1 MiB | fixed in the api; other routes set their own, from 1 KiB to 32 MiB for OpenAPI imports |
+| Requests per 60 s window under the production profile | 300 per address on /hooks, 600 per workflow, 600 per API key | `RELAY_RATE_HOOK_IP`, `RELAY_RATE_HOOK_WORKFLOW`, `RELAY_RATE_API_KEY` and `RELAY_RATE_WINDOW_SECONDS`, or the runtime settings an admin changes |
+| Ready jobs before triggers get 503 with Retry-After, production profile | 10,000 | `RELAY_MAX_READY_JOBS` |
+
 ## Throughput and capacity
 
 On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 slots when each run makes one 200 ms outside call, and peaked at 140 to 150 runs a second with instant calls, where the CPU ran out. Every run finished once, with 0 duplicates. The claim stays under 0.5 ms with 50,000 jobs due, so the queue isn't the limit: time spent waiting on outside calls is. Scale by adding worker slots, sized as slots = runs a second × (calls per run × upstream latency + about 30 ms). At 50 runs a second that's about 4.3 million runs a day flat out, or about 860,000 with 5× peak-hour headroom.

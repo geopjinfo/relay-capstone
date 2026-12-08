@@ -1982,6 +1982,16 @@ Depends on REQ-480 and REQ-316. Decision D-1542.
 - Part two (D-1543, ADR-0011): recovery of a run whose failed send has a key and no proof of no effect is allowed when the send is checked first in the snapshot and the two steps before it are that lookup and its condition. The new run restarts at the lookup: the prefix ends before it, a re-asked gate continues to it, and `remaining_steps` counts the lookup and check, refusing `step_cap` when they don't fit. The preview lists the lookup, check and send in `runs_again`, the send with `checked_first: true`. The prefix copy (migration 0084) checks the same shape on its own: the lookup is a GET leading to the condition; the condition has no `next`, reads the lookup's output in a `left` or `right` template and leads to the failed node on exactly one branch; the child shares the source's snapshot and starts at the lookup, directly or through a re-asked approval whose continuation targets it. Otherwise it refuses as before. A send proved not to have sent still restarts at itself.
 - Part three: the builder offers "Check first" on a send that has no lookup in front of it, and the console's Recover dialog shows the `checked_first` mark.
 
+### REQ-484 Published proof (v2 Must, G11, size S)
+
+Depends on REQ-275, REQ-483 and REQ-393. Decision D-1592.
+
+- `apps/site/src/measured.json` is the one list of published numbers: each result names what was measured, the figure, the setup, the date, the commit, the command that repeats it, its record (an EXPERIMENTS.md entry, or the verification report for the gate) and a caveat in plain words. It also lists the documented limits: the step cap, request body size, rate limits and queue admission, each with what sets it.
+- Results published: throughput with a 200 ms upstream (`pnpm load --scenario 5`, E-013), throughput at 10 workers (`pnpm bench:scale`, E-024), the duplicate count of `pnpm gate:graded`, and the real-API drill (`pnpm drill:real-api`, E-025) against a receiver that ignores the key.
+- The Stripe test-mode count is listed as waiting on a sandbox key, with no date, commit or figure, until a complete run from a clean tree is recorded in E-025.
+- The landing page's measured section and the README's "Published proof" section show every entry with its figure, date, commit and command, and every limit with its value. A test fails when either drifts from the list, when a measured result lacks a date, commit or command, when a commit isn't in the repository's history, or when a limit no longer matches the code's default.
+- Every sentence passes the brand claims check (REQ-307), and no caveat is dropped.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
