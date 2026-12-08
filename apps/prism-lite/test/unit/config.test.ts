@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadPrismConfig, PRISM_ENV_SCHEMA } from '../../src/config.js';
+import {
+  ConfigError,
+  loadPrismConfig,
+  MINILM_MODEL_SHA256,
+  PRISM_ENV_SCHEMA,
+} from '../../src/config.js';
 
 const BASE = { PRISM_DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
 
@@ -162,5 +167,49 @@ describe('prism-lite config', () => {
     ]) {
       expect(PRISM_ENV_SCHEMA.safeParse({ ...conn, ...bad }).success).toBe(false);
     }
+  });
+});
+
+describe('REQ-525: embedder config', () => {
+  const VOCAB = 'a'.repeat(64);
+  const variables = (env: Record<string, string>) => {
+    try {
+      loadPrismConfig({ ...BASE, ...env });
+    } catch (err) {
+      if (err instanceof ConfigError) return err.variables;
+      throw err;
+    }
+    return [];
+  };
+
+  it('REQ-525: is off unless asked for', () => {
+    expect(loadPrismConfig(BASE).embedder).toBeUndefined();
+  });
+
+  it('REQ-525: defaults to the pinned MiniLM file in the image and needs the vocab hash', () => {
+    expect(variables({ PRISM_EMBEDDER: 'onnx' })).toEqual(['PRISM_EMBED_VOCAB_SHA256']);
+    expect(
+      loadPrismConfig({ ...BASE, PRISM_EMBEDDER: 'onnx', PRISM_EMBED_VOCAB_SHA256: VOCAB })
+        .embedder,
+    ).toEqual({
+      name: 'minilm-l6-v2',
+      modelPath: '/relay/models/minilm-1/model.onnx',
+      modelSha256: MINILM_MODEL_SHA256,
+      vocabPath: '/relay/models/minilm-1/vocab.txt',
+      vocabSha256: VOCAB,
+      maxTokens: 256,
+    });
+  });
+
+  it('REQ-525: refuses a hash that is not lowercase hex sha256 and a token limit out of range', () => {
+    const on = { PRISM_EMBEDDER: 'onnx', PRISM_EMBED_VOCAB_SHA256: VOCAB };
+    expect(variables({ ...on, PRISM_EMBED_MODEL_SHA256: 'A'.repeat(64) })).toEqual([
+      'PRISM_EMBED_MODEL_SHA256',
+    ]);
+    expect(variables({ ...on, PRISM_EMBED_VOCAB_SHA256: 'abc' })).toEqual([
+      'PRISM_EMBED_VOCAB_SHA256',
+    ]);
+    expect(variables({ ...on, PRISM_EMBED_MAX_TOKENS: '513' })).toEqual(['PRISM_EMBED_MAX_TOKENS']);
+    expect(variables({ PRISM_EMBEDDER: 'transformers' })).toEqual(['PRISM_EMBEDDER']);
   });
 });
