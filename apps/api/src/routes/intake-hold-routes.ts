@@ -8,7 +8,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { IntakeHoldController } from '../controllers/intake-hold-controller.js';
 import { auditSourceFor } from './audit-source.js';
-import { EMPTY_BODY_BYTES } from './body-limits.js';
+import { SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const reads = {
@@ -44,7 +44,8 @@ export function intakeHoldRoutes(controller: IntakeHoldController): RouteRegistr
     app.put(
       '/workflows/:workflowId/intake-hold',
       {
-        bodyLimit: EMPTY_BODY_BYTES,
+        // A 200-character reason can pass 1 KiB once escaped as \uXXXX.
+        bodyLimit: SMALL_BODY_BYTES,
         schema: {
           tags: ['workflows'],
           description:

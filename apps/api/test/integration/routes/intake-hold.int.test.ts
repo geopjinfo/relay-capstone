@@ -186,6 +186,37 @@ describe('intake hold routes (REQ-385)', () => {
     expect(await jobOf(child)).toEqual({ state: 'ready', held: false });
   });
 
+  it('REQ-385: a recovery of a held workflow past the cap gets the held refusal', async () => {
+    const { source, workflow } = await failedRecoverySource(h.tdb.pool);
+    await place(workflow);
+    // Two held runs of the workflow fill the cap of 2.
+    for (const n of ['1', '2']) {
+      const id = `run_00000000-0000-4000-8000-00000000038${n}`;
+      await h.tdb.pool.query(
+        `INSERT INTO runs (id, workflow_id, workspace_id, definition_snapshot, status, trigger_type,
+                           input, trace_id)
+         SELECT $1, id, workspace_id, definition, 'queued', 'manual', '{}', repeat('a', 32)
+           FROM workflows WHERE id = $2`,
+        [id, workflow],
+      );
+      await h.tdb.pool.query(
+        `INSERT INTO jobs (run_id, workspace_id, state, intake_held_at)
+         VALUES ($1, 'ws_default', 'parked', now())`,
+        [id],
+      );
+    }
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: `/runs/${source}/recover`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ confirm: true }),
+    });
+    expect(refused.statusCode, refused.body).toBe(503);
+    expect(refused.headers['retry-after']).toBe('300');
+    expect(refused.body).toContain('on hold with 2 or more runs waiting');
+    expect(IntakeHoldReleased.parse((await release(workflow)).json()).runs_released).toBe(2);
+  });
+
   it('REQ-385: DELETE releases held runs left behind with no hold row (a crashed release)', async () => {
     const id = await published('wf_hold_leftover');
     await place(id);

@@ -21,7 +21,16 @@ type RecoveryRepositories = Pick<
 };
 type Plan = z.infer<typeof RecoveryPreview>;
 type RecoveryResult =
-  { ok: false } | { ok: true; value: { plan: Plan; created?: z.infer<typeof RecoveryCreated> } };
+  | { ok: false }
+  | {
+      ok: true;
+      value: {
+        plan: Plan;
+        created?: z.infer<typeof RecoveryCreated>;
+        /** Set when the refusal is a held workflow's cap (REQ-385), not queue admission. */
+        heldCap?: number;
+      };
+    };
 type Confirmation = { kind: 'confirm'; actor: AuditSource };
 type Operation = Confirmation | { kind: 'preview' };
 
@@ -151,7 +160,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
         intake.held &&
         intake.heldRuns >= deps.intakeHold.maxHeldRuns
       ) {
-        return ok({ plan: recoveryRefusal('queue_full') });
+        return ok({ plan: recoveryRefusal('queue_full'), heldCap: deps.intakeHold.maxHeldRuns });
       }
 
       const { continuation, ...plan } = planned;
@@ -199,7 +208,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
       result.ok &&
       operation.kind === 'confirm' &&
       result.value.plan.outcome === 'ineligible' &&
-      result.value.plan.reason === 'queue_full'
+      result.value.plan.reason === 'queue_full' &&
+      result.value.heldCap === undefined
     ) {
       deps.admission?.onRefused();
     }

@@ -36,7 +36,8 @@ CREATE POLICY workflow_intake_holds_api_workspace ON workflow_intake_holds AS RE
   USING (workspace_id = current_setting('relay.workspace_id', true))
   WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
 
--- The api's startup check (flag off in production) must see holds in every workspace, which its
+-- The api's startup check (flag off in production) must see holds, and released runs not yet
+-- started, in every workspace, which its
 -- role can't under RLS: one owner function answers yes or no and nothing else.
 DO $$
 BEGIN
@@ -47,6 +48,9 @@ BEGIN
     AS $body$
       SELECT EXISTS (SELECT 1 FROM workflow_intake_holds)
           OR EXISTS (SELECT 1 FROM jobs WHERE intake_held_at IS NOT NULL AND state = 'parked')
+          -- Released but not yet started: only the flag-on TTL counts from the release.
+          OR EXISTS (SELECT 1 FROM jobs WHERE state = 'ready' AND claims = 0
+                                          AND intake_released_at IS NOT NULL)
     $body$
   $f$, current_schema());
 END

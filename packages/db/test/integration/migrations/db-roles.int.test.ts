@@ -267,6 +267,21 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
+  it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+  });
+
   it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
     for (const sql of [
       `UPDATE sample_captures SET token_hash = '\\x00'`,

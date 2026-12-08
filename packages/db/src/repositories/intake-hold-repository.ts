@@ -52,7 +52,8 @@ export interface IntakeHoldRepository {
   /** Live held jobs of the workflow, counted no further than `cap`. */
   countHeld(workflowId: string, cap: number): Promise<number>;
   /**
-   * Whether any workspace has a hold or a live held job (`relay_intake_holds_exist`). False
+   * Whether any workspace has a hold, a live held job, or a released job not yet claimed
+   * (`relay_intake_holds_exist`). False
    * before migration 0105 has run, when there can't be any.
    */
   anyExist(): Promise<boolean>;

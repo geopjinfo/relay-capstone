@@ -85,7 +85,11 @@ export function createIntakeHoldService(deps: {
           action: 'intake_held',
           targetType: 'workflow',
           targetId: workflowId,
-          summary: { runs_held: runsHeld, ...(reason === null ? {} : { reason }) },
+          // The hold in force: a repeated PUT keeps the first hold's reason.
+          summary: {
+            runs_held: runsHeld,
+            ...(hold.reason === null ? {} : { reason: hold.reason }),
+          },
         });
         return ok({ hold, runsHeld });
       });

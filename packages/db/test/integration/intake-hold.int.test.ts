@@ -282,6 +282,9 @@ describe('intake hold (REQ-385)', () => {
     await db.pool.query('DELETE FROM workflow_intake_holds');
     expect(await any()).toBe(true);
     await release();
+    // Released but not yet started: still reported, since only the flag-on TTL counts from release.
+    expect(await any()).toBe(true);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE intake_released_at IS NOT NULL`);
     expect(await any()).toBe(false);
   });
 
