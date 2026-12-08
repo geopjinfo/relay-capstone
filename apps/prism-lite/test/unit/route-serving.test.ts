@@ -722,6 +722,27 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
     ]);
   });
 
+  it('REQ-338: a provider answer with no usage is estimated, never read as 0 tokens', async () => {
+    const s = await setup({
+      answers: {
+        a: {
+          kind: 'ok',
+          body: { choices: [{ message: { role: 'assistant', content: '{"label":"spam"}' } }] },
+          usage: undefined,
+        },
+      },
+    });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const out = await tester(s.gateway, runKey()).complete(workspace, 'smart', {
+      messages: [{ role: 'user', content: 'Label this message for me, please.' }],
+      maxTokens: 64,
+      temperature: 0,
+    });
+    if (!('ok' in out) || !out.ok) throw new Error('the call failed');
+    // A token per three characters, rounded up: 34 characters in, 16 out.
+    expect(out.usage).toEqual({ prompt: 12, completion: 6 });
+  });
+
   it('REQ-338: a simulator call needs the run key and a live route, and an answer past the cap is refused, not cut', async () => {
     // Counted in UTF-16 units, as the api's schema reads it: half as many emoji are already too long.
     const long = '\u{1F600}'.repeat(ROUTE_COMPLETE_MAX_CHARS / 2 + 1);

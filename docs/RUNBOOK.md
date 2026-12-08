@@ -556,7 +556,7 @@ Turn on `RELAY_SANDBOX_LIVE_AI` (production only, with `RELAY_AI_GATEWAY` and `R
 - **`ai_run_key_missing`.** Mint the run key (`POST /ai/run-key`).
 - **`ai_budget_exceeded`.** The simulation used its 10 calls, or the next step's call and repair wouldn't fit. Pin earlier AI steps' outputs to spend calls only where needed.
 - **`upstream_http` / `upstream_network`.** The route answered an error, or the gateway was out of reach; 429 and 5xx retry within the 10 calls.
-- **Audit.** Each simulation that called the model writes one `sandbox_live_ai` row (calls, failed calls, routes, end status). `live simulation unaudited` in the api log means the row was lost after the calls were billed.
+- **Audit.** Each simulation that called the model writes one `sandbox_live_ai` row (calls, failed calls, calls still in flight when it stopped, routes, end status). An in-flight call was sent and may still be billed. `live simulation unaudited` in the api log means the row was lost after the calls were billed.
 - A live simulation stops at 120 s. At most 2 run at once per api process; the rest get 429. A gateway call already sent when one stops still finishes (up to 35 s) and is billed.
 - **`invalid_request` with "over the live model's limits".** The rendered prompt is over 65,536 characters; nothing was sent.
 
