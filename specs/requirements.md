@@ -3108,7 +3108,7 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 
 ### REQ-495 Import updates and versioning (v2 Should, G12, size M)
 
-Depends on REQ-493. Decision D-1530. Built in parts: part one, below, compares stored versions. REQ-494's `call_operation` step pins the version it calls; flagging breaking changes on the published workflows that use an operation comes once that step lands, and the console view of a diff after that.
+Depends on REQ-493. Decisions D-1530 and D-1532. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation. The console view of a diff comes after that.
 
 Part one (api, production profile, `RELAY_OPENAPI_IMPORT`):
 
@@ -3123,6 +3123,10 @@ Part three B, connections (with `RELAY_CONNECTIONS`, D-1516):
 - The worker opens each pinned connection just before the call and allows it only for the pinned operation's server origin, or the step fails `destination_blocked` and nothing is sent. `auth` headers are sent after the params check and are not part of it.
 - An hmac connection signs the exact body bytes sent into its header; an OAuth2 token refused with a 401 is refreshed and sent once more.
 - Stored inputs keep the references, never the opened values. A worker that can't read operations fails such a step `connection_unusable`.
+
+Part two (api, same route, decision D-1532):
+
+- The diff lists `workflows`: each published workflow whose serving version has a `call_operation` step that pins `from_version` of the integration (a literal integration name and a version number equal to it) on an operation the newer version removes or changes. Each lists its id, name, serving version and those steps (node id and operation id) in definition order, workflows by id. A step is `breaking` when its operation is removed or changed in a breaking way, and a workflow when any of its pinned steps is, listed or not. Drafts, steps pinned to another version, other integrations and other workspaces are not listed. At most 1,000 steps are listed; `workflows_truncated` marks more. A workflow name or node id over 200 characters is cut and ends in `…`. Steps are read only after the comparison, for exactly the operations it found removed or changed.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
