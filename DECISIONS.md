@@ -6036,6 +6036,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - **Deletes:** the restrictive delete policy can't drop a rollup a judgement reads.
   - **Locks:** no transaction holds a lock on jobs, approvals or runs.
 - **Known edge:** a run's `created_at` is taken when its transaction starts. A transaction that began just before midnight and committed more than a minute after it could be missed by the closed-day check. The api's statement timeout (about 6 s) makes this practically unreachable.
+
 ## D-1910 Re-pin real-model evals to gpt-6-luna with reasoning off, and record reasoning_effort on published runs
 
 - **Date:** 2026-12-08
@@ -6097,3 +6098,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the VPS has one vCPU and 3.8 GB shared with other services, and building four Node images there took minutes of full CPU and a few GB of memory, slowing everything else on the host. The repository is public, so the runners cost nothing. Checking the revision against the checkout catches the case that breaks a deploy: compose files from one commit running images from another.
 - **Trade-off:** the trial images are not signed or attested like release images (`release.yml`); they are a demo, rebuilt on every relevant push, and the checkout check is the guard. A push to main that touches docs only leaves `trial` where it is, which is fine since nothing in the images changed. A first deploy needs one manual step on GitHub to make the packages public.
 
+## D-1900 The generated SDK types carry a stamp of their inputs, and CI checks the stamp
+- **Date:** 2026-12-08
+- **Decision:** `packages/sdk/src/generated/api.ts` gets a third header line: `// Stamp: source <sha256>, body <sha256>.` The source hash covers the production OpenAPI document's bytes, the openapi-typescript and Prettier versions, the generator and Prettier options, and the header. The body hash covers the generated text after the header. The REQ-228 check recomputes both, which takes about 140 ms. Only `pnpm openapi:update` regenerates, through `packages/sdk/scripts/generate-api.ts`, which the test imports for the stamp. It is a script and not a test that runs only on request, because the proof tally (REQ-594) counts a skipped test as not passing.
+- **Why:** `apps/api/openapi.production.json` is 16 MB and the types are 11 MB. Regenerating them took 7 to 12 s alone (2.4 s for openapi-typescript, 0.5 s to print, 4.8 s for Prettier), and under a busy CI runner it passed the 30 s limit. Raising the limit would only postpone the failure as the document grows. The stamp fails in the same cases as a full regeneration: a route change without an update, a generator or Prettier upgrade, an option change, or a hand edit.
+- **Trade-off:** a change in openapi-typescript's output that doesn't come with a version change would go unseen, but the exact pin rules that out. The script is the only writer, so anyone who regenerates by another path must write the stamp too.

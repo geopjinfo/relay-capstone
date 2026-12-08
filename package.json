@@ -19,7 +19,7 @@
     "test:e2e": "vitest run --project \"*:e2e\"",
     "proof:update": "node --import tsx apps/site/src/proof/update.ts",
     "proof:render": "node --import tsx apps/site/src/proof/update.ts --render-only",
-    "openapi:update": "UPDATE_OPENAPI=1 vitest run --project api:int apps/api/test/integration/contract.int.test.ts apps/api/test/integration/openapi-production.int.test.ts -t openapi && UPDATE_OPENAPI=1 vitest run --project sdk:unit",
+    "openapi:update": "UPDATE_OPENAPI=1 vitest run --project api:int apps/api/test/integration/contract.int.test.ts apps/api/test/integration/openapi-production.int.test.ts -t openapi && node --import tsx packages/sdk/scripts/generate-api.ts && vitest run --project sdk:unit",
     "test:graded": "vitest run --mode graded",
     "test:browser": "vitest run --mode browser --project root:browser",
     "relay": "node --conditions=@relay/source --import tsx apps/cli/src/main.ts",

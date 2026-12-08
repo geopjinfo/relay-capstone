@@ -5,7 +5,7 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["**/*.ts", "../examples/**/*.ts"],
+  "include": ["**/*.ts", "../examples/**/*.ts", "../scripts/**/*.ts"],
   "references": [
     {
       "path": ".."
