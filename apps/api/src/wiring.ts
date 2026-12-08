@@ -37,6 +37,7 @@ import {
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
+  createSpendAnomalyRepository,
   createWebhookDeriveRepository,
   createPostgresEventBus,
   setWorkspace,
@@ -110,6 +111,13 @@ import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { spendAnomalyRoutes } from './routes/spend-anomaly-routes.js';
+import { createSpendAnomalyController } from './controllers/spend-anomaly-controller.js';
+import {
+  createSpendAnomalySweeper,
+  createSpendAnomalyService,
+  type SpendAnomalySweeper,
+} from './services/spend-anomaly-service.js';
 import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -330,6 +338,8 @@ import { createAuditReadService } from './services/audit-read-service.js';
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
 /** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
 const APPROVAL_REMINDER_SWEEP_MS = 30_000;
+// The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
+const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -676,6 +686,7 @@ export type WiredApi = ApiDeps & {
   readonly approvalExpiry?: ApprovalExpirySweeper;
   /** RELAY_APPROVAL_POLICIES with RELAY_WEBHOOKS (REQ-488 part two): reminders and escalations. */
   readonly approvalReminders?: ApprovalReminderSweeper;
+  readonly spendAnomalies?: SpendAnomalySweeper;
 };
 
 /**
@@ -1507,6 +1518,24 @@ export function wireApi(w: Wiring): WiredApi {
     w.compile === undefined
       ? undefined
       : createDescribeDraftService({ compile: w.compile, builder: builderService });
+  // Flags are recorded either way; they go out as deliveries only with RELAY_WEBHOOKS (REQ-598).
+  const spendAnomalies: SpendAnomalySweeper | undefined =
+    production && flagOn(flags.flags, 'RELAY_SPEND_ANOMALIES')
+      ? createSpendAnomalySweeper({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              spendAnomalies: createSpendAnomalyRepository(ex, DEFAULT_SCOPE),
+              webhookDerive: createWebhookDeriveRepository(ex),
+            }),
+            hooks,
+          ),
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          everyMs: SPEND_ANOMALY_SWEEP_MS,
+          notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+          log: w.logger,
+        })
+      : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1529,6 +1558,13 @@ export function wireApi(w: Wiring): WiredApi {
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
+          ...(spendAnomalies === undefined
+            ? []
+            : [
+                spendAnomalyRoutes(
+                  createSpendAnomalyController(createSpendAnomalyService({ uow })),
+                ),
+              ]),
           rerunRoutes(
             createRerunController(
               triggerService,
@@ -1673,6 +1709,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
     ...(approvalReminders === undefined ? {} : { approvalReminders }),
+    ...(spendAnomalies === undefined ? {} : { spendAnomalies }),
     apiKeys,
     sessions,
     access,

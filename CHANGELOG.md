@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Spend anomaly flags, part one (REQ-598, D-1611, D-1612): with `RELAY_SPEND_ANOMALIES` on (it needs `RELAY_COST_LEDGER`), an hourly api sweep flags a workflow or model whose last whole UTC day of AI spend, or cost per run, sits far above its own 28-day median (robust z-score 3.5, $1 floor) and names the likely driver. Flags are recorded once (migration 0094), listed at `GET /ai/spend-anomalies`, acknowledged with an audit row at `POST /ai/spend-anomalies/{id}/acknowledge`, and, with `RELAY_WEBHOOKS` on, sent as `ai.spend_anomaly` to subscribed endpoints with a one-line Slack and Teams summary. The webhook form's "Run events" legend now reads "Events". Per-route flags wait on REQ-415; the console panels are part two.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 
 - Admin → Organization, part one (REQ-449, D-1427): in production with `RELAY_WORKSPACE_PROJECTS` on, Admin shows the organization's name and id, and workspace owners and admins can rename it and set or clear the runtime defaults every workspace inherits (MFA policy included) at the organization level. The api still decides who is an organization admin, and its refusal shows as it came.

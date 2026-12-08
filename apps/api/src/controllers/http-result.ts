@@ -64,6 +64,8 @@ export const SUCCESS_STATUS = {
   listAiBudgets: 200,
   putAiBudget: 200,
   deleteAiBudget: 200,
+  listAiSpendAnomalies: 200,
+  acknowledgeAiSpendAnomaly: 200,
   getStep: 200,
   cancelEnded: 200,
   cancelRequested: 202,

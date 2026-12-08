@@ -3460,6 +3460,23 @@ Part two, the panels (D-1507):
 - A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
 - A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
 
+### REQ-598 Spend anomaly flags (v2 Should, G8, size M)
+
+Dependencies REQ-281, REQ-429 and REQ-440. Decisions D-1611 onward. A daily check flags a workflow, route or model whose daily spend or cost per run sits well above its own trailing median and above a spend floor, names the likely driver, sends the flag through the REQ-440 channels, and lets an owner or admin acknowledge it. Built in parts: the sweep and the api, then the panels on the usage page and the overview.
+
+Part one, the sweep and the api (D-1611, D-1612):
+
+- With `RELAY_SPEND_ANOMALIES` on (it needs `RELAY_COST_LEDGER`), each api runs an hourly sweep over the last whole UTC day. For each workflow and each answering model it compares that day's spend, and its cost per run, with the 28 days before it, counted from the subject's first ledger day in that span, a day without calls counting as zero spend.
+- A day is flagged when its robust z-score, 0.6745 times its distance from the median over the median absolute deviation, is at least 3.5, and its spend is at least $1, so cents never alert. With no absolute deviation it falls back to the mean absolute deviation, and with no spread at all a day is flagged only at 1.25 times the median or more. Spend needs 7 days of history; cost per run needs 7 days with runs.
+- A flat series and a steadily growing one are never flagged.
+- Each flag names its driver from the day's runs, calls per run, tokens per call and cost per token against the median of each: `more_runs`, `repair_calls`, `more_tokens_per_call`, `pricier_model` when a workflow's main model differs from its usual one, `price_change`, or `unclear` when no factor rose by a quarter. The plan's "more tokens per run" is split into calls per run and tokens per call.
+- A flag is recorded once per workspace, subject, day and metric, so several apis or repeated sweeps never duplicate it. With `RELAY_WEBHOOKS` on, a new flag is queued as an `ai.spend_anomaly` delivery to every active endpoint subscribed to it (one scoped to a workflow gets only that workflow's flags), and Slack and Teams channels get a one-line summary.
+- `GET /ai/spend-anomalies` (`runs:read`, `limit` 1 to 200, default 50) lists flags, unacknowledged first, then newest day and highest score. `POST /ai/spend-anomalies/{id}/acknowledge` (`ai:manage`, no API key) stamps who acknowledged it and when and writes one `audit_events` row, area `platform`, action `ai_spend_anomaly_acknowledged`; a second acknowledgement answers `already: true` and writes nothing. An unknown id is 404.
+- The ledger has no route column, so per-route flags wait on REQ-415's routes.
+- With the flag off, and always under graded, the routes are 404, no sweep runs, and the graded OpenAPI document is unchanged.
+
+Part two, the panels (not built): flags on the `#/ai/usage` page and in the overview attention list, with acknowledge.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

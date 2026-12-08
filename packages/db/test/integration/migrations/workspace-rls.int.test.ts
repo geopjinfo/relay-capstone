@@ -80,6 +80,8 @@ const TENANT_TABLES = [
   'ai_cost_ledger',
   // AI budgets (REQ-417): admins set them, workers read them.
   'ai_budgets',
+  // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
+  'ai_spend_anomalies',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -447,6 +449,14 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // A spend anomaly flag in each workspace (REQ-598).
+  await db.pool.query(
+    `INSERT INTO ai_spend_anomalies (id, workspace_id, subject_kind, subject, day, metric,
+       value_micros, median_micros, score, driver, factors)
+     VALUES ($1, 'ws_default', 'workflow', 'wf_home', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}'),
+            ($2, 'ws_other', 'workflow', 'wf_other', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}')`,
+    [`san_${'a'.repeat(32)}`, `san_${'b'.repeat(32)}`],
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

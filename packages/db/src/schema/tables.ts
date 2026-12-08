@@ -437,6 +437,25 @@ export interface AiBudgetsTable {
   updated_by: string | null;
 }
 
+/** A day's AI spend that sat far above its trailing median (REQ-598). */
+export interface AiSpendAnomaliesTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  subject_kind: 'workflow' | 'model';
+  subject: string;
+  day: ColumnType<string, string, never>;
+  metric: 'daily_spend' | 'cost_per_run';
+  value_micros: ColumnType<string, string | bigint, never>;
+  median_micros: ColumnType<string, string | bigint, never>;
+  score: ColumnType<string, string | number, never>;
+  driver: string;
+  factors: ColumnType<Partial<Record<string, number>>, string, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  acknowledged_at: ColumnType<Date | null, never, Date | string | null>;
+  acknowledged_by: ColumnType<string | null, never, string | null>;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -957,6 +976,7 @@ export interface Database {
   ai_prices: AiPricesTable;
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
+  ai_spend_anomalies: AiSpendAnomaliesTable;
   ai_budget_holds: AiBudgetHoldsTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;

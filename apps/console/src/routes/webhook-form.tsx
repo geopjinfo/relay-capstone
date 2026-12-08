@@ -204,7 +204,7 @@ export function WebhookForm({
         />
       </label>
       <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
-        <legend className="label-caps">Run events</legend>
+        <legend className="label-caps">Events</legend>
         {WebhookEventType.options.map((value) => (
           <label key={value} className="inline-flex min-w-0 items-center gap-1 text-sm">
             <input
