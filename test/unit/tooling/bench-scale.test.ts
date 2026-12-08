@@ -7,6 +7,7 @@ import {
   cpuBusy,
   markdownTable,
   metricValue,
+  NOTIFY_WAITERS,
   notifyLockReport,
   parseAdapters,
   parseCounts,
@@ -65,6 +66,20 @@ describe('REQ-588: bench:scale measurements', () => {
       share_with_waiters: null,
       max_waiters: null,
     });
+  });
+
+  it('REQ-588: NOTIFY waiters are the backends not yet granted object 0 of pg_database, not any object lock', () => {
+    const sql = NOTIFY_WAITERS.replace(/\s+/g, ' ');
+    expect(sql).toContain('FROM pg_locks');
+    expect(sql).toContain("locktype = 'object'");
+    expect(sql).toContain("classid = 'pg_database'::regclass");
+    expect(sql).toContain('objid = 0');
+    expect(sql).toContain('NOT granted');
+    // wait_event 'object' also matches a wait on a schema or a role, which isn't NOTIFY.
+    expect(sql).not.toContain('wait_event');
+    expect(readFileSync('scripts/bench-scale.mjs', 'utf8')).toContain(
+      'client.query(NOTIFY_WAITERS)',
+    );
   });
 
   it('REQ-588: host CPU busy share comes from two /proc/stat cpu lines', () => {

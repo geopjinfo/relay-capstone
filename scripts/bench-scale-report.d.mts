@@ -46,6 +46,7 @@ export declare const BENCH_DEFAULTS: {
 };
 export declare function parseCounts(text: string): number[] | null;
 export declare function parseAdapters(text: string): ('postgres' | 'redis')[] | null;
+export declare const NOTIFY_WAITERS: string;
 export declare function notifyLockReport(samples: readonly number[]): NotifyLock;
 export declare const ADMITTED_SHARE: number;
 export declare function cpuBusy(before: string | null, after: string | null): number | null;

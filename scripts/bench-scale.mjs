@@ -20,6 +20,7 @@ import {
   failedRow,
   markdownTable,
   metricValue,
+  NOTIFY_WAITERS,
   notifyLockReport,
   parseAdapters,
   parseCounts,
@@ -32,10 +33,6 @@ const DATABASE_URL = 'postgres://relay:relay@127.0.0.1:5432/relay';
 // Matches the api's per-caller stream cap (DEFAULT_EVENT_STREAM.maxPerCaller).
 const STREAMS_PER_KEY = 20;
 const SAMPLE_MS = BENCH_DEFAULTS.sampleMs;
-// Backends waiting on the lock every NOTIFY commit takes (AccessExclusiveLock on object 0 of
-// pg_database, shown as wait_event 'object').
-const NOTIFY_WAITERS = `SELECT count(*)::int AS n FROM pg_stat_activity
-  WHERE wait_event_type = 'Lock' AND wait_event = 'object'`;
 
 const argv = process.argv.slice(2);
 const { values: opt } = parseArgs({

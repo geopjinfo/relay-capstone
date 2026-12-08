@@ -31,6 +31,25 @@ export function parseStages(text) {
 // growing backlog shows there within a stage, and runs in flight at a window edge don't count.
 const KEPT_UP_START_P95_MS = 2_000;
 export const ACCEPTED = new Set([200, 201, 202]);
+/**
+ * Why a trigger wasn't admitted, as `<status> <code>`: `503 queue_full` is admission control and
+ * `503 database_failure` an overloaded api. A response with no api error body (a proxy's page, a
+ * dropped connection) gets `no_code`.
+ */
+export function refusalCode(r) {
+  const err = r.json?.error;
+  const code = typeof err === 'string' ? err : typeof err?.code === 'string' ? err.code : 'no_code';
+  return `${String(r.status)} ${code}`;
+}
+
+/** Refused responses counted by `refusalCode`; admitted ones aren't listed. */
+export function refusalsByCode(responses) {
+  return countBy(
+    responses.filter((r) => !ACCEPTED.has(r.status)),
+    refusalCode,
+  );
+}
+
 /** A trigger response's run id, under either field name the api has used. */
 export const runIdOf = (r) => r.json?.run_id ?? r.json?.id;
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -60,6 +79,7 @@ export function stageReport(stages, traces) {
     return {
       offered_rps: st.rate,
       responses_by_status: countBy(st.responses, (r) => String(r.status)),
+      refusals_by_code: refusalsByCode(st.responses),
       admitted_rps: round1(accepted.length / windowSec),
       completed_rps: round1(finished / windowSec),
       unsettled,
