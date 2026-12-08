@@ -88,7 +88,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["escalate"]
     },
     {
       "name": "Question goes to support",
@@ -112,7 +113,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["post_support"]
     }
   ],
   "requires": ["RELAY_SECRETS"]

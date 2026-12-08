@@ -181,6 +181,7 @@ export {
   type AuditBreak,
   type AuditEventRecord,
   type AuditFilter,
+  type AuditMatch,
   type AuditPage,
   type AuditPageKey,
   type AuditReadRepository,
@@ -196,6 +197,7 @@ export {
   createHealthRepository,
   type HealthRepository,
   type HealthSnapshot,
+  type LastBackup,
   type HealthWorker,
 } from './repositories/health-repository.js';
 export {
@@ -305,6 +307,20 @@ export {
   type SampleSummary,
 } from './repositories/sample-repository.js';
 export {
+  createSampleCaptureRepository,
+  type NewSampleCapture,
+  type SampleCaptureRepository,
+  type SampleCaptureRow,
+  type SpentCapture,
+} from './repositories/sample-capture-repository.js';
+export {
+  createBuilderPresenceRepository,
+  type BuilderPresenceRepository,
+  type LockRow,
+  type Presence,
+  type PresenceRow,
+} from './repositories/builder-presence-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,
@@ -325,6 +341,22 @@ export {
   type AiBudgetRepository,
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
+export {
+  createEvalRunRepository,
+  type EvalResult,
+  type EvalRun,
+  type EvalRunRepository,
+  type EvalRunState,
+  type NewEvalRun,
+} from './repositories/eval-run-repository.js';
+export {
+  createEvalSuiteRepository,
+  type EvalCase,
+  type EvalSuite,
+  type EvalSuiteRepository,
+  type EvalSuiteSummary,
+  type NewEvalSuite,
+} from './repositories/eval-suite-repository.js';
 export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
@@ -517,3 +549,9 @@ export {
   type ProjectMove,
   type Renamed,
 } from './repositories/hierarchy-repository.js';
+export {
+  createWorkflowCommentRepository,
+  type CommentRow,
+  type NewComment,
+  type WorkflowCommentRepository,
+} from './repositories/workflow-comment-repository.js';

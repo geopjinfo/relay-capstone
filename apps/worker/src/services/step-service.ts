@@ -28,6 +28,8 @@ import {
   resumeApproval,
   resumeDelay,
   resumeWaitEvent,
+  routeVersionOf,
+  type AiRoute,
   type Catalog,
   type GateRow,
   type Lease,
@@ -54,6 +56,7 @@ import { ledgerCalls } from './cost-calls.js';
 import { attemptHold, budgetExceeded, type AiBudgetHolds } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SentToken } from './oauth2-tokens.js';
+import type { RunKeyResolver } from './run-key-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
 export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>;
@@ -87,6 +90,11 @@ export interface StepServiceDeps {
    * budgets before it calls the model, and fails ai_budget_exceeded when that doesn't fit (REQ-417).
    */
   readonly aiBudgets?: AiBudgetHolds;
+  /**
+   * Opens the workspace's run key for an `ai` node the snapshot's `ai_routes` names (REQ-416);
+   * present only when this worker can open the secrets store.
+   */
+  readonly runKeys?: RunKeyResolver;
   /**
    * RELAY_AI_NODE_MODELS: per-node models and their allowlist (REQ-289). A run pins its
    * workflow's choices at its first claim and keeps them (D-1506).
@@ -124,6 +132,8 @@ interface Progress {
   readonly history: StepHistoryEntry[];
   /** The run's AI tokens so far: loaded with the run, then kept up to date by this claim. */
   aiTokensUsed: number;
+  /** AI route name to the version the run pinned (REQ-416): loaded, then kept up to date. */
+  readonly routePins: Record<string, number>;
 }
 
 /** Per-attempt history and token totals already stored on a step row (REQ-014, REQ-051). */
@@ -393,6 +403,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       outputs: outputsOf(loaded.steps),
       history: historyOf(loaded.steps),
       aiTokensUsed: loaded.run.aiTokensUsed,
+      // Every lookup checks own keys, so a plain copy is safe even for a route named `constructor`.
+      routePins: { ...(loaded.run.routePins ?? {}) },
     };
   }
 
@@ -703,10 +715,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         : [];
 
     const holds = deps.aiBudgets !== undefined && isModelStep(planned);
+    const pin = routePinOf(p, planned, result);
     const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
+          // The first answer from a route decides its version for the rest of the run (REQ-416).
+          if (pin !== undefined) await repos.runs.pinRoute(lease, pin.route, pin.version);
           // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
           // ends cancelled; a wait never parks and a failure never retries.
           const cancelled = await repos.runs.cancelRequested(lease);
@@ -741,6 +756,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     );
     if (res.inserted) p.stepsExecuted += 1;
     p.aiTokensUsed += spent;
+    if (pin !== undefined) p.routePins[pin.route] = pin.version;
     const elapsed = elapsedMs === null ? {} : { elapsed_ms: Math.round(elapsedMs) };
     if (res.cancelled) runEnded(ctx, 'cancelled');
     else if (result.kind !== 'failed') {
@@ -852,6 +868,40 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         blockedBeforeExecutor: true,
       };
     }
+    // A routed ai step calls its workspace's route with the workspace's run key (REQ-416).
+    const routeName = routeOf(p.run, planned);
+    let aiRoute: AiRoute | undefined;
+    if (routeName !== undefined) {
+      if (deps.runKeys === undefined) {
+        // This worker can't open the secrets store: retry rather than call with its own key.
+        return {
+          result: {
+            kind: 'failed',
+            class: 'transient',
+            error: {
+              code: 'secret_unavailable',
+              message: 'this worker runs with RELAY_SECRETS off and cannot open the run key',
+            },
+          },
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
+      }
+      const opened = await deps.runKeys.open(p.run.workspaceId);
+      if (!opened.ok) {
+        return {
+          result: opened.result,
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
+      }
+      const pinned = Object.hasOwn(p.routePins, routeName) ? p.routePins[routeName] : undefined;
+      aiRoute = {
+        name: routeName,
+        apiKey: opened.apiKey,
+        ...(pinned === undefined ? {} : { version: pinned }),
+      };
+    }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
     const cap = p.run.snapshot.limits.max_ai_tokens;
     const budget =
@@ -866,6 +916,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      ...(aiRoute === undefined ? {} : { aiRoute }),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
       workspaceId: p.run.workspaceId,
     };
@@ -1108,18 +1159,23 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (cancelled !== null) return cancelled;
     }
     if (deps.aiBudgets !== undefined && isModelStep(planned) && planned.result === undefined) {
-      const choice = modelFor(
-        deps.nodeModels?.allowed,
-        deps.aiBudgets.model,
-        deps.nodeModels === undefined ? undefined : pinnedModels(p),
-        planned.node.id,
-      );
+      // A routed node ignores its per-node model, as the executor does (D-1643): its hold is
+      // priced at AI_MODEL until holds can price a route's steps (#594).
+      const choice =
+        routeOf(p.run, planned) === undefined
+          ? modelFor(
+              deps.nodeModels?.allowed,
+              deps.aiBudgets.model,
+              deps.nodeModels === undefined ? undefined : pinnedModels(p),
+              planned.node.id,
+            )
+          : { ok: true, model: deps.aiBudgets.model };
       // A model taken off the allowlist fails as the executor would, before anything is held.
       if (!choice.ok) {
         const refused = modelNotAllowed(planned.node.id, choice.model);
         return commitResult(lease, ctx, p, planned, refused, attempt, null);
       }
-      // Priced at the model this node will ask for, not AI_MODEL (REQ-289).
+      // Priced at the model an unrouted node will ask for, not AI_MODEL (REQ-289).
       const refused = await holdBudget(lease, ctx, planned, attempt, {
         ...deps.aiBudgets,
         model: choice.model,
@@ -1439,4 +1495,33 @@ function sameHeaders(
     JSON.stringify(before['headers']) === JSON.stringify(after['headers']) &&
     JSON.stringify(before['auth']) === JSON.stringify(after['auth'])
   );
+}
+
+/** The route the snapshot's `ai_routes` names for this step's node, if it is a routed ai step. */
+function routeOf(run: RunState, planned: PlannedStep): string | undefined {
+  if (planned.nodeType !== 'ai') return undefined;
+  const routes = run.snapshot.ai_routes;
+  // Own keys only: a node id like `constructor` must not read Object.prototype as a route.
+  if (routes === undefined || !Object.hasOwn(routes, planned.node.id)) return undefined;
+  return routes[planned.node.id];
+}
+
+/**
+ * The route version to pin with this result: the first version a call of this step got back,
+ * when the run has none pinned for the route yet (REQ-416, D-1641).
+ */
+function routePinOf(
+  p: Progress,
+  planned: PlannedStep,
+  result: StepResult,
+): { readonly route: string; readonly version: number } | undefined {
+  const route = routeOf(p.run, planned);
+  if (route === undefined || Object.hasOwn(p.routePins, route)) return undefined;
+  if (result.kind !== 'succeeded' && result.kind !== 'failed') return undefined;
+  for (const record of result.attempts ?? []) {
+    if (record.kind !== 'ai_call') continue;
+    const version = routeVersionOf(record.meta);
+    if (version !== undefined) return { route, version };
+  }
+  return undefined;
 }

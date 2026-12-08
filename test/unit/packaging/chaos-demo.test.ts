@@ -1,0 +1,83 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+// REQ-490 part one: the demo overlay runs a hosted trial with two labelled workers, and one
+// edge serves the console, the trial api and only the chaos controller's visitor routes.
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (path: string): string => readFileSync(join(repoRoot, path), 'utf8');
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? { ...v } : {};
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? Array.from<unknown>(v) : []);
+
+const TOKENS = {
+  RELAY_DEMO_TOKEN: 'x'.repeat(43),
+  RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+  CHAOS_GATE_TOKEN: 'g'.repeat(40),
+};
+
+const out = execFileSync(
+  'docker',
+  [
+    'compose',
+    '-f',
+    'compose.yaml',
+    '-f',
+    'compose.demo.yaml',
+    '--profile',
+    'demo',
+    'config',
+    '--format',
+    'json',
+  ],
+  { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, ...TOKENS } },
+);
+const services = record(record(JSON.parse(out)).services);
+const service = (name: string) => record(services[name]);
+const env = (name: string) => record(service(name).environment);
+
+describe('REQ-490: the chaos demo deployment', () => {
+  it('REQ-490: runs the hosted trial in production with two labelled workers', () => {
+    expect(env('api')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_HOSTED_DEMO: 'true' });
+    expect(env('migrate')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' });
+    expect(env('worker')).toMatchObject({ RELAY_PROFILE: 'production' });
+    expect(record(service('worker').deploy).replicas).toBe(2);
+    expect(env('chaos')['MOCK_WORLD_URL']).toBe('http://mock-world:9210');
+  });
+
+  it('REQ-490: a killed run is taken over within about 10 s and can be caught mid-call', () => {
+    const lease = Number(env('worker')['WORKER_LEASE_MS']);
+    expect(lease).toBe(10_000);
+    expect(Number(env('worker')['WORKER_HEARTBEAT_MS'])).toBeLessThan(lease / 2);
+    // Under the worker's 5 s HTTP timeout, or every mock call would fail.
+    const latency = Number(env('chaos')['RELAY_DEMO_MOCK_LATENCY_MS']);
+    expect(latency).toBeGreaterThan(0);
+    expect(latency).toBeLessThan(5_000);
+  });
+
+  it('REQ-490: the edge is the one way in, with no socket, no privileges and a pinned image', () => {
+    const edge = service('demo-edge');
+    expect(list(edge.profiles)).toEqual(['demo']);
+    expect(String(edge.image)).toMatch(/^caddy:\d+\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}$/);
+    expect(list(edge.ports).map((p) => record(p).target)).toEqual([8088]);
+    expect(JSON.stringify(edge.volumes)).not.toContain('docker.sock');
+    expect(list(edge.cap_drop)).toEqual(['ALL']);
+    expect(edge.read_only).toBe(true);
+    // The chaos services themselves still publish nothing.
+    for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
+  });
+
+  it('REQ-490: the edge passes only /chaos/demo/* to the controller, and the rest to the api', () => {
+    const caddy = read('apps/chaos/edge.Caddyfile').replace(/^\s*#.*$/gm, '');
+    const chaosBlock = /handle_path \/chaos\/\* \{([\s\S]*?)\n\t\}/.exec(caddy)?.[1] ?? '';
+    expect(chaosBlock).toMatch(/handle \/demo\/\* \{\s*reverse_proxy chaos:8096\s*\}/);
+    expect(chaosBlock).toMatch(/handle \{\s*respond 404\s*\}/);
+    expect(caddy.match(/reverse_proxy \S+/g)).toEqual([
+      'reverse_proxy chaos:8096',
+      'reverse_proxy api:8080',
+    ]);
+    expect(caddy).toMatch(/admin off/);
+  });
+});

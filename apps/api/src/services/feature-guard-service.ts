@@ -24,12 +24,17 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   send_email_rich: 'RELAY_EXT_CATALOG',
   oauth2_connections: 'RELAY_CONNECTIONS',
   oauth2_consent: 'RELAY_CONNECTIONS',
+  ai_routes: 'RELAY_PROVIDER_CONNECTIONS',
   agent_step: 'RELAY_AGENT_NODE',
   retry_policies: 'RELAY_RETRY_POLICIES',
   call_operation_step: 'RELAY_OPENAPI_IMPORT',
   mcp_tools: 'RELAY_MCP_CLIENT',
   slack_message_step: 'RELAY_EXT_CATALOG',
   sheets_append_row_step: 'RELAY_EXT_CATALOG',
+  airtable_record_step: 'RELAY_EXT_CATALOG',
+  notion_page_step: 'RELAY_EXT_CATALOG',
+  airtable_find_update_steps: 'RELAY_EXT_CATALOG',
+  notion_query_update_steps: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

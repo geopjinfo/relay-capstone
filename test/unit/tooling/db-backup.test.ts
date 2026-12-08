@@ -31,7 +31,7 @@ function temp(prefix: string): string {
  * Runs a script with a stub `docker` on PATH that logs each call. `pg_dump` prints DUMP_TEXT,
  * and the stub records the provisioning SQL sent to psql before restoring.
  */
-function run(script: string, args: string[], dumpText = 'PGDMP fake archive') {
+function run(script: string, args: string[], dumpText = 'PGDMP fake archive', recordFails = false) {
   const bin = temp('relay-db-stub-');
   const log = join(bin, 'calls.log');
   writeFileSync(log, '');
@@ -41,6 +41,7 @@ function run(script: string, args: string[], dumpText = 'PGDMP fake archive') {
 echo "docker $*" >> "${log}"
 case "$*" in
   *pg_dump*) printf '%s' "$DUMP_TEXT" ;;
+  *"INSERT INTO backup_records"*) [[ -z "$RECORD_FAILS" ]] || exit 1 ;;
   *psql*) cat > "${bin}/provision.sql" ;;
   *) cat > /dev/null ;;
 esac
@@ -55,7 +56,12 @@ exit 0
     // /dev/null, not an empty pipe: in a sandbox that blocks socket shutdown, Node's stdin pipe
     // never reaches EOF and the stub docker's `cat` waits forever.
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, DUMP_TEXT: dumpText },
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+      DUMP_TEXT: dumpText,
+      RECORD_FAILS: recordFails ? '1' : '',
+    },
   });
   return {
     code: r.status,
@@ -83,8 +89,16 @@ describe('db:backup', () => {
     expect(r.calls).toEqual([
       'docker compose exec -T postgres pg_dump -U relay -Fc relay',
       'docker compose exec -T postgres pg_restore --list',
+      `docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc INSERT INTO backup_records (kind, bytes) VALUES ('dump', 18)`,
     ]);
     expect(r.out).toContain(`wrote backups/${files[0] ?? ''}`);
+  });
+
+  it('REQ-433: records the dump for System health, and a failed record only warns', () => {
+    const r = run('scripts/db-backup.sh', [], 'PGDMP fake archive', true);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("couldn't record the backup for System health");
+    expect(readdirSync(join(r.cwd, 'backups'))).toHaveLength(1);
   });
 
   it('REQ-205: an empty dump fails and leaves no file that looks like a backup', () => {

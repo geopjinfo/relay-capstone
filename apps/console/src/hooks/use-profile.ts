@@ -39,6 +39,14 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves builder presence only in production with `RELAY_BUILDER_PRESENCE` on (REQ-330). */
+export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_BUILDER_PRESENCE' && value)
+  );
+}
+
 /** The api serves AI spend only in production with `RELAY_COST_LEDGER` on (REQ-281). */
 export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -55,11 +63,35 @@ export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** A step credential can be a stored secret reference only with `RELAY_SECRETS` on (REQ-223). */
+export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SECRETS' && value)
+  );
+}
+
+/** The api serves review comments only in production with `RELAY_STEP_COMMENTS` on (REQ-331). */
+export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_STEP_COMMENTS' && value)
+  );
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_TEMPLATES' && value)
+  );
+}
+
+/** The api serves capture addresses only in production with `RELAY_SAMPLE_CAPTURE` on (REQ-336). */
+export function sampleCaptureEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SAMPLE_CAPTURE' && value)
   );
 }
 

@@ -162,3 +162,54 @@ describe('System health snapshot (REQ-375)', () => {
     }
   });
 });
+
+describe('Last backup (REQ-433)', () => {
+  it('REQ-433: the newest recorded backup is read through the function; none is null', async () => {
+    await db.pool.query('DELETE FROM backup_records');
+    expect(await health.lastBackup()).toBeNull();
+    await db.pool.query(
+      `INSERT INTO backup_records (kind, finished_at, bytes) VALUES
+         ('dump', now() - interval '2 days', 10),
+         ('pitr_base', now() - interval '1 hour', 4096),
+         ('dump', now() - interval '3 hours', 20)`,
+    );
+    const last = await health.lastBackup();
+    expect(last).toMatchObject({ kind: 'pitr_base', bytes: 4096 });
+    if (last === null || last === 'unavailable') throw new Error('expected a backup');
+    expect(last.finishedAt).toBeInstanceOf(Date);
+    await asApi('ws_other', async (c) => {
+      const res = await c.query<{ kind: string }>('SELECT kind FROM relay_last_backup()');
+      expect(res.rows).toEqual([{ kind: 'pitr_base' }]);
+    });
+  });
+
+  it('REQ-433: the table refuses unknown kinds and empty files, and only the api may run the read', async () => {
+    await expect(
+      db.pool.query(`INSERT INTO backup_records (kind, bytes) VALUES ('snapshot', 1)`),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      db.pool.query(`INSERT INTO backup_records (kind, bytes) VALUES ('dump', 0)`),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      asApi('ws_default', (c) => c.query('SELECT 1 FROM backup_records')),
+    ).rejects.toMatchObject({ code: '42501' });
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_last_backup()', 'EXECUTE') AS ok
+         FROM unnest(ARRAY['relay_api', 'relay_worker', 'relay_purge']) r ORDER BY 1`,
+    );
+    expect(res.rows).toEqual([
+      { role: 'relay_api', ok: true },
+      { role: 'relay_purge', ok: false },
+      { role: 'relay_worker', ok: false },
+    ]);
+  });
+
+  it('REQ-433: a database without the backup migration reads as unavailable, not an error', async () => {
+    await db.pool.query('ALTER FUNCTION relay_last_backup() RENAME TO relay_last_backup_hidden');
+    try {
+      expect(await health.lastBackup()).toBe('unavailable');
+    } finally {
+      await db.pool.query('ALTER FUNCTION relay_last_backup_hidden() RENAME TO relay_last_backup');
+    }
+  });
+});

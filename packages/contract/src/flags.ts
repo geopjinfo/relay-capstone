@@ -132,6 +132,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_BUILDER_PRESENCE',
+    description:
+      'Builder presence: avatars of who else has a workflow open and a soft edit lock that warns a second editor and can be taken over; saves never read it (REQ-330)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_SECRETS',
     description:
       'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
@@ -139,6 +148,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     // Off until an operator provides a KEK. The worker reads it to resolve references at step time.
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
+  },
+  {
+    name: 'RELAY_STEP_COMMENTS',
+    description:
+      'Review comments on steps: threads on a workflow step with replies, resolve and reopen, and @email mentions of workspace members (REQ-331)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
   },
   {
     name: 'RELAY_SCHEDULES',
@@ -460,6 +478,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SAMPLE_CAPTURE',
+    description:
+      'Sample capture sessions: a builder user opens a single-use, ten-minute /capture/{token} URL whose one request becomes a trigger sample and starts no run; /hooks is unchanged (REQ-336)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_EVAL_SUITES',
+    description:
+      'Eval suites: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites (REQ-283)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -476,7 +512,9 @@ export const FLAG_NAMES = [
   'RELAY_OIDC_LOGIN',
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
+  'RELAY_BUILDER_PRESENCE',
   'RELAY_SECRETS',
+  'RELAY_STEP_COMMENTS',
   'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
@@ -514,6 +552,8 @@ export const FLAG_NAMES = [
   'RELAY_GIT_WORKFLOWS',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
+  'RELAY_SAMPLE_CAPTURE',
+  'RELAY_EVAL_SUITES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

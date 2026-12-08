@@ -5,7 +5,7 @@ import { focusManager, onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { SystemHealth } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
-import { formatUptime, workerRows } from '../../src/routes/system-health.js';
+import { formatUptime, lastBackup, workerRows } from '../../src/routes/system-health.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
 import { renderSignedIn } from '../support/render.js';
@@ -178,6 +178,55 @@ describe('REQ-433: System health in Admin > System', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(healthCalls(calls)).toBe(2);
     focusManager.setFocused(undefined);
+  });
+
+  it('REQ-433: the newest recorded backup shows in the instance facts, and a stale one links its fix', async () => {
+    const body = report();
+    renderSignedIn({
+      hash: SYSTEM,
+      routes: health({
+        ...body,
+        checks: [
+          ...body.checks,
+          {
+            name: 'backup',
+            status: 'warn',
+            summary: 'Last backup (a PITR base) 30 hours ago; take one and check the schedule',
+            details: {
+              kind: 'pitr_base',
+              finished_at: '2026-12-04T06:00:00.000Z',
+              age_hours: 30,
+              bytes: 52_428_800,
+            },
+          },
+        ],
+      }),
+    });
+    const panel = within(await screen.findByRole('region', { name: 'Health' }));
+    expect(await panel.findByText(/^PITR base backup, /)).toHaveTextContent(/50\.0 MB\./);
+    expect(panel.queryByText(/Not recorded/)).not.toBeInTheDocument();
+    const checks = within(panel.getByRole('list', { name: 'Checks' })).getAllByRole('listitem');
+    expect(checks.at(-1)?.firstElementChild).toHaveTextContent('Backup Warning');
+    expect(panel.getByRole('link', { name: 'How to fix backup' })).toHaveAttribute(
+      'href',
+      `${RUNBOOK}#backup-and-restore`,
+    );
+  });
+
+  it('REQ-433: a backup check with no record, or odd details, reads as not recorded', () => {
+    const withBackup = (details: Record<string, unknown>) =>
+      lastBackup(report({ checks: [{ name: 'backup', status: 'off', summary: '', details }] }));
+    expect(lastBackup(report())).toBeNull();
+    expect(withBackup({ last_backup: null })).toBeNull();
+    expect(withBackup({ finished_at: 'yesterday' })).toBeNull();
+    expect(withBackup({ kind: 'snapshot', finished_at: '2026-12-05T01:00:00Z' })?.kind).toBe(
+      'snapshot',
+    );
+    expect(withBackup({ kind: 'dump', finished_at: '2026-12-05T01:00:00Z', bytes: '9' })).toEqual({
+      kind: 'Dump',
+      finishedAt: '2026-12-05T01:00:00Z',
+      bytes: null,
+    });
   });
 
   it('REQ-433: a check or status this console does not know still shows, with no fix link', async () => {

@@ -1,6 +1,7 @@
 import { parseDefinition, validateDefinition, type WorkflowDefinition } from '@relay/engine';
 import { asActive, type ActiveCatalog, type CatalogInput } from './active-catalog.js';
 import { approvalGaps } from './graph.js';
+import { MAX_QUESTION_LENGTH, MAX_QUESTIONS } from './prompt.js';
 
 // The model proposes, this file decides (addons.md section 2, "The referee").
 
@@ -35,6 +36,8 @@ export type Candidate =
       readonly definition: WorkflowDefinition;
       readonly explanation: string;
       readonly warnings: readonly string[];
+      /** Choices the description left open, when asked for (REQ-328); otherwise empty. */
+      readonly questions?: readonly string[];
     }
   | {
       readonly kind: 'refusal';
@@ -245,29 +248,66 @@ function stamp(workflow: Readonly<Record<string, unknown>>, identity: DraftIdent
   };
 }
 
+/**
+ * The questions a workflow answer asks, or the issue to send back. Unasked, any `questions` the
+ * answer carries is ignored, as a replayed or stubbed answer may have one (REQ-328).
+ */
+function questionsOf(
+  raw: unknown,
+  asked: boolean,
+): { ok: true; questions: readonly string[] } | { ok: false; issue: CompileIssue } {
+  if (!asked || raw === undefined) return { ok: true, questions: [] };
+  const bad = (message: string): { ok: false; issue: CompileIssue } => ({
+    ok: false,
+    issue: { code: 'invalid_shape', path: 'questions', message },
+  });
+  if (!Array.isArray(raw)) return bad('questions must be a list of strings, or []');
+  const list: readonly unknown[] = raw;
+  if (list.length > MAX_QUESTIONS) {
+    return bad(`ask at most ${String(MAX_QUESTIONS)} questions; keep the ones that matter most`);
+  }
+  const questions: string[] = [];
+  for (const q of list) {
+    const text = typeof q === 'string' ? q.trim() : '';
+    if (text === '') return bad('each question must be a non-empty string');
+    if (text.length > MAX_QUESTION_LENGTH) {
+      return bad(`each question must be at most ${String(MAX_QUESTION_LENGTH)} characters`);
+    }
+    questions.push(text);
+  }
+  return { ok: true, questions };
+}
+
 function judgeWorkflow(
   raw: Readonly<Record<string, unknown>>,
   active: ActiveCatalog,
   identity: DraftIdentity,
+  asked: boolean,
 ): Judged {
   const { workflow, explanation } = raw;
   if (!isRecord(workflow)) return fail('invalid_shape', 'workflow', 'workflow must be an object');
   if (typeof explanation !== 'string' || explanation.trim() === '') {
     return fail('invalid_shape', 'explanation', 'a workflow needs a short explanation');
   }
+  // A bad list is reported beside the workflow's own issues, so one repair round fixes both.
+  const questions = questionsOf(raw.questions, asked);
+  const asking: CompileIssue[] = questions.ok ? [] : [questions.issue];
   const parsed = parseDefinition(stamp(workflow, identity));
   if (!parsed.ok) {
     return {
       ok: false,
-      issues: parsed.issues.map((i) => ({
-        code: 'invalid_definition',
-        path: i.path,
-        message: i.message,
-      })),
+      issues: [
+        ...asking,
+        ...parsed.issues.map((i): CompileIssue => ({
+          code: 'invalid_definition',
+          path: i.path,
+          message: i.message,
+        })),
+      ],
     };
   }
   const def = parsed.definition;
-  const issues: CompileIssue[] = [];
+  const issues: CompileIssue[] = [...asking];
   const invented = new Set<string>();
   def.nodes.forEach((n, i) => {
     if (active.nodeSpec(n.type) === undefined) {
@@ -326,6 +366,7 @@ function judgeWorkflow(
       definition: def,
       explanation,
       warnings: result.warnings.map((w) => w.message),
+      questions: questions.ok ? questions.questions : [],
     },
   };
 }
@@ -337,6 +378,8 @@ export function judge(
     readonly catalog: CatalogInput;
     readonly identity: DraftIdentity;
     readonly secrets: readonly string[];
+    /** Whether the prompt asked for questions (REQ-328). */
+    readonly questions?: boolean;
   },
 ): Judged {
   const active = asActive(ctx.catalog);
@@ -382,6 +425,8 @@ export function judge(
     }
     return judgeRefusal(raw);
   }
-  if (raw.kind === 'workflow') return judgeWorkflow(raw, active, ctx.identity);
+  if (raw.kind === 'workflow') {
+    return judgeWorkflow(raw, active, ctx.identity, ctx.questions === true);
+  }
   return fail('invalid_shape', 'kind', 'kind must be "workflow" or "refusal"');
 }

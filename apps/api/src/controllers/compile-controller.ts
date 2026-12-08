@@ -33,6 +33,8 @@ export function createCompileController(service: CompileService | undefined): Co
               draft: toWorkflow(out.workflow),
               explanation: out.explanation,
               warnings: [...out.warnings],
+              // Absent when none were asked, so a response with questions off is as before.
+              ...(out.questions.length === 0 ? {} : { questions: [...out.questions] }),
               ...(out.recorded === undefined ? {} : { recorded: out.recorded }),
             },
           }

@@ -150,6 +150,16 @@ describe('describe into a builder draft', () => {
     expect(card.getAttribute('aria-label')).toMatch(/, AI drafted/);
   });
 
+  it('REQ-328: the describe review lists the questions the compiler asked', async () => {
+    const { user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        json(200, described(1, { questions: ['Which channel should hear about orders?'] })),
+    });
+    const review = await draftIt(user);
+    expect(within(review).getByRole('heading', { name: 'Questions to check' })).toBeTruthy();
+    expect(within(review).getByText('Which channel should hear about orders?')).toBeTruthy();
+  });
+
   it('REQ-562: Keep commits the draft at its revision and leaves the drafted steps in place', async () => {
     const committed = { ...workflow, status: 'draft', definition: DRAFTED };
     const { calls, canvas, user } = await openBuilder({

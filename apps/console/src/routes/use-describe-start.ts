@@ -37,6 +37,7 @@ export function useStartFromDescription(): (description: string) => Promise<Star
         handOff(res.draft.id, {
           explanation: res.explanation,
           warnings: res.warnings,
+          questions: res.questions ?? [],
           recorded: res.recorded ?? null,
           steps: stepsOf(res.draft.definition['nodes']),
         });

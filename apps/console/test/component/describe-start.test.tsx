@@ -47,6 +47,7 @@ const summary = (
   name,
   description,
   why: null,
+  showcase: null,
   trigger_type: 'webhook',
   step_count: steps.length,
   step_types: steps,
@@ -368,5 +369,27 @@ describe('start from plain English', () => {
     });
     await new Promise((r) => setTimeout(r, 50));
     expect(window.location.hash).toBe('#/approvals');
+  });
+
+  it('REQ-328: questions the compiler asked show in the note, and none shows no list', async () => {
+    const asked = { ...COMPILED, questions: ['Who approves refunds?', 'Over what amount?'] };
+    const { user, unmount } = open({ 'POST /workflows/compile': () => json(201, asked) });
+    await user.type(await field(), 'Triage tickets');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const note = await screen.findByRole('region', { name: 'Drafted from your description' });
+    expect(within(note).getByRole('heading', { name: 'Questions to check' })).toBeTruthy();
+    const items = within(note)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(items).toEqual(expect.arrayContaining(asked.questions));
+    expect(await axeViolations(note)).toEqual([]);
+    unmount();
+    dropHandoff(WF);
+
+    const again = open({ 'POST /workflows/compile': () => json(201, COMPILED) });
+    await again.user.type(await field(), 'Triage tickets');
+    await again.user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const plain = await screen.findByRole('region', { name: 'Drafted from your description' });
+    expect(within(plain).queryByRole('heading', { name: 'Questions to check' })).toBeNull();
   });
 });
