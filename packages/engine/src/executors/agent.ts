@@ -319,6 +319,7 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
             maxTokens: deps.maxTokens,
             deadlineMs: deps.timeoutMs,
             stepKey,
+            callPhase: n === 1 ? 'first' : 'repair',
             ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
           },
           ctx.signal,
