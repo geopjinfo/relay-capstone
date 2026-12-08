@@ -22,6 +22,17 @@ export function confirmLeavingDuringWebhookIssuance(cache: QueryClient): boolean
   );
 }
 
+export const TEMPLATE_DRAFT_CREATION = { mutationKey: ['templates', 'instantiate'] } as const;
+
+export function confirmLeavingDuringDraftCreation(cache: QueryClient): boolean {
+  return (
+    cache.isMutating(TEMPLATE_DRAFT_CREATION) === 0 ||
+    window.confirm(
+      'The draft is still being created. If you leave now, it may be made without you seeing its webhook secret. Leave anyway?',
+    )
+  );
+}
+
 const LEGACY_SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',
@@ -67,15 +78,17 @@ export function isAdminSection(value: string | undefined): value is AdminSection
 
 export const APPEARANCE = {
   theme: { system: 'System', light: 'Light', dark: 'Dark' },
+  contrast: { system: 'System', more: 'More' },
   motion: { system: 'System', reduced: 'Reduced', full: 'Full' },
   view: { developer: 'Developer', simple: 'Simple' },
 } as const;
 
 export type Preference = keyof typeof APPEARANCE;
-const PREFERENCES: readonly Preference[] = ['theme', 'motion', 'view'];
+const PREFERENCES: readonly Preference[] = ['theme', 'contrast', 'motion', 'view'];
 // Mutable for the view only: a signed-in member's role picks its default (REQ-359).
 const DEFAULTS: Record<Preference, string> = {
   theme: 'system',
+  contrast: 'system',
   motion: 'system',
   view: 'developer',
 };

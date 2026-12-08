@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/platform" },
+    { "path": "./packages/adapters-redis" },
     {
       "path": "./packages/engine"
     },
@@ -36,6 +37,9 @@
       "path": "./apps/trustdesk"
     },
     {
+      "path": "./apps/chaos"
+    },
+    {
       "path": "./apps/cli"
     },
     {
@@ -51,6 +55,7 @@
       "path": "./packages/nl-compiler/test"
     },
     { "path": "./packages/openapi-import/test" },
+    { "path": "./packages/adapters-redis/test" },
     {
       "path": "./packages/clients/test"
     },
@@ -73,6 +78,9 @@
     },
     {
       "path": "./apps/trustdesk/test"
+    },
+    {
+      "path": "./apps/chaos/test"
     },
     {
       "path": "./apps/cli/test"

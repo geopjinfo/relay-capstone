@@ -181,6 +181,25 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Fix the attachment in the workflow, or send smaller files, then re-run.',
     action: 'workflow',
   },
+  operation_unavailable: {
+    title:
+      "Relay couldn't read the imported operation this step calls, or it isn't in the workspace any more.",
+    safe: 'Nothing was sent.',
+    next: 'If Relay was briefly unavailable, re-run. Otherwise pick the operation again in the builder.',
+    action: 'workflow',
+  },
+  invalid_params: {
+    title: "The values for an imported operation didn't match what its spec allows.",
+    safe: 'Nothing was sent.',
+    next: 'Fix the values in the workflow, or in the data that fills them, then re-run.',
+    action: 'step',
+  },
+  output_mismatch: {
+    title: 'An imported operation answered, but not in the shape its spec describes.',
+    safe: SENT_SAFE,
+    next: "Check the service's side and the integration's spec version before you re-run.",
+    action: 'step',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',

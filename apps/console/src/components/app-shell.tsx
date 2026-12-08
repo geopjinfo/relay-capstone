@@ -1,5 +1,6 @@
 import { useRef, type JSX, type ReactNode } from 'react';
 import type { RelayProfile } from '@relay/contract';
+import { TraceMark } from './trace-mark.js';
 
 export interface NavItem {
   label: string;
@@ -48,7 +49,10 @@ export function AppShell(props: {
         Skip to main content
       </a>
       <header className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2">
-        <span className="font-mono text-sm font-medium lowercase">relay</span>
+        <span className="inline-flex items-center gap-1.5 font-mono text-sm font-medium lowercase">
+          <TraceMark plot />
+          relay
+        </span>
         {props.environment}
         <div className="ml-auto flex items-center gap-3">{props.user}</div>
       </header>

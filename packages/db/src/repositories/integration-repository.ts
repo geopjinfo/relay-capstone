@@ -25,6 +25,7 @@ export interface IntegrationOperationSummaryRecord {
   readonly description: string | null;
   readonly method: string;
   readonly path: string;
+  readonly tags: readonly string[];
 }
 
 /** The current version in full, less the operations' schemas. JSON columns come back unparsed. */
@@ -33,6 +34,8 @@ export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
   /** The current version's source URL; null when its spec was sent inline. */
   readonly sourceUrl: string | null;
   readonly servers: readonly string[];
+  /** The current version's mapped security schemes; null when it was imported before they were kept. */
+  readonly authSchemes: unknown;
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly operations: readonly IntegrationOperationSummaryRecord[];
@@ -42,6 +45,11 @@ export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
 
 export interface IntegrationOperationRecord extends IntegrationOperationSummaryRecord {
   readonly version: number;
+  readonly servers: readonly string[];
+  /** Alternatives by scheme name, or null when no kept scheme can carry the operation's auth. */
+  readonly security: unknown;
+  /** The version's schemes; null when it was imported before they were kept, so auth is unknown. */
+  readonly authSchemes: unknown;
   readonly paramsSchema: unknown;
   readonly outputSchema: unknown;
   readonly paramsCheck: unknown;
@@ -61,6 +69,9 @@ export interface NewIntegrationOperation {
   readonly paramsCheck: unknown;
   readonly outputCheck: unknown;
   readonly defNames: readonly string[];
+  readonly tags: readonly string[];
+  /** Alternatives by scheme name; null when no kept scheme can carry the operation's auth. */
+  readonly security: readonly (readonly string[])[] | null;
 }
 
 export interface NewIntegrationVersion {
@@ -73,10 +84,28 @@ export interface NewIntegrationVersion {
   readonly specSha256: string;
   /** Null for a spec sent inline. */
   readonly sourceUrl: string | null;
+  /** Always a list in spec order: a null here would store the version as auth unknown. */
+  readonly authSchemes: readonly { readonly name: string; readonly scheme: unknown }[];
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly defs: ReadonlyMap<string, unknown>;
   readonly operations: readonly NewIntegrationOperation[];
+}
+
+/** One operation of a version as a diff reads it; `schemas` only when it may have changed. */
+export interface IntegrationDiffOperationRecord extends IntegrationOperationSummaryRecord {
+  readonly schemas: { readonly params: unknown; readonly output: unknown } | null;
+  /** The operation's security alternatives as stored (REQ-494); JSON comes back unparsed. */
+  readonly security: unknown;
+}
+
+export interface IntegrationDiffSideRecord {
+  /** False for a version imported before security schemes were kept, whose security is unknown. */
+  readonly authKnown: boolean;
+  /** Every operation of the version, in spec order. */
+  readonly operations: readonly IntegrationDiffOperationRecord[];
+  /** The defs the loaded schemas reach. */
+  readonly defs: ReadonlyMap<string, unknown>;
 }
 
 /** How many versions a detail read lists; older ones stay stored for steps that named them. */
@@ -97,15 +126,39 @@ export interface IntegrationRepository {
    * Locks the integration row until the transaction ends, inserting it when new. Returns the
    * version to write and the current version's spec hash (null for a new integration).
    */
-  reserve(
-    name: string,
-  ): Promise<{ readonly version: number; readonly currentSha256: string | null }>;
+  reserve(name: string): Promise<{
+    readonly version: number;
+    readonly currentSha256: string | null;
+    /** False when the current version predates auth being kept, so the same text is worth storing again. */
+    readonly currentAuthRecorded: boolean;
+  }>;
   /** Adds the version with its defs and operations and points the integration at it. */
   addVersion(v: NewIntegrationVersion): Promise<void>;
   list(): Promise<readonly IntegrationSummaryRecord[]>;
   get(name: string): Promise<IntegrationDetailRecord | null>;
-  /** One operation of the current version, with its defs; null when either is missing. */
-  operation(name: string, operationId: string): Promise<IntegrationOperationRecord | null>;
+  /**
+   * One operation with its defs, of the current version or of `version` when given (a step pins
+   * one); null when any of them is missing.
+   */
+  operation(
+    name: string,
+    operationId: string,
+    version?: number,
+  ): Promise<IntegrationOperationRecord | null>;
+  /** The integration's current version number; null when there is no such integration. */
+  currentVersion(name: string): Promise<number | null>;
+  /**
+   * Both versions' operations for a diff (REQ-495). Schemas are loaded only for operations kept
+   * in both whose stored schemas, endpoint or reached defs differ; null when a version is missing.
+   */
+  diffSides(
+    name: string,
+    from: number,
+    to: number,
+  ): Promise<{
+    readonly before: IntegrationDiffSideRecord;
+    readonly after: IntegrationDiffSideRecord;
+  } | null>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -141,6 +194,7 @@ export function createIntegrationRepository(
         'v.openapi',
         'v.source_url',
         'v.servers',
+        'v.auth_schemes',
         'v.skipped',
         'v.warnings',
       ])
@@ -166,7 +220,8 @@ export function createIntegrationRepository(
         .onConflict((oc) => oc.doNothing())
         .returning('name')
         .executeTakeFirst();
-      if (created !== undefined) return { version: 1, currentSha256: null };
+      if (created !== undefined)
+        return { version: 1, currentSha256: null, currentAuthRecorded: false };
       // Lock the integration row alone: a join here would be re-checked against the version row
       // read before the wait, which no longer matches once the other writer moves the pointer.
       const locked = await db
@@ -178,12 +233,16 @@ export function createIntegrationRepository(
         .executeTakeFirstOrThrow();
       const current = await db
         .selectFrom('integration_versions')
-        .select('spec_sha256')
+        .select(['spec_sha256', sql<boolean>`auth_schemes IS NOT NULL`.as('auth_recorded')])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .where('version', '=', locked.current_version)
         .executeTakeFirstOrThrow();
-      return { version: locked.current_version + 1, currentSha256: current.spec_sha256 };
+      return {
+        version: locked.current_version + 1,
+        currentSha256: current.spec_sha256,
+        currentAuthRecorded: current.auth_recorded,
+      };
     },
 
     async addVersion(v) {
@@ -199,6 +258,7 @@ export function createIntegrationRepository(
           servers: [...v.servers],
           spec_sha256: v.specSha256,
           source_url: v.sourceUrl,
+          auth_schemes: json(v.authSchemes),
           operation_count: v.operations.length,
           skipped: json(v.skipped),
           warnings: json(v.warnings),
@@ -237,6 +297,8 @@ export function createIntegrationRepository(
               params_check: json(op.paramsCheck),
               output_check: json(op.outputCheck),
               def_names: [...op.defNames],
+              tags: [...op.tags],
+              security: json(op.security),
             })),
           )
           .execute();
@@ -260,7 +322,7 @@ export function createIntegrationRepository(
       if (row === undefined) return null;
       const operations = await db
         .selectFrom('integration_operations')
-        .select(['operation_id', 'title', 'description', 'method', 'path'])
+        .select(['operation_id', 'title', 'description', 'method', 'path', 'tags'])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .where('version', '=', row.current_version)
@@ -279,6 +341,7 @@ export function createIntegrationRepository(
         openapi: row.openapi,
         sourceUrl: row.source_url,
         servers: row.servers,
+        authSchemes: row.auth_schemes,
         skipped: row.skipped,
         warnings: row.warnings,
         operations: operations.map((o) => ({
@@ -287,6 +350,7 @@ export function createIntegrationRepository(
           description: o.description,
           method: o.method,
           path: o.path,
+          tags: o.tags,
         })),
         versions: versions.map((r) => ({
           version: r.version,
@@ -298,14 +362,27 @@ export function createIntegrationRepository(
       };
     },
 
-    async operation(name, operationId) {
+    async operation(name, operationId, version) {
+      // A pinned version is read directly; otherwise the integration row names the current one.
+      const pinned =
+        version ??
+        (
+          await db
+            .selectFrom('integrations')
+            .select('current_version')
+            .where('workspace_id', '=', ws)
+            .where('name', '=', name)
+            .executeTakeFirst()
+        )?.current_version;
+      if (pinned === undefined) return null;
       const op = await db
-        .selectFrom('integrations as i')
+        // Versions before operations, the order writes and migrations take them.
+        .selectFrom('integration_versions as v')
         .innerJoin('integration_operations as o', (j) =>
           j
-            .onRef('o.workspace_id', '=', 'i.workspace_id')
-            .onRef('o.name', '=', 'i.name')
-            .onRef('o.version', '=', 'i.current_version'),
+            .onRef('o.workspace_id', '=', 'v.workspace_id')
+            .onRef('o.name', '=', 'v.name')
+            .onRef('o.version', '=', 'v.version'),
         )
         .select([
           'o.version',
@@ -319,9 +396,14 @@ export function createIntegrationRepository(
           'o.params_check',
           'o.output_check',
           'o.def_names',
+          'o.tags',
+          'o.security',
+          'v.servers',
+          'v.auth_schemes',
         ])
-        .where('i.workspace_id', '=', ws)
-        .where('i.name', '=', name)
+        .where('o.workspace_id', '=', ws)
+        .where('o.name', '=', name)
+        .where('o.version', '=', pinned)
         .where('o.operation_id', '=', operationId)
         .executeTakeFirst();
       if (op === undefined) return null;
@@ -344,12 +426,146 @@ export function createIntegrationRepository(
         description: op.description,
         method: op.method,
         path: op.path,
+        tags: op.tags,
+        servers: op.servers,
+        security: op.security,
+        authSchemes: op.auth_schemes,
         paramsSchema: op.params_schema,
         outputSchema: op.output_schema,
         paramsCheck: op.params_check,
         outputCheck: op.output_check,
         defs: new Map(defs.map((d) => [d.def_name, d.schema])),
       };
+    },
+
+    async currentVersion(name) {
+      const row = await db
+        .selectFrom('integrations')
+        .select('current_version')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      return row?.current_version ?? null;
+    },
+
+    async diffSides(name, from, to) {
+      const found = await db
+        .selectFrom('integration_versions')
+        .select(['version', sql<boolean>`auth_schemes IS NOT NULL`.as('auth_known')])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .execute();
+      if (found.length !== new Set([from, to]).size) return null;
+
+      // Defs whose stored schema differs or that only one version has. jsonb compares by value,
+      // so key order in what was stored doesn't matter.
+      const changedDefs = new Set(
+        (
+          await sql<{ def_name: string }>`
+            SELECT coalesce(a.def_name, b.def_name) AS def_name
+            FROM (SELECT def_name, schema FROM integration_defs
+                  WHERE workspace_id = ${ws} AND name = ${name} AND version = ${from}) a
+            FULL JOIN (SELECT def_name, schema FROM integration_defs
+                       WHERE workspace_id = ${ws} AND name = ${name} AND version = ${to}) b
+              ON a.def_name = b.def_name
+            WHERE a.schema IS DISTINCT FROM b.schema`.execute(db)
+        ).rows.map((r) => r.def_name),
+      );
+
+      // md5 of jsonb's canonical text stands in for the schemas, so unchanged operations never
+      // leave the database.
+      const listed = await db
+        .selectFrom('integration_operations')
+        .select([
+          'version',
+          'operation_id',
+          'title',
+          'description',
+          'method',
+          'path',
+          'tags',
+          'security',
+          'def_names',
+          sql<string>`md5(params_schema::text) || md5(output_schema::text)`.as('shape'),
+        ])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .orderBy('version')
+        .orderBy('seq')
+        .execute();
+      const fromRows = listed.filter((r) => r.version === from);
+      const toRows = listed.filter((r) => r.version === to);
+      const fromById = new Map(fromRows.map((r) => [r.operation_id, r]));
+      const candidates = new Set<string>();
+      for (const r of toRows) {
+        const was = fromById.get(r.operation_id);
+        if (was === undefined) continue;
+        if (
+          was.shape !== r.shape ||
+          was.method !== r.method ||
+          was.path !== r.path ||
+          JSON.stringify(was.security) !== JSON.stringify(r.security) ||
+          was.def_names.some((d) => changedDefs.has(d)) ||
+          r.def_names.some((d) => changedDefs.has(d))
+        )
+          candidates.add(r.operation_id);
+      }
+
+      const schemas = new Map<string, { params: unknown; output: unknown }>();
+      if (candidates.size > 0) {
+        const rows = await db
+          .selectFrom('integration_operations')
+          .select(['version', 'operation_id', 'params_schema', 'output_schema'])
+          .where('workspace_id', '=', ws)
+          .where('name', '=', name)
+          .where('version', 'in', [from, to])
+          .where('operation_id', 'in', [...candidates])
+          .execute();
+        for (const r of rows)
+          schemas.set(`${String(r.version)}:${r.operation_id}`, {
+            params: r.params_schema,
+            output: r.output_schema,
+          });
+      }
+
+      const side = async (
+        version: number,
+        rows: typeof listed,
+      ): Promise<IntegrationDiffSideRecord> => {
+        const reached = new Set<string>();
+        for (const r of rows)
+          if (candidates.has(r.operation_id)) for (const d of r.def_names) reached.add(d);
+        const defs =
+          reached.size === 0
+            ? []
+            : await db
+                .selectFrom('integration_defs')
+                .select(['def_name', 'schema'])
+                .where('workspace_id', '=', ws)
+                .where('name', '=', name)
+                .where('version', '=', version)
+                .where('def_name', 'in', [...reached])
+                .execute();
+        return {
+          authKnown: found.find((f) => f.version === version)?.auth_known ?? false,
+          operations: rows.map((r) => ({
+            id: r.operation_id,
+            name: r.title,
+            description: r.description,
+            method: r.method,
+            path: r.path,
+            tags: r.tags,
+            security: r.security,
+            schemas: candidates.has(r.operation_id)
+              ? (schemas.get(`${String(version)}:${r.operation_id}`) ?? null)
+              : null,
+          })),
+          defs: new Map(defs.map((d) => [d.def_name, d.schema])),
+        };
+      };
+      return { before: await side(from, fromRows), after: await side(to, toRows) };
     },
   };
 }

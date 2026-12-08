@@ -46,6 +46,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'ai:read',
     'setup:read',
     'slack:link',
+    'teams:link',
   ],
   approver: [
     'flags:read',
@@ -58,6 +59,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'ai:read',
     'setup:read',
     'slack:link',
+    'teams:link',
   ],
   editor: [
     'flags:read',
@@ -74,6 +76,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'ai:read',
     'setup:read',
     'slack:link',
+    'teams:link',
   ],
   admin: ACTIONS.filter((action) => action !== 'setup:manage'),
   owner: [...ACTIONS],

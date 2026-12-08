@@ -200,4 +200,27 @@ describe('worker executors', () => {
       })['send_email'],
     ).toBeDefined();
   });
+
+  it('REQ-494: the call_operation executor is registered only with the catalog listing it and an operation reader', () => {
+    const config = loadWorkerConfig({
+      DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+      AI_MODEL: 'alpha-small',
+      AI_API_KEY: 'mock-key',
+      MOCK_WORLD_URL: WORLD,
+    });
+    const client: SideEffectClient = { send: () => Promise.reject(new Error('unused')) };
+    const operations = { get: () => Promise.resolve(null) };
+    const deps = { client, provider: unusedProvider };
+    expect(
+      workerExecutors(config, { ...deps, extensionNodeTypes: ['call_operation'] })[
+        'call_operation'
+      ],
+    ).toBeUndefined();
+    expect(workerExecutors(config, { ...deps, operations })['call_operation']).toBeUndefined();
+    expect(
+      workerExecutors(config, { ...deps, operations, extensionNodeTypes: ['call_operation'] })[
+        'call_operation'
+      ],
+    ).toBeDefined();
+  });
 });

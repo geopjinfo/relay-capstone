@@ -85,6 +85,7 @@ const connections =
           complete: (baseUrl, apiKey, request) =>
             connectionClient.complete(baseUrl, apiKey, request),
           newId: randomUUID,
+          log: logger,
         }),
       };
 const gateway = createGatewayService(config.gateway, {

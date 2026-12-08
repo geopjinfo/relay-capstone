@@ -66,10 +66,25 @@ main {
 }
 
 .wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-weight: 500;
   color: var(--fg);
   text-decoration: none;
+}
+
+/* The Trace beside the word (REQ-305): one colour, the text's own, so it follows the theme. */
+.wordmark svg * {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+.wordmark svg .fill {
+  fill: currentColor;
+  stroke: none;
 }
 
 .hero {
@@ -516,17 +531,29 @@ code {
   margin-bottom: 1.5rem;
 }
 
+.trace-frame {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 3;
+}
+
+.trace-step {
+  fill: var(--fg);
+}
+
 .trace path {
   fill: none;
-  stroke: var(--accent);
-  stroke-width: 4;
+  stroke: var(--fg);
+  stroke-width: 3;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
   animation: plot calc(var(--dur-watch) * 4) var(--ease-progress) 1 both;
 }
 
 .trace-end {
-  fill: var(--accent);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
   animation: arrive var(--dur-fast) var(--ease) calc(var(--dur-watch) * 4) 1 both;
 }
 

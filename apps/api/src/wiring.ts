@@ -4,9 +4,13 @@ import {
   exchange,
   exchangeAuthorizationCode,
   fetchClientCredentialsToken,
+  listMcpTools,
+  verifyApprovalLink,
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
+import { failoverBuckets } from '@relay/adapters-redis';
+import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
@@ -22,6 +26,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createTeamsLinkRepository,
   createTeamsConversationRepository,
   createIntegrationRepository,
   createHierarchyRepository,
@@ -56,16 +61,20 @@ import {
   MIGRATIONS_DIR,
   type LoginThrottlePolicy,
   type TriggerType,
+  type RunEvent,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
+  DECISION_LOG_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
   MAX_WAIT_EVENT_DELIVERIES,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
+  teamsBotUrl,
   type ApiKeyEnv,
   type FlagsResponse,
+  type IdempotencySupport,
   type WorkspaceRole,
 } from '@relay/contract';
 import {
@@ -77,15 +86,17 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
-import type { ApiDeps, RouteRegistrar } from './app.js';
+import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
 import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import type { TemplateStore } from './lib/template-store.js';
 import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
+import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createHealthController, createOpsController } from './controllers/ops-controller.js';
@@ -120,6 +131,7 @@ import {
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
+import { templateRoutes } from './routes/template-routes.js';
 import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
@@ -129,6 +141,7 @@ import {
   createConnectionService,
   type ConnectionProbe,
   type ConnectionTokenProbe,
+  type McpToolsProbe,
 } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
@@ -143,9 +156,19 @@ import { createSlackLinkService } from './services/slack-link-service.js';
 import { createSlackInteractionController } from './controllers/slack-interaction-controller.js';
 import { createSlackLinkController } from './controllers/slack-link-controller.js';
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
+import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js';
+import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
+import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsPressService } from './services/teams-press-service.js';
+import { createTeamsLinkService } from './services/teams-link-service.js';
+import { createTeamsLinkController } from './controllers/teams-link-controller.js';
+import { teamsLinkRoutes } from './routes/teams-link-routes.js';
+import { teamsConversationRoutes } from './routes/teams-conversation-routes.js';
+import { createTeamsConversationController } from './controllers/teams-conversation-controller.js';
+import { createTeamsConversationService } from './services/teams-conversation-service.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
@@ -183,6 +206,9 @@ import { createApprovalService, type ApprovalService } from './services/approval
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
+import { createRetryPolicyService } from './services/retry-policy-service.js';
+import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
+import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import {
@@ -191,6 +217,7 @@ import {
 } from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
+import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
@@ -251,11 +278,18 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
+import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { createDecisionLogController } from './controllers/decision-log-controller.js';
+import { createDecisionLogService } from './services/decision-log-service.js';
+import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createProviderKeyController } from './controllers/provider-key-controller.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import { createProviderKeyService } from './services/provider-key-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -293,6 +327,8 @@ export interface Wiring {
    * allowlist, so a check reaches only public addresses; tests pass their own.
    */
   readonly connectionProbe?: ConnectionProbe;
+  /** Tests point mcp connection checks at a local server (REQ-470). */
+  readonly mcpToolsProbe?: McpToolsProbe;
   readonly connectionTokenProbe?: ConnectionTokenProbe;
   /** OAuth2 consent (REQ-466 part two): RELAY_PUBLIC_URL, and the code exchange tests replace. */
   readonly publicUrl?: string | null;
@@ -303,10 +339,14 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Email approval links' shared secret (REQ-464), from the config. */
+  readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
   readonly teams?: {
     readonly appId: string;
     readonly tenantId: string;
+    /** The console's address, for the link an unlinked Teams user is offered. */
+    readonly publicUrl: string;
     readonly verifier?: TeamsTokenVerifier;
   };
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
@@ -324,6 +364,7 @@ export interface Wiring {
     | 'queueFull'
     | 'bulkItem'
     | 'failureRoute'
+    | 'adapterFallback'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -349,6 +390,10 @@ export interface Wiring {
   readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
+  /** REQ-587: Redis buckets, with the Postgres ones as their fallback; Postgres only when absent. */
+  readonly redisRateLimitBuckets?: RateLimitBuckets;
+  /** REQ-587a: fans the Postgres run feed out over Redis; the stream reads Postgres when absent. */
+  readonly fanOutEvents?: (postgres: EventBus<RunEvent>) => EventBus<RunEvent>;
   readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
@@ -356,6 +401,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
+  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
@@ -364,6 +411,8 @@ export interface Wiring {
   readonly totpSealer?: KekSealer;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
   readonly catalogFiles?: CatalogFiles;
+  /** The checked-in templates; main.ts loads them only with RELAY_TEMPLATES on (REQ-341). */
+  readonly templates?: TemplateStore;
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
   readonly eventStream?: Partial<EventStreamTuning>;
   /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
@@ -562,6 +611,8 @@ export type WiredApi = ApiDeps & {
 const CONNECTION_CHECK_TIMEOUT_MS = 5_000;
 // A check reads the status only; the body is drained up to this and dropped.
 const CONNECTION_CHECK_MAX_BYTES = 65_536;
+// A server's tool list carries every input schema, so it gets more room than a check's GET.
+const MCP_CHECK_MAX_BYTES = 1_048_576;
 
 /**
  * A connection check's GET (REQ-460, D-1274): through `dispatcher` (the SSRF guard), no
@@ -586,6 +637,29 @@ export function createConnectionProbe(
     } catch (err) {
       if (err instanceof UpstreamError) return { kind: 'failed', code: err.code };
       throw err;
+    }
+  };
+}
+
+/** A check's tools/list on an MCP server (REQ-470): the same guard and budget as the GET. */
+export function createMcpToolsProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): McpToolsProbe {
+  return async (server) => {
+    try {
+      const tools = await listMcpTools(server, {
+        timeoutMs,
+        maxResponseBytes: MCP_CHECK_MAX_BYTES,
+        signal: new AbortController().signal,
+        dispatcher,
+      });
+      return { kind: 'tools', names: tools.map((t) => t.name) };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      return err.code === 'upstream_http' && err.status !== undefined
+        ? { kind: 'failed', error: `HTTP ${String(err.status)}`, status: err.status }
+        : { kind: 'failed', error: err.code };
     }
   };
 }
@@ -620,6 +694,7 @@ function connectionRoutesFor(
   w: Wiring,
   cipher: SecretCipher,
   hooks: ReturnType<typeof apiHooks>,
+  mcp: boolean,
 ): RouteRegistrar {
   const uow = createUnitOfWork(
     w.db,
@@ -638,6 +713,8 @@ function connectionRoutesFor(
     probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
     tokenProbe:
       w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
+    mcp,
+    mcpProbe: w.mcpToolsProbe ?? createMcpToolsProbe(createSsrfGuardedAgent({ allow: [] })),
   });
   const consent = createConnectionConsentService({
     uow,
@@ -715,6 +792,16 @@ export function wireApi(w: Wiring): WiredApi {
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  // Badges for validate's send lint and the re-run and recovery previews (REQ-481, REQ-482, REQ-582).
+  const declarations = connectionsOn
+    ? connectionDeclarations(
+        createUnitOfWork(
+          w.db,
+          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          hooks,
+        ),
+      )
+    : undefined;
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -727,6 +814,20 @@ export function wireApi(w: Wiring): WiredApi {
     ...eventsDep,
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    // A failed read leaves every connection's support unknown, so the send lint can only warn
+    // more, and validate's errors and warnings still come back (REQ-481).
+    ...(declarations === undefined
+      ? {}
+      : {
+          declarations: async () => {
+            try {
+              return await declarations();
+            } catch (err) {
+              w.logger.warn({ err }, 'connection declarations unreadable for validate lint');
+              return new Map<string, IdempotencySupport>();
+            }
+          },
+        }),
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -745,6 +846,13 @@ export function wireApi(w: Wiring): WiredApi {
     profile: flags.profile,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     windowSeconds: ratePolicy.windowSeconds,
+    limits: {
+      rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
+      admissionOn: flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION'),
+      // Admission's own cap; with the flag off, config passes none, so show the env value it would use.
+      maxReadyJobs: w.maxReadyJobs ?? w.settingsEnv?.maxReadyJobsOverride ?? DEFAULT_MAX_READY_JOBS,
+      maxBodyBytes: BODY_LIMIT_BYTES,
+    },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
       profileFromEnv: false,
@@ -767,7 +875,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
-        repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
+        repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
         limitFor: async (scope) => (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
@@ -792,16 +900,6 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
-  // Badges for the re-run and recovery previews (REQ-482, REQ-582).
-  const declarations = connectionsOn
-    ? connectionDeclarations(
-        createUnitOfWork(
-          w.db,
-          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
-          hooks,
-        ),
-      )
-    : undefined;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -890,7 +988,22 @@ export function wireApi(w: Wiring): WiredApi {
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
-            ? [providerConnectionRoutes(w.aiGateway)]
+            ? [
+                providerConnectionRoutes(w.aiGateway),
+                providerKeyRoutes(
+                  createProviderKeyController(
+                    createProviderKeyService({
+                      gateway: w.aiGateway,
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      logger: w.logger,
+                    }),
+                  ),
+                ),
+              ]
             : []),
           aiRequestRoutes(
             createAiRequestController(
@@ -941,7 +1054,7 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const connectionsRoutes =
     flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
-      ? [connectionRoutesFor(w, w.secretCipher, hooks)]
+      ? [connectionRoutesFor(w, w.secretCipher, hooks, flagOn(flags.flags, 'RELAY_MCP_CLIENT'))]
       : [];
   // Integrations imported from OpenAPI specs (REQ-493 part two).
   const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')
@@ -1100,6 +1213,12 @@ export function wireApi(w: Wiring): WiredApi {
                       createOidcLoginService({
                         provider: w.oidc,
                         requireMfa: w.oidcRequireMfa ?? true,
+                        ...(w.oidcPolicy?.hostedDomain === undefined
+                          ? {}
+                          : { hostedDomain: w.oidcPolicy.hostedDomain }),
+                        ...(w.oidcPolicy?.groupRoles === undefined
+                          ? {}
+                          : { groupRoles: w.oidcPolicy.groupRoles }),
                         uow: loginUow,
                         lifetimes,
                         ...sessionPolicy,
@@ -1141,6 +1260,21 @@ export function wireApi(w: Wiring): WiredApi {
       'the production profile serves GET /catalog, so the api needs its catalog files',
     );
   }
+  const templateStore =
+    production && flagOn(flags.flags, 'RELAY_TEMPLATES') ? w.templates : undefined;
+  // A missing store with the flag on is a wiring bug, not a reason to serve no routes.
+  if (production && flagOn(flags.flags, 'RELAY_TEMPLATES') && templateStore === undefined) {
+    throw new Error('RELAY_TEMPLATES is on but no templates were loaded');
+  }
+  const sandbox = createSandboxService({
+    catalog: w.catalog,
+    code: w.extension?.nodeTypes.includes('code') === true,
+    ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    validation: {
+      ...publishFlags,
+      enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
+    },
+  });
   const workflowController = createWorkflowController(workflows);
   const statsController = createStatsController(
     createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
@@ -1183,6 +1317,8 @@ export function wireApi(w: Wiring): WiredApi {
           hooks,
         )
       : undefined;
+  // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
+  const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1228,6 +1364,16 @@ export function wireApi(w: Wiring): WiredApi {
                 pageKey: toAuditPageKey,
                 exportMax: AUDIT_EXPORT_MAX,
                 verifyMax: AUDIT_VERIFY_MAX,
+              }),
+            ),
+          ),
+          decisionLogRoutes(
+            createDecisionLogController(
+              createDecisionLogService({
+                uow,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                pageKey: toApprovalPageKey,
+                exportMax: DECISION_LOG_EXPORT_MAX,
               }),
             ),
           ),
@@ -1283,9 +1429,12 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
-  const teams = teamsRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'));
-  const slack = slackRoutesFor(w, hooks, {
-    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+  const emailLinks = emailApprovalRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_EMAIL_APPROVALS'),
+    approvals: approvalService,
+    access,
+  });
+  const chatDeps = {
     approvals: approvalService,
     access,
     ...(sessions.requiresTotpEnrolment === undefined
@@ -1294,6 +1443,14 @@ export function wireApi(w: Wiring): WiredApi {
           mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
             sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
         }),
+  };
+  const teams = teamsRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'),
+    ...chatDeps,
+  });
+  const slack = slackRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+    ...chatDeps,
   });
   return {
     logger: w.logger,
@@ -1318,7 +1475,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
-      ...teams,
+      ...teams.open,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1389,19 +1546,16 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
-      sandboxRoutes(
-        createSandboxController(
-          createSandboxService({
-            catalog: w.catalog,
-            code: w.extension?.nodeTypes.includes('code') === true,
-            ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
-            validation: {
-              ...publishFlags,
-              enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
-            },
-          }),
-        ),
-      ),
+      sandboxRoutes(createSandboxController(sandbox)),
+      ...(templateStore !== undefined
+        ? [
+            templateRoutes(
+              createTemplateController(
+                createTemplateService({ store: templateStore, sandbox, workflows }),
+              ),
+            ),
+          ]
+        : []),
       hierarchyRoutes(
         createHierarchyController(
           createHierarchyService({
@@ -1430,6 +1584,13 @@ export function wireApi(w: Wiring): WiredApi {
         : [
             approvalPolicyRoutes(
               createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
+            ),
+          ]),
+      ...(retryUow === undefined
+        ? []
+        : [
+            retryPolicyRoutes(
+              createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
             ),
           ]),
       approvalRoutes(
@@ -1483,6 +1644,8 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...emailLinks,
+      ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
@@ -1545,8 +1708,17 @@ export function createBotFrameworkFetch(
  * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
  * tokens are checked against Microsoft's published Bot Framework keys.
  */
-function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
-  if (!on) return [];
+function teamsRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+    readonly mustEnrolTotp?: (userId: string, role: WorkspaceRole) => Promise<boolean>;
+  },
+): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
+  if (!deps.on) return { platform: [], open: [] };
   if (w.teams === undefined) {
     throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
   }
@@ -1560,10 +1732,35 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
       hooks,
     ),
   });
+  const links = createTeamsLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
+  const presses = createTeamsPressService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    links,
+    approvals: deps.approvals,
+    access: deps.access,
+    publicUrl: w.teams.publicUrl,
+    ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
+  });
   const logger = w.logger;
-  return [
+  const open = [
     teamsActivityRoutes({
-      controller: createTeamsActivityController(service, w.teams.tenantId),
+      controller: createTeamsActivityController(service, w.teams.tenantId, presses),
       verifier:
         w.teams.verifier ??
         createBotFrameworkVerifier({
@@ -1575,6 +1772,51 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
         }),
     }),
   ];
+  const conversations = createTeamsConversationService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({ teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE) }),
+      hooks,
+    ),
+  });
+  return {
+    platform: [
+      teamsLinkRoutes(createTeamsLinkController(links)),
+      teamsConversationRoutes(createTeamsConversationController(conversations, teamsBotUrl)),
+    ],
+    open,
+  };
+}
+
+/** Approval email links (REQ-464), only with RELAY_EMAIL_APPROVALS on: session-only preview and confirm. */
+function emailApprovalRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+  },
+): RouteRegistrar[] {
+  if (!deps.on) return [];
+  if (w.emailApprovals === undefined) {
+    throw new Error('RELAY_EMAIL_APPROVALS is on but the api was wired without its link secret');
+  }
+  const secret = w.emailApprovals.linkSecret;
+  const service = createEmailApprovalLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        users: createUserRepository(ex),
+      }),
+      hooks,
+    ),
+    approvals: deps.approvals,
+    access: deps.access,
+    verify: (token, nowSeconds) => verifyApprovalLink(secret, token, nowSeconds),
+  });
+  return [emailApprovalLinkRoutes(createEmailApprovalLinkController(service))];
 }
 
 /**
@@ -1668,12 +1910,24 @@ function webhookEndpointRoutesFor(
 function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
   if (!on) return [];
   const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
+  const postgres = createPostgresEventBus(w.db, uow);
   const streams = createEventStreams({
-    ...createPostgresEventBus(w.db, uow),
+    ...(w.fanOutEvents === undefined ? postgres : w.fanOutEvents(postgres)),
     ...tuning,
     log: w.logger,
   });
   return [
     eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
   ];
+}
+
+function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
+  const postgres = mapDatabaseFailures(createRateLimitRepository(w.db));
+  if (w.redisRateLimitBuckets === undefined) return postgres;
+  return failoverBuckets(w.redisRateLimitBuckets, postgres, {
+    onFallback: (err) => {
+      w.logger.warn({ err }, 'rate limit check fell back to Postgres: Redis did not answer');
+      w.metrics?.adapterFallback('rate_limit');
+    },
+  });
 }
