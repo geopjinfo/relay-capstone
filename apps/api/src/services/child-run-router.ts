@@ -102,9 +102,9 @@ function errorOf(raw: unknown, status: EndedChild['status']): ChildError {
  * REQ-285 part two, D-1652: starts the child of each parked call_workflow step, delivers each
  * child's end to its parent, and cancels children their parent no longer waits for. Polls,
  * so a parent's timeout or a failure edge past the step cancels the child as surely as the
- * parent's end does. Each item is its own transaction and locks one run's job row: the child
- * insert locks nothing of the parent, a delivery locks the parent's job row then its waitpoint,
- * and a cancel locks the child's. Several apis may route at once: the unique child key and the
+ * parent's end does. Each item is its own transaction: a start or a delivery locks the parent's
+ * job row then its waitpoint (a start then inserts the child), and a cancel locks the child's
+ * job row. Several apis may route at once: the waitpoint lock, the unique child key and the
  * delivery's update from `pending` make the loser a no-op.
  */
 export function createChildRunRouter(opts: ChildRunRouterOptions): ChildRunRouter {
@@ -142,7 +142,13 @@ export function createChildRunRouter(opts: ChildRunRouterOptions): ChildRunRoute
         if (waiting === null) return done({ kind: 'gone' });
         const refuse = async (error: ChildError) => {
           const result: ChildResult = { status: 'refused', run_id: null, output: null, error };
-          await repos.waitpoints.receiveChildResult(call.parentRunId, call.stepSeq, result);
+          // Null when the parent stopped running under the locks: nothing is owed then.
+          const received = await repos.waitpoints.receiveChildResult(
+            call.parentRunId,
+            call.stepSeq,
+            result,
+          );
+          if (received === null) return done({ kind: 'gone' });
           await repos.jobs.makeDueNow(call.parentRunId);
           return done({ kind: 'refused', error });
         };

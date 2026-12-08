@@ -237,6 +237,31 @@ describe('child-run router (REQ-285)', () => {
     expect(slow).toEqual([]);
   });
 
+  it('REQ-285: a malformed request is refused, and a wait already past its deadline starts no child', async () => {
+    const malformed = await parked();
+    await h.db
+      .updateTable('waitpoints')
+      .set({ request: JSON.stringify({ workflow_id: 'bad id!', input: [] }) })
+      .where('run_id', '=', malformed)
+      .execute();
+    await router().pass();
+    expect(await childOf(malformed)).toEqual([]);
+    expect((await waitpointOf(malformed)).payload).toMatchObject({
+      status: 'refused',
+      error: { code: 'invalid_request' },
+    });
+    const late = await parked();
+    await h.db
+      .updateTable('waitpoints')
+      .set({ deadline_at: new Date(Date.now() - 1000) })
+      .where('run_id', '=', late)
+      .execute();
+    await router().pass();
+    expect(await childOf(late)).toEqual([]);
+    // The worker's settle times it out; the router leaves it alone.
+    expect((await waitpointOf(late)).status).toBe('pending');
+  });
+
   it('REQ-285: a call from a run already 3 deep is refused, so calls nest at most 3 deep', async () => {
     // Each level is a child that parks on its own call, one router pass apart.
     // The workflow calls itself, which is allowed within the depth.

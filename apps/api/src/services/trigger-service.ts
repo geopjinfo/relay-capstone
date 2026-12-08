@@ -73,7 +73,6 @@ export interface ChildCall {
 }
 
 /** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
-
 export interface QueuedRerun {
   readonly runId: string;
   readonly rerunOf: string;

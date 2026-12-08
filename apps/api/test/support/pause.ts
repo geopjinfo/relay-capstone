@@ -8,12 +8,13 @@ import {
 } from '@relay/db';
 import type { Lease } from '@relay/engine';
 
+/** What this stand-in can park on, so a run that needs a sub-workflow step is claimable (REQ-285). */
+const CLAIM_FEATURES = ['call_workflow_step'];
+
 /**
  * Worker-side states for api tests, written the way the worker's checkpoints write them, so
  * the api is tested against real rows without running a worker.
  */
-/** What this stand-in can park on, so a run that needs a sub-workflow step is claimable (REQ-285). */
-const CLAIM_FEATURES = ['call_workflow_step'];
 
 export function worker(db: Kysely<Database>) {
   const uow = createUnitOfWork(db, createRepositories);
