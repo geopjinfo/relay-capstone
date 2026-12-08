@@ -212,7 +212,7 @@ describe('idempotency badge for imported operations (REQ-494)', () => {
 
   it('REQ-494: an operation that fails to read is never sent once', async () => {
     const { canvas, calls } = await openBuilder(withOperationStep());
-    // Badged only once the read has failed, not while it is still loading.
+    // Checked once the read has failed, so a fallback server on error would show here.
     await waitFor(() => {
       expect(calls.some((c) => c.path === OPERATION_PATH.slice(4))).toBe(true);
     });

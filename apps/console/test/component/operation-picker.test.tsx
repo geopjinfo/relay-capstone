@@ -223,6 +223,12 @@ describe('imported operation picker (REQ-494)', () => {
       { 'GET /integrations/stripe': detail(4), [OPERATION_PATH]: OPERATION },
     );
     await within(form).findByText('/v1/customers/{customer}/charges');
+    await userEvent.setup().click(within(form).getByRole('button', { name: 'Change operation' }));
+    expect(await within(form).findByRole('heading', { name: 'Choose an operation' })).toHaveFocus();
+    await userEvent
+      .setup()
+      .click(within(form).getByRole('button', { name: 'Keep the current operation' }));
+    expect(within(form).getByRole('heading', { name: 'Operation' })).toHaveFocus();
     await waitFor(() => {
       expect(form).toHaveTextContent('From stripe, version 3. Version 4 is the latest import.');
     });

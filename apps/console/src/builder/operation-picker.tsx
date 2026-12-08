@@ -147,7 +147,7 @@ export function OperationPicker(props: {
   };
   return (
     <section aria-labelledby={`${id}-pick`} className="grid gap-2 text-sm">
-      <h4 id={`${id}-pick`} className="m-0 text-sm">
+      <h4 id={`${id}-pick`} ref={heading} tabIndex={-1} className="m-0 text-sm">
         Choose an operation
       </h4>
       {list.isPending && <p className="m-0">Loading imported integrations…</p>}
