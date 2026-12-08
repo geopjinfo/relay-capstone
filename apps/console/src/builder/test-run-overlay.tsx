@@ -138,6 +138,11 @@ export function TestRunCard(props: {
               A real run would run this step instead of using the pinned output.
             </p>
           )}
+          {visit.route !== null && !visit.pinned && (
+            <p className="m-0">
+              {`A real run would call the ${visit.route} route here. This simulation answered the step itself.`}
+            </p>
+          )}
           {visit.sends > 0 && (
             <p className="m-0">
               {`A real run would make ${plural(visit.sends, 'request', 'requests')} here. This simulation made none.`}

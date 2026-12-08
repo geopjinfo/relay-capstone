@@ -19,10 +19,15 @@ export interface HeartbeatDeps {
   readonly log: Logger;
 }
 
-/** Renews the lease every `intervalMs` until stopped or the lease is lost (SAD 10). */
+/**
+ * Renews the lease every `intervalMs` until stopped or the lease is lost (SAD 10). Beats start
+ * on a fixed cadence, not `intervalMs` after the last one ended, and a tick that finds one
+ * still queued or running skips: with each beat bounded by the interval (D-1692), a slow beat
+ * delays the next attempt by at most one interval.
+ */
 export function startHeartbeat(lease: Lease, intervalMs: number, deps: HeartbeatDeps): Heartbeat {
   let stopped = false;
-  let timer: NodeJS.Timeout | undefined;
+  let pending = false;
   // One chain: beats and exclusive sections run one after another, never at once.
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -33,8 +38,8 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
   };
 
   const tick = (): void => {
-    timer = undefined;
-    if (stopped) return;
+    if (stopped || pending) return;
+    pending = true;
     void enqueue(async () => {
       if (stopped) return;
       try {
@@ -42,6 +47,7 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
       } catch (err) {
         if (err instanceof LeaseLostError) {
           stopped = true;
+          clearInterval(timer);
           deps.onLost(err);
           return;
         }
@@ -49,13 +55,12 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
         // write fails, which is the same path as a stall.
         deps.log.warn({ err }, 'heartbeat failed');
       }
-    }).finally(schedule);
+    }).finally(() => {
+      pending = false;
+    });
   };
 
-  function schedule(): void {
-    if (!stopped && timer === undefined) timer = setTimeout(tick, intervalMs);
-  }
-  schedule();
+  const timer = setInterval(tick, intervalMs);
 
   return {
     exclusive: (fn, options) =>
@@ -63,13 +68,15 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
         const result = await fn();
         // Set inside the chain, so a beat queued behind this sees it and skips.
         const final = options?.final;
-        if (final === true || (typeof final === 'function' && final(result))) stopped = true;
+        if (final === true || (typeof final === 'function' && final(result))) {
+          stopped = true;
+          clearInterval(timer);
+        }
         return result;
       }),
     async stop() {
       stopped = true;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
+      clearInterval(timer);
       await chain;
     },
   };

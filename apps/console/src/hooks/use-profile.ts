@@ -101,6 +101,20 @@ export function useTemplatesNav(signedIn: boolean): boolean {
   return signedIn && templatesEnabled(boot);
 }
 
+/** The api serves eval suites and runs only in production with `RELAY_EVAL_SUITES` on (REQ-283). */
+export function evalSuitesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_EVAL_SUITES' && value)
+  );
+}
+
+/** Whether the shell links the evals page (REQ-283), read from the cache like the others. */
+export function useAiEvalsNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && evalSuitesEnabled(boot);
+}
+
 /** Whether the shell links the AI usage page (REQ-418), read from the cache like the log's link. */
 export function useAiUsageNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();

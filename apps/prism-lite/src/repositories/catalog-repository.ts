@@ -5,7 +5,7 @@ import type { KeyPolicy } from '../domain/keys.js';
 import { hashKey } from '../domain/keys.js';
 import { ALIAS_NAME, MODEL_NAME, type PackData } from '../domain/pack-data.js';
 import type { Price } from '../domain/prices.js';
-import type { Catalog } from '../services/ports.js';
+import type { Catalog } from '../domain/ports.js';
 import { createKeyRepository } from './key-repository.js';
 
 const UPSERT_PRICE = `

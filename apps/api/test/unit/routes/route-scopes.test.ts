@@ -12,13 +12,16 @@ import {
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog, loadCatalogs } from '@relay/engine';
+import { createMockEmbedder, loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import { templateStoreOf } from '../../../src/lib/template-store.js';
-import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import {
+  createGatewayAdmin,
+  type GatewayAdmin,
+} from '../../../src/adapters/gateway-admin-client.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -79,6 +82,7 @@ async function platformRoutesFor(
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    embedder: createMockEmbedder(),
     // The pool never connects, so skip the startup read of the stored session limits.
     validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
@@ -370,10 +374,15 @@ describe('route scopes', () => {
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
       RELAY_EVAL_SUITES: 'true',
+      RELAY_SPEND_ANOMALIES: 'true',
+      RELAY_KNOWLEDGE_BASE: 'true',
       RELAY_GATEWAY_KEYS: 'true',
       RELAY_RETRY_POLICIES: 'true',
+      RELAY_PROMPT_REGISTRY: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
+      RELAY_PROMOTIONS: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
+      RELAY_DRAFT_REVIEW: 'true',
       RELAY_TEMPLATES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
@@ -1043,7 +1052,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466, REQ-475: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -1106,6 +1115,8 @@ describe('route scopes', () => {
       'GET /workflows/:workflowId/diff': 'workflows:read',
       'GET /workflows/:workflowId/schedule': 'workflows:read',
       'POST /workflows/:workflowId/versions/:version/rollback': 'workflows:write',
+      'POST /workflows/:workflowId/versions/:version/export': 'workflows:read',
+      'GET /environment': 'workflows:read',
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
@@ -1116,6 +1127,8 @@ describe('route scopes', () => {
       'GET /ai/budgets': 'runs:read',
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
+      'GET /ai/spend-anomalies': 'runs:read',
+      'POST /ai/spend-anomalies/:id/acknowledge': 'no_key',
       'GET /stats/workflows': 'runs:read',
       'GET /templates': 'workflows:read',
       'GET /templates/:templateId': 'workflows:read',
@@ -1125,7 +1138,9 @@ describe('route scopes', () => {
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
+      'GET /runs/:runId/version': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
+      'POST /runs/:runId/acknowledge': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',
       'GET /runs/:runId/recover': 'runs:write',
@@ -1149,6 +1164,14 @@ describe('route scopes', () => {
       'GET /approvals/:approvalId/votes': 'approvals:read',
       'GET /workflows/:workflowId/approval-policies': 'workflows:read',
       'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
+      'POST /workflows/:workflowId/approval-policies/:nodeId/preview': 'workflows:write',
+      'GET /workflows/:workflowId/reviews': 'workflows:read',
+      'POST /workflows/:workflowId/reviews': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/approve': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/request-changes': 'workflows:write',
+      'POST /workflows/:workflowId/reviews/:reviewId/withdraw': 'workflows:write',
+      'GET /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:read',
+      'POST /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:write',
       'GET /workflows/:workflowId/retry-policies': 'workflows:read',
       'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
       'GET /workflows/:workflowId/git-source': 'workflows:read',
@@ -1194,6 +1217,9 @@ describe('route scopes', () => {
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
       'GET /security/posture': 'no_key',
+      'GET /security/acceptances': 'no_key',
+      'POST /security/acceptances': 'settings:manage',
+      'POST /security/acceptances/:acceptanceId/revoke': 'settings:manage',
       'GET /workspace/setup': NO_KEY,
       'PUT /workspace/setup': NO_KEY,
       'GET /workspace/members': 'no_key',
@@ -1219,17 +1245,38 @@ describe('route scopes', () => {
       'GET /ai/eval-suites/:name/versions/:version': 'workflows:read',
       'POST /ai/eval-suites/:name': 'workflows:write',
       'POST /ai/eval-suites/:name/runs': 'workflows:write',
+      // REQ-500: a suite's schedule reads like the suite and saves like it.
+      'GET /ai/eval-suites/:name/schedule': 'workflows:read',
+      'PUT /ai/eval-suites/:name/schedule': 'workflows:write',
+      'DELETE /ai/eval-suites/:name/schedule': 'workflows:write',
       'GET /ai/eval-runs': 'workflows:read',
+      'GET /knowledge-bases': 'workflows:read',
+      'POST /knowledge-bases': 'workflows:write',
+      'GET /knowledge-bases/:name': 'workflows:read',
+      'DELETE /knowledge-bases/:name': 'workflows:write',
+      'GET /knowledge-bases/:name/documents': 'workflows:read',
+      'POST /knowledge-bases/:name/documents': 'workflows:write',
+      'DELETE /knowledge-bases/:name/documents/:id': 'workflows:write',
       'GET /ai/eval-runs/:id': 'workflows:read',
+      // REQ-501: comparing two runs reads them.
+      'GET /ai/eval-runs/:id/compare': 'workflows:read',
       'POST /ai/eval-runs/:id/cancel': 'workflows:write',
       'GET /ai/run-key': 'no_key',
       'POST /ai/run-key': 'no_key',
+      'GET /ai/default-route': 'no_key',
+      'PUT /ai/default-route': 'no_key',
+      // REQ-501: route gates sit beside the routes they gate, sessions only.
+      'GET /ai/route-gates': 'no_key',
+      'PUT /ai/route-gates': 'no_key',
       'GET /ai/gateway-keys': 'no_key',
       'POST /ai/gateway-keys': 'no_key',
       'POST /ai/gateway-keys/:keyId/revoke': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
+      'GET /ai/prompts': 'no_key',
+      'GET /ai/prompts/:name': 'no_key',
+      'POST /ai/prompts/:name': 'workflows:write',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/limits': 'settings:manage',
       'GET /settings/export': 'settings:manage',
@@ -1385,6 +1432,7 @@ describe('route scopes', () => {
         'GET /audit-events/verify',
         'GET /audit-events/export',
         'GET /security/posture',
+        'GET /security/acceptances',
         'GET /ai/requests',
         'GET /ai/connections',
         'POST /ai/connections',
@@ -1400,14 +1448,21 @@ describe('route scopes', () => {
         'POST /ai/routes/:alias/retire',
         'GET /ai/run-key',
         'POST /ai/run-key',
+        'GET /ai/default-route',
+        'PUT /ai/default-route',
+        'GET /ai/route-gates',
+        'PUT /ai/route-gates',
         'GET /ai/gateway-keys',
         'POST /ai/gateway-keys',
         'POST /ai/gateway-keys/:keyId/revoke',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',
+        'GET /ai/prompts',
+        'GET /ai/prompts/:name',
         'PUT /ai/budgets',
         'DELETE /ai/budgets',
+        'POST /ai/spend-anomalies/:id/acknowledge',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

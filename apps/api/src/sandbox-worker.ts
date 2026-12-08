@@ -26,6 +26,8 @@ interface SimulationJob {
   readonly triggers: ReadonlyMap<TriggerType, TriggerSpec>;
   /** RELAY_EXT_CATALOG lists `code`: the thread loads the extension and runs code steps (REQ-497). */
   readonly code: boolean;
+  /** Extension node types the api's flags leave out, such as call_workflow (REQ-285). */
+  readonly omitNodeTypes: readonly string[];
 }
 
 interface RejectedRequest {
@@ -46,6 +48,7 @@ export async function runSimulationWorker(
   stepCeiling: number,
   onError: (err: unknown) => void,
   code = false,
+  omitNodeTypes: readonly string[] = [],
 ): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
   const events: SimulationEvent[] = [];
@@ -63,6 +66,7 @@ export async function runSimulationWorker(
       nodes: new Map(catalog.nodeTypes.map((type) => [type, catalog.node(type)])),
       triggers: new Map(catalog.triggerTypes.map((type) => [type, catalog.trigger(type)])),
       code,
+      omitNodeTypes,
     };
     // Dev and Vitest execute source. The deployed API and its worker both run compiled JS.
     const source = import.meta.url.endsWith('.ts');

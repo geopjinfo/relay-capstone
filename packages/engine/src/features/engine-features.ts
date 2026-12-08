@@ -59,7 +59,13 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `airtable_record_step` for an `airtable_create_record` node and `notion_page_step` for a
  * `notion_create_page` node (REQ-473); `airtable_find_update_steps` covers both
  * `airtable_find_records` and `airtable_update_record` (REQ-473 part three), and
- * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four).
+ * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four), and
+ * `sheets_find_update_steps` both `sheets_find_rows` and `sheets_update_row` (part five).
+ * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
+ * RELAY_SUBWORKFLOWS (REQ-285).
+ * `retrieve_step` is needed by a run with a `retrieve` node (REQ-475) and guards
+ * RELAY_KNOWLEDGE_BASE. A worker declares it only when it can embed a query and read the
+ * knowledge base tables, which that flag turns on.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -89,6 +95,9 @@ export const ENGINE_FEATURES = [
   'notion_page_step',
   'airtable_find_update_steps',
   'notion_query_update_steps',
+  'call_workflow_step',
+  'sheets_find_update_steps',
+  'retrieve_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -127,6 +136,10 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     airtable_update_record: 'airtable_find_update_steps',
     notion_query_pages: 'notion_query_update_steps',
     notion_update_page: 'notion_query_update_steps',
+    call_workflow: 'call_workflow_step',
+    sheets_find_rows: 'sheets_find_update_steps',
+    sheets_update_row: 'sheets_find_update_steps',
+    retrieve: 'retrieve_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */

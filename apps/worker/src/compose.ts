@@ -18,16 +18,18 @@ import {
   signedHeaders,
   signingKey,
   signApprovalLink,
+  embedderFor,
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
-import { flagOn } from '@relay/contract';
+import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
   createDb,
   createPool,
   createRepositories,
   createConnectionReader,
   createOperationReader,
+  createKnowledgeReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createAiRunKeyRepository,
@@ -35,6 +37,7 @@ import {
   createUnitOfWork,
   createApprovalRepository,
   createWebhookSendRepository,
+  createEvalWorkRepository,
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
@@ -44,6 +47,7 @@ import {
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
+import { createEvalRunner } from './services/eval-runner.js';
 import {
   createWebhookSender,
   type ApprovalLinks,
@@ -65,6 +69,8 @@ import {
   airtableUpdateRecordExecutor,
   notionQueryPagesExecutor,
   notionUpdatePageExecutor,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -81,9 +87,16 @@ import {
   recoveryCeilingFeature,
   UpstreamError,
   waitEventExecutor,
+  callWorkflowExecutor,
+  nextFireAfter,
   type AiProvider,
+  type NodeSpec,
+  type StepType,
   type EmailTransport,
   type OperationSource,
+  type Embedder,
+  type KnowledgeSource,
+  retrieveExecutor,
   type McpCaller,
   type SideEffectClient,
 } from '@relay/engine';
@@ -319,14 +332,40 @@ export function declaredFeatures(on: {
 }
 
 /**
+ * With RELAY_KNOWLEDGE_BASE on, why the worker can't run retrieve steps, or null when it can
+ * (REQ-475). It runs before compose, so a worker that would refuse never announces retrieve_step
+ * or claims a run. A failed check names its error, never a missing table it didn't see.
+ */
+export async function knowledgeTablesProblem(
+  config: Pick<WorkerConfig, 'database'>,
+): Promise<string | null> {
+  const pool = createPool({ ...config.database, max: 1 }, { onIdleClientError: () => undefined });
+  try {
+    return (await createKnowledgeReader(createDb(pool)).available())
+      ? null
+      : 'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: the server needs pgvector 0.8 or later and migration 0105 (RUNBOOK, Knowledge bases)';
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return `RELAY_KNOWLEDGE_BASE is on but the knowledge base tables could not be checked: ${detail}`;
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
  * The extension types this worker can run, so it registers and declares only those: call_operation
- * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494), and retrieve the
+ * knowledge reader and an embedder, which RELAY_KNOWLEDGE_BASE builds (REQ-475).
  */
 export function runnableExtensionTypes(
   types: readonly string[],
-  can: { readonly operations: boolean },
+  can: { readonly operations: boolean; readonly knowledge?: boolean },
 ): string[] {
-  return types.filter((type) => type !== 'call_operation' || can.operations);
+  return types.filter(
+    (type) =>
+      (type !== 'call_operation' || can.operations) &&
+      (type !== 'retrieve' || can.knowledge === true),
+  );
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
@@ -347,6 +386,8 @@ export function workerExecutors(
     readonly operations?: OperationSource;
     /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
     readonly mcp?: McpCaller;
+    /** Knowledge bases and the query embedder (REQ-475); retrieve is registered only with them. */
+    readonly knowledge?: { readonly source: KnowledgeSource; readonly embedder: Embedder };
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -359,7 +400,13 @@ export function workerExecutors(
   };
   return {
     http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    notify: notifyExecutor({
+      client,
+      mockWorldUrl: config.mockWorld.baseUrl,
+      ...(config.mockWorld.notifyEmailUrl === null
+        ? {}
+        : { emailUrl: config.mockWorld.notifyEmailUrl }),
+    }),
     order_action: orderActionExecutor({
       client: withOrderActionCredential(client, {
         token: config.mockWorld.orderActionToken,
@@ -380,6 +427,10 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-285: it only parks; the api's router starts the child, so the worker needs no flag.
+    ...(deps.extensionNodeTypes?.includes('call_workflow') === true
+      ? { call_workflow: callWorkflowExecutor }
       : {}),
     // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
     ...(deps.extensionNodeTypes?.includes('agent') === true
@@ -404,6 +455,15 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
     deps.operations !== undefined
       ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
+      : {}),
+    // REQ-475: the embedder is operator config, like the AI provider, not a workflow-set URL.
+    ...(deps.extensionNodeTypes?.includes('retrieve') === true && deps.knowledge !== undefined
+      ? {
+          retrieve: retrieveExecutor({
+            knowledge: deps.knowledge.source,
+            embedder: deps.knowledge.embedder,
+          }),
+        }
       : {}),
     // REQ-487: the same guarded client as http_request; the resolver opens the bot token. A run
     // with a connection pin needs connection_refs, so a worker without connections never claims one.
@@ -430,6 +490,12 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('notion_update_page') === true
       ? { notion_update_page: notionUpdatePageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_find_rows') === true
+      ? { sheets_find_rows: sheetsFindRowsExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_update_row') === true
+      ? { sheets_update_row: sheetsUpdateRowExecutor({ client }) }
       : {}),
   };
 }
@@ -507,8 +573,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
     ? createOperationReader(db)
     : null;
+  // REQ-475: retrieve runs only where a query can be embedded and the bases read.
+  const knowledge =
+    config.embeddings === null
+      ? null
+      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
+    knowledge: knowledge !== null,
   });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
@@ -542,6 +614,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     provider,
     extensionNodeTypes,
     ...(operations === null ? {} : { operations }),
+    ...(knowledge === null ? {} : { knowledge }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -663,6 +736,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
     ),
   });
+  // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
+  // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -674,7 +750,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop(), wake?.stop(), webhooks?.stop()]);
+          await Promise.all([
+            worker.stop(),
+            sealer.stop(),
+            wake?.stop(),
+            webhooks?.stop(),
+            evals?.stop(),
+          ]);
         } finally {
           await presence?.stop();
         }
@@ -799,6 +881,72 @@ function startWebhooks(
     stop: async () => {
       abort.abort();
       await loop.stop();
+    },
+  };
+}
+
+/** An eval run's lease; the heartbeat extends it every third of that while a case is out. */
+export const EVAL_LEASE_SECONDS = 60;
+/** Due eval schedules one fire pass takes; a full pass is followed by another at once. */
+export const EVAL_FIRES_PER_PASS = 10;
+/** How often a worker looks for due eval schedules. */
+export const EVAL_SCHEDULE_POLL_MS = 5_000;
+
+/** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
+function startEvalRuns(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  provider: AiProvider,
+  spec: NodeSpec<StepType>,
+  logger: Logger,
+  runKeys: RunKeyResolver | null,
+): WebhookLoop | null {
+  if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
+  const abort = new AbortController();
+  const log = logger.child({ component: 'eval-runner' });
+  const runner = createEvalRunner({
+    repo: createEvalWorkRepository(db),
+    provider,
+    ai: {
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+      allowed: config.ai.nodeModels?.allowed ?? null,
+    },
+    spec,
+    owner: config.lease.owner,
+    leaseSeconds: EVAL_LEASE_SECONDS,
+    heartbeatMs: (EVAL_LEASE_SECONDS * 1_000) / 3,
+    shutdown: abort.signal,
+    log,
+    schedules: {
+      max: EVAL_FIRES_PER_PASS,
+      activeLimit: EVAL_SUITE_LIMITS.activeRuns,
+      nextAfter: nextFireAfter,
+    },
+    ...(runKeys === null ? {} : { runKeys }),
+  });
+  const loop = startWebhookLoop({
+    pass: () => runner.pass(),
+    batch: 1,
+    pollMs: 2_000,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval run',
+  });
+  // Schedules fire on their own loop, so an occurrence isn't late while this worker works a run.
+  const fires = startWebhookLoop({
+    pass: () => runner.fireSchedules(),
+    batch: EVAL_FIRES_PER_PASS,
+    pollMs: EVAL_SCHEDULE_POLL_MS,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval schedule',
+  });
+  return {
+    stop: async () => {
+      abort.abort();
+      await Promise.all([loop.stop(), fires.stop()]);
     },
   };
 }

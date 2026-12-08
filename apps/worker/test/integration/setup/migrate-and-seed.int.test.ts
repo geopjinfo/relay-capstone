@@ -81,6 +81,34 @@ describe('migrate and seed', () => {
     }
   });
 
+  it('REQ-585: with the showcase on, the rule-based refund copy is published next to the pack seeds', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const seedOnce = () =>
+        migrateAndSeed({
+          databaseUrl: fresh.url,
+          packDataDir: PACK_DATA,
+          log: () => undefined,
+          showcase: true,
+        });
+      const first = await seedOnce();
+      expect([...first.inserted].sort()).toEqual([...SEEDS, 'wf_refund_once_demo'].sort());
+      const row = await fresh.pool.query<{ name: string; status: string }>(
+        'SELECT name, status FROM workflows WHERE id = $1',
+        ['wf_refund_once_demo'],
+      );
+      // Named for what it is: a rule decides, not a model.
+      expect(row.rows).toEqual([
+        { name: 'Refund once (demo, rule-based check)', status: 'published' },
+      ]);
+      const again = await seedOnce();
+      expect(again.inserted).toEqual([]);
+      expect(again.existing).toContain('wf_refund_once_demo');
+    } finally {
+      await fresh.drop();
+    }
+  });
+
   it('REQ-067: a database it cannot reach fails the step', async () => {
     const url = new URL(db.url);
     url.pathname = '/relay_missing_database';

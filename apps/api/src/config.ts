@@ -1,9 +1,11 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import {
+  ENVIRONMENTS,
   flagOn,
   resolveProfile,
   RUNTIME_SETTINGS,
+  type Environment,
   type RelayProfile,
   type ResolvedFlag,
 } from '@relay/contract';
@@ -14,6 +16,9 @@ import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type KekConfigResult,
   type LocalKeks,
@@ -23,7 +28,10 @@ import {
   type OtlpExport,
   resolveSecretFiles,
 } from '@relay/clients';
-import { secureGatewayAdminUrl, type GatewayAdminSettings } from './lib/gateway-admin-client.js';
+import {
+  secureGatewayAdminUrl,
+  type GatewayAdminSettings,
+} from './adapters/gateway-admin-client.js';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {
@@ -113,6 +121,11 @@ export const API_ENV_SCHEMA = z
       .transform(Number)
       .pipe(RUNTIME_SETTINGS.require_totp_for_admins.schema)
       .default(RUNTIME_SETTINGS.require_totp_for_admins.default),
+    [RUNTIME_SETTINGS.publish_requires_review.env]: z
+      .enum(['0', '1'])
+      .transform(Number)
+      .pipe(RUNTIME_SETTINGS.publish_requires_review.schema)
+      .default(RUNTIME_SETTINGS.publish_requires_review.default),
     // Local login lockout and rate limit, per account (REQ-216, D-300).
     RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
@@ -162,6 +175,8 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // Which environment this deployment is, for promotions between deployments (REQ-590).
+    RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
     // tenant whose activities are taken. Required and used only with RELAY_TEAMS_APPROVALS on.
     RELAY_TEAMS_APP_ID: z.string().regex(GUID).optional(),
@@ -270,6 +285,8 @@ export const API_ENV_SCHEMA = z
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
     // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
     ...OTLP_ENV_SHAPE,
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -387,6 +404,8 @@ export interface ApiConfig {
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
+  /** Set only when RELAY_KNOWLEDGE_BASE is on: the embedding model for uploads (REQ-475). */
+  readonly embeddings: EmbeddingsEnv | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on: a live model, or recorded answers replayed (REQ-551). */
   readonly compilerAi:
@@ -420,6 +439,8 @@ export interface ApiConfig {
   };
   /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
   readonly demo: DemoSettings | null;
+  /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
+  readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
@@ -508,6 +529,7 @@ export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
+  'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
   'RELAY_APPROVAL_LINK_SECRET',
@@ -528,7 +550,11 @@ export function loadApiConfig(
   const parsed = API_ENV_SCHEMA.safeParse(
     profile.ok && profile.profile === 'production'
       ? env
-      : { ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined },
+      : {
+          ...env,
+          RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined,
+          RELAY_PUBLISH_REQUIRES_REVIEW: undefined,
+        },
   );
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
@@ -654,6 +680,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // Flags are judged from the cost ledger (REQ-598), so without it there is nothing to judge.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SPEND_ANOMALIES') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_SPEND_ANOMALIES', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&
@@ -680,6 +712,9 @@ export function loadApiConfig(
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_GATEWAY_KEYS') &&
     !flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS')
@@ -865,6 +900,7 @@ export function loadApiConfig(
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
     changeFeed: {
@@ -872,6 +908,7 @@ export function loadApiConfig(
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,
@@ -913,6 +950,17 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
+function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: ApiEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
+}
 
 /** The compiler's model, or null when the compiler is off; load refused anything missing. */
 function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {

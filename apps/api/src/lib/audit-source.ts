@@ -73,3 +73,12 @@ export const FAILURE_ROUTER_SOURCE: AuditSource = {
   requestId: null,
   traceId: null,
 };
+
+/** The child-run router (REQ-285): a parent's call_workflow step started it, not a person. */
+export const CHILD_RUN_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'system',
+  requestId: null,
+  traceId: null,
+};

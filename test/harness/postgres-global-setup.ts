@@ -26,7 +26,7 @@ async function startServer(): Promise<SharedServer> {
   let container: StartedPostgreSqlContainer | undefined;
   let adminUrl = process.env['TEST_DATABASE_URL'];
   if (adminUrl === undefined || adminUrl === '') {
-    container = await new PostgreSqlContainer('postgres:16-alpine').start();
+    container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg16').start();
     adminUrl = container.getConnectionUri();
   }
   const admin = new pg.Client({ connectionString: adminUrl });

@@ -7,7 +7,7 @@ import {
 } from '@relay/contract';
 import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { GatewayAdmin, GatewayKeyRequest } from '../lib/gateway-admin-client.js';
+import type { GatewayAdmin, GatewayKeyRequest } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';

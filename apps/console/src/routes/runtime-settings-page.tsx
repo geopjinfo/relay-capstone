@@ -19,6 +19,7 @@ export const SETTING_LABELS: Record<RuntimeSettingKey, string> = {
   session_idle_minutes: 'Session idle timeout (minutes)',
   session_absolute_hours: 'Maximum session lifetime (hours)',
   require_totp_for_admins: 'Require TOTP for admins and owners',
+  publish_requires_review: 'Require an approved review before publishing',
 };
 
 export const SETTING_SOURCES: Record<WorkspaceSetting['source'], string> = {

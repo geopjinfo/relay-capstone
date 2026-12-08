@@ -1,6 +1,6 @@
 import { useId, useState, type JSX } from 'react';
 import type { IntegrationOperation } from '@relay/contract';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import {
   authOptions,
   connectionFor,

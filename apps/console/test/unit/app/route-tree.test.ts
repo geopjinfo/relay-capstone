@@ -232,6 +232,19 @@ describe('console router', () => {
     expect(sectionOf(route)).toBe('templates');
   });
 
+  it('REQ-519: #/new is the start screen for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'new_workflow' } as const;
+    expect(hrefFor(route)).toBe('#/new');
+    expect(at('/new', true)).toEqual(route);
+    expect(at('/new', false).name).toBe('not_found');
+    expect(titleFor(route)).toBe('New workflow · Relay');
+    expect(sectionOf(route)).toBe('workflows');
+  });
+
   it('REQ-243: search params stay plain text, never JSON', () => {
     expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
     expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');

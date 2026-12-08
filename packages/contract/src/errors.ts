@@ -26,6 +26,8 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_connection_ref',
   'invalid_ai_routes',
   'invalid_operation',
+  'invalid_prompt_ref',
+  'invalid_knowledge_base',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -43,6 +45,9 @@ export const API_ERROR_CODES = [
   'workflow_changed',
   'workflow_not_published',
   'workflow_managed_in_git',
+  'review_required',
+  'review_not_open',
+  'review_stale',
   'idempotency_key_reused',
   'approval_already_decided',
   'waitpoint_not_pending',
@@ -93,6 +98,17 @@ export const API_ERROR_CODES = [
   'invalid_eval_case',
   'eval_run_limit_reached',
   'eval_run_finished',
+  'invalid_eval_schedule',
+  'eval_runs_not_comparable',
+  'route_eval_required',
+  'invalid_route_evidence',
+  'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -120,6 +136,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_ai_routes',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
+  // Prompt references are production-only (REQ-282), so graded publish never sends this.
+  'invalid_prompt_ref',
+  // retrieve is production-only (REQ-475), so graded publish never sends this.
+  'invalid_knowledge_base',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',
@@ -134,6 +154,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'key_limit_reached',
   // Only a production route sets a Git link (REQ-504), so graded edits never meet one.
   'workflow_managed_in_git',
+  // Draft review is production-only (REQ-591): graded publish never asks for one.
+  'review_required',
+  'review_not_open',
+  'review_stale',
   'invalid_route_step',
   'route_version_conflict',
   'route_limit_reached',
@@ -147,6 +171,17 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_eval_case',
   'eval_run_limit_reached',
   'eval_run_finished',
+  'invalid_eval_schedule',
+  'eval_runs_not_comparable',
+  'route_eval_required',
+  'invalid_route_evidence',
+  'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

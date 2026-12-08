@@ -112,7 +112,22 @@ const ProductionStepSummary = ProductionStep.omit({
 const ProductionRun = Run.extend({
   recovery_of: z.string().optional(),
   recovery_child_id: z.string().optional(),
+  /** The call_workflow step that started this run (REQ-285); present only on such a run. */
+  parent_run: z.strictObject({ run_id: z.string(), step_seq: z.int().positive() }).optional(),
+  /** The runs this run's call_workflow steps started, by step (REQ-285); present when any. */
+  child_runs: z
+    .array(
+      z.strictObject({
+        run_id: z.string(),
+        step_seq: z.int().positive(),
+        workflow_id: z.string(),
+        status: RunStatusSchema,
+      }),
+    )
+    .optional(),
   steps: z.array(ProductionStep),
 });
 const ProductionRunOverview = ProductionRun.extend({ steps: z.array(ProductionStepSummary) });
 export const ProductionRunResponse = z.union([ProductionRun, ProductionRunOverview]);
+/** A production run's links to the run that called it and the runs it called (REQ-285). */
+export type RunLinks = Pick<z.infer<typeof ProductionRun>, 'parent_run' | 'child_runs'>;

@@ -3,9 +3,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import { errorBody, toErrorResult } from '../controllers/http-result.js';
+import type { ConnectionRequest, GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import {
-  type ConnectionRequest,
-  type GatewayAdmin,
   ProviderConnection,
   ProviderConnectionEnabled,
   ProviderConnectionInput,
@@ -13,7 +12,7 @@ import {
   ProviderConnectionParams,
   ProviderConnectionTest,
   ProviderModelList,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 

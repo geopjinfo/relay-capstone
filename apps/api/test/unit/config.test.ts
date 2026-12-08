@@ -25,6 +25,16 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('api config', () => {
+  it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');
+    expect(loadApiConfig(prod).environment).toBeNull();
+    expect(
+      loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_ENVIRONMENT: 'prod' }).environment,
+    ).toBeNull();
+    expect(errorFor({ ...prod, RELAY_ENVIRONMENT: 'qa' }).variables).toEqual(['RELAY_ENVIRONMENT']);
+  });
+
   it('REQ-070: fills the SAD section 13 defaults and the api pool guards', () => {
     const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'change-me' });
     expect(c.nodeEnv).toBe('development');
@@ -962,6 +972,72 @@ describe('email approval links config (REQ-464)', () => {
   });
 });
 
+describe('knowledge base embeddings config (REQ-475)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_KNOWLEDGE_BASE: 'true',
+  };
+  const OPENAI = {
+    ...READY,
+    EMBEDDINGS_PROVIDER: 'openai',
+    EMBEDDINGS_BASE_URL: 'https://embeddings.example.com/v1',
+    EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    EMBEDDINGS_API_KEY: 'placeholder-key',
+  };
+
+  it('REQ-475: the flag reads the mock embedder by default, and nothing while it is off', () => {
+    expect(loadApiConfig(READY).embeddings).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'mock',
+      EMBEDDINGS_SEND_DIMENSIONS: true,
+      EMBEDDINGS_TIMEOUT_MS: 30_000,
+    });
+    expect(loadApiConfig({ ...READY, RELAY_KNOWLEDGE_BASE: 'false' }).embeddings).toBeNull();
+    // Off, stray embedding variables are not checked.
+    expect(
+      loadApiConfig({ ...READY, RELAY_KNOWLEDGE_BASE: 'false', EMBEDDINGS_MODEL: 'm' }).embeddings,
+    ).toBeNull();
+    // Off, malformed values are inert too, so a stale .env line can't stop the api starting.
+    expect(
+      loadApiConfig({
+        ...READY,
+        RELAY_KNOWLEDGE_BASE: 'false',
+        EMBEDDINGS_PROVIDER: 'nope',
+        EMBEDDINGS_TIMEOUT_MS: 'ten',
+        EMBEDDINGS_SEND_DIMENSIONS: 'maybe',
+        EMBEDDINGS_BASE_URL: 'not a url',
+      }).embeddings,
+    ).toBeNull();
+  });
+
+  it('REQ-475: openai needs its base URL, model and key; mock refuses them; graded refuses the flag', () => {
+    expect(
+      loadApiConfig({ ...OPENAI, EMBEDDINGS_SEND_DIMENSIONS: 'false' }).embeddings,
+    ).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'openai',
+      EMBEDDINGS_MODEL: 'text-embedding-3-small',
+      EMBEDDINGS_SEND_DIMENSIONS: false,
+    });
+    const without = (name: keyof typeof OPENAI) =>
+      errorFor(Object.fromEntries(Object.entries(OPENAI).filter(([k]) => k !== name))).variables;
+    expect(without('EMBEDDINGS_API_KEY')).toEqual(['EMBEDDINGS_API_KEY']);
+    expect(without('EMBEDDINGS_MODEL')).toEqual(['EMBEDDINGS_MODEL']);
+    expect(without('EMBEDDINGS_BASE_URL')).toEqual(['EMBEDDINGS_BASE_URL']);
+    expect(errorFor({ ...READY, EMBEDDINGS_MODEL: 'm' }).variables).toEqual(['EMBEDDINGS_MODEL']);
+    expect(errorFor({ ...OPENAI, EMBEDDINGS_TIMEOUT_MS: '10' }).variables).toEqual([
+      'EMBEDDINGS_TIMEOUT_MS',
+    ]);
+    // The key travels in a header, so plain http is refused.
+    expect(
+      errorFor({ ...OPENAI, EMBEDDINGS_BASE_URL: 'http://embeddings.example.com/v1' }).variables,
+    ).toEqual(['EMBEDDINGS_BASE_URL']);
+    expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain(
+      'RELAY_KNOWLEDGE_BASE',
+    );
+  });
+});
+
 describe('teams approvals config (REQ-462)', () => {
   const kek = Buffer.alloc(32, 8).toString('base64');
   const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
@@ -1214,6 +1290,17 @@ describe('REQ-433: what System health says about the instance', () => {
     ).toContain('RELAY_AI_BUDGETS');
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
+  });
+  it('REQ-598: spend anomaly flags need the cost ledger and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_SPEND_ANOMALIES: 'true' }).variables).toEqual([
+      'RELAY_SPEND_ANOMALIES',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_SPEND_ANOMALIES: 'true' }).variables,
+    ).toContain('RELAY_SPEND_ANOMALIES');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_SPEND_ANOMALIES: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_SPEND_ANOMALIES')).toMatchObject({ value: true });
   });
   it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };

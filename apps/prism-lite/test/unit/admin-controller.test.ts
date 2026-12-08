@@ -4,7 +4,7 @@ import { buildApp } from '../../src/app.js';
 import { createAdminController } from '../../src/controllers/admin-controller.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
 import type { GatewayService } from '../../src/services/gateway-service.js';
-import type { CaptureAdmin, CaptureChange, CaptureSettingsView } from '../../src/services/ports.js';
+import type { CaptureAdmin, CaptureChange, CaptureSettingsView } from '../../src/domain/ports.js';
 import type { RequestLogService, RequestSearch } from '../../src/services/request-log-service.js';
 
 const TOKEN = 't'.repeat(32);

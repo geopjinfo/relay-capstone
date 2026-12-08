@@ -3,6 +3,9 @@ import { hostname } from 'node:os';
 import { z } from 'zod';
 import {
   allowKey,
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type LocalKeks,
   OTLP_ENV_SHAPE,
@@ -86,9 +89,9 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_METRICS_PORT: int(0, 65_535).default(9_464),
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
-    // D-025: 20 s TTL and a 5 s heartbeat, both on the database clock.
-    WORKER_LEASE_MS: int().default(20_000),
-    WORKER_HEARTBEAT_MS: int().default(5_000),
+    // Unset takes the profile's numbers (leaseNumbers); both run on the database clock.
+    WORKER_LEASE_MS: int().optional(),
+    WORKER_HEARTBEAT_MS: int().optional(),
     WORKER_POLL_MS: int().default(500),
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
@@ -101,6 +104,12 @@ export const WORKER_ENV_SCHEMA = z
     MOCK_WORLD_URL: url
       .refine((v) => !v.endsWith('/'), 'must not end with /')
       .default('http://localhost:9210'),
+    // REQ-585: email notifications to another host than the mock world, so a demo can take email
+    // down alone. Unset sends them to MOCK_WORLD_URL, as before.
+    NOTIFY_EMAIL_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      url.refine((v) => !v.endsWith('/'), 'must not end with /').optional(),
+    ),
     // REQ-545: sent as a bearer token on order_action calls only, so the mock world (TrustDesk's
     // refund review tool) can tell the gated node from any other step. Unset sends none.
     ORDER_ACTION_TOKEN: z.preprocess(
@@ -295,14 +304,13 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every(isHostPort),
         'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
       ),
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     const issue = (path: string, message: string): void => {
       ctx.addIssue({ code: 'custom', path: [path], message });
     };
-    if (env.WORKER_HEARTBEAT_MS >= env.WORKER_LEASE_MS / 2) {
-      issue('WORKER_HEARTBEAT_MS', 'must be below WORKER_LEASE_MS / 2');
-    }
     // One connection per in-flight run plus one for the claim loop (SAD 13.1.5).
     if (env.DATABASE_POOL_MAX < env.WORKER_CONCURRENCY + 1) {
       issue('DATABASE_POOL_MAX', 'must be at least WORKER_CONCURRENCY + 1');
@@ -411,6 +419,7 @@ function floatingOpenRouterModel(model: string): boolean {
 }
 
 export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];
+type WorkerEnv = z.infer<typeof WORKER_ENV_SCHEMA>;
 
 export interface WorkerConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
@@ -424,6 +433,7 @@ export interface WorkerConfig {
     readonly owner: string;
     readonly leaseMs: number;
     readonly heartbeatMs: number;
+    readonly beatTimeoutMs: number;
     readonly maxReclaims: number;
   };
   readonly runner: {
@@ -446,6 +456,8 @@ export interface WorkerConfig {
     readonly baseUrl: string;
     /** ORDER_ACTION_TOKEN (REQ-545), or null. Never logged. */
     readonly orderActionToken: string | null;
+    /** NOTIFY_EMAIL_URL (REQ-585): where email notifications go; null sends them to baseUrl. */
+    readonly notifyEmailUrl: string | null;
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
   };
@@ -492,6 +504,11 @@ export interface WorkerConfig {
     readonly appPassword: string;
     readonly tenantId: string;
   } | null;
+  /**
+   * Set only when RELAY_KNOWLEDGE_BASE is on: how a retrieve step embeds its query (REQ-475). The
+   * model must be the api's, which filled the bases. The key is never logged.
+   */
+  readonly embeddings: EmbeddingsEnv | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -532,6 +549,22 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * The lease TTL and heartbeat in force (REQ-575, D-1691). Graded keeps D-025's 20 s and 5 s;
+ * production takes over a dead worker's runs in about 10 s (E-026). Either variable overrides,
+ * and an unset heartbeat is a quarter of the lease, so it lands about three times per lease.
+ */
+export function leaseNumbers(
+  profile: RelayProfile,
+  env: {
+    readonly WORKER_LEASE_MS?: number | undefined;
+    readonly WORKER_HEARTBEAT_MS?: number | undefined;
+  },
+): { readonly leaseMs: number; readonly heartbeatMs: number } {
+  const leaseMs = env.WORKER_LEASE_MS ?? (profile === 'graded' ? 20_000 : 10_000);
+  return { leaseMs, heartbeatMs: env.WORKER_HEARTBEAT_MS ?? Math.max(1, Math.floor(leaseMs / 4)) };
+}
+
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadWorkerConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
@@ -541,7 +574,13 @@ export function loadWorkerConfig(
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
   const files = resolveSecretFiles(
     rawEnv,
-    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET', 'RELAY_TEAMS_APP_PASSWORD'],
+    [
+      'AI_API_KEY',
+      'ORDER_ACTION_TOKEN',
+      'RELAY_APPROVAL_LINK_SECRET',
+      'RELAY_TEAMS_APP_PASSWORD',
+      'EMBEDDINGS_API_KEY',
+    ],
     readFile,
   );
   const env = files.env;
@@ -556,6 +595,7 @@ export function loadWorkerConfig(
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
         })
       : null;
+  const lease = parsed.success && profile.ok ? leaseNumbers(profile.profile, parsed.data) : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -563,6 +603,9 @@ export function loadWorkerConfig(
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(lease !== null && lease.heartbeatMs >= lease.leaseMs / 2
+      ? [{ path: 'WORKER_HEARTBEAT_MS', message: 'must be below WORKER_LEASE_MS / 2' }]
+      : []),
     ...files.issues,
     ...(keks !== null && !keks.ok ? keks.issues : []),
     // Delivery opens each endpoint's sealed signing secret (REQ-237).
@@ -670,6 +713,10 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'AI_PROVIDER', message: 'prism needs RELAY_AI_GATEWAY=true under production' }]
       : []),
+    // Stray EMBEDDINGS_* values are inert with the flag off, as on the api.
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -706,8 +753,11 @@ export function loadWorkerConfig(
     },
     lease: {
       owner: workerId,
-      leaseMs: e.WORKER_LEASE_MS,
-      heartbeatMs: e.WORKER_HEARTBEAT_MS,
+      ...leaseNumbers(profile.profile, e),
+      beatTimeoutMs: Math.min(
+        leaseNumbers(profile.profile, e).heartbeatMs,
+        e.DATABASE_STATEMENT_TIMEOUT_MS,
+      ),
       maxReclaims: e.MAX_RECLAIMS,
     },
     runner: {
@@ -728,6 +778,7 @@ export function loadWorkerConfig(
     mockWorld: {
       baseUrl: e.MOCK_WORLD_URL,
       orderActionToken: e.ORDER_ACTION_TOKEN ?? null,
+      notifyEmailUrl: e.NOTIFY_EMAIL_URL ?? null,
       timeoutMs: e.HTTP_TIMEOUT_MS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
@@ -765,6 +816,7 @@ export function loadWorkerConfig(
         e.MOCK_WORLD_URL,
         e.WORKER_LOOPBACK_TARGET !== undefined,
         e.RELAY_SSRF_ALLOWLIST,
+        e.NOTIFY_EMAIL_URL,
       ),
     },
     secrets: keks?.ok === true ? keks.keks : null,
@@ -801,7 +853,19 @@ export function loadWorkerConfig(
             tenantId: e.RELAY_TEAMS_TENANT_ID.toLowerCase(),
           }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
   });
+}
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, as the api checks them. */
+function embeddingIssuesOf(e: WorkerEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: WorkerEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
 }
 
 /**
@@ -815,9 +879,12 @@ export function ssrfAllowlist(
   mockWorldUrl: string,
   forwarder: boolean,
   extra: readonly string[],
+  notifyEmailUrl?: string,
 ): readonly string[] {
   const keyOf = (u: URL): string => allowKey(u.hostname, u.port, u.protocol);
   const entries = [keyOf(new URL(mockWorldUrl))];
+  // The email host stands in for the mock world's email route, so it is trusted the same way.
+  if (notifyEmailUrl !== undefined) entries.push(keyOf(new URL(notifyEmailUrl)));
   // An entry for port 80 parses to an empty port, which allowKey fills back in.
   for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
   if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
@@ -856,6 +923,11 @@ export interface MigrateConfig {
    * they would be live hooks anyone can call (REQ-276, ASVS 15.2.3).
    */
   readonly seed: boolean;
+  /**
+   * The hosted trial's refund showcase (REQ-585, D-1609): only with RELAY_SEED_DEMO=true, so the
+   * graded seed set stays the pack's four.
+   */
+  readonly showcase: boolean;
 }
 
 export function loadMigrateConfig(
@@ -887,6 +959,7 @@ export function loadMigrateConfig(
   return {
     databaseUrl: DATABASE_URL,
     seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
+    showcase: RELAY_SEED_DEMO === 'true',
   };
 }
 

@@ -1,8 +1,10 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
 import { useRef, useState, type JSX } from 'react';
+import { hrefFor } from '../app/router.js';
 import { openShortcutHelp } from '../app/shortcut-help.js';
 import { GLOSSARY } from '../copy/copy.js';
+import { showGettingStarted } from '../getting-started/checklist.js';
 import { buttonClass } from './button.js';
 import { ConceptText } from './concept-help.js';
 
@@ -42,6 +44,14 @@ export function HelpMenu(): JSX.Element {
               >
                 Keyboard shortcuts
               </Menu.Item>
+              {/* Shows the list again, even after Hide, on the overview where it lives (REQ-365). */}
+              <Menu.LinkItem
+                className={ITEM}
+                href={hrefFor({ name: 'overview' })}
+                onClick={showGettingStarted}
+              >
+                Getting started
+              </Menu.LinkItem>
               <Menu.LinkItem className={ITEM} href="/docs" target="_blank" rel="noreferrer">
                 API reference
                 <span className="visually-hidden"> (opens in a new tab)</span>

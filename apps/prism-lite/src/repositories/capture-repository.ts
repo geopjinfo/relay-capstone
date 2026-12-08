@@ -5,7 +5,7 @@ import type {
   CapturedBody,
   CaptureSettingsView,
   CaptureStore,
-} from '../services/ports.js';
+} from '../domain/ports.js';
 
 const SETTINGS = 'SELECT enabled, retention_days FROM prism.capture_settings';
 

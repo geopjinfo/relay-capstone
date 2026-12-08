@@ -1,16 +1,16 @@
 import type { ErrorDetail } from '@relay/contract';
 import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { GatewayAdmin, RouteRequest } from '../adapters/gateway-admin-client.js';
 import {
-  type GatewayAdmin,
   RouteChange,
   RouteHistory,
   type RouteInput,
   RouteList,
-  type RouteRequest,
   type RouteRetire,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import type { Logger } from '../observability/logger.js';
+import type { GateVerdict } from './ai-route-gate-service.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -19,12 +19,16 @@ export interface AiRouteService {
   list(workspaceId: string): Promise<Result<RouteList>>;
   /** Every version of one route, newest first. */
   history(workspaceId: string, alias: string): Promise<Result<RouteHistory>>;
-  /** Saves a new version and audits it with its step diff. */
+  /**
+   * Saves a new version and audits it with its step diff, and with the eval gate it passed or
+   * was overridden past (REQ-501 part two), when the caller checked one.
+   */
   save(
     workspaceId: string,
     alias: string,
     input: RouteInput,
     source: AuditSource,
+    verdict?: GateVerdict,
   ): Promise<Result<RouteChange>>;
   /** Adds a retired version and audits it. */
   retire(
@@ -43,6 +47,34 @@ const STEP_MESSAGES = {
   unknown_model: "names a model outside the connection's catalog",
   no_structured_output: 'names a model without structured output',
 } as const;
+
+/** The gate a save went through, as its audit row records it; nothing when it had none. */
+function gateSummary(verdict: GateVerdict): Record<string, unknown> {
+  switch (verdict.kind) {
+    case 'ungated':
+      return {};
+    case 'passed':
+      return {
+        gate: {
+          outcome: 'passed',
+          suite: verdict.suite,
+          base_run: verdict.baseRun,
+          head_run: verdict.headRun,
+          delta_points: verdict.deltaPoints,
+          max_drop_points: verdict.maxDropPoints,
+        },
+      };
+    case 'overridden':
+      return {
+        gate: {
+          outcome: 'overridden',
+          suite: verdict.suite,
+          max_drop_points: verdict.maxDropPoints,
+          reason: verdict.reason,
+        },
+      };
+  }
+}
 
 export function createAiRouteService(deps: {
   readonly gateway: Pick<GatewayAdmin, 'route'>;
@@ -131,6 +163,7 @@ export function createAiRouteService(deps: {
     workspaceId: string,
     source: AuditSource,
     change: RouteChange,
+    verdict: GateVerdict = { kind: 'ungated' },
   ): Promise<Result<RouteChange>> {
     const counts: Partial<Record<RouteChange['changes'][number]['kind'], number>> = {};
     for (const c of change.changes) counts[c.kind] = (counts[c.kind] ?? 0) + 1;
@@ -141,6 +174,7 @@ export function createAiRouteService(deps: {
       retired: change.route.retired,
       steps: change.route.steps.length,
       changes: counts,
+      ...gateSummary(verdict),
     };
     try {
       await deps.uow(workspaceId).transaction(async ({ audit }) => {
@@ -151,6 +185,22 @@ export function createAiRouteService(deps: {
           targetId: change.route.alias,
           summary,
         });
+        if (verdict.kind === 'overridden') {
+          // Its own row too, so an override is found without reading every route change.
+          await recordAudit(audit, source, {
+            area: 'platform',
+            action: 'ai_route_gate_overridden',
+            targetType: 'ai_route',
+            targetId: change.route.alias,
+            summary: {
+              route: change.route.alias,
+              version: change.route.version,
+              suite: verdict.suite,
+              max_drop_points: verdict.maxDropPoints,
+              reason: verdict.reason,
+            },
+          });
+        }
         return { ok: true as const };
       });
       return ok(change);
@@ -161,6 +211,8 @@ export function createAiRouteService(deps: {
           workspace_id: workspaceId,
           route: change.route.alias,
           version: change.route.version,
+          // The gate and an override's reason would otherwise be lost with the row.
+          gate: gateSummary(verdict),
         },
         'ai route change unaudited',
       );
@@ -177,14 +229,14 @@ export function createAiRouteService(deps: {
         h.versions.every((v) => v.alias === h.alias) ? h.alias : undefined,
       );
     },
-    async save(workspaceId, alias, input, source) {
+    async save(workspaceId, alias, input, source, verdict) {
       const res = await ask(
         workspaceId,
         { operation: 'save', alias, input },
         RouteChange,
         (c) => c.route.alias,
       );
-      return res.ok ? audited(workspaceId, source, res.value) : res;
+      return res.ok ? audited(workspaceId, source, res.value, verdict) : res;
     },
     async retire(workspaceId, alias, input, source) {
       const res = await ask(
