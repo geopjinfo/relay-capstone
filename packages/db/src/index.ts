@@ -106,6 +106,7 @@ export {
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,
   type WorkflowReview,
+  type ReviewComment,
   type WorkflowReviewRepository,
 } from './repositories/workflow-review-repository.js';
 export {

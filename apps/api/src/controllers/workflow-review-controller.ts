@@ -1,6 +1,13 @@
-import type { ErrorBody, WorkflowReview, WorkflowReviewList } from '@relay/contract';
+import type {
+  ErrorBody,
+  ReviewComment,
+  ReviewCommentList,
+  WorkflowReview,
+  WorkflowReviewList,
+} from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type {
+  CommentRow,
   Reviewer,
   ReviewView,
   WorkflowReviewService,
@@ -28,6 +35,15 @@ export interface WorkflowReviewController {
     who: Reviewer,
     source: AuditSource,
   ): Res<WorkflowReview>;
+  comments(workflowId: string, reviewId: string, limit: number): Res<ReviewCommentList>;
+  comment(
+    workflowId: string,
+    reviewId: string,
+    nodeId: string | undefined,
+    body: string,
+    who: Reviewer,
+    source: AuditSource,
+  ): Res<ReviewComment>;
 }
 
 const toWire = (r: ReviewView): WorkflowReview => ({
@@ -41,6 +57,15 @@ const toWire = (r: ReviewView): WorkflowReview => ({
   decided_by: r.decidedBy,
   decided_at: r.decidedAt === null ? null : r.decidedAt.toISOString(),
   note: r.note,
+});
+
+const commentWire = (c: CommentRow): ReviewComment => ({
+  id: c.id,
+  review_id: c.reviewId,
+  node_id: c.nodeId,
+  author: c.author,
+  body: c.body,
+  created_at: c.createdAt.toISOString(),
 });
 
 /** Draft reviews (REQ-591). */
@@ -80,6 +105,21 @@ export function createWorkflowReviewController(
       const res = await service.withdraw(workflowId, reviewId, who, source);
       return res.ok
         ? { status: SUCCESS_STATUS.decideWorkflowReview, body: toWire(res.value) }
+        : toErrorResult(res.error);
+    },
+    async comments(workflowId, reviewId, limit) {
+      const res = await service.comments(workflowId, reviewId, limit);
+      return res.ok
+        ? {
+            status: SUCCESS_STATUS.listReviewComments,
+            body: { comments: res.value.map(commentWire) },
+          }
+        : toErrorResult(res.error);
+    },
+    async comment(workflowId, reviewId, nodeId, body, who, source) {
+      const res = await service.comment(workflowId, reviewId, nodeId ?? null, body, who, source);
+      return res.ok
+        ? { status: SUCCESS_STATUS.addReviewComment, body: commentWire(res.value) }
         : toErrorResult(res.error);
     },
   };

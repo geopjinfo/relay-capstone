@@ -247,6 +247,8 @@ export async function updateDefinitionIn(
     readonly source: AuditSource;
     /** RELAY_GIT_WORKFLOWS (REQ-504): a workflow managed in Git refuses edits from elsewhere. */
     readonly gitWorkflows?: boolean;
+    /** The builder draft's last writer, when a commit brings a draft in (REQ-591). */
+    readonly draftBy?: string | null;
   },
 ): Promise<Result<WorkflowRecord>> {
   // A definition read back from a GET keeps its stored secrets where it says [Redacted].
@@ -279,6 +281,7 @@ export async function updateDefinitionIn(
       before: { name: stored.name, status: stored.status },
       after: { name: res.workflow.name, status: res.workflow.status },
       ...commitOf(gitWorkflows, opts.source),
+      ...(opts.draftBy === undefined || opts.draftBy === null ? {} : { draft_by: opts.draftBy }),
     },
   });
   opts.log.info({ workflow_id: id }, 'workflow updated');

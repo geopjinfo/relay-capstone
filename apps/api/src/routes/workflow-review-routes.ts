@@ -1,6 +1,10 @@
 import {
   ErrorBody,
+  REVIEW_COMMENTS_MAX,
   REVIEW_LIST_MAX,
+  ReviewComment,
+  ReviewCommentList,
+  ReviewCommentRequest,
   ReviewDecisionRequest,
   ReviewParams,
   WorkflowParams,
@@ -130,6 +134,52 @@ export function workflowReviewRoutes(controller: WorkflowReviewController): Rout
           await controller.withdraw(
             req.params.workflowId,
             req.params.reviewId,
+            reviewerOf(actorOf(req)),
+            auditSourceFor(req),
+          ),
+        ),
+    );
+    app.get(
+      '/workflows/:workflowId/reviews/:reviewId/comments',
+      {
+        schema: {
+          tags: ['workflows'],
+          description: "A review's comments, oldest first, each on the whole draft or one node.",
+          params: ReviewParams,
+          response: { 200: ReviewCommentList, ...reads },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.comments(
+            req.params.workflowId,
+            req.params.reviewId,
+            REVIEW_COMMENTS_MAX,
+          ),
+        ),
+    );
+    app.post(
+      '/workflows/:workflowId/reviews/:reviewId/comments',
+      {
+        schema: {
+          tags: ['workflows'],
+          description:
+            'Comments on a review, on the whole draft or on one node of the stored draft. Needs ' +
+            'a signed-in member; a review holds at most 500 comments.',
+          params: ReviewParams,
+          body: ReviewCommentRequest,
+          response: { 201: ReviewComment, ...writes },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.comment(
+            req.params.workflowId,
+            req.params.reviewId,
+            req.body.node_id,
+            req.body.body,
             reviewerOf(actorOf(req)),
             auditSourceFor(req),
           ),

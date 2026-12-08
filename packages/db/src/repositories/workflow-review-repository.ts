@@ -27,6 +27,16 @@ export type ReviewRequestOutcome =
   /** An open request on this same draft already exists; nothing was written. */
   | { readonly kind: 'already_open'; readonly review: WorkflowReview };
 
+/** A comment on a review, optionally on one node of the draft. */
+export interface ReviewComment {
+  readonly id: string;
+  readonly reviewId: string;
+  readonly nodeId: string | null;
+  readonly author: string;
+  readonly body: string;
+  readonly createdAt: Date;
+}
+
 export interface WorkflowReviewRepository {
   /** Newest first, at most `limit`. */
   list(workflowId: string, limit: number): Promise<WorkflowReview[]>;
@@ -50,7 +60,41 @@ export interface WorkflowReviewRepository {
   ): Promise<WorkflowReview | null>;
   /** Whether an approved review covers exactly this draft. */
   approvedFor(workflowId: string, definitionSha256: string): Promise<boolean>;
+  /**
+   * Whether this member created or edited the workflow's draft since it was last published or
+   * rolled back, signed in or through a key they created, or last wrote the builder draft a
+   * commit brought in, going by the audit trail.
+   */
+  editedSincePublish(workflowId: string, userId: string): Promise<boolean>;
+  /** Oldest first, at most `limit`. */
+  comments(reviewId: string, limit: number): Promise<ReviewComment[]>;
+  countComments(reviewId: string): Promise<number>;
+  addComment(fields: {
+    readonly id: string;
+    readonly reviewId: string;
+    readonly nodeId: string | null;
+    readonly author: string;
+    readonly body: string;
+  }): Promise<ReviewComment>;
 }
+
+const COMMENT_COLUMNS = ['id', 'review_id', 'node_id', 'author', 'body', 'created_at'] as const;
+
+const toComment = (r: {
+  id: string;
+  review_id: string;
+  node_id: string | null;
+  author: string;
+  body: string;
+  created_at: Date;
+}): ReviewComment => ({
+  id: r.id,
+  reviewId: r.review_id,
+  nodeId: r.node_id,
+  author: r.author,
+  body: r.body,
+  createdAt: r.created_at,
+});
 
 const COLUMNS = [
   'id',
@@ -169,6 +213,72 @@ export function createWorkflowReviewRepository(
         .where('status', '=', 'approved')
         .executeTakeFirst();
       return row !== undefined;
+    },
+
+    async editedSincePublish(workflowId, userId) {
+      // Event ids, not times: both the edit and the publish write their event after taking the
+      // workflow row's lock, so for one workflow id order is commit order, while occurred_at is
+      // each transaction's start. A builder commit names the draft's last writer as draft_by.
+      const found = await sql<{ hit: number }>`
+        SELECT 1 AS hit FROM audit_events e
+        WHERE e.workspace_id = ${ws} AND e.target_type = 'workflow' AND e.target_id = ${workflowId}
+          AND e.action IN ('created', 'updated')
+          AND e.id > coalesce((
+            SELECT max(f.id) FROM audit_events f
+            WHERE f.workspace_id = ${ws} AND f.target_type = 'workflow'
+              AND f.target_id = ${workflowId} AND f.action IN ('published', 'rolled_back')
+          ), 0)
+          AND (
+            (e.actor_type = 'user' AND e.actor_id = ${userId})
+            OR e.summary ->> 'draft_by' = ${`user:${userId}`}
+            OR EXISTS (
+              SELECT 1 FROM api_keys k
+              WHERE k.workspace_id = ${ws} AND k.created_by_user_id = ${userId}
+                AND ((e.actor_type = 'api_key' AND e.actor_id = k.id)
+                  OR e.summary ->> 'draft_by' = 'api_key:' || k.id)
+            )
+          )
+        LIMIT 1`.execute(db);
+      return found.rows.length > 0;
+    },
+
+    async comments(reviewId, limit) {
+      const found = await db
+        .selectFrom('workflow_review_comments')
+        .select(COMMENT_COLUMNS)
+        .where('workspace_id', '=', ws)
+        .where('review_id', '=', reviewId)
+        .orderBy('created_at')
+        .orderBy('id')
+        .limit(limit)
+        .execute();
+      return found.map(toComment);
+    },
+
+    async countComments(reviewId) {
+      const row = await db
+        .selectFrom('workflow_review_comments')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('workspace_id', '=', ws)
+        .where('review_id', '=', reviewId)
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+
+    async addComment(f) {
+      const row = await db
+        .insertInto('workflow_review_comments')
+        .values({
+          id: f.id,
+          workspace_id: ws,
+          review_id: f.reviewId,
+          node_id: f.nodeId,
+          author: f.author,
+          body: f.body,
+        })
+        .returning(COMMENT_COLUMNS)
+        .executeTakeFirstOrThrow();
+      return toComment(row);
     },
   };
 }

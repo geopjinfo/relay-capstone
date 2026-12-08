@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AuditRepository,
+  ReviewComment,
   UnitOfWork,
   WorkflowRepository,
   WorkflowReview,
@@ -16,6 +17,8 @@ export interface WorkflowReviewRepositories {
   readonly workflowReviews: WorkflowReviewRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+export type CommentRow = ReviewComment;
 
 /** A review with whether it covers the stored draft as it is now. */
 export interface ReviewView extends WorkflowReview {
@@ -53,6 +56,19 @@ export interface WorkflowReviewService {
     who: Reviewer,
     source: AuditSource,
   ): Promise<Result<ReviewView>>;
+  comments(
+    workflowId: string,
+    reviewId: string,
+    limit: number,
+  ): Promise<Result<readonly ReviewComment[]>>;
+  comment(
+    workflowId: string,
+    reviewId: string,
+    nodeId: string | null,
+    body: string,
+    who: Reviewer,
+    source: AuditSource,
+  ): Promise<Result<ReviewComment>>;
 }
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
@@ -73,6 +89,8 @@ const audited = (workflowId: string, action: string, summary: Record<string, unk
 export function createWorkflowReviewService(deps: {
   readonly uow: UnitOfWork<WorkflowReviewRepositories>;
   readonly requiresReview: () => Promise<boolean>;
+  /** Comments one review holds at most. */
+  readonly maxComments: number;
 }): WorkflowReviewService {
   const { uow } = deps;
   return {
@@ -136,6 +154,15 @@ export function createWorkflowReviewService(deps: {
           return fail('review_not_open', `Review ${reviewId} is already ${review.status}`);
         if (review.requestedBy === who.id)
           return fail('forbidden', 'Someone other than the requester must review this draft');
+        // The requester may not be who wrote the draft; whoever edited it can't approve it either.
+        if (
+          verdict === 'approved' &&
+          (await workflowReviews.editedSincePublish(workflowId, who.id))
+        )
+          return fail(
+            'forbidden',
+            'You edited this draft since it was last published, so someone else must approve it',
+          );
         const sha = definitionSha256(wf.definition);
         // Approving a draft that changed since the request would approve what the reviewer never saw.
         if (verdict === 'approved' && review.definitionSha256 !== sha)
@@ -181,5 +208,50 @@ export function createWorkflowReviewService(deps: {
         );
         return ok(view(closed, definitionSha256(wf.definition)));
       }),
+
+    comments: (workflowId, reviewId, limit) =>
+      uow.transaction(async ({ workflows, workflowReviews }) => {
+        if ((await workflows.get(workflowId)) === null) return notFound(workflowId);
+        const review = await workflowReviews.get(reviewId);
+        if (review === null || review.workflowId !== workflowId) return noReview(reviewId);
+        return ok(await workflowReviews.comments(reviewId, limit));
+      }),
+
+    async comment(workflowId, reviewId, nodeId, body, who, source) {
+      if (!who.person)
+        return fail('forbidden', 'Review comments are written by a signed-in member');
+      return uow.transaction(async ({ workflows, workflowReviews, audit }) => {
+        // The workflow lock serialises comments, so the count below holds until the insert.
+        const wf = await workflows.getForUpdate(workflowId);
+        if (wf === null) return notFound(workflowId);
+        const review = await workflowReviews.get(reviewId);
+        if (review === null || review.workflowId !== workflowId) return noReview(reviewId);
+        if (nodeId !== null && !wf.definition.nodes.some((n) => n.id === nodeId))
+          return fail('invalid_request', `The draft has no node ${nodeId}`);
+        if ((await workflowReviews.countComments(reviewId)) >= deps.maxComments)
+          return fail(
+            'invalid_request',
+            `Review ${reviewId} already holds ${String(deps.maxComments)} comments`,
+          );
+        const added = await workflowReviews.addComment({
+          id: `rvc_${randomUUID()}`,
+          reviewId,
+          nodeId,
+          author: who.id,
+          body,
+        });
+        // The body stays out of the audit trail; the comment row is its record.
+        await recordAudit(
+          audit,
+          source,
+          audited(workflowId, 'review_commented', {
+            review_id: reviewId,
+            comment_id: added.id,
+            node_id: nodeId,
+          }),
+        );
+        return ok(added);
+      });
+    },
   };
 }

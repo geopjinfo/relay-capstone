@@ -248,6 +248,16 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased';
 ```
 - Migration 0074 (REQ-371) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approvals_decided_idx ON approvals (workspace_id, decided_at, id) WHERE status IN ('approved', 'rejected');`. Without the prebuild, new gates and decisions wait for the build.
+- Migration 0104 (REQ-591) indexes the partitioned `audit_events`, where `CONCURRENTLY` only works per partition. Create the parent index empty, build each partition's index concurrently, then attach each one:
+  ```sql
+  CREATE INDEX IF NOT EXISTS audit_events_workflow_edits ON ONLY audit_events (workspace_id, target_id, id)
+    WHERE target_type = 'workflow' AND action IN ('created', 'updated', 'published', 'rolled_back');
+  -- For each partition listed by: SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'audit_events'::regclass;
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS <partition>_workflow_edits ON <partition> (workspace_id, target_id, id)
+    WHERE target_type = 'workflow' AND action IN ('created', 'updated', 'published', 'rolled_back');
+  ALTER INDEX audit_events_workflow_edits ATTACH PARTITION <partition>_workflow_edits;
+  ```
+  Skip a partition that already has the index, which happens when the sealer creates a partition after the parent index exists. The parent index turns valid once every partition's index is attached. Check `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_workflow_edits'::regclass;` before the deploy: the migration skips an existing parent index even when it is still invalid.
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 - Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
@@ -676,7 +686,10 @@ With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a r
 - **Require it.** Set `publish_requires_review` to 1 under **Settings → Admin → Security** (or `RELAY_PUBLISH_REQUIRES_REVIEW=1`). Publish then answers 409 `review_required` unless an approved review covers the exact draft being published. Git deploys are held too, because `Relay-Git-Commit` isn't verified. Rollback is not held, so an incident fix never waits on a reviewer. The setting can't be turned on while `RELAY_DRAFT_REVIEW` is off (400), since nobody could ask for a review.
 - **409 `review_required` after an approval.** The draft changed after it was approved; `GET /workflows/{id}/reviews` shows the approval with `current: false`. Ask again.
 - **409 `review_stale` on approve.** The draft changed after the request, so the reviewer would approve something they never saw. The author asks again; that withdraws the old request.
-- **Who did what.** `review_requested`, `review_approved`, `review_changes_requested` and `review_withdrawn` audit rows sit on the workflow.
+- **403 "you edited this draft" on approve.** The member created or edited the draft since it was last published or rolled back, signed in, through a key they created, or as the last writer of a builder draft that a commit brought in (D-1704). Someone who didn't touch it approves. Edits made with the demo token have no person behind them and don't count.
+- **Comments.** `POST /workflows/{id}/reviews/{reviewId}/comments` with `{"body": "...", "node_id": "..."}` (node optional, needs `workflows:write` and a signed-in member) and `GET` the same path. A review holds 500 comments. Run migration 0092 first.
+- **Migration 0104 on a large audit trail.** It indexes workflow edits in `audit_events`, which is partitioned, so `CONCURRENTLY` can't build it on the parent. Prebuild it as in [Indexes on a large table](#indexes-on-a-large-table), one partition at a time; until the parent index exists, approves read the audit trail without it.
+- **Who did what.** `review_requested`, `review_approved`, `review_changes_requested`, `review_withdrawn` and `review_commented` audit rows sit on the workflow. Comment text stays in the comment row, not the audit trail.
 
 ## Rolling out a feature the worker must support
 

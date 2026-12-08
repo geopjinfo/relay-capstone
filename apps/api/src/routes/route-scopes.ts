@@ -198,6 +198,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
     'workflow',
   ),
   'POST /workflows/:workflowId/reviews/:reviewId/withdraw': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:write', 'workflow'),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),

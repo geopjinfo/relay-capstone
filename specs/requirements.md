@@ -2961,6 +2961,15 @@ Depends on REQ-314 and REQ-215. Decision D-1703. Comments on nodes (REQ-331), th
 - A workspace runtime setting `publish_requires_review` (0 or 1, default 0, env `RELAY_PUBLISH_REQUIRES_REVIEW`, security section) makes `POST /workflows/{workflowId}/publish` answer 409 `review_required` unless an approved review covers the exact draft being published. Git deploys are held like any publish; rollback is not. With the flag off nothing asks, and the setting can't be turned on (400).
 - Requests, decisions and withdrawals are audited on the workflow in the same transaction. Migration 0099 adds `workflow_reviews`: one open request per workflow, a CHECK that a decider differs from the requester, no delete grant, workspace RLS. Under `graded` the routes don't exist and the graded OpenAPI document is unchanged.
 
+### REQ-591 Draft review and approve-to-publish, part two (v2 Should, G14, size S)
+
+Builds on part one. Decision D-1704. The soft lock (REQ-330) and the comment and stale display (REQ-331, the publish dialog) are the console's.
+
+- Approve answers 403 when the decider created or edited the workflow's draft since it was last published or rolled back: through a session, through an API key whose creator is the decider, or as the last writer of a builder draft that a commit brought in. The audit trail is the record, ordered by event id; edits with the demo token name no person and don't count. Request-changes stays open to them.
+- `POST /workflows/{workflowId}/reviews/{reviewId}/comments` (`workflows:write`, signed-in member) adds a comment of 1 to 2,000 characters, optionally on a `node_id` that the stored draft has (else 400). A review holds at most 500 comments (400 past that). A key or the demo token gets 403; an unknown review 404.
+- `GET` on the same path (`workflows:read`) lists them oldest first. Each comment is audited as `review_commented` without its text.
+- Migration 0103 adds `workflow_review_comments` (composite key to the review and its workspace, never updated or deleted, workspace RLS); migration 0104 adds a partial index on `audit_events` for workflow edits and publishes.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
