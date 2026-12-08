@@ -177309,6 +177309,16 @@
                                   },
                                   "required": ["key", "limit"],
                                   "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": ["type"],
@@ -177686,7 +177696,8 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_CONCURRENCY_KEYS"
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
@@ -180267,6 +180278,16 @@
                                   },
                                   "required": ["key", "limit"],
                                   "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": ["type"],
@@ -180644,7 +180665,8 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_CONCURRENCY_KEYS"
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
@@ -182205,6 +182227,16 @@
                                   },
                                   "required": ["key", "limit"],
                                   "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": ["type"],
@@ -182582,7 +182614,8 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_CONCURRENCY_KEYS"
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
