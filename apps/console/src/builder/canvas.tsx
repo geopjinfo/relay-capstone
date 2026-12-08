@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -91,7 +92,8 @@ function ariaLabelOf(
   testRun: TestRun | null,
 ): string {
   const { data } = node;
-  if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
+  const diff = data.diff === undefined ? '' : `, ${data.diff}`;
+  if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}${diff}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
   if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected`;
@@ -109,7 +111,7 @@ function ariaLabelOf(
   const test =
     data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(node.id) : undefined;
   const tested = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test.state]}`;
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${diff}${repeat}${issues}${onPath}${tested}`;
 }
 
 export interface CanvasProps {
@@ -238,6 +240,8 @@ function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefi
 export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
+  // React Flow names its aria descriptions by instance id; two canvases on a page need two.
+  const flowId = useId();
   const pressedPointers = useRef(new Set<number>());
   const viewKeys = useRef<ViewKeyHandler | null>(null);
   useEffect(() => {
@@ -422,6 +426,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         >
           <ReactFlow
+            id={flowId}
             nodes={shownNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}

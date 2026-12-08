@@ -50,6 +50,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly answers?: readonly string[];
   /** In the builder: false on every card but the one holding the canvas's tab stop (REQ-326). */
   readonly inTabOrder?: boolean;
+  /** Comparing two versions (REQ-325): new here, only in the older one (a ghost), or edited. */
+  readonly diff?: 'added' | 'removed' | 'changed';
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -64,6 +66,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly name?: string;
   /** An approval's Rejected link to its Run stops pill: drawn, never a way out a step can go on. */
   readonly stub?: boolean;
+  /** Comparing two versions (REQ-325): only in the newer one, or only in the older one. */
+  readonly diff?: 'added' | 'removed';
 }
 
 /** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */

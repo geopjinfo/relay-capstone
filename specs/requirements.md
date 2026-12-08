@@ -2399,6 +2399,14 @@ Decision D-1482.
 - The webhook secret shows as `[Redacted]`, and so does any credential header on an HTTP step. Leaving the placeholder applies the draft's own value, and a draft with none drops it, so showing the text never changes or reveals a secret.
 - The step names and branch labels the layout sidecar keeps show apart, read-only, under "Names and layout (kept apart from the definition)".
 
+### REQ-325 Version diff on the graph, part one (v2 Should, G7b, size M)
+Decision D-1488.
+- On a workflow's page, when the compare section (REQ-250) lists changes between two versions or a version and the draft, "Show on the graph" (`aria-pressed`) draws both on the read-only canvas. Nothing is read for it until it is pressed; then each version's definition comes from `GET /workflows/{id}/versions/{n}` (the draft is the workflow's own definition) and the graph loads with the lazy builder chunk.
+- The graph is the newer side's steps plus, as ghosts, the steps only the older side had. A step is "Added" when only the newer side has it, "Removed" when only the older side had it (a dashed card), and "Changed" when its type or params differ; key order is no change, and a step that only goes somewhere new is not changed. The trigger card is "Changed" when the trigger is. The word is on the card and at the end of its accessible name; the border colour only backs it up.
+- Ways between steps (and the trigger's way to the entry) are added when only the newer side has them (thick green) and removed when only the older side had them (dashed, with their branch label), each named ", added" or ", removed". A ghost's own ways are drawn as removed.
+- A sentence counts added, changed and removed steps and added and removed ways, and a legend says what each look means. The list of changes above stays as the text version. Two canvases on one page get their own React Flow ids, so their aria descriptions don't collide.
+- A version that can't be read shows its error in place of the graph; the list stays. Restoring a removed step from its ghost in the builder is part two.
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).

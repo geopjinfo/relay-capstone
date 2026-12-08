@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useRef, useState, type JSX } from 'react';
 import { VERBS } from '../copy/copy.js';
 import type { DiffChange, VersionSummary, Workflow } from '@relay/contract';
 import type { VersionRef } from '../api/endpoints.js';
@@ -6,6 +6,7 @@ import {
   useRollbackUndo,
   useVersionAction,
   useVersions,
+  useVersionDefinition,
   useWorkflowDiff,
   useWorkflowStats,
   type VersionAction,
@@ -16,6 +17,7 @@ import { ConfirmDialog, type ConfirmCopy } from './confirm-dialog.js';
 import { Duration } from './duration.js';
 import { ErrorBanner } from './error-banner.js';
 import { Loading } from './loading.js';
+import { SectionBoundary } from './section-boundary.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
 import { useUndoToast } from './undo-toast.js';
@@ -140,13 +142,44 @@ function ChangeRow(props: { change: DiffChange }): JSX.Element {
 }
 
 /** Two pickers and the structural diff between what they name (REQ-221's diff route). */
+// The canvas view of a diff (REQ-325) is the builder's canvas, so it loads with that lazy chunk.
+const DiffGraph = lazy(async () => {
+  const m = await import('../graph/graph-view.js');
+  return { default: m.DiffGraph };
+});
+
+/** The two definitions a pair names, read only while the canvas view is open. */
+function DiffOnCanvas(props: {
+  workflow: Workflow;
+  from: VersionRef;
+  to: VersionRef;
+}): JSX.Element {
+  const { workflow, from, to } = props;
+  const fromVersion = useVersionDefinition(workflow.id, typeof from === 'number' ? from : null);
+  const toVersion = useVersionDefinition(workflow.id, typeof to === 'number' ? to : null);
+  const fromDef = from === 'draft' ? workflow.definition : fromVersion.data;
+  const toDef = to === 'draft' ? workflow.definition : toVersion.data;
+  if (fromVersion.isError) return <ErrorBanner error={fromVersion.error} />;
+  if (toVersion.isError) return <ErrorBanner error={toVersion.error} />;
+  if (fromDef === undefined || toDef === undefined) return <Loading />;
+  return (
+    <SectionBoundary fallback="The graph couldn't be drawn. The list of changes above has every change.">
+      <Suspense fallback={<Loading />}>
+        <DiffGraph from={fromDef} to={toDef} fromLabel={refLabel(from)} toLabel={refLabel(to)} />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
+
 function Changes(props: {
+  workflow: Workflow;
   workflowId: string;
   refs: readonly VersionRef[];
   initial: { from: VersionRef; to: VersionRef } | null;
 }): JSX.Element {
   const { workflowId, refs, initial } = props;
   const [picked, setPicked] = useState<{ from: VersionRef; to: VersionRef } | null>(null);
+  const [onCanvas, setOnCanvas] = useState(false);
   // A pick that names a ref no longer offered (the draft was published) falls back to the default.
   const valid =
     picked !== null && refs.includes(picked.from) && refs.includes(picked.to) ? picked : null;
@@ -201,6 +234,22 @@ function Changes(props: {
                 <ChangeRow key={`${c.kind}:${c.path.join('\u0000')}`} change={c} />
               ))}
             </ul>
+          )}
+          {diff.data.changes.length > 0 && (
+            <div>
+              <Button
+                variant="secondary"
+                aria-pressed={onCanvas}
+                onClick={() => {
+                  setOnCanvas((v) => !v);
+                }}
+              >
+                Show on the graph
+              </Button>
+            </div>
+          )}
+          {onCanvas && diff.data.changes.length > 0 && (
+            <DiffOnCanvas workflow={props.workflow} from={pair.from} to={pair.to} />
           )}
         </>
       )}
@@ -402,6 +451,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
         <section aria-labelledby="workflow-changes-title" className="grid gap-2">
           <h2 id="workflow-changes-title">Changes</h2>
           <Changes
+            workflow={workflow}
             workflowId={workflow.id}
             refs={refs}
             initial={defaultDiff(publishedVersion, draftChanged, all)}
