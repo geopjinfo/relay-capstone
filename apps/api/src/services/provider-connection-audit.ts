@@ -45,9 +45,9 @@ export function createProviderConnectionAudit(deps: {
         return false;
       }
     },
-    outcomeUnknown(operation, connectionId) {
+    outcomeUnknown(operation, connectionId, reason) {
       deps.logger.error(
-        { operation, connection_id: connectionId },
+        { reason, operation, connection_id: connectionId },
         'ai connection change outcome unknown',
       );
     },

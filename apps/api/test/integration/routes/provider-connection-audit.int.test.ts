@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Writable } from 'node:stream';
 import { pino } from 'pino';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, type WorkspaceRole } from '@relay/contract';
 import {
@@ -248,6 +248,15 @@ describe('provider connection audit (REQ-424 part two)', () => {
       json(res, 404, { error: { code: 'not_found', message: 'nope' } });
     };
     expect((await toggle(admin, true)).statusCode).toBe(404);
+    gw.reply = (_req, res) => {
+      json(res, 400, { error: { code: 'invalid_request', message: 'not allowlisted' } });
+    };
+    expect((await register(admin)).statusCode).toBe(400);
+    expect((await toggle(admin, true)).statusCode).toBe(400);
+    gw.reply = (_req, res) => {
+      json(res, 400, { error: { code: 'connection_limit', message: 'limit' } });
+    };
+    expect((await register(admin)).statusCode).toBe(400);
     const calls = gw.calls.length;
     expect((await register(editor)).statusCode).toBe(403);
     expect((await toggle(editor, true)).statusCode).toBe(403);
@@ -268,13 +277,16 @@ describe('provider connection audit (REQ-424 part two)', () => {
     `);
     try {
       const before = (await rows()).length;
-      const res = await toggle(admin, false);
-      expect(res.statusCode).toBe(500);
-      expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      for (const res of [await toggle(admin, false), await register(admin)]) {
+        expect(res.statusCode).toBe(500);
+        expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      }
       expect(await rows()).toHaveLength(before);
       const unaudited = lines.filter((l) => l.includes('ai connection change unaudited'));
-      expect(unaudited).toHaveLength(1);
+      expect(unaudited).toHaveLength(2);
       expect(unaudited[0]).toContain('ai_connection_enabled_changed');
+      expect(unaudited[1]).toContain('ai_connection_added');
+      for (const line of unaudited) expect(line).toContain(CONNECTION.id);
     } finally {
       await h.tdb.pool.query(
         'DROP TRIGGER refuse_connection_audit ON audit_events; DROP FUNCTION refuse_connection_audit()',

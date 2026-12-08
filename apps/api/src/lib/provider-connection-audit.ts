@@ -10,5 +10,9 @@ export interface ProviderConnectionAudit {
   /** One audit row for a change the gateway already made; false when the row couldn't be written. */
   record(source: AuditSource, change: ConnectionChange): Promise<boolean>;
   /** The gateway's answer to a change was lost, so it may have landed with no row behind it. */
-  outcomeUnknown(operation: ConnectionChange['operation'], connectionId: string | null): void;
+  outcomeUnknown(
+    operation: ConnectionChange['operation'],
+    connectionId: string | null,
+    reason: string,
+  ): void;
 }

@@ -89,6 +89,7 @@ export function providerConnectionRoutes(
       audit.outcomeUnknown(
         request.operation,
         request.operation === 'setEnabled' ? request.id : null,
+        response.kind === 'ok' ? 'unexpected_shape' : response.kind,
       );
     } else {
       req.log.warn('provider connection request unavailable');
