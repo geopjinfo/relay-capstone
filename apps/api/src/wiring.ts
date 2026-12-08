@@ -1603,7 +1603,12 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             templateRoutes(
               createTemplateController(
-                createTemplateService({ store: templateStore, sandbox, workflows }),
+                createTemplateService({
+                  store: templateStore,
+                  sandbox,
+                  workflows,
+                  flagOn: (name) => flagOn(flags.flags, name),
+                }),
               ),
             ),
           ]
