@@ -40,24 +40,31 @@ export function restoreStep(
   const landings = (t: string | null | undefined): Set<string | null> => {
     const out = new Set<string | null>();
     const seen = new Set<string>();
+    const onPath = new Set<string>();
     const walk = (at: string | null | undefined): void => {
-      if (at == null || seen.has(at)) {
+      // Only a loop of lost steps ends (as a delete resolves it); two branches meeting again
+      // at a lost step add nothing new.
+      if (at == null || onPath.has(at)) {
         out.add(null);
         return;
       }
+      if (seen.has(at)) return;
       if (inDraft.has(at) || at === id) {
         out.add(at);
         return;
       }
       seen.add(at);
+      onPath.add(at);
       const node = oldById.get(at);
       if (node === undefined) {
         out.add(null);
+        onPath.delete(at);
         return;
       }
       const links = linksOf(node);
       if (links.length === 0 || (isCondition(node) && links.length < 2)) out.add(null);
       for (const l of links) walk(l.target);
+      onPath.delete(at);
     };
     walk(t);
     return out;

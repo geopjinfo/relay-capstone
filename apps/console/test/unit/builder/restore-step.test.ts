@@ -141,6 +141,28 @@ describe('restoreStep (REQ-325 part two)', () => {
     expect(ways(restored(ended, OLD, 'b').definition)).toMatchObject({ a: null, b: 'c' });
   });
 
+  it('REQ-325: branches of a lost condition that meet again don’t count as End', () => {
+    const old = def([
+      { id: 'a', type: 'notify', params: { message: 'A' }, next: 'b' },
+      { id: 'b', type: 'delay', params: { seconds: 5 }, next: 'route' },
+      { id: 'route', type: 'condition', params: { left: 'x' }, on_true: 'p', on_false: 'q' },
+      { id: 'p', type: 'notify', params: { message: 'P' }, next: 'z' },
+      { id: 'q', type: 'notify', params: { message: 'Q' }, next: 'z' },
+      { id: 'z', type: 'notify', params: { message: 'Z' }, next: 'w' },
+      { id: 'w', type: 'notify', params: { message: 'W' }, next: null },
+    ]);
+    const draft = def([
+      { id: 'a', type: 'notify', params: { message: 'A' }, next: null },
+      { id: 'w', type: 'notify', params: { message: 'W' }, next: null },
+    ]);
+    expect(ways(restored(draft, old, 'b').definition)).toEqual({
+      entry: 'a',
+      a: null,
+      b: 'w',
+      w: null,
+    });
+  });
+
   it('REQ-325: refuses a step the draft already has, one the version lacks, or one it has twice', () => {
     expect(restoreStep(OLD, OLD, 'b')).toMatchObject({ ok: false, reason: 'duplicate_id' });
     expect(restoreStep(deleted(OLD, ['b']), OLD, 'zzz')).toMatchObject({
