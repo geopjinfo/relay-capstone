@@ -70,7 +70,7 @@ describe('OpenAI-compatible embedder', () => {
     expect(e.model).toBe('text-embedding-3-small');
   });
 
-  it('REQ-475: leaves dimensions out when told to, and batches 64 texts per request', async () => {
+  it('REQ-475: leaves dimensions out when told to, and batches EMBED_BATCH (16) texts per request', async () => {
     const { pool, e } = embedder({ sendDimensions: false });
     const sizes: number[] = [];
     pool
