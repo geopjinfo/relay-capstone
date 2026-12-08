@@ -187,6 +187,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Review comments (REQ-331): written once; resolving is a column grant.
     workflow_comments: ['INSERT', 'SELECT'],
+    workflow_examples: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
