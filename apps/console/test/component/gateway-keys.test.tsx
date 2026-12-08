@@ -3,10 +3,10 @@ import '../support/dom.js';
 import type { FlagName } from '@relay/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
-import { renderSignedIn } from '../support/render.js';
+import { renderConsole, renderSignedIn } from '../support/render.js';
 
 const ON: FlagName[] = ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS', 'RELAY_GATEWAY_KEYS'];
 
@@ -58,6 +58,30 @@ function open(routes: Record<string, Responder>, on: readonly FlagName[] = ON) {
 
 const keyCalls = (calls: Recorded[]) =>
   calls.filter(({ path }) => path.startsWith('/ai/gateway-keys'));
+
+const REVOKE = '/ai/gateway-keys/ext_6f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e/revoke';
+
+async function mintOne(user: ReturnType<typeof userEvent.setup>) {
+  const form = within(await screen.findByRole('form', { name: 'Mint a gateway key' }));
+  await user.type(form.getByLabelText('Label'), 'CRM');
+  await user.type(form.getByLabelText('Routes, one per line'), 'openai/gpt-a');
+  await user.type(form.getByLabelText('Monthly budget (dollars)'), '1');
+  await user.click(form.getByRole('button', { name: 'Mint key' }));
+  return screen.findByRole('region', { name: 'Gateway key minted' });
+}
+
+const mintAnswer = () =>
+  json(201, { ...active, id: 'ext_8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', label: 'CRM', key: KEY });
+
+async function revokeBilling(user: ReturnType<typeof userEvent.setup>) {
+  const card = within(await screen.findByRole('article', { name: 'Billing app' }));
+  const button = card.getByRole('button', { name: 'Revoke Billing app' });
+  await user.click(button);
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
+  );
+  return button;
+}
 
 describe('REQ-423: gateway keys in Admin > AI', () => {
   it('REQ-423: names its flag when off and calls nothing for it', async () => {
@@ -178,6 +202,91 @@ describe('REQ-423: gateway keys in Admin > AI', () => {
     expect(
       await screen.findByText('Only admins and owners manage gateway keys.'),
     ).toBeInTheDocument();
+    expect(keyCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-423: a key that is already gone refreshes the list and says so', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      [`POST ${REVOKE}`]: () => apiError(404, 'not_found', 'Gateway key not found'),
+    });
+    await revokeBilling(user);
+    const status = await screen.findByText('Billing app no longer exists.');
+    await waitFor(() => {
+      expect(
+        calls.filter(({ method, path }) => method === 'GET' && path === '/ai/gateway-keys'),
+      ).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(status).toHaveFocus();
+    });
+  });
+
+  it('REQ-423: a failed revoke says so and returns focus to its Revoke button', async () => {
+    const user = userEvent.setup();
+    open({ [`POST ${REVOKE}`]: () => apiError(500, 'internal', 'Internal error') });
+    const button = await revokeBilling(user);
+    expect(await screen.findByText(/Could not revoke Billing app\./)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+    expect(button).toBeEnabled();
+  });
+
+  it('REQ-423: Done moves focus to the mint form', async () => {
+    const user = userEvent.setup();
+    open({ 'POST /ai/gateway-keys': mintAnswer });
+    const shown = await mintOne(user);
+    await user.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { name: 'Mint a gateway key' })).toHaveFocus();
+  });
+
+  it('REQ-423: the minted key stays out of storage and the address, asks before leaving, and is gone after leaving', async () => {
+    const user = userEvent.setup();
+    open({ 'POST /ai/gateway-keys': mintAnswer });
+    const shown = await mintOne(user);
+    expect(within(shown).getByText(KEY)).toBeInTheDocument();
+    const stored = (store: Storage) =>
+      Array.from(
+        { length: store.length },
+        (_, i) => store.getItem(store.key(i) ?? '') ?? '',
+      ).join();
+    expect(stored(window.localStorage)).not.toContain('prism_');
+    expect(stored(window.sessionStorage)).not.toContain('prism_');
+    expect(window.location.href).not.toContain('prism_');
+    const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(reload()).toBe(false);
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      await user.click(screen.getByRole('link', { name: 'Workflows' }));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('gateway key'));
+      expect(window.location.hash).toBe('#/settings/admin/ai');
+      expect(screen.getByText(KEY)).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      await user.click(screen.getByRole('link', { name: 'Workflows' }));
+      await waitFor(() => {
+        expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+      });
+      expect(reload()).toBe(true);
+      window.location.hash = '#/settings/admin/ai';
+      expect(await screen.findByRole('form', { name: 'Mint a gateway key' })).toBeInTheDocument();
+      expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('REQ-423: calls nothing for gateway keys with provider connections off', async () => {
+    const { calls } = open({}, ['RELAY_AI_GATEWAY', 'RELAY_GATEWAY_KEYS']);
+    expect(await screen.findByText(/Gateway keys are off/)).toBeInTheDocument();
+    expect(keyCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-423: a token tab never asks for gateway keys', async () => {
+    const { calls } = renderConsole({ hash: '#/settings/admin/ai' });
+    expect(await screen.findByText('Settings need a signed-in session.')).toBeInTheDocument();
     expect(keyCalls(calls)).toEqual([]);
   });
 });

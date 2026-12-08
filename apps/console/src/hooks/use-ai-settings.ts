@@ -177,5 +177,7 @@ export function useGatewayKeys() {
     mutationFn: (keyId: string) => revokeGatewayKey(client, keyId),
     onSuccess: changed,
   });
-  return { keys, mint, revoke };
+  // A revoke that answers 404 means the list on screen is stale.
+  const refresh = (): Promise<void> => changed();
+  return { keys, mint, revoke, refresh };
 }

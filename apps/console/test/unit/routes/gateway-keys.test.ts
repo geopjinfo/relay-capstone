@@ -26,6 +26,7 @@ describe('REQ-423: the gateway key form', () => {
     };
     expect(field({ label: '   ' })).toBe('label');
     expect(field({ label: 'a\u0007b' })).toBe('label');
+    expect(field({ label: 'a\u0085b' })).toBe('label');
     expect(field({ label: 'x'.repeat(101) })).toBe('label');
     expect(field({ routes: '' })).toBe('routes');
     expect(field({ routes: 'no-slash' })).toBe('routes');
@@ -39,5 +40,33 @@ describe('REQ-423: the gateway key form', () => {
     expect(field({ budget: '' })).toBe('budget');
     expect(field({ budget: '1000000.000001' })).toBe('budget');
     expect(field({ budget: '1,000,000' })).toBeNull();
+  });
+
+  it('REQ-423: refuses every label the contract refuses, C1 controls included', () => {
+    const labels = [
+      'a\u0000b',
+      'a\u001fb',
+      'a\u007fb',
+      'a\u0080b',
+      'a\u0085b',
+      'a\u009fb',
+      ' ',
+      'x'.repeat(101),
+    ];
+    for (const label of labels) {
+      const draft = gatewayKeyDraft({ ...good, label });
+      const contract = GatewayKeyInput.safeParse({
+        label,
+        routes: ['openai/gpt-a'],
+        rpm_limit: 60,
+        monthly_budget_micros: '1',
+      });
+      expect({ label, form: draft.ok, contract: contract.success }).toEqual({
+        label,
+        form: false,
+        contract: false,
+      });
+    }
+    expect(gatewayKeyDraft({ ...good, label: 'Caf\u00e9 \u00a0app' }).ok).toBe(true);
   });
 });

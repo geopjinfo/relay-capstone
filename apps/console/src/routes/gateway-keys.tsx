@@ -1,11 +1,13 @@
 import type { GatewayKey, GatewayKeyInput } from '@relay/contract';
-import { useEffect, useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
+import { ApiError } from '../api/api-fetch.js';
 import { budgetDollars, dollarsToMicros } from '../app/ai-settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { CopyButton } from '../components/copy-button.js';
 import { Time } from '../components/time.js';
 import { useGatewayKeys } from '../hooks/use-ai-settings.js';
+import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import {
   isForbidden,
   refusal,
@@ -19,8 +21,10 @@ import {
 const MAX_ROUTES = 20;
 const MAX_BUDGET_MICROS = 1_000_000_000_000n;
 const ROUTE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
-// eslint-disable-next-line no-control-regex -- the label refuses control characters
-const CONTROL = /[\u0000-\u001f\u007f]/;
+// eslint-disable-next-line no-control-regex -- the contract refuses C0, DEL and C1 controls
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// Only the guard's fallback reads this: the page passes its own `busy` check.
+const GATEWAY_KEY_MINT = { mutationKey: ['gateway-keys', 'mint'] } as const;
 
 type Draft = { ok: true; input: GatewayKeyInput } | { ok: false; field: string; message: string };
 
@@ -61,11 +65,21 @@ export function gatewayKeyDraft(fields: {
 function MintForm(props: {
   mint: ReturnType<typeof useGatewayKeys>['mint'];
   onMinted: (key: string, label: string) => void;
+  onSending: (sending: boolean) => void;
+  focusTitle: boolean;
 }): JSX.Element {
   const id = useId();
   const [status, setStatus] = useState('');
   const [invalid, setInvalid] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const { focusTitle, onSending } = props;
+  useEffect(() => {
+    if (focusTitle) title.current?.focus();
+  }, [focusTitle]);
+  useEffect(() => {
+    onSending(sending);
+  }, [onSending, sending]);
 
   async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -116,7 +130,7 @@ function MintForm(props: {
         void submit(event);
       }}
     >
-      <h3 id={`${id}-title`} className="m-0 text-base">
+      <h3 id={`${id}-title`} ref={title} tabIndex={-1} className="m-0 text-base">
         Mint a gateway key
       </h3>
       <label className={SETTINGS_LABEL}>
@@ -277,8 +291,25 @@ function KeyCard(props: {
  * gateway on this workspace's connections. The minted key lives only in this component's state.
  */
 export function GatewayKeys(): JSX.Element {
-  const { keys, mint, revoke } = useGatewayKeys();
+  const { keys, mint, revoke, refresh } = useGatewayKeys();
   const [minted, setMinted] = useState<{ key: string; label: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState(false);
+  // Leaving while a mint is in flight or its key is on screen loses the only copy.
+  const holding = useRef(false);
+  useEffect(() => {
+    holding.current = sending || minted !== null;
+  }, [sending, minted]);
+  const busy = useCallback(() => holding.current, []);
+  const confirmLeaving = useCallback(
+    () =>
+      !holding.current ||
+      window.confirm(
+        "A gateway key is still being minted or hasn't been copied. If you leave now, you can't see it again. Leave anyway?",
+      ),
+    [],
+  );
+  useCredentialNavigationGuard(GATEWAY_KEY_MINT, confirmLeaving, busy);
   const [revoking, setRevoking] = useState<GatewayKey | null>(null);
   const [status, setStatus] = useState('');
   const statusId = useId();
@@ -321,11 +352,14 @@ export function GatewayKeys(): JSX.Element {
           label={minted.label}
           onDone={() => {
             setMinted(null);
+            setDone(true);
           }}
         />
       ) : (
         <MintForm
           mint={mint}
+          focusTitle={done}
+          onSending={setSending}
           onMinted={(key, label) => {
             setMinted({ key, label });
           }}
@@ -350,16 +384,29 @@ export function GatewayKeys(): JSX.Element {
         onConfirm={() => {
           if (revoking === null) return;
           const { id, label } = revoking;
+          const button = returnTo.current;
           setRevoking(null);
+          const focusStatus = (): void => {
+            requestAnimationFrame(() => {
+              document.getElementById(statusId)?.focus();
+            });
+          };
           revoke.mutate(id, {
             onSuccess: () => {
               setStatus(`Revoked ${label}.`);
-              requestAnimationFrame(() => {
-                document.getElementById(statusId)?.focus();
-              });
+              focusStatus();
             },
             onError: (error) => {
+              if (error instanceof ApiError && error.status === 404) {
+                void refresh();
+                setStatus(`${label} no longer exists.`);
+                focusStatus();
+                return;
+              }
               setStatus(`Could not revoke ${label}. ${refusal(error, 'Try again.')}`);
+              requestAnimationFrame(() => {
+                button?.focus();
+              });
             },
           });
         }}
