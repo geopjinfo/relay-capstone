@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Browser checks for builder and saved-view motion (REQ-355, REQ-358, REQ-518, D-1876): Chromium samples a card's painted place each frame through a Tidy glide, moves a card by arrow keys past the view with 200 cards drawn, and drags a saved view to a new place.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - Landing page exit checks (G7h, D-1858): a browser test reads the page with JavaScript off, with motion on and reduced, and fails if any section, the demo transcript or a template card can't be read; a unit test runs every string on the page, its title and its Open Graph copy through the console's claims check.
 - G7b exit checks in the builder browser suite (REQ-332 part three, D-1737): the expense approval and support triage seeds built from blank by keyboard alone in the Simple view and matched with the pack seeds step for step; no CSP violation while dragging a card, using Tidy, or copying and pasting a step; and a 200-step workflow panned and zoomed at about 60 fps, with the frame after letting go of a pan held under 200 ms.
@@ -659,6 +660,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A saved view released in the 4 px gap between two rows lands on the row showing the drop line instead of snapping back (REQ-358, D-1876).
 - Publishing a workflow with pinned `call_operation` steps no longer recompiles their checks inside its transaction when concurrent publishes evict them from the shared cache: validation gets this publish's own compiled set (#538, D-1795).
 - The site analytics test that checks Caddy's log holds no host, userinfo or port from an absolute-form target now reads each line's keys, strings and whole numbers, so a timing such as 0.000049999 no longer fails it; the raw lines are still checked for the host and userinfo words (REQ-403).
 - Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
