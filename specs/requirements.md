@@ -1230,7 +1230,7 @@ Depends on REQ-237. Decision D-1140.
 - CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 
 ### REQ-354 Run playback on the graph (v2 Should, G7e, size L)
-Depends on REQ-249 and REQ-245. Decision D-1586. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge, the accent trace, and the one component shared with the simulator's playback.
+Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three, not built, makes one component shared with the simulator's playback.
 
 Part one:
 - On a signed-in run page with at least one step, the Graph section has a "Playback" toolbar above the graph. Its buttons are Live, First step, Previous step, Play (Pause while playing) and Next step, plus a "Step" number field from 1 to the run's step count, which says "of N". Every control is at least 24 by 24 CSS pixels (WCAG 2.5.8).
@@ -1240,6 +1240,13 @@ Part one:
 - In replay, new steps the poll brings raise N's upper bound and leave the position alone. Live keeps following the run.
 - Beside the graph, a "Steps so far" list names steps 1 to N in order, with each step's number, node and status. In replay step N is marked `aria-current` (in Live, the step open in the address, as on the graph), and each entry links to its step. This is the text alternative to the graph.
 - A polite status line names the step shown ("Step 3 of 7: refund_gate, approval, succeeded"). While playing it is updated at most once every 2 s, and once more when play stops. Live, it says "Live: showing the whole run".
+
+Part two:
+- A card whose latest step is on attempt 2 or later shows "Attempt N" beside its step link, and the Steps so far list adds ", attempt N" to that step. A step without an attempt (the simulator's overlay) counts as its first.
+- Taken edges are drawn in the accent colour. The edge or edges into the latest step shown (step N in replay, the last step in Live) carry `graph-edge-latest` and plot in over four steps, once when that edge becomes the latest and again when the latest step moves on by one along the same edge (round a loop).
+- An approval card whose latest step is `waiting` wears a halo: a still ring in the waiting colour, plus a pulse that runs three times and stops (WCAG 2.2.2). The halo goes when the step leaves `waiting`.
+- A card nudges once, a small side-to-side shake, when its latest step turns `failed`, including on first paint of a failed run. It doesn't nudge again while the step stays failed.
+- The motion preference (REQ-348) cuts the trace, the pulse and the nudge, and a hidden tab (REQ-356) pauses the trace and pulse and drops the nudge. The colours, ring, chips and words stay.
 
 ### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
 Depends on REQ-248 and REQ-354. Decision D-1587.
