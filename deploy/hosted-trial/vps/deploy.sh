@@ -50,13 +50,22 @@ random() {
   printf '%s' "$v"
 }
 
+# Hex, so it needs no escaping in the DATABASE_URLs that carry it.
+random_hex() {
+  local v
+  v=$(openssl rand -hex 32) || return 1
+  [ ${#v} -eq 64 ] || return 1
+  printf '%s' "$v"
+}
+
 if [ ! -f "$ENV_FILE" ]; then
   command -v openssl >/dev/null || die "openssl is needed to make the secrets"
   (umask 077 && mkdir -p "$(dirname "$ENV_FILE")")
   tmp="$ENV_FILE.tmp.$$"
   trap 'rm -f "$tmp"' EXIT
   # Every value first, so a failure leaves no half-written file behind to be kept.
-  demo=$(random) && chaos=$(random) && kek=$(random) && github=$(random) && gate=$(random) ||
+  demo=$(random) && chaos=$(random) && kek=$(random) && github=$(random) && gate=$(random) &&
+    pg=$(random_hex) ||
     die "openssl couldn't make the secrets"
   (
     umask 077
@@ -68,6 +77,9 @@ RELAY_DEMO_SECRETS_KEK=$kek
 RELAY_DEMO_GITHUB_TOKEN=$github
 # Read by nothing: compose.demo.yaml needs it set, and the gate never starts here.
 CHAOS_GATE_TOKEN=$gate
+# The trial's Postgres login (user relay). Every up sets it on the database, so a change here
+# takes effect on the next up.
+RELAY_VPS_POSTGRES_PASSWORD=$pg
 # The loopback port the host's reverse proxy forwards to.
 RELAY_VPS_EDGE_PORT=18088
 # Hops the edge reads past to find a visitor. Behind a CDN, add its ranges, quoted and
@@ -90,6 +102,15 @@ ENV
   echo "Made $ENV_FILE (mode 600)."
 fi
 
+# An env file from before the trial had its own Postgres password gets one now.
+if ! grep -q '^RELAY_VPS_POSTGRES_PASSWORD=' "$ENV_FILE"; then
+  command -v openssl >/dev/null || die "openssl is needed to make the Postgres password"
+  pg=$(random_hex) || die "openssl couldn't make the Postgres password"
+  printf '%s\n' "# The trial's Postgres login (user relay), added by deploy.sh; every up sets it." \
+    "RELAY_VPS_POSTGRES_PASSWORD=$pg" >>"$ENV_FILE"
+  echo "Added RELAY_VPS_POSTGRES_PASSWORD to $ENV_FILE; the next up sets it on the database."
+fi
+
 if [ -n "$(find "$ENV_FILE" -perm /077 2>/dev/null)" ]; then
   echo "deploy.sh: $ENV_FILE is readable by others; run: chmod 600 $ENV_FILE" >&2
 fi
@@ -98,6 +119,9 @@ set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
+
+[[ "${RELAY_VPS_POSTGRES_PASSWORD:-}" =~ ^[A-Za-z0-9._~-]{24,}$ ]] ||
+  die "RELAY_VPS_POSTGRES_PASSWORD in $ENV_FILE must be 24 or more letters, digits, '.', '_', '~' or '-'"
 
 profiles=(--profile demo)
 [ -n "${RELAY_VPS_SITE_URL:-}" ] && profiles+=(--profile site)
@@ -121,6 +145,16 @@ ready() {
   done
   echo "The edge on 127.0.0.1:$port didn't answer /ready within 60 s; see: deploy.sh logs" >&2
   return 1
+}
+
+# A volume made before this password keeps the one it was made with, so set it on every up. The
+# container's own socket trusts the relay user, so the old password isn't needed, and the
+# statement goes in on stdin, never in a process list.
+set_db_password() {
+  compose up -d --wait postgres
+  printf "ALTER ROLE relay PASSWORD '%s';\n" "$RELAY_VPS_POSTGRES_PASSWORD" |
+    compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay >/dev/null ||
+    die "couldn't set the trial's Postgres password; see: deploy.sh logs"
 }
 
 APPS=(api worker chaos)
@@ -171,6 +205,7 @@ case "${1:-}" in
     if [ "$build" = true ]; then
       # One image at a time: builds run outside the services' caps, on a host other services share.
       COMPOSE_PARALLEL_LIMIT=1 compose build
+      set_db_password
       compose up -d --wait --remove-orphans
     else
       images=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
@@ -197,6 +232,7 @@ case "${1:-}" in
         [ "$got" = "$want" ] || die "$images-$app:$tag is from $got, not $want; pull a tag of one commit"
       done
       export RELAY_TRIAL_IMAGES=$images RELAY_TRIAL_TAG=$tag
+      set_db_password
       compose up -d --wait --remove-orphans --no-build
     fi
     ready

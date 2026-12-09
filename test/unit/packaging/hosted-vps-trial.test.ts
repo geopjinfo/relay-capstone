@@ -18,6 +18,7 @@ const TOKENS = {
   CHAOS_GATE_TOKEN: 'g'.repeat(40),
   RELAY_DEMO_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
   RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
+  RELAY_VPS_POSTGRES_PASSWORD: 'p'.repeat(64),
 };
 const VPS = 'deploy/hosted-trial/vps/compose.vps.yaml';
 const PROXY_NET = 'deploy/hosted-trial/vps/compose.vps-proxy-network.yaml';
@@ -62,6 +63,29 @@ describe('REQ-486: the hosted trial on a shared VPS', () => {
       expect(String(record(service(name)['environment'])['DATABASE_URL']), name).toMatch(
         /@postgres:5432\//,
       );
+  });
+
+  it('REQ-486: the trial’s Postgres uses the password deploy.sh made, never the core relay:relay', () => {
+    const password = TOKENS.RELAY_VPS_POSTGRES_PASSWORD;
+    expect(record(service('postgres')['environment'])['POSTGRES_PASSWORD']).toBe(password);
+    const urls = Object.entries(services).flatMap(([name, svc]) =>
+      Object.entries(record(record(svc)['environment']))
+        .filter(([, value]) => String(value).startsWith('postgres://'))
+        .map(([key, value]) => [`${name}.${key}`, String(value)] as const),
+    );
+    expect(urls.map(([key]) => key).sort()).toEqual([
+      'api.DATABASE_PURGE_URL',
+      'api.DATABASE_URL',
+      'chaos.DATABASE_URL',
+      'demo-secrets.DATABASE_URL',
+      'migrate.DATABASE_URL',
+      'worker.DATABASE_URL',
+    ]);
+    for (const [key, url] of urls)
+      expect(url, key).toBe(`postgres://relay:${password}@postgres:5432/relay`);
+    expect(() => config([], ['demo'], { RELAY_VPS_POSTGRES_PASSWORD: '' })).toThrow(
+      /RELAY_VPS_POSTGRES_PASSWORD/,
+    );
   });
 
   it('REQ-486: publishes nothing but the edge, on loopback', () => {
@@ -212,6 +236,7 @@ describe('REQ-486: deploy.sh', () => {
       'CHAOS_GATE_TOKEN',
     ])
       expect(first, key).toMatch(new RegExp(`^${key}=[A-Za-z0-9+/]{43}=$`, 'm'));
+    expect(first).toMatch(/^RELAY_VPS_POSTGRES_PASSWORD=[0-9a-f]{64}$/m);
     run(['status'], { RELAY_VPS_ENV: envFile });
     expect(readFileSync(envFile, 'utf8')).toBe(first);
   });
@@ -254,6 +279,8 @@ describe('REQ-486: deploy.sh', () => {
     const base = `compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo`;
     expect(readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n')).toEqual([
       `PARALLEL=1 ${base} build`,
+      `PARALLEL= ${base} up -d --wait postgres`,
+      `PARALLEL= ${base} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay`,
       `PARALLEL= ${base} up -d --wait --remove-orphans`,
     ]);
     expect(out).toContain('Trial is up: http://127.0.0.1:18088/ready answers 200');
@@ -270,6 +297,52 @@ describe('REQ-486: deploy.sh', () => {
       'RELAY_VPS_TRAEFIK_RESOLVER',
     ])
       expect(env, key).toMatch(new RegExp(`^${key}=`, 'm'));
+  });
+
+  it('REQ-486: sets the Postgres password on every up through stdin, adds one to an older env file, and refuses a weak one', () => {
+    const envFile = join(dir, 'pg.env');
+    run(['status'], { RELAY_VPS_ENV: envFile });
+    const password = /^RELAY_VPS_POSTGRES_PASSWORD=(.+)$/m.exec(readFileSync(envFile, 'utf8'))?.[1];
+    expect(password).toMatch(/^[0-9a-f]{64}$/);
+    fake(
+      'docker',
+      [
+        'if [ "$2" = version ]; then echo 2.29.1; exit 0; fi',
+        `case "$*" in *" exec "*) cat > "${dir}/stdin.log" ;; esac`,
+        `echo "$*" >> "${dir}/docker.log"`,
+      ].join('\n'),
+    );
+    rmSync(join(dir, 'docker.log'), { force: true });
+    run(['up', '--build'], { RELAY_VPS_ENV: envFile });
+    expect(readFileSync(join(dir, 'stdin.log'), 'utf8')).toBe(
+      `ALTER ROLE relay PASSWORD '${password ?? ''}';\n`,
+    );
+    expect(readFileSync(join(dir, 'docker.log'), 'utf8')).not.toContain(password ?? '');
+    // An env file from before the password gets one, kept on later runs.
+    const old = join(dir, 'old.env');
+    writeFileSync(
+      old,
+      readFileSync(envFile, 'utf8').replace(/^RELAY_VPS_POSTGRES_PASSWORD=.*\n/m, ''),
+      { mode: 0o600 },
+    );
+    expect(run(['status'], { RELAY_VPS_ENV: old })).toContain('Added RELAY_VPS_POSTGRES_PASSWORD');
+    const added = readFileSync(old, 'utf8');
+    expect(added).toMatch(/^RELAY_VPS_POSTGRES_PASSWORD=[0-9a-f]{64}$/m);
+    run(['status'], { RELAY_VPS_ENV: old });
+    expect(readFileSync(old, 'utf8')).toBe(added);
+    writeFileSync(
+      old,
+      added.replace(/^RELAY_VPS_POSTGRES_PASSWORD=.*$/m, 'RELAY_VPS_POSTGRES_PASSWORD=relay'),
+    );
+    expect(() => run(['status'], { RELAY_VPS_ENV: old })).toThrow(/24 or more/);
+    writeFileSync(
+      old,
+      added.replace(
+        /^RELAY_VPS_POSTGRES_PASSWORD=.*$/m,
+        `RELAY_VPS_POSTGRES_PASSWORD=${'a'.repeat(30)}@x`,
+      ),
+    );
+    expect(() => run(['status'], { RELAY_VPS_ENV: old })).toThrow(/24 or more/);
   });
 
   it('REQ-486: refuses a Compose too old for the override tags, or one it cannot read', () => {
@@ -319,6 +392,8 @@ describe('REQ-486: deploy.sh', () => {
         `: pull ${g}-api:sha-${head}`,
         `: pull ${g}-worker:sha-${head}`,
         `: pull ${g}-chaos:sha-${head}`,
+        `${g}:sha-${head} compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo up -d --wait postgres`,
+        `${g}:sha-${head} compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay`,
         `${g}:sha-${head} compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo up -d --wait --remove-orphans --no-build`,
       ]);
     });

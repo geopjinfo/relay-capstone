@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- The hosted trial's own Postgres password (security audit S-06, REQ-486, D-1964): `deploy.sh` makes `RELAY_VPS_POSTGRES_PASSWORD` (and adds one to an older env file), `compose.vps.yaml` gives it to Postgres and every trial `DATABASE_URL`, and each `up` sets it on the `relay` role, so the trial no longer runs on `relay:relay`.
 - The README links the hosted trial at relay.georgepj.me and says why Kill worker isn't on it, shows Node 26.14 in its badge row, and points to the verification report's final run on current main.
 - The verification report has a final run on current main from a fresh clone (section 12): smoke 28 of 28, `gate:graded` with the live kill -9 and two workers (32 sends, 0 duplicates), a live kill with the shipment call in flight (1 replay, 0 duplicates), and the real-model scenes on `gpt-6-luna`, which close the live injection-trace exception from the tag.
 - DEMO.md has the real-model outputs for scenes 2, 3, 8 and 9 from a 2026-12-09 run on `gpt-6-luna`, and scene 3 now shows the refund gate with `pay_002` and the injection that can't skip it.
