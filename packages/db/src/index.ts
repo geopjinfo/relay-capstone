@@ -278,6 +278,17 @@ export {
   type TriggerKeyRepository,
 } from './repositories/trigger-key-repository.js';
 export {
+  ACCOUNT_TOKEN_PURPOSES,
+  type AccountTokenPurpose,
+  type AccountTokenRefusal,
+  type AccountTokenRepository,
+  createAccountTokenRepository,
+  type IssuedAccountToken,
+  type NewAccountToken,
+  type SpendOutcome,
+  type SpentAccountToken,
+} from './repositories/account-token-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
