@@ -5407,3 +5407,10 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - `RELAY_PROFILE=graded` refuses `multi`, and graded's `/ops/flags` list is unchanged. Under production, `/ops/flags` and `GET /admin/features` show a `RELAY_TENANCY` row whose value is true in multi mode.
 - With `multi`, the api refuses to start when `RELAY_DEMO_TOKEN` is set or `RELAY_HOSTED_DEMO` is on, and when its database role bypasses row-level security (a superuser, a `BYPASSRLS` role or the owner of the tenant tables). The worker refuses `multi` with `RELAY_SSRF_GUARD` off or `RELAY_EMAIL_TRANSPORT=none` (D-2001).
 - Single mode behaves exactly as before: no other setting reads the mode yet.
+
+## v3 T0 single-mode pin
+
+### REQ-702 Single-mode pin suite (v3 Must, T0)
+- `test/single-mode-test-ids.txt` pins every test id the whole suite collected when v3 started (8,817 ids at `f45471fd`), as `<file> > <full name>`. A unit test fails when a pinned id is no longer collected, so a v3 change can't drop or rename a v2 test to get green. `node scripts/single-mode-ids.mjs --write` only adds lines; removing one is a hand edit seen in review.
+- `ci:local` exports `RELAY_TENANCY=single`, so the suite, the graded gate (core compose, smoke, live kill -9 and two workers) and the production-profile tests run in single mode on every v3 change, whatever the developer's shell says.
+- A changed single-mode response fails the existing pins: the graded contract tests, `apps/api/openapi.json` byte for byte, the graded test-id set (REQ-204) and smoke.
