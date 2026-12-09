@@ -44,11 +44,13 @@ const exempt = (reason: string): LeakCase => ({ kind: 'exempt', reason });
 const SESSION_ONLY =
   'Refused to the demo token before any lookup (needs a signed-in member or an admin); checked again with a session in T1.';
 const session = { status: [403], reason: SESSION_ONLY };
-// A bundle's hash is checked before the workflow is looked up, and a bundle that passes can only
-// be built from B's own definition, which is what the probe must not read.
+// A bundle's hash is checked before the workflow is looked up. A bundle A hashes itself under
+// B's id gets past it and is answered as a new workflow, which the global id collision makes a
+// T1 question (REQ-705 gives multi-mode workflows generated ids).
 const promotion = {
   status: [422],
-  reason: "The bundle hash is checked before the lookup; a passing bundle needs B's definition.",
+  reason:
+    "The bundle hash is checked before any lookup; a self-hashed bundle under B's id is covered with REQ-705 in T1.",
   body: { bundle: { definition: { id: '{workflowId}' }, source: { workflow_id: '{workflowId}' } } },
 };
 const GATEWAY =

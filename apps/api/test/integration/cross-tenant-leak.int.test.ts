@@ -39,7 +39,7 @@ afterAll(async () => {
   await h.close();
 });
 
-/** B's rows of every kind the fixture seeds, as text, so any change shows as a diff. */
+/** Every row of B's workspace, org and user, as text, so any change shows as a diff. */
 async function snapshotB(): Promise<string> {
   const ws = b.workspaceId;
   // Every table keyed by workspace, from the catalog (REQ-703), so a write anywhere in B shows.
@@ -183,7 +183,7 @@ async function check(op: string, c: LeakCase): Promise<void> {
   else if (c.kind === 'probe') expect(res.status, said).toBe(404);
   else expect(res.status >= 200 && res.status < 300, said).toBe(true);
   // Only the lookup's own not-found counts, not a disabled feature or a missing route.
-  if (c.kind === 'probe' && res.status === 404) expect(errorCode(res.body), said).toBe('not_found');
+  if (res.status === 404) expect(errorCode(res.body), said).toBe('not_found');
   expect(leakedMarkers(res.body, res.sent), op).toEqual([]);
   expect(await snapshotB(), op).toBe(before);
 }
