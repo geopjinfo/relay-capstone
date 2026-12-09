@@ -5,8 +5,8 @@
 -- re-counted while open and closed an hour after it ends, which covers rows that committed just
 -- after midnight. A re-count never lowers a value: retention may delete runs and steps the day
 -- already counted, and usage that happened stays used. The ledger has no foreign key to runs, so
--- spend is always re-countable. The api runs both functions as owner; they read every workspace,
--- since an org spans workspaces and the api's own policies would hide the others.
+-- spend is always re-countable. The api's rollup job runs both functions as owner; they read
+-- every workspace, since an org spans workspaces and the api's own policies would hide the others.
 SET lock_timeout = '5s';
 
 CREATE TABLE org_usage_daily (
@@ -28,10 +28,11 @@ CREATE POLICY org_usage_daily_api_org ON org_usage_daily AS RESTRICTIVE FOR ALL 
   USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)))
   WITH CHECK (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));
 
--- The steps meter reads a day by start time. On a large table build it first with
--- CREATE INDEX CONCURRENTLY (RUNBOOK "Indexes on a large table"); IF NOT EXISTS then skips it.
+-- The steps and spend meters read a day by time across workspaces; runs has runs_created_id_idx
+-- (0002). On large tables build them first with CREATE INDEX CONCURRENTLY (RUNBOOK "Indexes on
+-- a large table"); IF NOT EXISTS then skips them.
 CREATE INDEX IF NOT EXISTS steps_started_idx ON steps (started_at);
--- runs and the ledger already have created_at indexes (0002, 0068).
+CREATE INDEX IF NOT EXISTS ai_cost_ledger_created_idx ON ai_cost_ledger (created_at);
 
 DO $$
 BEGIN
@@ -53,6 +54,8 @@ BEGIN
       SELECT w.org_id, 'steps', count(*)::bigint
         FROM steps s JOIN workspaces w ON w.id = s.workspace_id, b
        WHERE s.started_at >= b.lo AND s.started_at < b.hi
+         -- A recovered run's copied prefix keeps the source's start time; it ran once (0044).
+         AND s.carried_from_run_id IS NULL
        GROUP BY w.org_id
       UNION ALL
       -- Unpriced calls count as zero here; the ledger keeps their tokens for a later price.
@@ -63,8 +66,9 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- Counts one day into org_usage_daily: open rows take the larger of stored and counted, closed
-  -- rows are left alone, and the day's rows close once it ended an hour ago. Returns rows written.
+  -- Counts one day into org_usage_daily: open rows take the larger of stored and counted, and the
+  -- day's rows close once it ended an hour ago. A day already closed is left whole, new rows
+  -- included, since billing may have reported it (REQ-772). Returns rows written.
   EXECUTE format($f$
     CREATE FUNCTION relay_usage_rollup(p_day date)
       RETURNS integer
@@ -74,6 +78,11 @@ BEGIN
       final boolean := now() >= (p_day + 1)::timestamp AT TIME ZONE 'UTC' + interval '1 hour';
       written integer;
     BEGIN
+      -- Replicas roll the same day in turn, so their upserts never meet in opposite row orders.
+      PERFORM pg_advisory_xact_lock(hashtext('relay_usage_rollup'), p_day - date '2000-01-01');
+      IF EXISTS (SELECT 1 FROM org_usage_daily WHERE day = p_day AND closed) THEN
+        RETURN 0;
+      END IF;
       INSERT INTO org_usage_daily AS u (org_id, day, meter, value, closed, counted_at)
       SELECT c.org_id, p_day, c.meter, c.value, final, now() FROM relay_usage_count(p_day) c
       ON CONFLICT (org_id, day, meter) DO UPDATE

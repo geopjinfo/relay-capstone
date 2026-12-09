@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DomainError } from '../../../src/errors.js';
 import {
   catalogPlan,
   PLAN_CATALOG,
@@ -33,7 +34,23 @@ describe('plan catalog (REQ-770)', () => {
   });
 
   it('REQ-770: an unknown key is refused and unlimited is not a catalog plan', () => {
-    expect(() => catalogPlan('gold')).toThrow();
-    expect(() => catalogPlan(UNLIMITED_PLAN.planKey)).toThrow();
+    for (const key of ['gold', UNLIMITED_PLAN.planKey]) {
+      let thrown: unknown;
+      try {
+        catalogPlan(key);
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(DomainError);
+      expect(thrown).toMatchObject({ code: 'invalid_argument' });
+    }
+  });
+
+  it('REQ-770: no plan sets AI spend, and the catalog cannot be changed through a returned plan', () => {
+    for (const p of PLAN_CATALOG) expect(p.limits.ai_spend_micros_per_month).toBeNull();
+    const free = catalogPlan('free');
+    free.limits.runs_per_month = 1e9;
+    expect(catalogPlan('free').limits.runs_per_month).toBe(1_000);
+    expect(Object.isFrozen(PLAN_CATALOG[0]?.limits)).toBe(true);
   });
 });

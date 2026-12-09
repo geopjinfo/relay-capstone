@@ -2,7 +2,10 @@ import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { UsageDrift } from '@relay/db';
-import { createUsageRollupJob } from '../../../src/services/usage-rollup-service.js';
+import {
+  createUsageRollupJob,
+  USAGE_LOOKBACK_DAYS,
+} from '../../../src/services/usage-rollup-service.js';
 
 function setup(now: string, drift: UsageDrift[] = [], fail?: Error) {
   const rolled: string[] = [];
@@ -38,11 +41,29 @@ function setup(now: string, drift: UsageDrift[] = [], fail?: Error) {
 }
 
 describe('usage rollup job (REQ-751)', () => {
-  it('REQ-751: a pass rolls up yesterday and today in UTC, then recounts yesterday', async () => {
-    const { job, rolled, checked } = setup('2026-12-10T00:30:00Z');
+  it('REQ-751: a pass rolls up the lookback days through today in UTC, oldest first', async () => {
+    const { job, rolled } = setup('2026-12-10T05:00:00Z');
     await job.pass();
-    expect(rolled).toEqual(['2026-12-09', '2026-12-10']);
-    expect(checked).toEqual(['2026-12-09']);
+    expect(USAGE_LOOKBACK_DAYS).toBe(7);
+    expect(rolled).toEqual([
+      '2026-12-03',
+      '2026-12-04',
+      '2026-12-05',
+      '2026-12-06',
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+    ]);
+  });
+
+  it('REQ-751: the recount check reads only a closed day: before 01:00 UTC that is two days back', async () => {
+    const early = setup('2026-12-10T00:30:00Z');
+    await early.job.pass();
+    expect(early.checked).toEqual(['2026-12-08']);
+    const late = setup('2026-12-10T01:30:00Z');
+    await late.job.pass();
+    expect(late.checked).toEqual(['2026-12-09']);
   });
 
   it('REQ-751: usage the rollup missed is logged as an error; usage retention removed is not', async () => {
@@ -60,9 +81,11 @@ describe('usage rollup job (REQ-751)', () => {
     });
   });
 
-  it('REQ-751: a failed pass is logged and the timer keeps going', async () => {
+  it('REQ-751: a failed pass is logged as an error and the timer keeps going', async () => {
     const { job, logged } = setup('2026-12-10T05:00:00Z', [], new Error('db down'));
     await job.tick();
-    expect(logged.some((l) => l.msg === 'usage rollup failed')).toBe(true);
+    expect(logged.filter((l) => l.level === 'error').map((l) => l.msg)).toEqual([
+      'usage rollup failed',
+    ]);
   });
 });

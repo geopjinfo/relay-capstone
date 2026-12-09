@@ -154,6 +154,20 @@ describe('profile and flag registry', () => {
     expect(new Set(FLAG_REGISTRY.map((f) => f.name)).size).toBe(FLAG_REGISTRY.length);
   });
 
+  it('REQ-751: usage metering is off by default in production and refused under graded', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_USAGE_METERING')).toBe(
+      false,
+    );
+    expect(issuesOf({ RELAY_USAGE_METERING: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_USAGE_METERING' }),
+    ]);
+    const production = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(
+      production.ok && production.flags.find(({ name }) => name === 'RELAY_USAGE_METERING'),
+    ).toMatchObject({ value: false, source: 'default' });
+  });
+
   it('REQ-437: Admin integrations are opt-in in production and absent from graded flags', () => {
     const graded = resolveProfile({}, 'api');
     expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_ADMIN_INTEGRATIONS')).toBe(
