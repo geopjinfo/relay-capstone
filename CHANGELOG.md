@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 Organization members in Admin (REQ-732, REQ-733, D-2093): org roles, workspace access and two-step per member, invites with workspace roles, revoke, remove with a confirm, and an owner-only transfer that needs the email typed.
 - v3 Admin sections in the console (REQ-729, REQ-755, D-2092): Usage and limits shows this period's use against the org plan with an 80% warning, and Sign-in and access sets who may join (invite only, allowed domains or anyone) and shows the SSO in force. Both say so when the api doesn't offer them yet.
 - v3 account and org contracts (REQ-720, 721, 723, 726, 729-733, 755, D-2090): Zod schemas in `packages/contract` and plain rules in `@relay/contract/tenancy-rules` for sign-up, email verification, password reset, account settings, the who-may-join policy, the org and workspace switcher, slugs, invites, members and usage, so the console and api build to one shape. The `token_invalid`, `token_expired` and `token_used` error codes are production-only.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.

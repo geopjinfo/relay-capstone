@@ -5302,10 +5302,12 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
 - `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
+- Console Admin > Access > Organization members (D-2093): an invite form with email, org role (member or admin) and a role per active workspace (or no access); pending invites listed with who sent them and when they expire, each with Revoke.
 
 ### REQ-733 Membership management (v3 Must, T3)
 - A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
 - The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
+- Console Admin > Access > Organization members: each member with org role, workspace access and two-step state; the org role of anyone but the owner and yourself changes in place; Remove asks first and says API keys in the org stop working; only the owner sees Make owner, which needs the member's email typed. An api without the route points to Members.
 
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
