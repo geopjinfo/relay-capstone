@@ -906,6 +906,7 @@ export function loadWorkerConfig(
         e.RELAY_SMTP_URL,
         e.OTEL_EXPORTER_OTLP_ENDPOINT,
         e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,
+        `http://${e.METRICS_HOST.includes(':') ? `[${e.METRICS_HOST}]` : e.METRICS_HOST}`,
       ]),
     },
     secrets: keks?.ok === true ? keks.keks : null,
@@ -1004,8 +1005,13 @@ export function ssrfDenylist(
   if (tenancy === 'multi') {
     entries.push(...METADATA_HOSTS);
     for (const raw of serviceUrls) {
-      const host = raw === undefined ? null : URL.parse(raw)?.hostname;
-      if (host !== null && host !== undefined && host !== '') entries.push(host.toLowerCase());
+      const host = raw === undefined ? undefined : URL.parse(raw)?.hostname;
+      // A libpq URL can name several hosts (db1,db2); each one is denied on its own.
+      for (const one of (host ?? '').split(',')) {
+        const name = one.trim().toLowerCase();
+        // A wildcard bind (0.0.0.0, ::) names no host to deny; the ranges already cover it.
+        if (name !== '' && name !== '0.0.0.0' && name !== '[::]') entries.push(name);
+      }
     }
   }
   return [...new Set(entries)].sort();

@@ -313,6 +313,16 @@ describe('deny list (multi mode)', () => {
     expect(seen).toHaveLength(0);
   });
 
+  it('REQ-764: a denied IPv4 is refused in its mapped and NAT64 IPv6 forms too', async () => {
+    const client = guarded({ blocked: () => false, deny: ['127.0.0.1'] });
+    for (const host of ['[::ffff:127.0.0.1]', '[64:ff9b::7f00:1]']) {
+      expect(await refusal(client, `http://${host}:${String(port)}/x`), host).toMatchObject({
+        code: 'destination_blocked',
+      });
+    }
+    expect(seen).toHaveLength(0);
+  });
+
   it('REQ-764: metadata host names are refused before any DNS lookup', async () => {
     let lookups = 0;
     const resolve = (): Promise<readonly LookupAddress[]> => {

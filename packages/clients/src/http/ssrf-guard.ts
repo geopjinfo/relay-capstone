@@ -187,7 +187,12 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
   }
   const inDeniedNet = (address: string): boolean => {
     const family = isIP(address);
-    return family !== 0 && deniedNets.check(address, family === 4 ? 'ipv4' : 'ipv6');
+    if (family === 4) return deniedNets.check(address, 'ipv4');
+    if (family !== 6) return false;
+    // BlockList matches the mapped form of a v4 entry but not NAT64, so unwrap both first.
+    const h = hextets(address);
+    const v4 = h === undefined ? undefined : embeddedV4(h);
+    return v4 !== undefined ? deniedNets.check(v4, 'ipv4') : deniedNets.check(address, 'ipv6');
   };
   const isDefault = opts.blocked ?? isBlockedAddress;
   const blocked = (address: string): boolean => isDefault(address) || inDeniedNet(address);

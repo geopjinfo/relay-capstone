@@ -530,8 +530,22 @@ describe('worker config', () => {
       RELAY_SSRF_DENY: '203.0.113.9',
     });
     expect(c.ssrf.enabled).toBe(true);
+    // Every service URL counts, a multi-host libpq URL host by host, and a public metrics bind too.
+    const more = loadWorkerConfig({
+      ...BASE,
+      DATABASE_URL: 'postgres://relay:relay@db1,db2:5432/relay',
+      DATABASE_LISTEN_URL: 'postgres://relay:relay@pg-direct:5432/relay',
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      RELAY_SMTP_URL: 'smtp://mail.internal:25',
+      METRICS_HOST: '198.51.7.4',
+    }).ssrf.deny;
+    for (const host of ['db1', 'db2', 'pg-direct', 'mail.internal', '198.51.7.4']) {
+      expect(more, host).toContain(host);
+    }
     expect(c.ssrf.allow).toEqual([]);
     expect(c.ssrf.deny).toEqual([
+      '127.0.0.1',
       '203.0.113.9',
       'chaos',
       'instance-data',
