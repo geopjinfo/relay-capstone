@@ -349,6 +349,10 @@ export {
   type PurgeRepository,
 } from './repositories/purge-repository.js';
 export {
+  createOrgPlanRepository,
+  type OrgPlanRepository,
+} from './repositories/org-plan-repository.js';
+export {
   createRetentionRepository,
   type RetentionRepository,
 } from './repositories/retention-repository.js';

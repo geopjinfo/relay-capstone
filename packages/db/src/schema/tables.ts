@@ -1318,6 +1318,14 @@ interface OrgSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** An org's plan (REQ-750); limits holds only the keys the plan sets. */
+interface OrgPlansTable {
+  org_id: string;
+  plan_key: string;
+  limits: Json;
+  updated_at: Generated<Date>;
+}
+
 /** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
 export interface IntegrationsTable {
   workspace_id: string;
@@ -1404,6 +1412,7 @@ export interface Database {
   workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
+  org_plans: OrgPlansTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
