@@ -50,6 +50,19 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
     expect(runtime.filter((l) => l.startsWith('CMD ')).at(-1)).toBe('CMD ["node", "dist/main.js"]');
     expect(runtime.some((l) => l.startsWith('ENTRYPOINT '))).toBe(false);
   });
+
+  it('REQ-271: the runtime stage upgrades only libc6 and libc-bin over the pinned base, and drops the apt lists', () => {
+    // CVE-2026-136270 (D-1965); the scan in ci:local proves the built image is clear of it.
+    const apt = runtime.filter((l) => l.includes('apt-get'));
+    expect(apt).toHaveLength(1);
+    const step = apt[0] ?? '';
+    expect(step).toMatch(
+      /apt-get \$opts install -y --no-install-recommends --only-upgrade libc6 libc-bin;/,
+    );
+    expect(step.match(/apt-get \$opts install/g)).toHaveLength(1);
+    expect(step).toMatch(/rm -rf \/var\/lib\/apt\/lists\/\*$/);
+    expect(step).toContain('mode=0444');
+  });
 });
 
 describe.each([
