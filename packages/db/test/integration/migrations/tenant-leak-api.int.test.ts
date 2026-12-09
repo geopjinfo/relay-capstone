@@ -268,11 +268,13 @@ describe('database leak suite, api role', { shuffle: false }, () => {
     const secrets = tables.find((x) => x.name === 'secrets');
     expect(secrets?.updatable).not.toBeNull();
     if (secrets === undefined) return;
-    const policy = await db.pool.query<{ expr: string }>(
-      `SELECT pg_get_expr(polqual, polrelid) AS expr FROM pg_policy
+    const policy = await db.pool.query<{ expr: string; check: string }>(
+      `SELECT pg_get_expr(polqual, polrelid) AS expr, pg_get_expr(polwithcheck, polrelid) AS check
+       FROM pg_policy
        WHERE polrelid = 'secrets'::regclass AND polname = 'secrets_api_workspace'`,
     );
     const expr = policy.rows[0]?.expr ?? '';
+    const check = policy.rows[0]?.check ?? '';
     expect(expr).toContain('workspace_id');
     // Swap the all-commands policy for one that holds reads only, then put it back.
     await db.pool.query(
@@ -284,9 +286,9 @@ describe('database leak suite, api role', { shuffle: false }, () => {
       expect(res.update).not.toEqual({ err: null, rows: 0 });
     } finally {
       await db.pool.query(
-        `DROP POLICY secrets_read_only ON secrets;
+        `DROP POLICY IF EXISTS secrets_read_only ON secrets;
          CREATE POLICY secrets_api_workspace ON secrets AS RESTRICTIVE TO relay_api
-           USING (${expr}) WITH CHECK (${expr})`,
+           USING (${expr}) WITH CHECK (${check})`,
       );
     }
   });
