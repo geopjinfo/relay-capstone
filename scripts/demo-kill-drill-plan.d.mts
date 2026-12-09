@@ -8,8 +8,10 @@ export declare function verdict(input: {
   before: { readonly duplicates?: unknown } | null;
   after: { readonly duplicates?: unknown } | null;
   fresh?: boolean;
+  steady?: boolean;
 }): { pass: boolean; reasons: string[] };
 export declare function settled(
   previous: Readonly<Record<string, unknown>> | null,
   current: Readonly<Record<string, unknown>> | null,
 ): boolean;
+export declare function edgeUrl(edge: string, path: string): URL;
