@@ -3,7 +3,8 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 /**
  * A function that stays the same across renders and calls the latest `handler`, for event
  * handlers passed to memoised rows or through context: a new function on every render would
- * redraw all of them on every key press (D-1902). Call it from events only, never during render.
+ * redraw all of them on every key press (D-1902). Call it from events only: not during render,
+ * and not from a child's layout effect, which runs before this one and would get the last handler.
  */
 export function useStableHandler<A extends unknown[]>(
   handler: (...args: A) => void,

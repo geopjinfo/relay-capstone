@@ -134,12 +134,13 @@ type Reach = readonly { readonly id: string; readonly availability: Availability
 let lastReach: { readonly key: string; readonly reach: Reach } | undefined;
 
 function linksKey(def: Flow, nodeId: string): string {
-  const parts = [nodeId, def.entry];
+  const parts: (string | null)[] = [nodeId, def.entry];
   for (const n of def.nodes) {
     parts.push(n.id);
     for (const key of EDGE_KEYS) {
       const target = n[key];
-      parts.push(typeof target === 'string' ? target : '');
+      // A missing edge and an edge to '' are not the same link.
+      parts.push(typeof target === 'string' ? target : null);
     }
   }
   return JSON.stringify(parts);

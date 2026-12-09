@@ -32,14 +32,18 @@ const typed = (def: WorkflowDefinition, id: string, text: string): WorkflowDefin
 const NAMES = {};
 const TYPE_NAMES = {};
 
-function list(definition: WorkflowDefinition, onAdd: (edge: unknown) => void) {
+function list(
+  definition: WorkflowDefinition,
+  onAdd: (edge: unknown) => void,
+  more: { names?: Readonly<Record<string, string>>; selected?: readonly string[] } = {},
+) {
   return (
     <StepsList
       definition={definition}
-      names={NAMES}
+      names={more.names ?? NAMES}
       typeNames={TYPE_NAMES}
       trigger="Webhook"
-      selected={new Set(['s200'])}
+      selected={new Set(more.selected ?? ['s200'])}
       onSelect={() => undefined}
       onAdd={onAdd}
       onDelete={() => undefined}
@@ -82,5 +86,24 @@ describe('Steps list on a large flow (REQ-326)', () => {
     // s10 changed; s11 now never runs, so it moves under Never runs with s12 onwards unchanged.
     expect(sentence.mock.calls.map(([n]) => n.id)).toContain('s10');
     expect(within(view.container).getByRole('heading', { name: 'Never runs' })).toBeDefined();
+  });
+
+  it('REQ-326: a new selection or a new name still redraws the rows it touches', () => {
+    const def = chain();
+    const view = render(list(def, () => undefined));
+    const rowOf = (id: string) => {
+      const found = [...view.container.querySelectorAll<HTMLElement>('[data-step-row]')].find(
+        (b) => b.querySelector('code')?.textContent === id,
+      );
+      if (found === undefined) throw new Error(`no row ${id}`);
+      return found;
+    };
+    expect(rowOf('s200').getAttribute('aria-pressed')).toBe('true');
+    view.rerender(list(def, () => undefined, { selected: ['s7'] }));
+    expect(rowOf('s200').getAttribute('aria-pressed')).toBe('false');
+    expect(rowOf('s7').getAttribute('aria-pressed')).toBe('true');
+    view.rerender(list(def, () => undefined, { selected: ['s7'], names: { s7: 'Refund' } }));
+    expect(within(rowOf('s7')).getByText('Refund')).toBeDefined();
+    expect(within(rowOf('s8')).queryByText('Refund')).toBeNull();
   });
 });

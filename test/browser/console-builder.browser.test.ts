@@ -512,22 +512,25 @@ const KEY_MS = 200;
 // The canvas is one stop, so the Steps list is a few dozen presses in, not 400 (REQ-326).
 const TABS_TO_STEPS = 40;
 
-/** The longest input event (keydown to the next paint) the interaction caused, in ms. */
-async function slowest(page: Page, act: () => Promise<void>): Promise<number> {
+/**
+ * The longest input event (keydown to the next paint) the interaction caused, in ms. Event Timing
+ * reports only events of 16 ms or more, so an interaction with no entry took under 16 ms: `landed`
+ * must then show its result on the page, or a press that never happened would pass any ceiling.
+ */
+async function slowest(
+  page: Page,
+  act: () => Promise<void>,
+  landed: () => Promise<boolean>,
+): Promise<number> {
   await page.evaluate(() => {
     window.__events = [];
   });
   await act();
-  // Entries arrive after the frame that paints the result; an interaction that records none
-  // would read as 0 ms and pass any ceiling, so wait for one.
-  await expect
-    .poll(() => page.evaluate(() => window.__events?.length ?? 0), {
-      message: 'no Event Timing entry of 16 ms or more',
-    })
-    .toBeGreaterThan(0);
-  // A later key in the same act (End, then Enter) can report a frame or two after the first.
+  await expect.poll(landed, { message: 'the interaction never showed on the page' }).toBe(true);
+  // Entries arrive after the frame that paints the result, and a later key in the same act (End,
+  // then Enter) can report a frame or two after the first.
   await page.waitForTimeout(300);
-  return page.evaluate(() => Math.max(...(window.__events ?? [])));
+  return page.evaluate(() => Math.max(0, ...(window.__events ?? [])));
 }
 
 describe('a 200-step workflow in the builder (REQ-332)', () => {
@@ -560,21 +563,41 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
         }).observe(init);
       });
       await tabTo(page, /^button "App or API s1 notify"/, TABS_TO_STEPS);
-      const first = await slowest(page, async () => {
-        await press(page, 'Enter');
-        await page.getByRole('heading', { level: 2, name: 'Step s1' }).waitFor();
-      });
-      const last = await slowest(page, async () => {
-        await press(page, 'End');
-        await press(page, 'Enter');
-        await page.getByRole('heading', { level: 2, name: 'Step s200' }).waitFor();
-      });
+      const heading = (name: string) => () =>
+        page.getByRole('heading', { level: 2, name }).isVisible();
+      const first = await slowest(
+        page,
+        async () => {
+          await press(page, 'Enter');
+        },
+        heading('Step s1'),
+      );
+      const last = await slowest(
+        page,
+        async () => {
+          await press(page, 'End');
+          await press(page, 'Enter');
+        },
+        heading('Step s200'),
+      );
       await tabTo(page, /^textbox "Message/);
       await press(page, 'End');
+      const message = page.getByRole('textbox', { name: /^Message/ });
       const keys: number[] = [];
+      let typed = 'Step s200';
       for (const key of ' then done') {
-        keys.push(await slowest(page, () => page.keyboard.type(key)));
+        typed += key;
+        const now = typed;
+        keys.push(
+          await slowest(
+            page,
+            () => page.keyboard.type(key),
+            async () => (await message.inputValue()) === now,
+          ),
+        );
       }
+      // The observer works: selecting a step of 200 always takes a frame or more.
+      expect(first, 'an Event Timing entry for selecting the first step').toBeGreaterThan(0);
       expect(first, 'selecting the first step').toBeLessThanOrEqual(SELECT_MS);
       expect(last, 'jumping to and selecting the last step').toBeLessThanOrEqual(SELECT_MS);
       expect(Math.max(...keys), `key press events: ${keys.join(', ')} ms`).toBeLessThanOrEqual(
