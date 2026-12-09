@@ -1173,6 +1173,20 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 - **Email notification channels.** In **Settings → Outbound webhooks**, choose **Send as: Email** and enter one address (REQ-463, D-1340). Failed runs and approvals waiting then arrive as a one-line email from `RELAY_EMAIL_FROM`, through the workers' `RELAY_EMAIL_TRANSPORT`, sent with `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the Resend api key, or the SMTP password). `RELAY_EMAIL_ALLOWED_DOMAINS` applies too. Delivery uses the webhook queue: a refusal shows on the delivery as `email_unavailable`, `recipient_not_allowed` or the transport's error, retries on the webhook schedule, and an endpoint failing for five days is disabled. Resend dedupes a retry on the delivery's key; a redelivery or a changed address gets a new key and sends again. Over SMTP a lost answer can send the email twice. Roll out in this order: run migration 0065, upgrade the workers, then the api and console. A worker from before it reads an email channel as a signed webhook, can't post to a `mailto:` URL, and fails the attempt with `invalid_request`; an api from before it lists the channel as a signed webhook.
 
+## Account email
+
+Sign-up verification, password reset and invitations (REQ-728, D-2052) go through the same worker transport as `send_email`, from `RELAY_EMAIL_FROM`, with `RELAY_EMAIL_CHANNEL_CREDENTIAL`. Links point at `RELAY_PUBLIC_URL`, which must be https.
+
+- **Authenticate the sending domain before turning sign-up on.** Mail that fails these checks lands in spam or is dropped, and a verify email that never arrives is a sign-up that never finishes.
+  - **SPF:** publish one TXT record on the domain in `RELAY_EMAIL_FROM` that includes the provider, for example `v=spf1 include:amazonses.com ~all` for Resend, or your SMTP relay's include. A domain has one SPF record; add the include to an existing one rather than adding a second.
+  - **DKIM:** add the CNAME or TXT records the provider gives you (Resend shows them under Domains) and wait until it reports the domain verified.
+  - **DMARC:** publish `_dmarc.{domain}` TXT `v=DMARC1; p=none; rua=mailto:dmarc@{domain}` first, read the reports for a week, then move to `p=quarantine` or `p=reject`.
+  - **Check:** send yourself a reset email and read the received headers: `spf=pass`, `dkim=pass` and `dmarc=pass` should all show.
+- **Emails aren't arriving.** Query `SELECT status, attempts, last_error, created_at FROM email_outbox ORDER BY created_at DESC LIMIT 20`. `pending` with attempts 0 means no worker has a transport and a sender (`RELAY_EMAIL_TRANSPORT`, `RELAY_EMAIL_FROM`); emails wait rather than fail and go out once one does. `pending` with a `last_error` is retrying (10 s up to 90 min apart, 7 attempts). `failed` names only the error code and class; the worker's `account-email` log line for that `email_id` says when.
+- **Sent but not in the inbox.** `sent` with a `provider_message_id` means the provider took it: look the id up in the provider's logs, then check spam and the domain checks above.
+- **Bodies aren't kept.** A sent or failed row has no subject or body, because the body carried a live link. Settled rows are deleted after 7 days.
+- **Duplicate over SMTP.** A worker killed between the server accepting the email and the row settling sends it again on the retry. Both carry the outbox id in the Message-ID. A duplicate link is harmless: only the newest verify or reset link for a person works.
+
 ## Inbound email
 
 With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).

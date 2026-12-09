@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Account email templates (v3 T2, REQ-728 part two, D-2058): verify, reset and invite emails as text plus escaped HTML, linking to the console's `#/verify`, `#/reset` and `#/invite/{token}` pages; the RUNBOOK's new Account email section covers SPF, DKIM and DMARC for the sending domain.
 - Account email outbox (v3 T2, REQ-728 part one, D-2052): migration 0132 adds `email_outbox`; a worker with an email transport drains it with the row id as the idempotency key, retries transient failures six times, fences every settle on its lease and clears the body once a row settles. Nothing queues to it yet.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.
 - The Stripe row of the published proof is measured: 10 kill -9 rounds against Stripe test mode at `72b2e58f` gave 0 repeats, against 10 from 10 for a receiver that ignores the key (E-025, REQ-483, REQ-484). The RUNBOOK says the drill can't run on native Windows.
