@@ -25,13 +25,14 @@ GRANT EXECUTE ON FUNCTION relay_workflow_workspace(text) TO relay_api;
 -- default workspace. The default now follows the transaction's workspace and falls back to
 -- ws_default only where none is set, as for today's worker, so single mode writes the same rows.
 -- A catalog-only change: no rewrite, the lock is held for the ALTER alone.
-ALTER TABLE workflows ALTER COLUMN workspace_id
+-- Engine lock order (D-037): jobs, approvals, runs, then the rest.
+ALTER TABLE jobs ALTER COLUMN workspace_id
+  SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');
+ALTER TABLE approvals ALTER COLUMN workspace_id
   SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');
 ALTER TABLE runs ALTER COLUMN workspace_id
   SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');
 ALTER TABLE steps ALTER COLUMN workspace_id
   SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');
-ALTER TABLE approvals ALTER COLUMN workspace_id
-  SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');
-ALTER TABLE jobs ALTER COLUMN workspace_id
+ALTER TABLE workflows ALTER COLUMN workspace_id
   SET DEFAULT COALESCE(NULLIF(current_setting('relay.workspace_id', true), ''), 'ws_default');

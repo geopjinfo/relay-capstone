@@ -468,6 +468,7 @@ import {
   DEFAULT_TENANT,
   runAsTenant,
   tenancyMode,
+  tenantOrDefault,
 } from './tenancy/request-tenant.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
@@ -1718,12 +1719,13 @@ export function wireApi(w: Wiring): WiredApi {
     w.db,
     (ex) => ({
       users: createUserRepository(ex),
-      access: createAccessRepository(ex, currentScope()),
+      access: createAccessRepository(ex, { workspaceId: tenantOrDefault().workspaceId }),
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
     }),
-    hooks,
+    // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({

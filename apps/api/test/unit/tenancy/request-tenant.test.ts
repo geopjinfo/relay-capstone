@@ -6,6 +6,7 @@ import {
   runAsTenant,
   setRequestTenant,
   setTenancyMode,
+  tenantOrDefault,
   UnscopedError,
   withTenantSlot,
   workspaceOf,
@@ -51,6 +52,17 @@ describe('request tenant', () => {
     expect(runAsTenant({ workspaceId: 'ws_b' }, () => currentScope())).toEqual({
       workspaceId: 'ws_b',
     });
+  });
+
+  it('REQ-712: tenantOrDefault gives the request tenant, else ws_default, in either mode', () => {
+    setTenancyMode('multi');
+    expect(tenantOrDefault()).toEqual({ workspaceId: 'ws_default' });
+    expect(
+      withTenantSlot(() => {
+        setRequestTenant({ workspaceId: 'ws_b' });
+        return tenantOrDefault();
+      }),
+    ).toEqual({ workspaceId: 'ws_b' });
   });
 
   it('REQ-710: setting a tenant outside a request slot keeps nothing', () => {

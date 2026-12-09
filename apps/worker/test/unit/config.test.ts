@@ -26,12 +26,12 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('worker config', () => {
-  it('REQ-701: tenancy is single by default; multi needs production, the SSRF guard and a mail sender', () => {
+  it('REQ-701: tenancy is single by default; multi needs production, the SSRF guard, a mail sender and worker scoping', () => {
     expect(loadWorkerConfig(BASE).tenancy).toBe('single');
     expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual(['RELAY_TENANCY']);
     const prod = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
     const err = errorFor({ ...prod, RELAY_SSRF_GUARD: 'false' });
-    expect(err.variables).toEqual(['RELAY_SSRF_GUARD', 'RELAY_EMAIL_TRANSPORT']);
+    expect(err.variables).toEqual(['RELAY_SSRF_GUARD', 'RELAY_TENANCY', 'RELAY_EMAIL_TRANSPORT']);
     expect(err.message).toContain('RELAY_SSRF_GUARD: must be on with RELAY_TENANCY=multi');
     expect(err.message).toContain(
       'RELAY_EMAIL_TRANSPORT: must name a sender with RELAY_TENANCY=multi',
@@ -41,7 +41,10 @@ describe('worker config', () => {
       RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
       RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
     };
-    expect(loadWorkerConfig({ ...prod, ...smtp }).tenancy).toBe('multi');
+    // Refused outright until job transactions carry the workspace (REQ-714, D-2007).
+    const held = errorFor({ ...prod, ...smtp });
+    expect(held.variables).toEqual(['RELAY_TENANCY']);
+    expect(held.message).toContain('multi needs worker tenant scoping (REQ-714)');
   });
 
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {

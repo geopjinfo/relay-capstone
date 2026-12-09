@@ -51,7 +51,7 @@ import {
   createLocalSecretCipher,
   embedderFor,
 } from '@relay/clients';
-import { setTenancyMode } from './tenancy/request-tenant.js';
+import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -488,27 +488,31 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 await app.listen({ host: config.http.host, port: config.http.port });
-changeFeed.start();
-fanOut.bus?.start();
-// Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
-if (wired.scheduler !== undefined) {
-  // Rows for workflows published before 0023 or while the flag was off; stale rows go.
-  await wired.scheduler.reconcile(logger);
-  running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
-}
-limitsSweeper?.start();
-// Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
-wired.bulkProcessor?.start();
-// Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
-wired.approvalExpiry?.start();
-// Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
-wired.approvalReminders?.start();
-// Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
-wired.childRuns?.start();
-wired.spendAnomalies?.start();
-wired.aiDrift?.start();
-wired.insightDigests?.start();
-// Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
-retentionJob?.start();
-// The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
-demoSweep?.start();
+// Background loops act in the install's default workspace until REQ-715 runs them per
+// workspace; timers started here keep this context (D-2007).
+await runAsTenant(DEFAULT_TENANT, async () => {
+  changeFeed.start();
+  fanOut.bus?.start();
+  // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
+  if (wired.scheduler !== undefined) {
+    // Rows for workflows published before 0023 or while the flag was off; stale rows go.
+    await wired.scheduler.reconcile(logger);
+    running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
+  }
+  limitsSweeper?.start();
+  // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
+  wired.bulkProcessor?.start();
+  // Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
+  wired.approvalExpiry?.start();
+  // Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
+  wired.approvalReminders?.start();
+  // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
+  wired.childRuns?.start();
+  wired.spendAnomalies?.start();
+  wired.aiDrift?.start();
+  wired.insightDigests?.start();
+  // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
+  retentionJob?.start();
+  // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
+  demoSweep?.start();
+});
