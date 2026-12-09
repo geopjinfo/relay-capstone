@@ -5274,3 +5274,14 @@ Part two (D-1601) is the panel on the Try page.
 - API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
 - As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
 - Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
+
+## v3 T6 isolation and the leak suite
+
+### REQ-760 Cross-tenant API leak suite (v3 Must, T6)
+Part one (D-2032) builds the suite and the matrix and runs it in single mode; later gates turn unseeded and session-only entries into 404 probes.
+- `apps/api/test/leak/leak-matrix.ts` has one entry per operation in `apps/api/openapi.production.json`. A unit test fails when an operation has no entry or an entry names an operation the document no longer has, so a new route can't merge without saying how its isolation is checked.
+- Each entry is one of: `probe` (the path names tenant B's resource; the answer is 404), `list` (a read with no tenant id in the path; it may succeed but shows nothing of B), `write` (a write with no tenant id; whatever it answers, B's rows don't change), `upsert` (a create-or-replace by a per-workspace name; A may make its own row under B's name and B's row doesn't change; run last), `unseeded` (names a parameter the two-tenant fixture doesn't seed yet, listed exactly), or `exempt` (not reached with a tenant token, with the reason and what guards it).
+- A probe that answers anything but 404 names the statuses it may give and why; a 2xx is never allowed. Today these are routes the demo token can't use (403, re-probed with a signed-in tenant A in T1) and promotion bundles that fail their own checks first (400).
+- `apps/api/test/integration/cross-tenant-leak.int.test.ts` starts the api with every production route on, seeds two tenants (REQ-704) with A in the workspace the demo token serves, and calls every probe, list, write and upsert as A with B's ids. Required headers, query and a JSON body are sampled from the operation's schema, so the call reaches the lookup instead of stopping at validation; an entry can override a field.
+- No answer may contain B's org, workspace, user, email, key, workflow, run, approval, secret or connection id or name, other than one the request itself carried. After each probe, write and upsert, B's rows in every seeded table are byte-for-byte what they were.
+- A canary test plants B's name in A's workflow list and shows the check catches it.
