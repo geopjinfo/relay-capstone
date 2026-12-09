@@ -26,6 +26,7 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createSimulationSpendRepository,
   createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
   createApprovalRepository,
@@ -1918,6 +1919,16 @@ export function wireApi(w: Wiring): WiredApi {
                   (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
                   { ...hooks, workspaceId },
                 ),
+              books: {
+                book: flagOn(flags.flags, 'RELAY_COST_LEDGER'),
+                budgets: flagOn(flags.flags, 'RELAY_AI_BUDGETS'),
+                uow: (workspaceId) =>
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({ spend: createSimulationSpendRepository(ex, { workspaceId }) }),
+                    { ...hooks, workspaceId },
+                  ),
+              },
             }),
           ),
         )

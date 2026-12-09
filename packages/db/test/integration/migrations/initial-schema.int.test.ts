@@ -166,6 +166,9 @@ describe('initial migration', () => {
       '0125_ai_health_daily',
       '0126_ai_enum_drift',
       '0127_run_events_timeline',
+      '0128_ai_budget_holds_api_read',
+      '0129_ai_ledger_simulations',
+      '0130_validate_ai_ledger_origin',
     ]);
   });
 

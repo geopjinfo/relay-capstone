@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { SimulationEvent, type SimulateRequest } from '@relay/contract';
-import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
+import type {
+  AuditRepository,
+  NewAuditEvent,
+  SimulationCall,
+  SimulationShortfall,
+  SimulationSpendRepository,
+  UnitOfWork,
+} from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
 import {
@@ -83,6 +90,13 @@ function harness(opts: {
   readonly defaultRoute?: string | null;
   readonly complete?: (alias: string) => Result<RouteCompleteResult>;
   readonly auditFails?: boolean;
+  readonly books?: {
+    readonly book: boolean;
+    readonly budgets: boolean;
+    /** Budget answers for each check in turn; past the list, every budget has room. */
+    readonly full?: readonly (SimulationShortfall | null | Error)[];
+    readonly bookFails?: boolean;
+  };
 }) {
   const rows: NewAuditEvent[] = [];
   const audit: AuditRepository = {
@@ -104,13 +118,38 @@ function harness(opts: {
   const defaultRoute: Pick<AiDefaultRouteService, 'get'> = {
     get: () => Promise.resolve(ok({ route: opts.defaultRoute ?? null, version: 1 })),
   };
+  const booked: SimulationCall[] = [];
+  const checks: [string, string][] = [];
+  const fullAnswers = [...(opts.books?.full ?? [])];
+  const spend: SimulationSpendRepository = {
+    fullBudget(workflowId, simulationId) {
+      checks.push([workflowId, simulationId]);
+      const next = fullAnswers.shift() ?? null;
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+    },
+    book(c) {
+      if (opts.books?.bookFails === true) return Promise.reject(new Error('insert refused'));
+      booked.push(c);
+      return Promise.resolve(true);
+    },
+  };
   const service = createSandboxLiveService({
     sandbox: createSandboxService({ catalog, validation: { aiRoutes: true } }),
     routes,
     defaultRoute,
     uow: () => uow,
+    newSimulationId: () => 'run_sim_test',
+    ...(opts.books === undefined
+      ? {}
+      : {
+          books: {
+            book: opts.books.book,
+            budgets: opts.books.budgets,
+            uow: () => ({ transaction: (fn) => fn({ spend }) }),
+          },
+        }),
   });
-  return { rows, complete, service };
+  return { rows, complete, service, booked, checks };
 }
 
 async function events(res: Promise<Result<readonly unknown[]>>) {
@@ -154,6 +193,7 @@ describe('live simulations (REQ-338)', () => {
           failed_calls: 0,
           in_flight: 0,
           routes: ['house', 'triage'],
+          simulation_id: 'run_sim_test',
           end_status: 'succeeded',
         },
       }),
@@ -472,5 +512,128 @@ describe('live simulations (REQ-338)', () => {
     const sandbox = createSandboxService({ catalog, validation: { aiRoutes: true } });
     const res = await sandbox.simulate(request({ ai_routes: { first: 'triage' } }), log);
     expect(res.ok).toBe(true);
+  });
+});
+
+describe("live simulations on Relay's books (REQ-338 part two)", () => {
+  const FULL: SimulationShortfall = {
+    scope: 'workflow',
+    workflowId: 'wf_live',
+    limitMicros: '1000000',
+    spentMicros: '900000',
+    heldMicros: '100000',
+  };
+
+  it('REQ-338: with the ledger on, each answered call is booked once under the simulation id, and the audit row counts them', async () => {
+    const h = harness({ defaultRoute: 'house', books: { book: true, budgets: false } });
+    await events(h.service.simulate(WS, request({ ai_routes: { second: 'triage' } }), SOURCE, log));
+    expect(h.booked).toEqual([
+      {
+        workflowId: 'wf_live',
+        simulationId: 'run_sim_test',
+        callNo: 1,
+        nodeId: 'first',
+        route: 'house',
+        modelReturned: 'gpt-4.1-mini-2025-04-14',
+        promptTokens: 90,
+        completionTokens: 5,
+      },
+      expect.objectContaining({ callNo: 2, nodeId: 'second', route: 'triage' }),
+    ]);
+    expect(h.checks).toEqual([]);
+    expect(h.rows).toMatchObject([
+      { summary: { calls: 2, booked_calls: 2, simulation_id: 'run_sim_test' } },
+    ]);
+  });
+
+  it('REQ-338: a failed gateway answer books nothing; a booking that fails still answers and is counted out', async () => {
+    const failed = harness({
+      defaultRoute: 'house',
+      books: { book: true, budgets: false },
+      complete: (alias) =>
+        ok({ alias, ok: false, status: 400, latencyMs: 5, error: { code: 'bad', message: 'x' } }),
+    });
+    await events(failed.service.simulate(WS, request(), SOURCE, log));
+    expect(failed.booked).toEqual([]);
+
+    const errors = vi.spyOn(log, 'error');
+    const lost = harness({
+      defaultRoute: 'house',
+      books: { book: true, budgets: false, bookFails: true },
+    });
+    const list = await events(lost.service.simulate(WS, request(), SOURCE, log));
+    expect(stepsOf(list).map((s) => s.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
+    expect(lost.rows).toMatchObject([{ summary: { calls: 2, booked_calls: 0 } }]);
+    expect(
+      errors.mock.calls.filter(([, msg]) => msg === 'live simulation call unbooked'),
+    ).toHaveLength(2);
+    errors.mockRestore();
+  });
+
+  it('REQ-338: with budgets on, a full budget refuses the call unsent with ai_budget_exceeded, naming it', async () => {
+    const h = harness({
+      defaultRoute: 'house',
+      books: { book: true, budgets: true, full: [FULL] },
+    });
+    const list = await events(h.service.simulate(WS, request(), SOURCE, log));
+    expect(stepsOf(list)).toMatchObject([
+      {
+        node_id: 'first',
+        status: 'failed',
+        error: {
+          code: 'ai_budget_exceeded',
+          message:
+            "the monthly AI budget of workflow wf_live is $1.000000, and $0.900000 spent and $0.100000 held by steps running now leave nothing for this simulation's next call",
+        },
+      },
+    ]);
+    expect(h.checks).toEqual([['wf_live', 'run_sim_test']]);
+    expect(h.complete).not.toHaveBeenCalled();
+    expect(h.booked).toEqual([]);
+    // Nothing went out, so nothing is audited.
+    expect(h.rows).toEqual([]);
+  });
+
+  it('REQ-338: each call is checked before it is sent, so a budget that fills mid-simulation stops the next call', async () => {
+    const h = harness({
+      defaultRoute: 'house',
+      books: { book: true, budgets: true, full: [null, { ...FULL, scope: 'run', workflowId: '' }] },
+    });
+    const list = await events(h.service.simulate(WS, request(), SOURCE, log));
+    expect(stepsOf(list)).toMatchObject([
+      { node_id: 'first', status: 'succeeded' },
+      { node_id: 'second', status: 'failed', error: { code: 'ai_budget_exceeded' } },
+    ]);
+    expect(stepsOf(list)[1]?.error?.message).toMatch(/^the AI cap on each run is/);
+    expect(h.complete).toHaveBeenCalledTimes(1);
+    expect(h.booked).toHaveLength(1);
+    expect(h.rows).toMatchObject([{ summary: { calls: 1, booked_calls: 1 } }]);
+  });
+
+  it('REQ-338: a budget read that fails sends nothing and retries like an outage', async () => {
+    const h = harness({
+      defaultRoute: 'house',
+      books: { book: false, budgets: true, full: [new Error('pool gone')] },
+    });
+    const list = await events(h.service.simulate(WS, request(), SOURCE, log));
+    // The step retries, reads again, finds room, and the simulation goes on.
+    expect(stepsOf(list).map((s) => [s.node_id, s.status])).toEqual([
+      ['first', 'retry'],
+      ['first', 'succeeded'],
+      ['second', 'succeeded'],
+      ['tell', 'succeeded'],
+    ]);
+    // The failed read, its retry's read, then the second step's.
+    expect(h.checks).toHaveLength(3);
+    expect(h.complete).toHaveBeenCalledTimes(2);
+    expect(h.rows).toMatchObject([{ summary: { calls: 2 } }]);
+    expect(h.rows[0]?.summary).not.toHaveProperty('booked_calls');
+  });
+
+  it('REQ-338: with neither flag, nothing is read or booked', async () => {
+    const h = harness({ defaultRoute: 'house', books: { book: false, budgets: false } });
+    await events(h.service.simulate(WS, request(), SOURCE, log));
+    expect(h.checks).toEqual([]);
+    expect(h.booked).toEqual([]);
   });
 });

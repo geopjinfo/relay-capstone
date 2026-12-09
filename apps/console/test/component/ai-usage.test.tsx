@@ -233,6 +233,34 @@ describe('REQ-418: AI usage page', () => {
     expect(spendCalls(calls)).toEqual([MONTH.slice(4)]);
   });
 
+  it("REQ-338: a live simulation's spend lists as a simulation, with no link to a run that never existed", async () => {
+    const simulated: AiSpend = {
+      ...spend,
+      runs: [
+        ...spend.runs,
+        {
+          run_id: 'run_sim_0f1e2d3c4b5a69788796a5b4c3d2e1f0',
+          workflow_id: 'wf_triage',
+          calls: 1,
+          prompt_tokens: 10,
+          completion_tokens: 2,
+          cost_micros: '1200',
+          unpriced_calls: 0,
+          cache_hits: 0,
+        },
+      ],
+    };
+    renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, simulated) } });
+    await pageHeading('AI usage');
+    const runs = await screen.findByRole('table', { name: 'Dearest runs' });
+    expect(within(runs).getByText('Simulation 0f1e2d3c')).toBeInTheDocument();
+    expect(
+      within(runs)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual(['#/runs/run_a']);
+  });
+
   it('REQ-422: a window with cache hits shows how many calls the cache answered, and none shows no tile', async () => {
     const cached: AiSpend = { ...spend, total: { ...spend.total, calls: 3, cache_hits: 2 } };
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, cached) } });

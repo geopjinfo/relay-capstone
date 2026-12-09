@@ -160,7 +160,12 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
         {spend.runs.map((r) => (
           <tr role="row" key={r.run_id} className={ROW}>
             <td role="cell" data-label="Run" className={`${CELL} font-mono text-xs`}>
-              <a href={hrefFor({ name: 'run', runId: r.run_id })}>{r.run_id}</a>
+              {/* A live simulation's calls are booked under its own id; there's no run to open. */}
+              {r.run_id.startsWith('run_sim_') ? (
+                <span>Simulation {r.run_id.slice('run_sim_'.length, 'run_sim_'.length + 8)}</span>
+              ) : (
+                <a href={hrefFor({ name: 'run', runId: r.run_id })}>{r.run_id}</a>
+              )}
             </td>
             <td role="cell" data-label="Workflow" className={`${CELL} font-mono text-xs`}>
               {r.workflow_id}
