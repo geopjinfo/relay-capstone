@@ -187,7 +187,7 @@ export const OwnershipTransfer = z.strictObject({ user_id: z.string().startsWith
 export const USAGE_METRICS = [
   'runs',
   'steps',
-  'ai_spend_cents',
+  'ai_spend_micros',
   'members',
   'workspaces',
   'workflows',

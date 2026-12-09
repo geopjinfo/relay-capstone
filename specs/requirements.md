@@ -5303,5 +5303,5 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
 
 ### REQ-755 Usage page (v3 Must, T5)
-- `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in cents, members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
+- `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
