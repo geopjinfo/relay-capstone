@@ -1178,7 +1178,7 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 Sign-up verification, password reset and invitations (REQ-728, D-2052) go through the same worker transport as `send_email`, from `RELAY_EMAIL_FROM`, with `RELAY_EMAIL_CHANNEL_CREDENTIAL`. Links point at `RELAY_PUBLIC_URL`, which must be https.
 
 - **Authenticate the sending domain before turning sign-up on.** Mail that fails these checks lands in spam or is dropped, and a verify email that never arrives is a sign-up that never finishes.
-  - **SPF:** publish one TXT record on the domain in `RELAY_EMAIL_FROM` that includes the provider, for example `v=spf1 include:amazonses.com ~all` for Resend, or your SMTP relay's include. A domain has one SPF record; add the include to an existing one rather than adding a second.
+  - **SPF:** publish the SPF TXT record your provider gives you for the sending domain (Resend lists it under Domains, often on a `send.` subdomain it uses as the return path; an SMTP relay documents its own `include:`). A name has one SPF record, so add the include to an existing record rather than adding a second.
   - **DKIM:** add the CNAME or TXT records the provider gives you (Resend shows them under Domains) and wait until it reports the domain verified.
   - **DMARC:** publish `_dmarc.{domain}` TXT `v=DMARC1; p=none; rua=mailto:dmarc@{domain}` first, read the reports for a week, then move to `p=quarantine` or `p=reject`.
   - **Check:** send yourself a reset email and read the received headers: `spf=pass`, `dkim=pass` and `dmarc=pass` should all show.
