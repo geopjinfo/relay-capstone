@@ -120,6 +120,29 @@ keda:
   # Jobs per worker replica before KEDA adds one. Defaults to worker.concurrency.
   jobsPerReplica: null
 
+# Optional ingress NetworkPolicies (needs a CNI that enforces them). Off by default. Probes come
+# from the node's kubelet, which CNIs generally admit whatever the policy; check yours.
+networkPolicy:
+  enabled: false
+  # Who may reach the api's HTTP port, as NetworkPolicy peers. Empty admits any source, which
+  # suits an ingress controller in another namespace; name it here to narrow it.
+  apiFrom: []
+  # Who may scrape the api and worker metrics ports. Empty means no one can.
+  metricsFrom:
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+  postgres:
+    # Labels of your Postgres pods in this namespace (or PgBouncer's, if DATABASE_URL goes
+    # through it). Set, the chart adds a policy that admits only the api, worker and migrate
+    # pods and extraFrom on the port below. Empty renders no Postgres policy.
+    podSelector: {}
+    port: 5432
+    # Other peers that must reach it: KEDA's operator with keda.trigger postgresql, PgBouncer
+    # when the selector names Postgres itself, backup jobs.
+    extraFrom: []
+
 serviceAccount:
   create: true
   name: ""

@@ -44,6 +44,19 @@ if grep -Fxq 'kind: PrometheusRule' "$out/pinned-keda.yaml"; then
   echo 'the saturation PrometheusRule must be disabled by default' >&2
   exit 1
 fi
+# Optional NetworkPolicies, with and without a Postgres selector and metrics sources.
+render netpol 1.30.0 --set networkPolicy.enabled=true,networkPolicy.postgres.podSelector.app=postgres,networkPolicy.postgres.extraFrom[0].namespaceSelector.matchLabels.name=keda
+render netpol-no-metrics 1.30.0 --set networkPolicy.enabled=true,networkPolicy.metricsFrom=null
+grep -Fxq '  name: relay-postgres' "$out/netpol.yaml"
+grep -Fxq '  ingress: []' "$out/netpol-no-metrics.yaml"
+if grep -q 'kind: NetworkPolicy' "$out/default.yaml"; then
+  echo 'NetworkPolicies must be off by default' >&2
+  exit 1
+fi
+if grep -Fxq '  name: relay-postgres' "$out/netpol-no-metrics.yaml"; then
+  echo 'no Postgres policy without a selector' >&2
+  exit 1
+fi
 render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
 # REQ-642: exactly 100 connections, with an unused KEDA ceiling that would exceed the budget.
 render scaling-at-budget 1.30.0 --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15,keda.maxReplicas=100
@@ -63,6 +76,8 @@ echo "==> schemas and chart rules"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.35.0 "$out/pinned-keda.yaml" --pinned --keda
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/single-api.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol-no-metrics.yaml"
 # One api replica gets no disruption budget, which would block every node drain.
 ! grep -q 'name: relay-api$' <(grep -A3 '^kind: PodDisruptionBudget' "$out/single-api.yaml") ||
   { echo "a single api replica must not get a PodDisruptionBudget" >&2; exit 1; }
