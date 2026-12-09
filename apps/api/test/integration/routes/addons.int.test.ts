@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   DemoAddons,
   DemoChatResponse,
@@ -62,8 +62,12 @@ const DRAFT = {
 
 interface Seen {
   readonly headers: IncomingHttpHeaders;
-  readonly body: { model: string; messages: { role: string; content: string }[] };
+  readonly body: z.infer<typeof ChatBody>;
 }
+const ChatBody = z.object({
+  model: z.string(),
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+});
 const seen: Seen[] = [];
 let upstreamStatus = 200;
 let gateway: Server;
@@ -76,7 +80,7 @@ function startGateway(): Promise<string> {
     let raw = '';
     req.on('data', (c: Buffer) => (raw += c.toString('utf8')));
     req.on('end', () => {
-      const body = JSON.parse(raw) as Seen['body'];
+      const body = ChatBody.parse(JSON.parse(raw));
       seen.push({ headers: req.headers, body });
       if (upstreamStatus !== 200) {
         res.writeHead(upstreamStatus, { 'content-type': 'application/json' });
@@ -105,7 +109,9 @@ function startGateway(): Promise<string> {
   });
   return new Promise((resolve) => {
     gateway.listen(0, '127.0.0.1', () => {
-      resolve(`http://127.0.0.1:${String((gateway.address() as AddressInfo).port)}/v1`);
+      const addr = gateway.address();
+      if (addr === null || typeof addr === 'string') throw new Error('fake gateway did not bind');
+      resolve(`http://127.0.0.1:${String(addr.port)}/v1`);
     });
   });
 }
@@ -325,9 +331,9 @@ describe('add-ons on the caller own key (REQ-653)', () => {
     expect(spread.statusCode).toBe(429);
   });
 
-  it('REQ-653: a provider refusal is a 502 that quotes nothing the provider sent back', async () => {
+  it('REQ-653: a provider refusal is a 502 that quotes nothing the provider sent back and is never cached', async () => {
     const auth = { authorization: `Bearer ${(await visitor()).token}` };
-    upstreamStatus = 401;
+    upstreamStatus = 422;
     try {
       const res = await call(
         '/demo/addons/chat',
@@ -338,10 +344,34 @@ describe('add-ons on the caller own key (REQ-653)', () => {
       );
       expect(res.statusCode).toBe(502);
       expect(errorOf(res.body).code).toBe('model_upstream_failed');
+      expect(errorOf(res.body).message).toContain('provider refused');
+      expect(res.headers['cache-control']).toBe('no-store');
       expect(res.body).not.toContain(VISITOR_KEY.slice(0, 12));
     } finally {
       upstreamStatus = 200;
     }
+    expect(logLines.join('\n')).not.toContain(VISITOR_KEY.slice(0, 12));
+  });
+
+  it('REQ-653: a gateway 401 or 403 is reported as a server set-up fault, not blamed on the visitor key', async () => {
+    const auth = { authorization: `Bearer ${(await visitor()).token}` };
+    for (const status of [401, 403]) {
+      upstreamStatus = status;
+      try {
+        const res = await call(
+          '/demo/addons/chat',
+          auth,
+          { prompt: 'hi', model: 'openai/gpt-4o-mini' },
+          VISITOR_KEY,
+          `203.0.113.${String(40 + status - 400)}`,
+        );
+        expect(res.statusCode).toBe(502);
+        expect(errorOf(res.body).message).toContain('not set up right');
+      } finally {
+        upstreamStatus = 200;
+      }
+    }
+    expect(logLines.join('\n')).toContain('refused by the gateway');
     expect(logLines.join('\n')).not.toContain(VISITOR_KEY.slice(0, 12));
   });
 
