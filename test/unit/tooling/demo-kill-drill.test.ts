@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  edgeUrl,
   pressOutcome,
   settled,
   verdict,
@@ -85,5 +86,28 @@ describe('demo kill drill', () => {
     expect(script).toContain('/chaos/demo/runs/${runId}/kill-worker');
     // A visitor token only: the drill never uses the operator's chaos token on a route.
     expect(script).not.toMatch(/Bearer \$\{[^}]*CHAOS/);
+  });
+
+  it('D-1922: calls keep the edge address path prefix, and counts that never settle fail the drill', () => {
+    expect(edgeUrl('https://demo.example/trial', '/chaos/demo/stats').href).toBe(
+      'https://demo.example/trial/chaos/demo/stats',
+    );
+    expect(edgeUrl('https://demo.example/trial/', '/demo/runs').href).toBe(
+      'https://demo.example/trial/demo/runs',
+    );
+    expect(edgeUrl('http://127.0.0.1:8088', '/demo/runs').href).toBe(
+      'http://127.0.0.1:8088/demo/runs',
+    );
+    const clean = { duplicates: 0 };
+    const moving = verdict({
+      status: 'succeeded',
+      kills: 2,
+      wanted: 2,
+      before: clean,
+      after: clean,
+      steady: false,
+    });
+    expect(moving.pass).toBe(false);
+    expect(moving.reasons).toContain('ledger counts from /chaos/demo/stats never settled');
   });
 });
