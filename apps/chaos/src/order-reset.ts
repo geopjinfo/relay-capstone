@@ -24,13 +24,18 @@ export interface OrderResetOptions {
 
 export type ResetTick = 'not_needed' | 'waiting' | 'reset';
 
-// The run states that can still send: a reset clears the mock world's key store under them.
-const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`;
+// The runs that could send again under a key the mock world already holds, which a reset would
+// forget. A run parked for an approval isn't one: its only open step is the gate (one open step
+// per run), and once approved it sends again only after a claim, which writes `runs` and so waits
+// for the lock, and only under new keys. So it no longer holds the reset until its visitor
+// decides (D-1932).
+const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1`;
 
 /**
  * Keeps the refund showcase working on a long-lived demo (REQ-585, D-1607). The mock world
  * refunds each seeded order once, and the showcase always refunds the same sample order, so
- * once any of them is refunded it is reset (D-1609), but only at a quiet moment: with no demo run that could still send. The check and the reset happen under a
+ * once any of them is refunded it is reset (D-1609), but only at a quiet moment: with no demo run that could send
+ * again under a key the reset would forget (D-1932). The check and the reset happen under a
  * SHARE lock on `runs`, which holds back any new run (or recovered child) until the reset is
  * done, so no send can start between the check and the reset.
  */

@@ -85,9 +85,9 @@ function subject() {
 }
 
 describe('REQ-585: the quiet-moment order reset on Postgres', () => {
-  it('REQ-585: a queued, running or waiting run stops the reset', async () => {
+  it('REQ-585: a queued or running run stops the reset', async () => {
     const wf = await workflow();
-    for (const status of ['queued', 'running', 'waiting_approval']) {
+    for (const status of ['queued', 'running']) {
       const id = await insertRun(wf, status);
       expect(await subject().tick(), status).toBe('waiting');
       await db.pool.query(
@@ -96,6 +96,41 @@ describe('REQ-585: the quiet-moment order reset on Postgres', () => {
       );
     }
     expect(resetCalls).toBe(0);
+  });
+
+  it('REQ-585: a run parked for an approval no longer holds the reset', async () => {
+    const wf = await workflow();
+    const id = await insertRun(wf, 'waiting_approval');
+    // The shape the worker parks: the earlier send done, the gate step open, its approval pending.
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+       VALUES ($1, 1, 'refund', 'order_action', 'succeeded', $1 || ':1')`,
+      [id],
+    );
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status)
+       VALUES ($1, 2, 'gate', 'approval', 'waiting')`,
+      [id],
+    );
+    await db.pool.query(
+      `INSERT INTO approvals (id, run_id, node_id, step_seq, message)
+       VALUES ('apr_' || $1, $1, 'gate', 2, 'Refund?')`,
+      [id],
+    );
+    // Once approved it sends again only after a claim, which writes `runs` and so waits for the
+    // reset (packages/db claim-share-lock test), and only under new keys.
+    const reached = new Promise<void>((r) => {
+      resetReached = r;
+    });
+    const tick = subject().tick();
+    await reached;
+    releaseReset();
+    expect(await tick).toBe('reset');
+    expect(resetCalls).toBe(1);
+    resetCalls = 0;
+    await db.pool.query(`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1`, [
+      id,
+    ]);
   });
 
   it('REQ-585: a new run waits for the reset to finish before it is written', async () => {
