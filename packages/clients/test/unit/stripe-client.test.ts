@@ -48,6 +48,7 @@ describe('Stripe client (REQ-771)', () => {
       planKey: 'team',
       successUrl: 'https://relay.example/#/org/a/billing?done=1',
       cancelUrl: 'https://relay.example/#/org/a/billing',
+      idempotencyKey: 'org_a:checkout:1',
     });
     expect(s).toEqual({ id: 'cs_1', url: 'https://checkout.stripe.com/c/cs_1' });
     const [req] = seen;
@@ -56,7 +57,7 @@ describe('Stripe client (REQ-771)', () => {
       'stripe-version': STRIPE_API_VERSION,
       'content-type': 'application/x-www-form-urlencoded',
     });
-    expect(req?.headers['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(req?.headers['idempotency-key']).toBe('org_a:checkout:1');
     expect(Object.fromEntries(req?.form ?? [])).toEqual({
       mode: 'subscription',
       customer: 'cus_1',
@@ -79,12 +80,14 @@ describe('Stripe client (REQ-771)', () => {
     expect(await stripe().createCustomer('org_a', 'org_a:customer')).toEqual({ id: 'cus_9' });
     expect(seen[0]?.headers['idempotency-key']).toBe('org_a:customer');
     expect(Object.fromEntries(seen[0]?.form ?? [])).toEqual({ 'metadata[org_id]': 'org_a' });
-    expect(await stripe().createPortalSession('cus_9', 'https://relay.example/')).toMatchObject({
+    expect(
+      await stripe().createPortalSession('cus_9', 'https://relay.example/', 'org_a:portal:1'),
+    ).toMatchObject({
       url: 'https://billing.stripe.com/p/1',
     });
   });
 
-  it('REQ-772: a meter event goes out with its identifier as both dedupe id and idempotency key', async () => {
+  it('REQ-771: a meter event goes out with its identifier as both dedupe id and idempotency key', async () => {
     reply('/v1/billing/meter_events', 200, { object: 'billing.meter_event' });
     await stripe().sendMeterEvent({
       eventName: 'relay_runs',
@@ -110,6 +113,24 @@ describe('Stripe client (REQ-771)', () => {
         identifier: 'x',
       }),
     ).rejects.toThrow(RangeError);
+    for (const bad of [
+      { value: 1.5, timestamp: 1 },
+      { value: 1, timestamp: 1.5 },
+      { value: 1, timestamp: -1 },
+    ])
+      await expect(
+        stripe().sendMeterEvent({ eventName: 'r', customerId: 'cus_9', identifier: 'x', ...bad }),
+      ).rejects.toThrow(RangeError);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("REQ-771: Stripe's error message is cut to 300 characters", async () => {
+    reply('/v1/customers', 400, {
+      error: { code: 'parameter_invalid', message: 'x'.repeat(1_000) },
+    });
+    await expect(stripe().createCustomer('org_a', 'k')).rejects.toMatchObject({
+      message: 'x'.repeat(300),
+    });
   });
 
   it("REQ-771: a non-2xx answer throws StripeError with Stripe's code, never the request", async () => {
@@ -141,7 +162,8 @@ describe('Stripe client (REQ-771)', () => {
         planKey: 'team',
         successUrl: 'https://a.example',
         cancelUrl: 'https://a.example',
+        idempotencyKey: 'k',
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: 'StripeError', code: 'invalid_response' });
   });
 });
