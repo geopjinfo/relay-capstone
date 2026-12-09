@@ -29,7 +29,7 @@ export type ResetTick = 'not_needed' | 'waiting' | 'reset';
 // per run), and once approved it sends again only after a claim, which writes `runs` and so waits
 // for the lock, and only under new keys. So it no longer holds the reset until its visitor
 // decides (D-1932).
-export const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1`;
+const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1`;
 
 /**
  * Keeps the refund showcase working on a long-lived demo (REQ-585, D-1607). The mock world
