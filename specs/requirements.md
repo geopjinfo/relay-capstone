@@ -5327,6 +5327,14 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 - The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
 - A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
 
+### REQ-768 Threat model rows for tenancy (v3 Must, T6)
+Part one is the threat model rows (D-2103). Part two, the ASVS L2 re-run in multi mode, waits on the cross-tenant leak suite (REQ-760) and isn't done.
+
+- `docs/architecture/threat-model.md` has a B17 boundary for `RELAY_TENANCY=multi` (tenant to tenant, and the platform operator to a tenant) in the boundary table and its own STRIDE section, with rows for all six letters, plus a tenant actor, a platform operator actor, asset A12, abuse case AC23 and a residual risk row.
+- The rows cover cross-tenant reads by id (404, not 403; REQ-760, REQ-761), the worker role's RLS bypass (REQ-714, REQ-761), side channels (REQ-762), SSRF to the platform's own services (REQ-764), noisy neighbours (REQ-740 to REQ-746), shared runtime limits (REQ-765), name squatting (REQ-705, REQ-706), operator access (REQ-780, REQ-781), sign-up abuse (REQ-720 to REQ-725), hosted BYOK (REQ-754), per-org keys and crypto-shred (REQ-763) and audit by org (REQ-767).
+- Every row's status names its REQ. A control that isn't on main is **Planned**; a row where a v2 control holds part of the line is **Partial** and cites that control's REQ, which must be done in the traceability matrix. No row says Built.
+- `test/unit/tooling/threat-model.test.ts` fails when B17 is missing from the boundary table, misses a STRIDE letter, has a row without a REQ in its status, backs a Built or Partial row with a REQ that isn't done, or drops one of the sixteen v3 isolation REQs it lists.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
