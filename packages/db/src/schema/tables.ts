@@ -310,6 +310,28 @@ export interface AccountTokensTable {
   used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }
 
+export type EmailOutboxTemplateColumn = 'verify_email' | 'reset_password' | 'invite';
+export type EmailOutboxStatusColumn = 'pending' | 'sent' | 'failed';
+
+/** Account email waiting to go or gone (REQ-728); a settled row keeps no body. */
+export interface EmailOutboxTable {
+  id: string;
+  template: EmailOutboxTemplateColumn;
+  to_address: string;
+  subject: string | null;
+  body_text: string | null;
+  body_html: string | null;
+  status: Defaulted<EmailOutboxStatusColumn>;
+  attempts: Defaulted<number>;
+  next_attempt_at: Defaulted<Date>;
+  lease_owner: string | null;
+  lease_expires_at: Date | null;
+  provider_message_id: string | null;
+  last_error: string | null;
+  created_at: CreatedAt;
+  settled_at: Date | null;
+}
+
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
 export interface UserIdentitiesTable {
   issuer: string;
@@ -1435,6 +1457,7 @@ export interface Database {
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
+  email_outbox: EmailOutboxTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
   workspace_invites: WorkspaceInvitesTable;

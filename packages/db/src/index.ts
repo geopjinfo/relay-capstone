@@ -299,6 +299,13 @@ export {
   type SpentAccountToken,
 } from './repositories/account-token-repository.js';
 export {
+  type ClaimedOutboxEmail,
+  createEmailOutboxRepository,
+  type EmailOutboxRepository,
+  type EmailOutboxTemplate,
+  type NewOutboxEmail,
+} from './repositories/email-outbox-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,

@@ -63,6 +63,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Verify, reset and invite tokens (REQ-721): spending is a column grant (checked below);
     // the sweep deletes long-expired rows.
     account_tokens: ['DELETE', 'INSERT', 'SELECT'],
+    // Queues account email (REQ-728); reads only a row's state, a column grant (checked below).
+    email_outbox: ['INSERT'],
     // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
     // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
     ai_cost_ledger: ['INSERT', 'SELECT'],
@@ -227,6 +229,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspaces: ['SELECT'],
   },
   relay_worker: {
+    // Drains account email (REQ-728): claiming and settling are column grants (checked below);
+    // deleting old settled rows is retention.
+    email_outbox: ['DELETE', 'SELECT'],
     // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
     ai_cost_ledger: ['INSERT', 'SELECT'],
     ai_prices: ['SELECT'],
@@ -448,6 +453,32 @@ describe('database roles', () => {
          AND table_name = 'waitpoints' ORDER BY 1`,
     );
     expect(settle.rows.map((r) => r.column_name)).toEqual(['settled_at', 'status']);
+    // The outbox drain can clear and settle a row, but never readdress it (REQ-728).
+    const outbox = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_worker' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
+         AND table_name = 'email_outbox' ORDER BY 1`,
+    );
+    const apiOutbox = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'SELECT'
+         AND table_name = 'email_outbox' ORDER BY 1`,
+    );
+    for (const col of ['subject', 'body_text', 'body_html'])
+      expect(apiOutbox.rows.map((r) => r.column_name)).not.toContain(col);
+    expect(outbox.rows.map((r) => r.column_name)).toEqual([
+      'attempts',
+      'body_html',
+      'body_text',
+      'last_error',
+      'lease_expires_at',
+      'lease_owner',
+      'next_attempt_at',
+      'provider_message_id',
+      'settled_at',
+      'status',
+      'subject',
+    ]);
     // REQ-283: the api queues a run with no state or lease of its own choosing, and the worker
     // moves a run's state and lease but never what it runs or who started it.
     const evalCols = await db.pool.query<{

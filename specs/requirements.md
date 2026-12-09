@@ -5293,6 +5293,15 @@ The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) li
 - A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
 - The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
 
+### REQ-728 Transactional email outbox (v3 Must, T2)
+Part one (D-2052) is the outbox and its drain; part two adds the verify, reset and invite templates and the RUNBOOK's SPF and DKIM steps.
+- `email_outbox` holds an account email (template `verify_email`, `reset_password` or `invite`, one address, subject, text and optional html). The api only inserts, inside the transaction that needs the email, so a send is queued if and only if the change commits.
+- A worker with an email transport and `RELAY_EMAIL_FROM` drains it through the transport send_email steps and email channels use, with `RELAY_EMAIL_CHANNEL_CREDENTIAL`. The outbox id is the send's idempotency key, so a retry after a crash is the provider's replay rather than a second email.
+- A claim leases up to 10 due rows with `FOR UPDATE SKIP LOCKED` for 60 s, so two workers never take the same email; a lapsed lease makes it due again, and every settle is fenced on the lease owner.
+- A transient failure retries after 10 s, 1, 5, 15, 30 and 90 minutes, then fails; a permanent one fails at once. The recorded reason is only the error code and class. A send cut short by shutdown is handed back uncounted.
+- Once sent or failed, the row keeps no subject or body (a check constraint), so no live link lingers; settled rows are deleted after 7 days. With no transport configured nothing is claimed and emails wait.
+- The api can insert and read a row's state but never its subject or body; the worker can only settle (column grants), read and delete settled rows. A settle that fails after the email went never records it as failed: the lease lapses and the next send is the provider's replay.
+
 ## v3 T6 isolation hardening
 
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)

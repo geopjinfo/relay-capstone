@@ -574,6 +574,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-732 | Invites across orgs | v3 Must | Platform | v3 T3, D-2090 | specs/requirements.md v3 console contracts | packages/contract orgs, tenancy-rules | unit | packages/contract/test/unit/tenancy-contract.test.ts | none | not built |
 | REQ-733 | Membership management | v3 Must | Platform | v3 T3, D-2090 | specs/requirements.md v3 console contracts | packages/contract orgs, tenancy-rules | unit | packages/contract/test/unit/tenancy-contract.test.ts | none | not built |
 | REQ-755 | Usage page | v3 Must | Platform | v3 T5, D-2090 | specs/requirements.md v3 console contracts | packages/contract orgs, tenancy-rules | unit | packages/contract/test/unit/tenancy-contract.test.ts | none | not built |
+| REQ-728 | Transactional email outbox drained by the worker's email transport | v3 Must | Worker, Db | v3 T2, D-2052, D-2053 | specs/requirements.md | packages/db migrations/0132_email_outbox, repositories/email-outbox-repository; apps/worker services/account-email-sender, compose | unit, int | apps/worker/test/unit/services/account-email-sender.test.ts, packages/db/test/integration/repositories/email-outbox-repository.int.test.ts, packages/db/test/integration/migrations/db-roles.int.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
