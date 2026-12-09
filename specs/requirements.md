@@ -5270,7 +5270,7 @@ Part two (D-1601) is the panel on the Try page.
 ### REQ-703 RLS coverage lint (v3 Must, T0)
 - `checkRlsCoverage` in `@relay/db` reads the migrated schema's catalog, not a hand-kept list. Every table (not a partition) with a `workspace_id` column has row-level security on, not forced, and exactly one restrictive `relay_api` policy for all commands whose `USING` and `WITH CHECK` are both `workspace_id = current_setting('relay.workspace_id', true)`.
 - Every table with an `org_id` column has row-level security on, not forced, and one restrictive `relay_api` policy for all commands that holds `org_id` to the org of the transaction's workspace.
-- The api holds no privilege on any partition; partitions are reached through their parent's policies.
+- The api holds no privilege on any partition, TRUNCATE and column grants included; partitions are reached through their parent's policies. A view or materialized view with a tenant column that the api can read must be `security_invoker`, since a view otherwise runs with its owner's rights and the owner is not held by RLS.
 - `RLS_EXCEPTIONS` lists each table allowed to miss a rule, with the rule and a reason. An exception that no longer matches a failing table is reported, so the list can't go stale. Today the only one is `workspaces` for the org rule, since its policy holds the api to its own row by id.
 - The check runs as a `db:int` test on the template every test database is cloned from, so every migration on the branch is checked in `ci:local` and CI. A failing table is named with what is wrong.
 - The REQ-219 suite takes its tenant tables from the same catalog query, so a new tenant table needs no list edit there; its seeding must still give the table rows in both workspaces.

@@ -148,4 +148,49 @@ describe('RLS coverage lint', () => {
       },
     ]);
   });
+
+  it('REQ-703: a partition the api can only truncate, or read by column, fails', async () => {
+    for (const grant of [
+      'GRANT TRUNCATE ON rls_probe_a TO relay_api',
+      'GRANT SELECT (id) ON rls_probe_a TO relay_api',
+    ]) {
+      const v = await violationsAfter(
+        `CREATE TABLE rls_probe (id text, workspace_id text) PARTITION BY LIST (workspace_id);
+         ALTER TABLE rls_probe ENABLE ROW LEVEL SECURITY; ${WS_POLICY};
+         CREATE TABLE rls_probe_a PARTITION OF rls_probe FOR VALUES IN ('a'); ${grant}`,
+      );
+      expect(
+        v.map((x) => x.rule),
+        grant,
+      ).toEqual(['partition']);
+    }
+  });
+
+  it('REQ-703: a tenant view the api can read fails unless it runs as the invoker', async () => {
+    const definer = await violationsAfter(
+      `CREATE VIEW rls_probe_v AS SELECT id, workspace_id FROM runs;
+       GRANT SELECT ON rls_probe_v TO relay_api`,
+    );
+    expect(definer).toEqual([
+      {
+        table: 'rls_probe_v',
+        rule: 'view',
+        problem: 'the api can read a tenant view that runs with its owner rights',
+      },
+    ]);
+    const invoker = await violationsAfter(
+      `CREATE VIEW rls_probe_v WITH (security_invoker = true) AS SELECT id, workspace_id FROM runs;
+       GRANT SELECT ON rls_probe_v TO relay_api`,
+    );
+    expect(invoker).toEqual([]);
+  });
+
+  it('REQ-703: an org table with RLS off fails, and a dropped workspace_id column is not a tenant table', async () => {
+    const off = await violationsAfter(`CREATE TABLE rls_probe (id text, org_id text)`);
+    expect(off.map((x) => x.problem)).toContain('row-level security is off');
+    const dropped = await violationsAfter(
+      `CREATE TABLE rls_probe (id text, workspace_id text); ALTER TABLE rls_probe DROP COLUMN workspace_id`,
+    );
+    expect(dropped).toEqual([]);
+  });
 });

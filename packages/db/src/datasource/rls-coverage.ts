@@ -18,7 +18,8 @@ export interface RlsException {
 }
 
 /**
- * Tables allowed to miss a rule. Each needs a reason a reviewer can check; an entry that no
+ * Tables allowed to miss a rule. An exception excuses every problem under its rule, RLS off
+ * included, so it's for tables held some stricter way, never for a forgotten ENABLE. Each needs a reason a reviewer can check; an entry that no
  * longer matches a failing table is itself reported, so the list can't go stale.
  */
 export const RLS_EXCEPTIONS: readonly RlsException[] = [
@@ -32,7 +33,7 @@ export const RLS_EXCEPTIONS: readonly RlsException[] = [
 
 export interface RlsViolation {
   readonly table: string;
-  readonly rule: RlsRule | 'partition' | 'stale_exception';
+  readonly rule: RlsRule | 'partition' | 'view' | 'stale_exception';
   readonly problem: string;
 }
 
@@ -77,7 +78,7 @@ function judge(rows: readonly TableRow[], rule: RlsRule): RlsViolation[] {
       out.push({
         table: row.relname,
         rule,
-        problem: `expected one restrictive relay_api ${rule} policy for all commands, found ${row.policies}`,
+        problem: `expected one restrictive relay_api ${rule} policy for all commands, found ${String(row.policies)}`,
       });
     }
   }
@@ -103,10 +104,13 @@ export async function checkRlsCoverage(
     ...judge(await tablesWith(db, 'workspace_id', WORKSPACE_POLICY_EXPR), 'workspace'),
     ...judge(await tablesWith(db, 'org_id', ORG_POLICY_EXPR), 'org'),
   ];
+  // TRUNCATE ignores RLS, and a column grant doesn't show in has_table_privilege.
   const parts = await db.query<{ relname: string }>(
     `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
      WHERE c.relnamespace = current_schema()::regnamespace
-       AND has_table_privilege('relay_api', c.oid, 'SELECT,INSERT,UPDATE,DELETE')
+       AND (has_table_privilege('relay_api', c.oid,
+              'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            OR has_any_column_privilege('relay_api', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
      ORDER BY 1`,
   );
   for (const p of parts.rows) {
@@ -114,6 +118,25 @@ export async function checkRlsCoverage(
       table: p.relname,
       rule: 'partition',
       problem: 'the api holds a privilege on a partition',
+    });
+  }
+  // A view runs with its owner's rights, and the owner isn't held by RLS, unless it is
+  // security_invoker.
+  const views = await db.query<{ relname: string }>(
+    `SELECT DISTINCT c.relname FROM pg_class c
+     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname IN ('workspace_id', 'org_id')
+       AND NOT a.attisdropped
+     WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('v', 'm')
+       AND NOT coalesce(c.reloptions @> ARRAY['security_invoker=true'], false)
+       AND (has_table_privilege('relay_api', c.oid, 'SELECT')
+            OR has_any_column_privilege('relay_api', c.oid, 'SELECT'))
+     ORDER BY 1`,
+  );
+  for (const v of views.rows) {
+    found.push({
+      table: v.relname,
+      rule: 'view',
+      problem: 'the api can read a tenant view that runs with its owner rights',
     });
   }
   const excused = (v: RlsViolation): boolean =>
