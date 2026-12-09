@@ -1,5 +1,5 @@
-// The site's legal documents (REQ-784). Sign-up stores the version a user accepted (REQ-727), so
-// a page edited in substance gets a new version here and in its HTML; the site test keeps both equal.
+// The site's legal documents (REQ-784). A page edited in substance gets a new version here and in
+// its HTML, so a later sign-up can record the version a user accepted; the site test keeps both equal.
 
 export interface LegalPage {
   readonly id: 'terms' | 'privacy' | 'acceptable-use';

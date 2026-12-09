@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { ABUSE_ADDRESS } from '../../src/legal.js';
 
 const html = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
 const repo = 'https://github.com/geopjinfo/relay-capstone';
@@ -62,7 +63,7 @@ describe('FAQ and footer (REQ-402)', () => {
       Terms: '/terms.html',
       Privacy: '/privacy.html',
       'Acceptable use': '/acceptable-use.html',
-      'abuse@georgepj.me': 'mailto:abuse@georgepj.me',
+      [ABUSE_ADDRESS]: `mailto:${ABUSE_ADDRESS}`,
     });
     expect(text(foot)).toContain('Apache-2.0');
   });

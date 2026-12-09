@@ -956,7 +956,7 @@ code {
   font-weight: 600;
 }
 
-/* The legal pages (REQ-784): plain reading width, as the proof page. */
+/* The legal pages (REQ-784): a narrow reading width for long prose. */
 .legal-page {
   max-width: 44rem;
   margin: 0 auto;
