@@ -17,7 +17,10 @@ export interface SimulationShortfall {
 /** One model call a live simulation made (REQ-338 part two), booked as `origin = 'simulation'`. */
 export interface SimulationCall {
   readonly workflowId: string;
-  /** `run_sim_…`: one per simulation, so a run cap applies to the simulation as a whole. */
+  /**
+   * `run_sim_` and 32 lowercase hex digits: one per simulation, so a run cap applies to the
+   * simulation as a whole. The ledger refuses a simulation row under any other id.
+   */
   readonly simulationId: string;
   /** The call's place in the simulation, from 1. */
   readonly callNo: number;
@@ -103,7 +106,7 @@ export function createSimulationSpendRepository(
     },
 
     async book(call) {
-      if (!/^run_sim_[A-Za-z0-9_-]{1,100}$/.test(call.simulationId)) {
+      if (!/^run_sim_[0-9a-f]{32}$/.test(call.simulationId)) {
         throw new RepositoryError('unexpected_row', `bad simulation id ${call.simulationId}`);
       }
       // Priced as a run's call is: the newest price in force for the model that answered, else

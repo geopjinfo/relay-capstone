@@ -556,6 +556,7 @@ describe("live simulations on Relay's books (REQ-338 part two)", () => {
     await events(failed.service.simulate(WS, request(), SOURCE, log));
     expect(failed.booked).toEqual([]);
 
+    const errors = vi.spyOn(log, 'error');
     const lost = harness({
       defaultRoute: 'house',
       books: { book: true, budgets: false, bookFails: true },
@@ -563,6 +564,10 @@ describe("live simulations on Relay's books (REQ-338 part two)", () => {
     const list = await events(lost.service.simulate(WS, request(), SOURCE, log));
     expect(stepsOf(list).map((s) => s.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
     expect(lost.rows).toMatchObject([{ summary: { calls: 2, booked_calls: 0 } }]);
+    expect(
+      errors.mock.calls.filter(([, msg]) => msg === 'live simulation call unbooked'),
+    ).toHaveLength(2);
+    errors.mockRestore();
   });
 
   it('REQ-338: with budgets on, a full budget refuses the call unsent with ai_budget_exceeded, naming it', async () => {
@@ -618,7 +623,8 @@ describe("live simulations on Relay's books (REQ-338 part two)", () => {
       ['second', 'succeeded'],
       ['tell', 'succeeded'],
     ]);
-    expect(h.checks.length).toBeGreaterThanOrEqual(3);
+    // The failed read, its retry's read, then the second step's.
+    expect(h.checks).toHaveLength(3);
     expect(h.complete).toHaveBeenCalledTimes(2);
     expect(h.rows).toMatchObject([{ summary: { calls: 2 } }]);
     expect(h.rows[0]?.summary).not.toHaveProperty('booked_calls');

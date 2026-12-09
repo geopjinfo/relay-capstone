@@ -235,23 +235,21 @@ export function createSandboxLiveService(deps: {
         if (books?.book === true) {
           const callNo = calls.indexOf(sent) + 1;
           try {
-            await books.uow(workspaceId).transaction(async ({ spend }) => {
-              if (
-                await spend.book({
-                  workflowId,
-                  simulationId,
-                  callNo,
-                  nodeId: call.nodeId,
-                  route,
-                  modelReturned: answer.model ?? route,
-                  promptTokens: answer.usage.prompt,
-                  completionTokens: answer.usage.completion,
-                })
-              ) {
-                booked += 1;
-              }
-              return { ok: true as const };
-            });
+            const added = await books.uow(workspaceId).transaction(async ({ spend }) => ({
+              ok: true as const,
+              added: await spend.book({
+                workflowId,
+                simulationId,
+                callNo,
+                nodeId: call.nodeId,
+                route,
+                modelReturned: answer.model ?? route,
+                promptTokens: answer.usage.prompt,
+                completionTokens: answer.usage.completion,
+              }),
+            }));
+            // Counted once committed, so a commit that fails leaves the call unbooked on the row.
+            if (added.added) booked += 1;
           } catch (err) {
             // The call is made and billed by the gateway already; the answer still goes back, and
             // the audit row's booked count shows the gap.
