@@ -56,6 +56,7 @@ import { fail, ok, type Result } from './result.js';
 import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import { workflowFacts, type WorkflowFacts } from '../lib/workflow-facts.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
@@ -356,7 +357,7 @@ export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Pro
 
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly catalog: Catalog;
   readonly events?: SecurityEventSink;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
@@ -779,7 +780,7 @@ export function createWorkflowService(deps: {
         return fail('forbidden', 'Failure handler binding needs a platform actor');
       const action = 'runs:trigger';
       const verdict = decide(actor, action, {
-        workspaceId: deps.workspaceId,
+        workspaceId: workspaceOf(deps.workspaceId),
         workflowId: handler.workflow_id,
       });
       if (!verdict.allowed) {

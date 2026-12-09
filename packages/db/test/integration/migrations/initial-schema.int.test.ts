@@ -173,6 +173,7 @@ describe('initial migration', () => {
       '0132_email_outbox',
       '0133_signup_rate_scopes',
       '0134_terms_acceptances',
+      '0135_tenant_lookups',
     ]);
   });
 

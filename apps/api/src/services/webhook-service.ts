@@ -27,6 +27,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { workspaceDataKey, type KeyChange } from './workspace-key.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** Views controllers see; they never import the db package. */
 export type WebhookView = Omit<WebhookEndpointRecord, 'eventTypes' | 'secretCiphertext'> & {
@@ -109,7 +110,7 @@ const testEventId = (nowMs: number): string =>
 export function createWebhookService(deps: {
   readonly uow: UnitOfWork<WebhookRepositories>;
   readonly cipher: SecretCipher;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** RELAY_TEAMS_APPROVALS: `teams_bot` endpoints may be made (REQ-462). */
   readonly teamsBot?: boolean;
   /** RELAY_SPEND_ANOMALIES: endpoints may subscribe to `ai.spend_anomaly` (REQ-598). */
@@ -120,7 +121,9 @@ export function createWebhookService(deps: {
   readonly spendDigests?: boolean;
   readonly now?: () => number;
 }): WebhookService {
-  const { cipher, workspaceId: ws } = deps;
+  const { cipher } = deps;
+  // Read when used, so each request acts in its own workspace (REQ-711).
+  const ws = (): string => workspaceOf(deps.workspaceId);
   const notFound = (id: string) => fail('not_found', `webhook ${id} not found`);
   const unavailable = () =>
     fail('secrets_unavailable', 'the secrets key service is unavailable; try again later');
@@ -135,12 +138,12 @@ export function createWebhookService(deps: {
     readonly ciphertext: Buffer;
     readonly keyChange: KeyChange | null;
   }> {
-    const { key, keyChange } = await workspaceDataKey(repos.secrets, cipher, ws);
+    const { key, keyChange } = await workspaceDataKey(repos.secrets, cipher, ws());
     try {
       const secret = newSecret();
       return {
         secret,
-        ciphertext: cipher.seal(key, webhookSecretRef(ws, endpointId, version), secret),
+        ciphertext: cipher.seal(key, webhookSecretRef(ws(), endpointId, version), secret),
         keyChange,
       };
     } finally {
@@ -368,7 +371,7 @@ export function createWebhookService(deps: {
         const payload: WebhookTestPayload = {
           type: TEST_EVENT_TYPE,
           timestamp: new Date(at).toISOString(),
-          data: { workspace_id: ws, webhook_id: id },
+          data: { workspace_id: ws(), webhook_id: id },
         };
         const delivery = await repos.webhooks.insertTest({
           id: newDeliveryId(),

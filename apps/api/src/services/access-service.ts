@@ -1,5 +1,6 @@
 import type { AccessRepository, UnitOfWork } from '@relay/db';
 import type { AccessResolver } from '../lib/permissions.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /**
  * The reads behind a session's permission check (REQ-213). Each is its own short read-only
@@ -8,10 +9,13 @@ import type { AccessResolver } from '../lib/permissions.js';
  */
 export function createAccessService(deps: {
   readonly uow: UnitOfWork<{ readonly access: AccessRepository }>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
 }): AccessResolver {
   return {
-    workspaceId: deps.workspaceId,
+    // A getter, so the platform hook reads the request's workspace (REQ-711).
+    get workspaceId() {
+      return workspaceOf(deps.workspaceId);
+    },
     async accessOf(userId) {
       const res = await deps.uow.transaction(async ({ access }) => ({
         ok: true,

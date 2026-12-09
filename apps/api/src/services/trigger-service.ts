@@ -46,6 +46,7 @@ import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 import { jobQueueRules } from './concurrency-key.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export interface QueuedRun {
   readonly runId: string;
@@ -335,7 +336,7 @@ export function createTriggerService(deps: {
   /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
   readonly cipher?: SecretCipher;
   /** The workspace whose secrets sign its webhooks; required with `cipher`. */
-  readonly workspaceId?: string;
+  readonly workspaceId?: WorkspaceRef;
   /** Unix seconds, for the signature timestamp; injectable for tests. */
   readonly nowSeconds?: () => number;
   /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
@@ -440,16 +441,18 @@ export function createTriggerService(deps: {
     name: string,
     log: Logger,
   ): Promise<Result<string[]>> {
-    const { cipher, workspaceId: ws } = deps;
+    const { cipher, workspaceId } = deps;
     if (
       deps.secrets !== true ||
       cipher === undefined ||
-      ws === undefined ||
+      workspaceId === undefined ||
       repos.secrets === undefined
     ) {
       log.error({ signing_secret: name }, 'signed webhook while the secrets store is off');
       return fail('secrets_unavailable', 'webhook signing is unavailable');
     }
+    // Read now, so each request opens its own workspace's secrets (REQ-711).
+    const ws = workspaceOf(workspaceId);
     const key = await repos.secrets.readKey();
     const versions = await repos.secrets.activeVersions(name, SIGNING_VERSIONS);
     if (key === null || versions.length === 0) {

@@ -14,6 +14,7 @@ export { RUN_EVENT_SESSION_HEADER } from './event-stream.js';
 export {
   AuthMethods,
   CSRF_HEADER,
+  WORKSPACE_HEADER,
   LoginRequest,
   SESSION_COOKIE,
   SessionUser,

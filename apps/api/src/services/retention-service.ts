@@ -9,6 +9,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** The retention job's own audit source: no person and no request asked for the purge. */
 export const RETENTION_SOURCE: AuditSource = {
@@ -40,7 +41,7 @@ export interface RetentionService {
 
 export function createRetentionService(deps: {
   readonly uow: UnitOfWork<RetentionRepos>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** Whether the api has a purge login; without one a retention would never be applied. */
   readonly purgeConfigured: boolean;
 }): RetentionService {
@@ -68,7 +69,7 @@ export function createRetentionService(deps: {
           area: 'data',
           action: 'retention_changed',
           targetType: 'workspace',
-          targetId: deps.workspaceId,
+          targetId: workspaceOf(deps.workspaceId),
           summary: { run_retention_days: { before, after: days } },
         });
         return { ok: true, before };
