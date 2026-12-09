@@ -5299,3 +5299,10 @@ Decision D-2073.
 - Team allows more than free of every limit free sets. AI spend is unset on all three, since tenant runs use their own keys or Mock until a plan grants the operator key (REQ-754).
 - Free and team are self-serve; `contact` is a starting point the operator overrides per org.
 - `catalogPlan(key)` returns the plan as an org plan and refuses a key outside the catalog, `unlimited` included.
+
+### REQ-771 Stripe Checkout and Customer Portal (v3 Could, T7)
+Part one (D-2074) is the Stripe client in `packages/clients`.
+- `createStripeClient` calls Stripe over plain HTTPS with no SDK: create a customer, a subscription Checkout session, a Customer Portal session, and a billing meter event (REQ-772).
+- Every request pins `Stripe-Version` (`2026-11-18.endive`), sends an `Idempotency-Key`, has a timeout and a response size cap, and posts a form body.
+- Checkout carries the org id as `client_reference_id` and in the subscription's metadata with the plan key, so subscription events name the org without a lookup.
+- A non-2xx answer throws `StripeError` with Stripe's status, error code and message (cut to 300 characters), never the request or the key. A 2xx that doesn't parse fails loudly. A negative or fractional meter value is refused before sending.
