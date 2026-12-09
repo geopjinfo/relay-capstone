@@ -2871,7 +2871,7 @@ Decision D-1485.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
 ### REQ-373 Step and cost estimate at publish (v2 Should, G7b, size S)
-Depends on REQ-312 and REQ-323. Decision D-1751. Built in parts. Part one, below, is the step estimate. Part two, not built, adds a cost estimate from the REQ-281 cost ledger's prices.
+Depends on REQ-312, REQ-323 and, for cost, REQ-281. Decisions D-1751 and D-1936. Built in two parts: the step estimate, then a cost estimate from the REQ-281 cost ledger.
 
 Part one:
 - The publish dialog has a "The most one run can take" section, worked out from the definition on screen alone, before anything is saved or sent. It lists Steps, AI calls, Approvals, Delays and Caps.
@@ -2879,6 +2879,11 @@ Part one:
 - Each count takes its own worst path, since the path with the most AI steps need not be the longest. AI calls is up to 2 per AI step (the call and its one repair). With a reachable loop it gives the AI steps per pass and says a loop repeats them, with no total. Approvals counts the approval steps on the worst path, each waiting for a person, per pass when a loop is reachable.
 - Delays sums fixed `seconds` along the worst path, shown in its two largest units ("1 h 5 min"), per pass when a loop is reachable. A delay whose `seconds` is a template adds "some set when the run starts"; a missing or bad value adds nothing, since publish blocks it. A target that names no step ends the path, as the engine ends it. An empty draft counts zero.
 - Caps lists the step cap and, where set, the timeout and the AI token cap. Unless `RELAY_ENFORCE_LIMITS` is on, the engine only records those two, so they are listed as "Recorded, not enforced yet" (D-1872).
+
+Part two (D-1936):
+- Where the api books AI spend (production, `RELAY_COST_LEDGER` on) and the console is signed in, the section adds an "AI cost" line after AI calls. Elsewhere there is no line and no request. No api, engine or graded change: it reads `GET /stats/ai-spend/breakdown` for this workflow, over the 30 days before it reads, once per opening and only while the dialog is open on a definition with an AI step. A later opening never shows an earlier opening's answer while its own read is pending or after it failed.
+- Each AI step costs 2 calls (the call and its repair) at its own average priced call in that window, rounded up to a micro-dollar; a step with no priced call takes the workflow's average. Unpriced calls are left out of both averages. The line gives the dearest path's total ("About $0.004 at most, each call at this workflow's average booked call over the last 30 days."), per pass with "a loop repeats it" when a loop is reachable, and adds "Some AI steps have no price, so they add nothing." when one has none.
+- A workflow with no AI step shows "None."; with no priced call in the window, "Unknown: no priced AI call was booked for this workflow in the last 30 days."; a failed read says the ledger couldn't be read, and a pending one says it's reading.
 
 ### REQ-512 Edge semantics (v2 Must, G7b)
 - A condition's edges carry its branch names, or Yes and No (REQ-320, already built).

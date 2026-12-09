@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { render, screen, within } from '@testing-library/react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
-import { PublishEstimate } from '../../src/builder/publish-estimate-panel.js';
+import { PublishEstimate, type PublishCost } from '../../src/builder/publish-estimate-panel.js';
 
 const flow = (
   nodes: WorkflowDefinition['nodes'],
@@ -97,5 +97,62 @@ describe('publish estimate panel (REQ-373)', () => {
     );
     expect(both['Delays']).toBe('2 min, plus some set when the run starts.');
     expect(both['Steps']).toBe('Up to 2 (the cap is 10).');
+  });
+});
+
+describe('publish estimate panel cost (REQ-373 part two)', () => {
+  const ask = flow([
+    { id: 'ask', type: 'ai', params: {}, next: 'judge' },
+    { id: 'judge', type: 'ai', params: {}, next: null },
+  ]);
+  const costRow = (definition: WorkflowDefinition, cost?: PublishCost): string | undefined => {
+    const { unmount } = render(
+      <PublishEstimate
+        definition={definition}
+        limitsEnforced={false}
+        {...(cost === undefined ? {} : { cost })}
+      />,
+    );
+    const region = screen.getByRole('region', { name: 'The most one run can take' });
+    const term = within(region)
+      .queryAllByRole('term')
+      .find((dt) => dt.textContent === 'AI cost');
+    const text = term?.nextElementSibling?.textContent ?? undefined;
+    unmount();
+    return text;
+  };
+
+  it('REQ-373: without the cost ledger there is no AI cost line', () => {
+    expect(costRow(ask)).toBeUndefined();
+  });
+
+  it('REQ-373: a priced workflow shows the most its AI calls can cost', () => {
+    expect(costRow(ask, { kind: 'priced', price: () => 1250n })).toBe(
+      "About $0.005 at most, each call at this workflow's average booked call over the last 30 days.",
+    );
+  });
+
+  it('REQ-373: a loop gives the cost a pass, and an unpriced step says it adds nothing', () => {
+    const loop = flow([
+      { id: 'ask', type: 'ai', params: {}, next: 'more' },
+      { id: 'more', type: 'ai', params: {}, next: 'again' },
+      { id: 'again', type: 'condition', params: {}, on_true: 'ask', on_false: null },
+    ]);
+    expect(
+      costRow(loop, { kind: 'priced', price: (n) => (n.id === 'ask' ? 2_000_000n : null) }),
+    ).toBe(
+      "About $4.00 a pass, each call at this workflow's average booked call over the last 30 days; a loop repeats it. Some AI steps have no price, so they add nothing.",
+    );
+  });
+
+  it('REQ-373: no AI steps, no history, a failed read and a pending read each say so', () => {
+    expect(
+      costRow(flow([{ id: 'n', type: 'notify', params: {}, next: null }]), { kind: 'none' }),
+    ).toBe('None.');
+    expect(costRow(ask, { kind: 'none' })).toBe(
+      'Unknown: no priced AI call was booked for this workflow in the last 30 days.',
+    );
+    expect(costRow(ask, { kind: 'failed' })).toBe("Unknown: the cost ledger couldn't be read.");
+    expect(costRow(ask, { kind: 'loading' })).toBe("Reading what this workflow's AI calls cost…");
   });
 });
