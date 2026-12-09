@@ -1864,6 +1864,8 @@ Each round starts a run, kills the worker with SIGKILL right after its call land
 
 The worker calls Stripe directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`. A key that isn't `sk_test_` or `rk_test_` is refused before anything starts. To check the drill itself without a sandbox, set `STRIPE_DRILL_TARGET=stand-in` and any `sk_test_` key: the drill then starts a loopback stand-in that keeps answers per key as Stripe documents. That proves the drill, not Stripe, and the report says `stripe_target: stand-in`.
 
+Run it on Linux or macOS, or in a Linux container, not on native Windows. There `process.kill(pid, 'SIGKILL')` ends the worker with exit code 1 and signal `null`, so the crash check fails and the round is void. On a Windows laptop, run the drill in a `node:26.14.0` container with Docker reachable for the test Postgres.
+
 ## Vendor duplicate drills
 
 Run REQ-592 by hand before a release, never in CI. It needs Docker for the test Postgres and a sandbox account per vendor. Use accounts nothing else writes to; the drill counts only sends carrying its own random tag, but a busy channel or repository makes the counts slow to read.
