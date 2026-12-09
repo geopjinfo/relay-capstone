@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { orderReset, type TxClient } from '../../src/order-reset.js';
+import { LIVE, orderReset, type TxClient } from '../../src/order-reset.js';
 
 // REQ-585: the demo resets the mock world's refunded orders, only when no demo run is live.
 const servers: Server[] = [];
@@ -116,7 +116,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(w.calls).not.toContain('POST /admin/reset');
   });
 
-  it('REQ-585: never resets while a demo run is queued, running or waiting', async () => {
+  it('REQ-585: never resets while a demo run could still send under a key it would forget', async () => {
     const w = await world({ refunded: [...ORDERS] });
     const db = database(true);
     const s = subject(w.url, db);
@@ -125,9 +125,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(w.calls).not.toContain('POST /admin/reset');
     expect(s.resets()).toBe(0);
     // A plain read sees the live run, so the tick never queues for the lock.
-    expect(db.statements).toEqual([
-      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
-    ]);
+    expect(db.statements).toEqual([LIVE]);
     expect(db.released()).toEqual([undefined]);
   });
 
@@ -139,11 +137,11 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(w.calls.at(-1)).toBe('POST /admin/reset');
     // A plain read first; then the lock is taken before the check and held until after the reset.
     expect(db.statements).toEqual([
-      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
+      LIVE,
       'BEGIN',
       `SET LOCAL lock_timeout = '1s'`,
       'LOCK TABLE runs IN SHARE MODE',
-      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
+      LIVE,
       'COMMIT',
     ]);
     expect(s.resets()).toBe(1);
@@ -167,9 +165,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
     const seen: string[] = [];
     const s = subject(w.url, db, seen);
     await s.reset.tick();
-    expect(seen).toEqual([
-      `ledger read after: SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
-    ]);
+    expect(seen).toEqual([`ledger read after: ${LIVE}`]);
   });
 
   it('REQ-585: a reset whose answer was lost still counts once the emptied ledger shows it landed', async () => {

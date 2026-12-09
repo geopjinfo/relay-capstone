@@ -85,9 +85,9 @@ function subject() {
 }
 
 describe('REQ-585: the quiet-moment order reset on Postgres', () => {
-  it('REQ-585: a queued, running or waiting run stops the reset', async () => {
+  it('REQ-585: a queued or running run stops the reset', async () => {
     const wf = await workflow();
-    for (const status of ['queued', 'running', 'waiting_approval']) {
+    for (const status of ['queued', 'running']) {
       const id = await insertRun(wf, status);
       expect(await subject().tick(), status).toBe('waiting');
       await db.pool.query(
@@ -96,6 +96,52 @@ describe('REQ-585: the quiet-moment order reset on Postgres', () => {
       );
     }
     expect(resetCalls).toBe(0);
+  });
+
+  it('REQ-585: a run parked for an approval holds the reset only while one of its sends is in flight', async () => {
+    const wf = await workflow();
+    const id = await insertRun(wf, 'waiting_approval');
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+       VALUES ($1, 1, 'refund', 'order_action', 'dispatching', $1 || ':1')`,
+      [id],
+    );
+    // A send whose outcome isn't recorded yet could be sent again under its key: wait.
+    expect(await subject().tick()).toBe('waiting');
+    await db.pool.query(
+      `UPDATE steps SET status = 'retry_wait', next_attempt_at = now() WHERE run_id = $1`,
+      [id],
+    );
+    expect(await subject().tick()).toBe('waiting');
+    await db.pool.query(
+      `UPDATE steps SET status = 'succeeded', next_attempt_at = NULL WHERE run_id = $1`,
+      [id],
+    );
+    // Every send of the parked run has an outcome, and what it sends after the approval goes out
+    // under a new key: the reset goes ahead without waiting for the visitor to decide.
+    const reached = new Promise<void>((r) => {
+      resetReached = r;
+    });
+    const tick = subject().tick();
+    await reached;
+    // The approval moves the run on by writing `runs`, so it can't start a send mid-reset.
+    let approved = false;
+    const approve = db.pool
+      .query(`UPDATE runs SET status = 'queued' WHERE id = $1`, [id])
+      .then(() => {
+        approved = true;
+      });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(approved).toBe(false);
+    releaseReset();
+    expect(await tick).toBe('reset');
+    await approve;
+    expect(approved).toBe(true);
+    expect(resetCalls).toBe(1);
+    resetCalls = 0;
+    await db.pool.query(`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1`, [
+      id,
+    ]);
   });
 
   it('REQ-585: a new run waits for the reset to finish before it is written', async () => {

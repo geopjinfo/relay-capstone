@@ -3474,6 +3474,10 @@ Part seven (D-1710) fixes what the end-to-end drill found:
 - The demo overlay turns on `RELAY_RECOVERY` for the api, so Recover shows on the Try page.
 - The quiet-moment reset learns that an order was refunded from the mock world's ledger (`GET /admin/ledger`, a carried-out `order.refund` of a seeded order), which skips the demo latency, and checks every 3 s, reading only the entries after the last one it saw. While a demo run is live it checks with a plain read and doesn't ask for the lock. A visitor who starts the showcase a few seconds after another's refund sees the resetting notice instead of a 409.
 
+Part eight (D-1932) stops a parked run from holding Recover back, found on the hosted trial:
+- A run waiting for an approval holds the reset only while one of its sends is `dispatching` or waiting to retry, since only those can go out again under a key the reset would forget. A parked run whose sends all have an outcome no longer holds it, so a visitor with a held triage run can still Recover and Start while another's refund waits for its reset.
+- Queued and running runs still hold it. The approval that moves a parked run on writes `runs`, so it waits for a reset in progress like a new run does.
+
 ### REQ-509 Showcase mock worlds on the demo instance (v2 Must, G12)
 The public demo (REQ-486) runs all three showcases (REQ-507) against mock services, so a visitor can start each one, approve it as the demo approver, and see the result, and the chaos panel works on any of them. Demo overlay only; graded, the core compose and `pack/` are unchanged.
 
