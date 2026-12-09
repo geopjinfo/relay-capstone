@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Stripe webhook and billing state (REQ-771 part two, D-2075): with `RELAY_BILLING` on, `POST /billing/stripe/webhook` verifies Stripe's signature and keeps each org's subscription status and plan; migration 0134 adds `org_billing` and `relay_billing_apply`.
 - Stripe client (REQ-771 part one, D-2074): customers, Checkout and Customer Portal sessions and meter events over plain HTTPS with a pinned API version, idempotency keys and timeouts; nothing calls it yet.
 - Plan catalog (REQ-770, D-2073): free, team and contact plans, each a REQ-750 limits object; nothing assigns them yet.
 - Usage metering per org (REQ-751, D-2072): migration 0132 adds `org_usage_daily` and the rollup and recount functions; with `RELAY_USAGE_METERING` on the api counts runs, steps and AI spend per org and day and logs usage the counters missed.

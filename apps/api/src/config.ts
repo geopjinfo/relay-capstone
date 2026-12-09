@@ -181,6 +181,8 @@ export const API_ENV_SCHEMA = z
       .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
+    STRIPE_WEBHOOK_SECRET: z.string().min(16).max(1_024).optional(),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
@@ -436,6 +438,8 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
+  /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
+  readonly billing: { readonly webhookSecrets: readonly string[] } | null;
   /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
@@ -574,6 +578,7 @@ export const API_SECRET_FILES = [
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
+  'STRIPE_WEBHOOK_SECRET',
   'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
@@ -784,6 +789,12 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_BILLING') &&
+    parsed.data.STRIPE_WEBHOOK_SECRET === undefined
+      ? [{ path: 'STRIPE_WEBHOOK_SECRET', message: 'is required when RELAY_BILLING=true' }]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
@@ -985,6 +996,14 @@ export function loadApiConfig(
             signingSecret: e.RELAY_SLACK_SIGNING_SECRET,
             // The console route is appended to it, so one trailing slash or none reads the same.
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
+          }
+        : null,
+    billing:
+      flagOn(profile.flags, 'RELAY_BILLING') && e.STRIPE_WEBHOOK_SECRET !== undefined
+        ? {
+            webhookSecrets: e.STRIPE_WEBHOOK_SECRET.split(',')
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0),
           }
         : null,
     emailApprovals:

@@ -78,6 +78,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createUsageRepository,
+  createBillingRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -224,6 +225,9 @@ import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js'
 import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
 import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
+import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
+import { createStripeWebhookService } from './services/stripe-webhook-service.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
@@ -525,6 +529,8 @@ export interface Wiring {
   readonly environment?: Environment | null;
   readonly connectionCodeExchange?: CodeExchange;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
+  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
+  readonly billing?: { readonly webhookSecrets: readonly string[] };
   readonly slack?: {
     readonly signingSecret: string;
     readonly publicUrl: string;
@@ -2528,6 +2534,19 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      // Stripe's webhook (REQ-771): the database function owns every write it makes.
+      ...(w.billing === undefined
+        ? []
+        : [
+            billingWebhookRoutes({
+              controller: createBillingWebhookController(
+                createStripeWebhookService({
+                  billing: createBillingRepository(w.db),
+                  secrets: w.billing.webhookSecrets,
+                }),
+              ),
+            }),
+          ]),
       ...demo,
       ...(sampleCaptures === undefined
         ? []

@@ -949,6 +949,14 @@ so check the target first when its state lags. A checked-first restart needs roo
 for the lookup and the check (`step_cap`), and a sensitive send still needs a gate to re-ask
 (`fresh_approval_required`). [ADR-0011](adr/0011-check-first-recovery.md)
 
+## Stripe billing
+
+With `RELAY_BILLING` on (off by default, refused under graded) Stripe keeps each org's subscription and Relay follows it (REQ-771, D-2075).
+
+- **Set it up.** In the Stripe dashboard add a webhook endpoint at `<public api URL>/billing/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`. Put its signing secret in `STRIPE_WEBHOOK_SECRET` (or `STRIPE_WEBHOOK_SECRET_FILE`). While rotating, set both secrets comma-separated, then drop the old one.
+- **What it changes.** An active subscription sets the plan named in its `plan_key` metadata; a deleted one drops the org to `free`; `past_due` starts the 7-day grace (REQ-773). Each event id is applied once and an older event never undoes a newer one.
+- **Check it.** `SELECT event_id, type, outcome, received_at FROM stripe_events ORDER BY received_at DESC LIMIT 20;` as the owner. `unknown_org` means a subscription names an org this install doesn't have. 403s in the api log mean a wrong secret or a clock more than 5 minutes off.
+
 ## Usage metering
 
 With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api keeps daily counters per org in `org_usage_daily`: runs, steps and AI spend in micro-dollars (REQ-751, D-2072).

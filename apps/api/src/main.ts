@@ -308,6 +308,7 @@ const wired = wireApi({
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
   ...(config.teams === null

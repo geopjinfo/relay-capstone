@@ -5306,3 +5306,10 @@ Part one (D-2074) is the Stripe client in `packages/clients`.
 - Every request pins `Stripe-Version` (`2026-11-18.endive`), sends an `Idempotency-Key`, has a timeout and a response size cap, and posts a form body.
 - Checkout carries the org id as `client_reference_id` and in the subscription's metadata with the plan key, so subscription events name the org without a lookup.
 - A non-2xx answer throws `StripeError` with Stripe's status, error code and message (cut to 300 characters), never the request or the key. A 2xx that doesn't parse fails loudly. A negative or fractional meter value is refused before sending.
+
+Part two (D-2075) keeps each org's subscription from Stripe's webhook.
+- With `RELAY_BILLING` on (off by default, refused under graded, and refused without `STRIPE_WEBHOOK_SECRET`), `POST /billing/stripe/webhook` takes Stripe's events with no Relay credential: the `Stripe-Signature` over the exact bytes, checked with the REQ-469 verifier and its 5-minute window, is the credential. A missing signature is 401, a wrong or stale one 403; nothing is applied.
+- Only `customer.subscription.created`, `.updated` and `.deleted` change anything; other event types and subscriptions without an `org_id` in their metadata answer 200 `ignored`.
+- Stripe's status folds into `active` (active, trialing), `past_due` (past_due, unpaid), `canceled` (canceled, incomplete_expired, or a deleted subscription) and `none` (anything else).
+- An active subscription whose `plan_key` is a self-serve catalog plan (REQ-770) sets that plan's limits on the org; a cancelled one drops the org to `free`; any other event leaves the plan.
+- `org_billing` (migration 0134) keeps the customer, subscription, status and the start of a failing streak. `relay_billing_apply` records each event id once (a redelivery answers `duplicate`), ignores an event older than the last applied (`stale`), records an unknown org as `unknown_org`, and sets the plan in the same transaction. The api reads only its own org's billing row and writes it only through the function; the worker can't call it.

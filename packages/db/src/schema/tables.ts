@@ -1336,6 +1336,17 @@ interface OrgUsageDailyTable {
   counted_at: Date;
 }
 
+/** An org's Stripe billing state (REQ-771); written only by relay_billing_apply. */
+interface OrgBillingTable {
+  org_id: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  status: 'none' | 'active' | 'past_due' | 'canceled';
+  past_due_since: Date | null;
+  last_event_at: Date | null;
+  updated_at: Generated<Date>;
+}
+
 /** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
 export interface IntegrationsTable {
   workspace_id: string;
@@ -1424,6 +1435,7 @@ export interface Database {
   org_settings: OrgSettingsTable;
   org_plans: OrgPlansTable;
   org_usage_daily: OrgUsageDailyTable;
+  org_billing: OrgBillingTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;

@@ -349,6 +349,15 @@ export {
   type PurgeRepository,
 } from './repositories/purge-repository.js';
 export {
+  BILLING_OUTCOMES,
+  BILLING_STATUSES,
+  createBillingRepository,
+  type BillingEvent,
+  type BillingOutcome,
+  type BillingRepository,
+  type BillingStatus,
+} from './repositories/billing-repository.js';
+export {
   createUsageRepository,
   USAGE_METERS,
   type UsageDrift,

@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source b18a59a5e916dc46f3b2a6eb5edf61c33e8c4f49168c7b96b7493529edadb08f, body ffa5008d800104d366962049e8e332273dfb9fc3fed26fa4b90d9fd2645fc347.
+// Stamp: source 2ceed8399b1274d94e6171d86371e00067503bb78714579413b8b27db04e45cb, body 9c451863e04c64f5657f03dcba25aacd95ca70cf84046c2773b9dbe81d747225.
 
 export interface paths {
   '/admin/features': {
@@ -263538,6 +263538,8 @@ export interface paths {
                   | 'RELAY_INTAKE_HOLD'
                   | 'RELAY_PRIORITY'
                   | 'RELAY_RETENTION'
+                  | 'RELAY_USAGE_METERING'
+                  | 'RELAY_BILLING'
                   | 'RELAY_NOTIFY_WAKE'
                   | 'RELAY_WEBHOOKS'
                   | 'RELAY_RECOVERY'
@@ -280936,6 +280938,8 @@ export interface paths {
                   | 'RELAY_INTAKE_HOLD'
                   | 'RELAY_PRIORITY'
                   | 'RELAY_RETENTION'
+                  | 'RELAY_USAGE_METERING'
+                  | 'RELAY_BILLING'
                   | 'RELAY_NOTIFY_WAKE'
                   | 'RELAY_WEBHOOKS'
                   | 'RELAY_RECOVERY'
@@ -282464,6 +282468,8 @@ export interface paths {
                   | 'RELAY_INTAKE_HOLD'
                   | 'RELAY_PRIORITY'
                   | 'RELAY_RETENTION'
+                  | 'RELAY_USAGE_METERING'
+                  | 'RELAY_BILLING'
                   | 'RELAY_NOTIFY_WAKE'
                   | 'RELAY_WEBHOOKS'
                   | 'RELAY_RECOVERY'
