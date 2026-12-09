@@ -2,6 +2,7 @@ import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay
 import { useId, useState, type JSX, type SyntheticEvent } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { Button, buttonClass } from '../components/button.js';
+import { useSignInExtras } from '../hooks/use-access.js';
 import { useSignIn } from '../hooks/use-sign-in.js';
 
 /** The OIDC start route; a full navigation, since the provider's page is not ours. */
@@ -38,6 +39,8 @@ export function SignInPage(props: {
   onUseToken: () => void;
 }): JSX.Element {
   const signIn = useSignIn();
+  // v3 sign-up, providers and reset; null (and nothing extra shown) on an api without them.
+  const extra = useSignInExtras();
   const ids = { email: useId(), password: useId(), code: useId() };
   const [form, setForm] = useState({ email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
@@ -84,6 +87,17 @@ export function SignInPage(props: {
           </a>
         </p>
       )}
+      {extra !== null && extra.providers.length > 0 && (
+        <ul className="m-0 grid list-none gap-2 p-0" aria-label="Sign in with a provider">
+          {extra.providers.map((provider) => (
+            <li key={provider}>
+              <a className={buttonClass('secondary')} href={`/auth/${provider}/start`}>
+                Continue with {provider === 'google' ? 'Google' : 'GitHub'}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
       {props.methods.local && (
         <form onSubmit={submit} aria-label="Sign in with email">
           {failure !== null && <p role="alert">{failure}</p>}
@@ -121,6 +135,16 @@ export function SignInPage(props: {
             {busy ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+      )}
+      {props.methods.local && extra?.password_reset === true && (
+        <p>
+          <a href="#/reset">Forgot your password?</a>
+        </p>
+      )}
+      {extra?.signup === true && (
+        <p>
+          New to Relay? <a href="#/signup">Create an account</a>
+        </p>
       )}
       <p>
         <Button variant="link" onClick={props.onUseToken}>

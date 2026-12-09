@@ -8,6 +8,13 @@ import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { renderConsole } from '../support/render.js';
+import { createSessionStore } from '../../src/api/session-store.js';
+import { createApiClient } from '../../src/api/api-fetch.js';
+import { createTokenStore } from '../../src/api/token-store.js';
+import { App } from '../../src/app/app.js';
+import { createQueryClient } from '../../src/app/query-client.js';
+import { fakeFetch } from '../support/fake-api.js';
+import { render } from '@testing-library/react';
 
 const TOKEN = 'T'.repeat(43);
 const INVITE = `rly_inv_${'i'.repeat(43)}`;
@@ -218,5 +225,47 @@ describe('v3 accept invite (REQ-732)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('expired, was revoked');
     });
+  });
+});
+
+describe('v3 additions to sign-in (REQ-720, REQ-723)', () => {
+  function signedOut(routes: Record<string, Responder>) {
+    window.sessionStorage.removeItem('relay.token');
+    window.location.hash = '#/sign-in';
+    const tokens = createTokenStore(window.sessionStorage);
+    const sessions = createSessionStore();
+    const fake = fakeFetch({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+      ...routes,
+    });
+    const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
+    render(<App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />);
+  }
+
+  it('REQ-720: sign-in links to sign-up, reset and each provider when the api offers them', async () => {
+    signedOut({ 'GET /auth/options': () => json(200, OPTIONS) });
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '#/signup',
+    );
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute(
+      'href',
+      '#/reset',
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/auth/google/start',
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-723: an api without the v3 routes shows sign-in as before', async () => {
+    signedOut({});
+    await screen.findByRole('heading', { name: 'Sign in to Relay' });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('link', { name: 'Forgot your password?' })).not.toBeInTheDocument();
   });
 });
