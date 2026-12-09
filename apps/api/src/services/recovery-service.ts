@@ -12,7 +12,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
-import { planRecovery, recoveryRefusal } from './recovery-plan.js';
+import { PAYMENT_OVERDUE, planRecovery, recoveryRefusal } from './recovery-plan.js';
 import { jobQueueRules } from './concurrency-key.js';
 type RecoveryRepositories = Pick<
   Repositories,
@@ -52,6 +52,11 @@ interface RecoveryDeps {
    * queue_full once `maxHeldRuns` of its runs wait.
    */
   readonly intakeHold?: { readonly maxHeldRuns: number };
+  /**
+   * RELAY_BILLING dunning (REQ-773): when the org's payment went overdue, once past its grace;
+   * null otherwise. Read in its own transaction before the recovery one, like the caller's tenant.
+   */
+  readonly overdueSince?: () => Promise<Date | null>;
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
   /**
@@ -106,6 +111,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
       operation.kind === 'confirm' ? null : ((await deps.declarations?.()) ?? new Map());
     const caller =
       operation.kind === 'confirm' ? ((await deps.callerTenant?.(operation.actor)) ?? null) : null;
+    const overdue = (await deps.overdueSince?.()) ?? null;
     const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
       // Job first. Existing approval rows are only read after the run is known terminal.
       const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
@@ -167,6 +173,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
       if (!(await repos.recovery.workersMatch(ceilingFeature, features))) {
         return ok({ plan: recoveryRefusal('worker_step_ceiling_unverified') });
       }
+      // A recovered run is a new run, so dunning refuses it as it refuses a re-run (REQ-773).
+      if (overdue !== null) return ok({ plan: recoveryRefusal(PAYMENT_OVERDUE) });
       if (
         deps.admission !== undefined &&
         (await repos.jobs.dueReadyUpTo(deps.admission.maxReadyJobs)) >= deps.admission.maxReadyJobs

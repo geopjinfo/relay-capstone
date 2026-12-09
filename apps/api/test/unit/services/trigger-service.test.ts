@@ -323,6 +323,41 @@ describe('trigger service', () => {
     expect(f.created).toHaveLength(0);
   });
 
+  it("REQ-773: an overdue org still starts a failed run's handler, but a caller's re-run of one is 403", async () => {
+    const overdue = { readOnlySince: () => Promise.resolve(new Date('2026-12-01T00:00:00Z')) };
+    const f = fakeUow([], servingHandler, {
+      ...stub,
+      snapshot: handlerSnapshot,
+      triggerType: 'on_failure',
+    });
+    const repos: TriggerRepositories = { ...f.repos, billingHolds: overdue };
+    const svc = createTriggerService({
+      uow: { transaction: (fn) => fn(repos) },
+      ...ids,
+      billingHold: { graceDays: 7 },
+    });
+    const handled = await svc.failureIn(
+      { ...repos, runs: { ...repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) } },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: servingHandler.id,
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(handled).toMatchObject({ ok: true });
+    expect(f.created).toHaveLength(1);
+    expect(await svc.rerun('run_handler', { version: 'original' }, log, TEST_SOURCE)).toMatchObject(
+      { ok: false, error: { code: 'forbidden' } },
+    );
+    expect(f.created).toHaveLength(1);
+  });
+
   it('REQ-238: a handler re-run keeps its on_failure trigger type on a current manual version', async () => {
     const snapshot = { ...workflow.definition, on_failure: { workflow_id: 'wf_next_handler' } };
     const f = fakeUow(

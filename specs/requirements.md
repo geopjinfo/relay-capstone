@@ -5316,7 +5316,7 @@ Part two (D-2075) keeps each org's subscription from Stripe's webhook.
 
 ### REQ-773 Dunning: read-only after a payment grace (v3 Could, T7)
 With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` for 7 days (from the first failing event, REQ-771) gets no new runs until Stripe reports it paid.
-- A manual trigger, a webhook, a scheduled fire and a re-run are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on.
+- A manual trigger, a webhook, a scheduled fire, a re-run (a failure handler's included) and a recovery confirm are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on. A recovery preview lists the run as ineligible with `payment_overdue`.
 - A failure handler and a `call_workflow` child still start, because they belong to a run already going; runs already queued or running finish.
 - Reading data, editing workflows and settings stay allowed, so an owner can see what is stopped and fix billing.
 - Within the grace, once paid, with no billing row, or with the flag off, nothing changes and the billing state is never read. The cut-over uses the database clock.

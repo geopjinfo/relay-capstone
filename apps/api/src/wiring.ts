@@ -2498,6 +2498,21 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(billingOn
+            ? {
+                overdueSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) }),
+                    hooks,
+                  ).transaction(async ({ billingHolds }) => ({
+                    ok: true,
+                    since: await billingHolds.readOnlySince(BILLING_GRACE_DAYS),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
