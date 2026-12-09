@@ -484,6 +484,7 @@ describe('worker config', () => {
       enabled: true,
       // The forwarder only as the seeds spell it: 127.0.0.1:9210 is still checked.
       allow: ['billing.internal:8443', 'fd00::5:443', 'localhost:9210', 'mock-world:9210'],
+      deny: [],
     });
     // Without the forwarder, loopback stays blocked; the mock world's default port is filled in.
     const bare = loadWorkerConfig({
@@ -498,6 +499,72 @@ describe('worker config', () => {
       RELAY_SSRF_GUARD: 'false',
     });
     expect(off.ssrf.enabled).toBe(false);
+  });
+
+  it('REQ-764: single mode keeps the allowlist and denies only what the operator lists', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      RELAY_SSRF_DENY: ' 203.0.113.9 , Db.Internal,10.8.0.0/16',
+    });
+    expect(c.ssrf).toEqual({
+      enabled: true,
+      allow: ['mock-world:9210'],
+      deny: ['10.8.0.0/16', '203.0.113.9', 'db.internal'],
+    });
+    expect(loadWorkerConfig(BASE).ssrf.deny).toEqual([]);
+  });
+
+  it('REQ-764: multi mode drops every allow entry and denies the service hosts and metadata names', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      DATABASE_URL: 'postgres://relay:relay@Postgres:5432/relay',
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://chaos:9211',
+      AI_BASE_URL: 'http://prism:8080/v1',
+      WORKER_LOOPBACK_TARGET: 'mock-world:9210',
+      OTEL_EXPORTER_OTLP_ENDPOINT: 'http://jaeger:4318',
+      RELAY_SSRF_DENY: '203.0.113.9',
+    });
+    expect(c.ssrf.enabled).toBe(true);
+    expect(c.ssrf.allow).toEqual([]);
+    expect(c.ssrf.deny).toEqual([
+      '203.0.113.9',
+      'chaos',
+      'instance-data',
+      'instance-data.ec2.internal',
+      'jaeger',
+      'metadata',
+      'metadata.goog',
+      'metadata.google.internal',
+      'mock-world',
+      'postgres',
+      'prism',
+    ]);
+  });
+
+  it('REQ-764: multi mode refuses the guard off and any private-target allowlist', () => {
+    const multi = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    expect(errorFor({ ...multi, RELAY_SSRF_GUARD: 'false' }).variables).toContain(
+      'RELAY_SSRF_GUARD',
+    );
+    expect(errorFor({ ...multi, RELAY_SSRF_ALLOWLIST: 'billing.internal:8443' }).variables).toEqual(
+      ['RELAY_SSRF_ALLOWLIST'],
+    );
+    // The guard is forced off under graded, so graded can never run multi.
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toContain('RELAY_SSRF_GUARD');
+  });
+
+  it('REQ-764: RELAY_TENANCY and RELAY_SSRF_DENY reject values they do not know', () => {
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'many' }).variables).toEqual(['RELAY_TENANCY']);
+    for (const bad of ['host:5432', '10.0.0.0/33', 'http://x']) {
+      expect(errorFor({ ...BASE, RELAY_SSRF_DENY: bad }).variables, bad).toEqual([
+        'RELAY_SSRF_DENY',
+      ]);
+    }
   });
 
   it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
