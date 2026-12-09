@@ -949,6 +949,14 @@ so check the target first when its state lags. A checked-first restart needs roo
 for the lookup and the check (`step_cap`), and a sensitive send still needs a gate to re-ask
 (`fresh_approval_required`). [ADR-0011](adr/0011-check-first-recovery.md)
 
+## Usage metering
+
+With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api keeps daily counters per org in `org_usage_daily`: runs, steps and AI spend in micro-dollars (REQ-751, D-2072).
+
+- **How it counts.** Every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900) each replica rolls up yesterday and today (UTC). A day closes an hour after it ends and then never changes. A count never goes down, so retention purging runs doesn't lower usage.
+- **Check it.** `SELECT * FROM relay_usage_recount('2026-12-09');` lists each org and meter whose counter differs from its source rows. `recounted` above `stored` is usage the rollup missed, and the api logs `usage counters below their source rows` at error level when it sees one for yesterday. `stored` above `recounted` is expected after a purge.
+- **On a large table.** Migration 0132 builds `steps_started_idx` in its transaction. On a big `steps` table, build it first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);`; the migration then skips it.
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.

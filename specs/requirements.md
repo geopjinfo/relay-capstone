@@ -5282,3 +5282,11 @@ Decision D-2071.
 - A plan that can't be read is logged at error level and the pass purges at the workspace's own setting, as before plans existed.
 - Each `purge_batch` audit row records the days used and both inputs (`workspace_days`, `plan_days`).
 - The job still runs for the install's one workspace; running it for every workspace comes with the background-service scoping on the T1 path.
+
+### REQ-751 Usage metering (v3 Must, T5)
+Decision D-2072.
+- `org_usage_daily` (migration 0132) holds one counter per org, UTC day and meter: `runs` (by creation), `steps` (by start) and `ai_spend_micros` (the AI cost ledger by booking, simulations included, unpriced calls as zero). An org's counters sum all its workspaces.
+- `relay_usage_rollup(day)` fills the counters from the source rows. Nothing is written inside a worker checkpoint or a trigger transaction. A day is counted again while open and closes an hour after it ends; a closed row never changes, and a count never lowers a stored value, so retention deleting counted runs leaves usage as it was.
+- `relay_usage_recount(day)` is the recount check: each org and meter whose stored value differs from a fresh count. A count above the stored value is usage the rollup missed; a count below it is source rows removed since.
+- With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up yesterday and today every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), then recounts yesterday and logs an error when usage was missed.
+- The api reads only its own org's counters and writes them only through the rollup; the worker can't call either function.

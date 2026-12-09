@@ -276,6 +276,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_USAGE_METERING',
+    description:
+      'Usage metering per org: the api rolls runs, steps and AI spend into daily counters and recounts them from source rows (REQ-751)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_NOTIFY_WAKE',
     description:
       'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
@@ -701,6 +710,7 @@ export const FLAG_NAMES = [
   'RELAY_INTAKE_HOLD',
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
+  'RELAY_USAGE_METERING',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',

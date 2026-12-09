@@ -288,6 +288,8 @@ export const API_ENV_SCHEMA = z
     // Run retention (REQ-267, D-328); read only with RELAY_RETENTION on. Runs per purge batch
     // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
     RELAY_PURGE_BATCH: int(1, 5_000).default(500),
+    // Usage metering (REQ-751); read only with RELAY_USAGE_METERING on.
+    RELAY_USAGE_ROLLUP_EVERY_SECONDS: int(60, 86_400).default(900),
     RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
     DATABASE_PURGE_URL: z
       .url()
@@ -495,6 +497,8 @@ export interface ApiConfig {
      */
     readonly purgeDatabase: DatabasePoolConfig | null;
   } | null;
+  /** The daily usage rollup (REQ-751); null unless RELAY_USAGE_METERING is on. */
+  readonly usageMetering: { readonly everyMs: number } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: {
@@ -1024,6 +1028,9 @@ export function loadApiConfig(
           everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
           purgeDatabase,
         }
+      : null,
+    usageMetering: flagOn(profile.flags, 'RELAY_USAGE_METERING')
+      ? { everyMs: e.RELAY_USAGE_ROLLUP_EVERY_SECONDS * 1_000 }
       : null,
     bulk:
       profile.profile === 'production'

@@ -223,6 +223,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     org_settings: ['INSERT', 'SELECT', 'UPDATE'],
     // Plans (REQ-750): read only; the operator and billing change them.
     org_plans: ['SELECT'],
+    // Daily usage (REQ-751): only relay_usage_rollup writes it.
+    org_usage_daily: ['SELECT'],
     workspaces: ['SELECT'],
   },
   relay_worker: {

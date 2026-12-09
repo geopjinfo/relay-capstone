@@ -77,6 +77,7 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createUsageRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -390,6 +391,7 @@ import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
+import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -743,6 +745,23 @@ export function wireLimitsSweeper(w: {
     ...(w.intakeHold === true ? { intakeHold: true } : {}),
     everyMs: w.limits.sweepMs,
     batch: 100,
+    log: w.logger,
+  });
+}
+
+/**
+ * The daily usage rollup (REQ-751, D-2072): unscoped, since an org's counters span its
+ * workspaces; the database functions it calls run as owner. main.ts starts it only when
+ * `config.usageMetering` is set.
+ */
+export function wireUsageRollupJob(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly everyMs: number;
+}): UsageRollupJob {
+  return createUsageRollupJob({
+    usage: createUsageRepository(w.db),
+    everyMs: w.everyMs,
     log: w.logger,
   });
 }

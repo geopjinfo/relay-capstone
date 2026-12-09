@@ -1326,6 +1326,16 @@ interface OrgPlansTable {
   updated_at: Generated<Date>;
 }
 
+/** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
+interface OrgUsageDailyTable {
+  org_id: string;
+  day: Date;
+  meter: string;
+  value: string;
+  closed: boolean;
+  counted_at: Date;
+}
+
 /** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
 export interface IntegrationsTable {
   workspace_id: string;
@@ -1413,6 +1423,7 @@ export interface Database {
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   org_plans: OrgPlansTable;
+  org_usage_daily: OrgUsageDailyTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
