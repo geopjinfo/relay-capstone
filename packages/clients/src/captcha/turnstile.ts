@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
 import { exchange } from '../http/exchange.js';
 
@@ -57,19 +58,27 @@ export function createTurnstileVerifier(config: TurnstileConfig) {
       idempotency_key: randomUUID(),
       ...(remoteIp === null ? {} : { remoteip: remoteIp }),
     };
+    // Only a transient failure is retried or read as Cloudflare being down; anything else (a
+    // bad timeout, a refused destination) is our bug and throws, so fail-open can't hide it.
+    const transient = (err: unknown) => err instanceof UpstreamError && err.class === 'transient';
     let res;
     try {
       res = await once(form);
-    } catch {
+    } catch (first) {
+      if (!transient(first)) throw first;
       try {
         res = await once(form);
-      } catch {
+      } catch (second) {
+        if (!transient(second)) throw second;
         return { ok: false, reason: 'unavailable', codes: ['unreachable'] };
       }
     }
     const answer = Answer.safeParse(res.body);
-    if (res.status !== 200 || !answer.success)
+    if (res.status >= 500 || (res.status === 200 && !answer.success))
       return { ok: false, reason: 'unavailable', codes: [`http_${String(res.status)}`] };
+    // A 4xx (throttled or refused) never counts as an outage, so fail-open can't wave it through.
+    if (res.status !== 200 || !answer.success)
+      return { ok: false, reason: 'invalid', codes: [`http_${String(res.status)}`] };
     const codes = answer.data['error-codes'];
     // A secret we hold wrongly is our fault, not the visitor's.
     if (codes.some((c) => c.endsWith('-input-secret') || c === 'internal-error'))

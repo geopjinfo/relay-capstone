@@ -48,7 +48,7 @@ export function createRateLimitRepository(db: Kysely<Database>): RateLimitReposi
           SELECT bucket_sha256 FROM rate_limit_buckets
           WHERE updated_at < now() - ${secs(olderThan)}
             -- The minute limiter's sweep would otherwise reset an hourly sign-up count.
-            AND (scope NOT LIKE 'signup\_%' OR updated_at < now() - ${secs(SIGNUP_KEEP_SECONDS)})
+            AND (scope NOT IN ('signup_ip', 'signup_net') OR updated_at < now() - ${secs(SIGNUP_KEEP_SECONDS)})
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED
         )`.execute(db);

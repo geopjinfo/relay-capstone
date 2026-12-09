@@ -103,13 +103,18 @@ export function addressBucket(ip: string): string {
 }
 
 /**
- * The network bucket for sign-up limits (REQ-724): an IPv4 address's /24, or the same /64 as
- * addressBucket for IPv6, since a subscriber already holds the whole /64.
+ * The network bucket for sign-up limits (REQ-724): an IPv4 address's /24, or an IPv6 address's
+ * /48, since a host is routinely given a /48 or /56 and could otherwise rotate through its /64s.
  */
 export function networkBucket(ip: string): string {
   const address = addressBucket(ip);
-  if (isIP(address) !== 4) return address;
-  return `${address.split('.').slice(0, 3).join('.')}.0/24`;
+  if (isIP(address) === 4) return `${address.split('.').slice(0, 3).join('.')}.0/24`;
+  const groups = isIP(ip) === 6 ? expandIpv6(ip) : null;
+  if (groups === null) return address;
+  return `${groups
+    .slice(0, 3)
+    .map((g) => g.toString(16))
+    .join(':')}::/48`;
 }
 
 /** The eight 16-bit groups of a valid IPv6 address (zone and embedded IPv4 allowed). */

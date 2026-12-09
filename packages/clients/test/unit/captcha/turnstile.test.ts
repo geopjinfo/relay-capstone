@@ -83,11 +83,27 @@ describe('Turnstile verifier', () => {
       body: { success: false, 'error-codes': ['invalid-input-secret'] },
     });
     expect(await verifier()('tok-4', null)).toMatchObject({ reason: 'unavailable' });
+    reply = () => ({ status: 200, body: 'not json' });
+    expect(await verifier()('tok-4b', null)).toMatchObject({ reason: 'unavailable' });
     reply = () => ({ status: 503, body: { oops: true } });
     expect(await verifier()('tok-5', null)).toMatchObject({
       reason: 'unavailable',
       codes: ['http_503'],
     });
+  });
+
+  it('REQ-724: a 4xx from Cloudflare refuses rather than counting as an outage', async () => {
+    reply = () => ({ status: 429, body: { error: 'slow down' } });
+    expect(await verifier()('tok-7', null)).toEqual({
+      ok: false,
+      reason: 'invalid',
+      codes: ['http_429'],
+    });
+  });
+
+  it('REQ-724: a misconfiguration throws instead of reading as an outage', async () => {
+    const broken = createTurnstileVerifier({ secret: 's', timeoutMs: 0, url });
+    await expect(broken('tok-8', null)).rejects.toThrow(RangeError);
   });
 
   it('REQ-724: an unreachable service is retried once with the same key, then unavailable', async () => {

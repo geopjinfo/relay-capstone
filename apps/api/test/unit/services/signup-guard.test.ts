@@ -24,11 +24,12 @@ const domains = new Set(['mailinator.com', 'trash.example']);
 const attempt = (ip: string, email = 'ann@example.com') => ({ ip, email, captchaToken: 'tok' });
 
 describe('sign-up guard', () => {
-  it('REQ-724: networks are the /24 for IPv4 and the /64 for IPv6', () => {
+  it('REQ-724: networks are the /24 for IPv4 and the /48 for IPv6', () => {
     expect(networkBucket('203.0.113.77')).toBe('203.0.113.0/24');
     expect(networkBucket('::ffff:203.0.113.9')).toBe('203.0.113.0/24');
-    expect(networkBucket('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1:2::/64');
-    expect(networkBucket('2001:db8:1:2:ffff::9')).toBe(networkBucket('2001:db8:1:2::1'));
+    expect(networkBucket('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1::/48');
+    // Rotating /64s inside one /48 stays in one network bucket.
+    expect(networkBucket('2001:db8:1:ffff::9')).toBe(networkBucket('2001:db8:1:2::1'));
   });
 
   it('REQ-724: attempts are limited per address and per network over an hour', async () => {

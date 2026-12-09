@@ -36,6 +36,7 @@ export interface SignupGuardDeps {
   };
 }
 
+// The repository's sweep keeps sign-up buckets 2 h; a longer window here must raise that too.
 const HOUR = 3_600;
 
 /**
@@ -50,8 +51,10 @@ export function createSignupGuard(deps: SignupGuardDeps) {
     readonly email: string;
     readonly captchaToken: string | null;
   }): Promise<SignupVerdict> {
-    const byAddress = await deps.buckets.hit('signup_ip', addressBucket(input.ip), HOUR);
-    const byNetwork = await deps.buckets.hit('signup_net', networkBucket(input.ip), HOUR);
+    const [byAddress, byNetwork] = await Promise.all([
+      deps.buckets.hit('signup_ip', addressBucket(input.ip), HOUR),
+      deps.buckets.hit('signup_net', networkBucket(input.ip), HOUR),
+    ]);
     const over = [
       byAddress.hits > limits.perAddressHour ? byAddress.windowLeftSeconds : 0,
       byNetwork.hits > limits.perNetworkHour ? byNetwork.windowLeftSeconds : 0,
