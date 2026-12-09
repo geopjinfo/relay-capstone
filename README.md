@@ -7,7 +7,7 @@
   <a href="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml/badge.svg?event=pull_request"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-7a4ecf?style=flat-square&labelColor=16171a"></a>
   <img alt="TypeScript 6.0 strict" src="https://img.shields.io/badge/TypeScript-6.0%20strict-3e4043?style=flat-square&labelColor=16171a&logo=typescript&logoColor=white">
-  <img alt="Node.js 22.23" src="https://img.shields.io/badge/Node.js-22.23-3e4043?style=flat-square&labelColor=16171a&logo=nodedotjs&logoColor=white">
+  <img alt="Node.js 26.14" src="https://img.shields.io/badge/Node.js-26.14-3e4043?style=flat-square&labelColor=16171a&logo=nodedotjs&logoColor=white">
   <img alt="pnpm 9.15" src="https://img.shields.io/badge/pnpm-9.15-3e4043?style=flat-square&labelColor=16171a&logo=pnpm&logoColor=white">
   <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-3e4043?style=flat-square&labelColor=16171a&logo=postgresql&logoColor=white">
   <img alt="Fastify 5" src="https://img.shields.io/badge/Fastify-5-3e4043?style=flat-square&labelColor=16171a&logo=fastify&logoColor=white">
@@ -33,6 +33,8 @@
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects at any service that honours the step key. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces. [Proof](docs/proof.md#claim-readme-intro)
 
 It's a pnpm TypeScript monorepo: `apps/api` (Fastify), `apps/worker`, `apps/console` (React), `packages/engine`, `packages/db`, `packages/contract` and `packages/clients`, on Postgres 16. The provided pack (contract, seeds, mock world, mock LLM, smoke test) is in [pack/](pack/), unedited.
+
+To try it without installing anything, open the hosted trial at [relay.georgepj.me/console/#/try](https://relay.georgepj.me/console/#/try). It runs the showcases against stand-in services, with an email outage and Recover. Kill worker is left out there on purpose: it needs the Docker socket, which a shared host shouldn't hand to a container. Run the kill drill on your own machine with [Setup](#setup).
 
 <!-- claim: readme-stats -->
 <picture>
@@ -403,11 +405,11 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | `docker kill` with the shipment call in flight | 0 | 1 | reclaimed 19.7 s after the kill |
 | Harness: killed right after each of the 3 side-effect calls | 0 | 1 each | one lease TTL |
 
-`duplication_check.py` exited 0 every time. Full design: [SAD.md section 9c](docs/architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach).
+`duplication_check.py` exited 0 every time. The same kills ran again on main from a fresh clone on 2026-12-09 with the same outcome: 0 duplicates, and the in-flight kill reclaimed 18.9 s after the kill with 1 replay ([verification report section 12](docs/verification-report.md#12-final-deliverable-run-2026-12-09)). Full design: [SAD.md section 9c](docs/architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach).
 
 ## Verification
 
-[docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
+[docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Its section 12 is the final run of every graded check on current main from a fresh clone, real-model scenes included. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
 ## Published proof
 
