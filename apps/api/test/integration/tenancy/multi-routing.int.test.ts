@@ -119,4 +119,45 @@ describe('multi mode tenant routing (REQ-710)', () => {
     });
     expect(junk.statusCode).toBe(400);
   });
+
+  it("REQ-713: a webhook finds its workflow's workspace with no session, and an unknown id is a 404", async () => {
+    const b = await key(B, ['workflows:read', 'workflows:write']);
+    const hooked = {
+      ...definition('wf_tenant_b_hook'),
+      trigger: { type: 'webhook', secret: 'b-hook-secret-0123456789' },
+    };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: { ...b, 'content-type': 'application/json' },
+      payload: JSON.stringify(hooked),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const published = await h.app.inject({
+      method: 'POST',
+      url: '/workflows/wf_tenant_b_hook/publish',
+      headers: b,
+    });
+    expect(published.statusCode, published.body).toBe(200);
+    const fired = await h.app.inject({
+      method: 'POST',
+      url: '/hooks/wf_tenant_b_hook',
+      headers: { 'content-type': 'application/json', 'x-relay-secret': 'b-hook-secret-0123456789' },
+      payload: '{}',
+    });
+    expect(fired.statusCode, fired.body).toBe(202);
+    const runs = await h.db
+      .selectFrom('runs')
+      .select('workspace_id')
+      .where('workflow_id', '=', 'wf_tenant_b_hook')
+      .execute();
+    expect(runs).toEqual([{ workspace_id: B }]);
+    const unknown = await h.app.inject({
+      method: 'POST',
+      url: '/hooks/wf_nobody_has_this',
+      headers: { 'content-type': 'application/json', 'x-relay-secret': 'x' },
+      payload: '{}',
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
 });

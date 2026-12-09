@@ -53,6 +53,7 @@ import {
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
   createPostgresEventBus,
+  createTenantLookupRepository,
   setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
@@ -466,6 +467,7 @@ import {
   currentWorkspaceId,
   DEFAULT_TENANT,
   runAsTenant,
+  tenancyMode,
 } from './tenancy/request-tenant.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
@@ -1142,6 +1144,8 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, currentScope()), hooks);
+  // Read through an owner's function, before any tenant is known (REQ-713).
+  const tenantLookup = createTenantLookupRepository(w.db);
   const readiness = createReadinessService({
     state: w.state,
     ping: () => pingDatabase(w.db),
@@ -2509,6 +2513,9 @@ export function wireApi(w: Wiring): WiredApi {
         admission: admissionOn,
         inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
         closed: demoOn,
+        ...(tenancyMode() === 'multi'
+          ? { tenantOf: (id: string) => tenantLookup.workspaceOfWorkflow(id) }
+          : {}),
         ...eventsDep,
       }),
       ...loginRoutes,

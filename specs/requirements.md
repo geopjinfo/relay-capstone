@@ -5297,3 +5297,11 @@ Part three (D-2005): a unit test fails when `DEFAULT_SCOPE` appears in an api so
 ### REQ-712 Scoped unit of work (v3 Must, T1)
 - `UnitOfWorkOptions.workspaceId` takes a function read at the start of each transaction, so one unit of work serves each request's own workspace; a function that throws rolls the transaction back before any statement runs.
 - In multi mode an api transaction with no tenant fails with `UnscopedError` before its first statement (D-2003).
+
+### REQ-713 Inbound routes without a session (v3 Must, T1)
+Part one (D-2006): webhooks.
+- In multi mode, `POST /hooks/{workflowId}` and `POST /hooks/{workflowId}/email/postmark` look up the workflow's workspace first, through `relay_workflow_workspace(text)` (migration 0131), a `SECURITY DEFINER` function that returns only the workspace id. The rate limit, the secret check and the run then act in that workspace. An unknown id is 404 before anything else runs.
+- Single mode does no lookup and answers exactly as v1 (the pack's webhook path, secret header and response bodies are unchanged).
+- The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
+- Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
+

@@ -323,6 +323,10 @@ export {
   type WorkspaceScope,
 } from './repositories/tenancy.js';
 export {
+  createTenantLookupRepository,
+  type TenantLookupRepository,
+} from './repositories/tenant-lookup-repository.js';
+export {
   type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,

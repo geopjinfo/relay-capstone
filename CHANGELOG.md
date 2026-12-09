@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Webhooks in multi mode (v3, REQ-713 part one, D-2006): `POST /hooks/{workflowId}` and the Postmark inbound route find the workflow's workspace through an owner's function before anything else runs. Migration 0131 adds `relay_workflow_workspace` and makes the `workspace_id` default of workflows, runs, steps, approvals and jobs follow the transaction's workspace (still `ws_default` when none is set). Single mode is unchanged.
 - Multi-mode routing for keys and sessions (v3, REQ-710 part two, REQ-711 part three, D-2005): with `RELAY_TENANCY=multi` an API key acts in its own workspace and a signed-in request names its workspace in `X-Relay-Workspace`; a workspace the caller isn't a member of answers 404. A test keeps `DEFAULT_SCOPE` to the composition root. Single mode is unchanged.
 - Request-scoped services read the request's workspace (v3, REQ-711 part two, D-2004): workflows, settings, secrets, connections, webhooks, signed triggers, members, access, audit, decision log, retention, erasure, promotions and eval runs act in the workspace of the request that calls them, and the settings cache is kept per workspace. Single mode is unchanged.
 - Request tenant context (v3, REQ-710 to REQ-712 part one, D-2003): every api request carries the workspace its credential acts in, the api's unit-of-work repositories and `relay.workspace_id` read it per transaction, and in multi mode work that names no tenant is refused. Single mode is unchanged.
