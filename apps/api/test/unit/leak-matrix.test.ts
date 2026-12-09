@@ -56,14 +56,13 @@ describe('cross-tenant leak matrix', () => {
     }
   });
 
-  it('REQ-760: an exemption or an answer other than 404 says why', () => {
+  it('REQ-760: an exemption or an answer other than the default says why', () => {
     for (const [op, c] of Object.entries(LEAK_MATRIX)) {
       if (c.kind === 'exempt') expect(c.reason.length, op).toBeGreaterThan(30);
-      if (c.kind === 'probe' && (c.status.length !== 1 || c.status[0] !== 404)) {
-        expect(c.reason?.length ?? 0, op).toBeGreaterThan(30);
-        // A 2xx would mean A reached B's resource.
-        for (const s of c.status) expect(s, op).toBeGreaterThanOrEqual(400);
-      }
+      if (c.kind === 'exempt' || c.kind === 'unseeded' || c.status === undefined) continue;
+      expect(c.reason?.length ?? 0, op).toBeGreaterThan(30);
+      // A 2xx on a probe would mean A reached B's resource.
+      if (c.kind === 'probe') for (const s of c.status) expect(s, op).toBeGreaterThanOrEqual(400);
     }
   });
 });

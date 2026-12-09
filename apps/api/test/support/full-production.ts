@@ -1,4 +1,4 @@
-/** Production with every opt-in route registered, so the client can type all of them. */
+/** Production with every opt-in route registered: the SDK types them all, the leak suite probes them all. */
 export const FULL_PRODUCTION = {
   RELAY_PROFILE: 'production',
   RELAY_SECRETS: 'true',

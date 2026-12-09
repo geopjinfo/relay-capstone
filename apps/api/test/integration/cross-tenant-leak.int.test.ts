@@ -17,7 +17,11 @@ let b: TenantSeed;
 
 beforeAll(async () => {
   // A promotion export needs an environment name before it looks the workflow up.
-  h = await startApi({ env: { ...FULL_PRODUCTION, RELAY_ENVIRONMENT: 'staging' } });
+  h = await startApi({
+    env: { ...FULL_PRODUCTION, RELAY_ENVIRONMENT: 'staging' },
+    // Registers the compile routes; a probe must 404 before anything is compiled.
+    compile: () => Promise.resolve({ kind: 'failed', errors: [], attempts: 1 }),
+  });
   ({ b } = await seedTwoTenants(h.tdb.pool));
   // The fixture's placeholder data key would stop A's own secret store from opening, so the
   // secret routes would answer 503 before reaching B's name. A gets a real key on first use.
@@ -38,20 +42,16 @@ afterAll(async () => {
 /** B's rows of every kind the fixture seeds, as text, so any change shows as a diff. */
 async function snapshotB(): Promise<string> {
   const ws = b.workspaceId;
-  const tables = [
-    'workflows',
-    'workflow_versions',
-    'runs',
-    'steps',
-    'approvals',
-    'jobs',
-    'secrets',
-    'connections',
-    'connection_versions',
-    'api_keys',
-    'ai_budgets',
-    'workspace_memberships',
-  ];
+  // Every table keyed by workspace, from the catalog (REQ-703), so a write anywhere in B shows.
+  const tables = (
+    await h.tdb.pool.query<{ relname: string }>(
+      `SELECT c.relname FROM pg_class c
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped
+       WHERE c.relnamespace = current_schema()::regnamespace
+         AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+       ORDER BY 1`,
+    )
+  ).rows.map((r) => r.relname);
   const out: Record<string, unknown> = {};
   for (const t of tables) {
     const res = await h.tdb.pool.query(
@@ -116,12 +116,12 @@ function merge(base: unknown, over: unknown): unknown {
   return out;
 }
 
-async function call(op: string): Promise<{ status: number; body: string; url: string }> {
+async function call(op: string): Promise<{ status: number; body: string; sent: string }> {
   const [, path = ''] = op.split(' ');
   const url = urlFor(op);
   const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
   const c = LEAK_MATRIX[op];
-  const over = c?.kind === 'probe' || c?.kind === 'upsert' ? c : undefined;
+  const over = c?.kind === 'exempt' || c?.kind === 'unseeded' ? undefined : c;
   const payload =
     over?.body === undefined
       ? sampled.payload
@@ -137,20 +137,59 @@ async function call(op: string): Promise<{ status: number; body: string; url: st
     },
     ...(payload === undefined ? {} : { payload }),
   });
-  return { status: res.statusCode, body: res.body, url };
+  // What the request carried, so an answer that echoes it isn't counted as a leak.
+  return {
+    status: res.statusCode,
+    body: res.body,
+    sent: `${decodeURIComponent(url)} ${payload ?? ''}`,
+  };
 }
 
-/** B's markers in the body, leaving out ones the request itself carried (an echoed path id). */
-function leakedMarkers(body: string, url: string): string[] {
-  const decoded = decodeURIComponent(url);
-  return markersOf(b).filter((m) => body.includes(m) && !decoded.includes(m));
+/** B's markers in the body, leaving out ones the request itself carried (an echoed id). */
+function leakedMarkers(body: string, sent: string): string[] {
+  return markersOf(b).filter((m) => body.includes(m) && !sent.includes(m));
 }
 
 const cases = Object.entries(LEAK_MATRIX);
 const byKind = (kind: LeakCase['kind']): [string, LeakCase][] =>
   cases.filter(([, c]) => c.kind === kind);
 
-describe('cross-tenant API leak suite', () => {
+const ErrorBody = z.object({ error: z.object({ code: z.string() }) });
+
+function errorCode(body: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const ok = ErrorBody.safeParse(parsed);
+  return ok.success ? ok.data.error.code : undefined;
+}
+
+/** Calls `op` and checks its answer, its body and B's rows; the matrix says what's allowed. */
+async function check(op: string, c: LeakCase): Promise<void> {
+  // A 404 from a route that was never registered would pass a probe without testing anything.
+  const [method = 'GET', path = ''] = op.split(' ');
+  expect(
+    h.app.hasRoute({ method, url: path.replace(/\{(\w+)\}/g, ':$1') }),
+    `${op} is registered`,
+  ).toBe(true);
+  const before = await snapshotB();
+  const res = await call(op);
+  const said = `${op} answered ${String(res.status)}: ${res.body.slice(0, 300)}`;
+  const allowed = c.kind === 'exempt' || c.kind === 'unseeded' ? undefined : c.status;
+  if (allowed !== undefined) expect(allowed, said).toContain(res.status);
+  else if (c.kind === 'probe') expect(res.status, said).toBe(404);
+  else expect(res.status >= 200 && res.status < 300, said).toBe(true);
+  // Only the lookup's own not-found counts, not a disabled feature or a missing route.
+  if (c.kind === 'probe' && res.status === 404) expect(errorCode(res.body), said).toBe('not_found');
+  expect(leakedMarkers(res.body, res.sent), op).toEqual([]);
+  expect(await snapshotB(), op).toBe(before);
+}
+
+// In order: upserts must come last, since each leaves A holding a row under one of B's names.
+describe('cross-tenant API leak suite', { shuffle: false }, () => {
   it('REQ-760: the fixture gave tenant B rows of every kind before any call', async () => {
     const snap = z.record(z.string(), z.unknown()).parse(JSON.parse(await snapshotB()));
     for (const t of ['workflows', 'runs', 'approvals', 'secrets', 'connections', 'api_keys']) {
@@ -165,7 +204,7 @@ describe('cross-tenant API leak suite', () => {
     try {
       const res = await call('GET /workflows');
       expect(res.status).toBe(200);
-      expect(leakedMarkers(res.body, res.url)).toEqual([b.secretName]);
+      expect(leakedMarkers(res.body, res.sent)).toEqual([b.secretName]);
     } finally {
       await h.tdb.pool.query('DELETE FROM workflows WHERE id = $1', [canary]);
     }
@@ -173,41 +212,12 @@ describe('cross-tenant API leak suite', () => {
 
   it.each(byKind('probe'))(
     "REQ-760: %s with tenant B's ids answers not found and leaks nothing",
-    async (op, c) => {
-      const before = await snapshotB();
-      const res = await call(op);
-      const allowed = c.kind === 'probe' ? c.status : [404];
-      expect(allowed, `${op} answered ${String(res.status)}: ${res.body.slice(0, 300)}`).toContain(
-        res.status,
-      );
-      expect(leakedMarkers(res.body, res.url), op).toEqual([]);
-      expect(await snapshotB(), op).toBe(before);
-    },
+    check,
   );
-
-  it.each(byKind('list'))('REQ-760: %s lists none of tenant B', async (op) => {
-    const res = await call(op);
-    expect(res.status, `${op} ${res.body.slice(0, 300)}`).toBeLessThan(500);
-    expect(leakedMarkers(res.body, res.url), op).toEqual([]);
-  });
-
-  it.each(byKind('write'))("REQ-760: %s leaves tenant B's rows alone", async (op) => {
-    const before = await snapshotB();
-    const res = await call(op);
-    expect(res.status, `${op} ${res.body.slice(0, 300)}`).toBeLessThan(500);
-    expect(leakedMarkers(res.body, res.url), op).toEqual([]);
-    expect(await snapshotB(), op).toBe(before);
-  });
-
-  // Last, because each leaves A holding a row under one of B's names.
+  it.each(byKind('list'))('REQ-760: %s lists none of tenant B', check);
+  it.each(byKind('write'))("REQ-760: %s leaves tenant B's rows alone", check);
   it.each(byKind('upsert'))(
     "REQ-760: %s under tenant B's name makes A's own row and leaves B's alone",
-    async (op) => {
-      const before = await snapshotB();
-      const res = await call(op);
-      expect(res.status, `${op} ${res.body.slice(0, 300)}`).toBeLessThan(500);
-      expect(leakedMarkers(res.body, res.url), op).toEqual([]);
-      expect(await snapshotB(), op).toBe(before);
-    },
+    check,
   );
 });

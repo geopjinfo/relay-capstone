@@ -34,7 +34,18 @@ function sampleString(s: Json): string {
   if (pattern === undefined) return named.slice(0, num(s['maxLength']));
   const re = new RegExp(pattern);
   // Other patterns are versions, digests, commits and URLs; try one of each shape.
-  const shapes = [named, '1', '"1"', '0'.repeat(40), '0'.repeat(64), 'https://example.com/probe'];
+  // A fixed-length token (`{43}`) gets that many characters.
+  const fixed = Number(/\{(\d+)\}\$?$/.exec(pattern)?.[1] ?? 0);
+  const shapes = [
+    named,
+    '1',
+    '"1"',
+    '0'.repeat(40),
+    '0'.repeat(64),
+    'a'.repeat(fixed),
+    FORMATS['uuid'] ?? '',
+    'https://example.com/probe',
+  ];
   return shapes.find((v) => re.test(v) && fitsLength(s, v)) ?? named;
 }
 

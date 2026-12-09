@@ -3,54 +3,56 @@ import type { TenantSeed } from '../../../../test/harness/two-tenant.js';
 // The cross-tenant leak matrix (REQ-760): one entry per operation in openapi.production.json, so a
 // new route can't ship without saying how tenant isolation is checked for it.
 
-export type LeakCase =
-  /** A path naming tenant B's resource: answered 404 (D-V3-8) with nothing of B in the body. */
-  | ({ readonly kind: 'probe' } & ProbeOptions)
-  /** A read with no tenant id in the path: may succeed, but lists none of B's rows. */
-  | { readonly kind: 'list' }
-  /** A write with no tenant id in the path: whatever it answers, B's rows don't change. */
-  | { readonly kind: 'write' }
+export interface CallOptions {
   /**
-   * A create-or-replace keyed by a name unique per workspace: A may make its own row under B's
-   * name, and B's row must not change. These run last, since A then holds a row of that name.
+   * The answers allowed: by default 404 for a probe and any 2xx otherwise. Anything else needs a
+   * reason, and a probe may never answer 2xx.
    */
-  | ({ readonly kind: 'upsert' } & Omit<ProbeOptions, 'status'>)
-  /** Names something the two-tenant fixture doesn't seed yet; becomes a probe when it does. */
-  | { readonly kind: 'unseeded'; readonly params: readonly string[] }
-  /** Not reached with a tenant token at all; the reason says what guards it instead. */
-  | { readonly kind: 'exempt'; readonly reason: string };
-
-export interface ProbeOptions {
-  /** Answers other than 404 need a reason. */
-  readonly status: readonly number[];
+  readonly status?: readonly number[];
   readonly reason?: string;
   /** Merged into the body sampled from the schema; `{param}` in a string takes tenant B's value. */
   readonly body?: Readonly<Record<string, unknown>>;
   readonly query?: Readonly<Record<string, string>>;
 }
 
-const probe = (o: Partial<ProbeOptions> = {}): LeakCase => ({
-  kind: 'probe',
-  ...o,
-  status: o.status ?? [404],
-});
+export type LeakCase =
+  /** A path naming tenant B's resource: answered 404 `not_found` (D-V3-8), nothing of B shown. */
+  | ({ readonly kind: 'probe' } & CallOptions)
+  /** A read with no tenant id in the path: lists none of B's rows. */
+  | ({ readonly kind: 'list' } & CallOptions)
+  /** A write with no tenant id in the path: whatever it does, B's rows don't change. */
+  | ({ readonly kind: 'write' } & CallOptions)
+  /**
+   * A create-or-replace keyed by a name unique per workspace: A may make its own row under B's
+   * name, and B's row must not change. These run last, since A then holds a row of that name.
+   */
+  | ({ readonly kind: 'upsert' } & CallOptions)
+  /** Names something the two-tenant fixture doesn't seed yet; becomes a probe when it does. */
+  | { readonly kind: 'unseeded'; readonly params: readonly string[] }
+  /** Not reached with a tenant token at all; the reason says what guards it instead. */
+  | { readonly kind: 'exempt'; readonly reason: string };
 
-// The demo token isn't a signed-in member or an admin, so these routes refuse it before any
-// lookup. Tenant routing (T1) adds a signed-in tenant A and turns them into 404 probes.
-const SESSION_ONLY =
-  'Refused to the demo token before the lookup (needs a signed-in member or an admin); re-probed for 404 with a session in T1.';
-const sessionOnly = (): LeakCase => probe({ status: [403], reason: SESSION_ONLY });
-// A promotion bundle is checked whole (hash, source environment) before the workflow is looked
-// up, and a valid one can only be built from B's own definition.
-const BUNDLE =
-  "Refuses a bundle that fails its own checks before any lookup; a passing bundle needs B's definition.";
-const GATEWAY =
-  'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
-const upsert = (o: Omit<ProbeOptions, 'status'> = {}): LeakCase => ({ kind: 'upsert', ...o });
-const list = (): LeakCase => ({ kind: 'list' });
-const write = (): LeakCase => ({ kind: 'write' });
+const probe = (o: CallOptions = {}): LeakCase => ({ kind: 'probe', ...o });
+const list = (o: CallOptions = {}): LeakCase => ({ kind: 'list', ...o });
+const write = (o: CallOptions = {}): LeakCase => ({ kind: 'write', ...o });
+const upsert = (o: CallOptions = {}): LeakCase => ({ kind: 'upsert', ...o });
 const unseeded = (...params: string[]): LeakCase => ({ kind: 'unseeded', params });
 const exempt = (reason: string): LeakCase => ({ kind: 'exempt', reason });
+
+// The demo token isn't a signed-in member or an admin, so these routes refuse it before any
+// lookup. Tenant routing (T1) adds a signed-in tenant A and turns them into real checks.
+const SESSION_ONLY =
+  'Refused to the demo token before any lookup (needs a signed-in member or an admin); checked again with a session in T1.';
+const session = { status: [403], reason: SESSION_ONLY };
+// A bundle's hash is checked before the workflow is looked up, and a bundle that passes can only
+// be built from B's own definition, which is what the probe must not read.
+const promotion = {
+  status: [422],
+  reason: "The bundle hash is checked before the lookup; a passing bundle needs B's definition.",
+  body: { bundle: { definition: { id: '{workflowId}' }, source: { workflow_id: '{workflowId}' } } },
+};
+const GATEWAY =
+  'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
 
 /**
  * Tenant B's value for a path parameter, or undefined when the fixture seeds no such thing.
@@ -141,26 +143,37 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
   ),
   'GET /ops/flags': list(),
-  'GET /workspace/setup': list(),
-  'PUT /workspace/setup': write(),
-  'GET /workspace/members': list(),
-  'PATCH /workspace/members/{userId}': sessionOnly(),
-  'DELETE /workspace/members/{userId}': sessionOnly(),
-  'POST /workspace/invites': write(),
-  'GET /admin/features': list(),
-  'GET /settings/runtime': list(),
-  'GET /settings/limits': list(),
+  'GET /workspace/setup': list(session),
+  'PUT /workspace/setup': write(session),
+  'GET /workspace/members': list(session),
+  'PATCH /workspace/members/{userId}': probe(session),
+  'DELETE /workspace/members/{userId}': probe(session),
+  'POST /workspace/invites': write({ ...session, body: { email: 'probe@example.com' } }),
+  'GET /admin/features': list(session),
+  'GET /settings/runtime': list(session),
+  'GET /settings/limits': list(session),
   'GET /settings/runtime/{key}': unseeded('key'),
   'PUT /settings/runtime/{key}': unseeded('key'),
   'GET /settings/runtime/{key}/history': unseeded('key'),
   'POST /settings/runtime/{key}/rollback': unseeded('key'),
-  'POST /settings/runtime/rollback': write(),
-  'GET /settings/export': list(),
-  'POST /settings/import': write(),
+  'POST /settings/runtime/rollback': write({
+    status: [403],
+    reason:
+      'Settings writes need an admin session or a settings:manage key; refused before any read.',
+  }),
+  'GET /settings/export': list(session),
+  'POST /settings/import': write({
+    status: [403],
+    reason:
+      'Settings writes need an admin session or a settings:manage key; refused before any read.',
+  }),
   'PUT /settings/org/{key}': unseeded('key'),
   'POST /ops/client-errors': exempt('Write-only error beacon with no tenant data.'),
   'GET /ops/health': list(),
-  'POST /workflows/compile': write(),
+  'POST /workflows/compile': write({
+    status: [422],
+    reason: 'Compiles text, naming no tenant; the stub compiler refuses and nothing is stored.',
+  }),
   'POST /workflows/validate': write(),
   'GET /catalog': list(),
   'GET /workflows/{workflowId}/builder': probe(),
@@ -229,8 +242,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /ai/spend-anomalies/{id}/acknowledge': unseeded('id'),
   'GET /runs/{runId}/rerun/preview': probe(),
   'POST /runs/{runId}/rerun': probe(),
-  'POST /bulk-actions/cancel': write(),
-  'POST /bulk-actions/rerun': write(),
+  'POST /bulk-actions/cancel': write({ body: { filter: { workflowId: '{workflowId}' } } }),
+  'POST /bulk-actions/rerun': write({ body: { filter: { workflowId: '{workflowId}' } } }),
   'GET /bulk-actions/{bulkActionId}': unseeded('bulkActionId'),
   'POST /bulk-actions/{bulkActionId}/stop': unseeded('bulkActionId'),
   'GET /audit-events': list(),
@@ -244,7 +257,10 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /workflows/{workflowId}/ai-health': probe(),
   'GET /security/posture': list(),
   'GET /security/acceptances': list(),
-  'POST /security/acceptances': write(),
+  'POST /security/acceptances': write({
+    status: [404],
+    reason: 'Refuses a warning code the posture page does not raise; stores nothing.',
+  }),
   'POST /security/acceptances/{acceptanceId}/revoke': unseeded('acceptanceId'),
   'GET /workflows/{workflowId}/schedule': probe(),
   'POST /workflows/{workflowId}/schedule/pause': probe(),
@@ -256,8 +272,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PUT /settings/retention': write(),
   'POST /runs/{runId}/erase': probe(),
   'POST /data/erasure': write(),
-  'POST /sandbox/simulate': write(),
-  'POST /sandbox/simulate/live': write(),
+  'POST /sandbox/simulate': write({
+    status: [422],
+    reason: 'Checks the sampled definition and refuses it; a simulation stores nothing either way.',
+  }),
+  'POST /sandbox/simulate/live': write(session),
   'GET /templates': list(),
   'GET /templates/{templateId}': unseeded('templateId'),
   'GET /templates/{templateId}/thumbnail': unseeded('templateId'),
@@ -268,21 +287,25 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'DELETE /examples': write(),
   'POST /workflows/{workflowId}/template-preview': probe(),
   'GET /workspace-templates': list(),
-  'POST /workspace-templates': write(),
+  'POST /workspace-templates': write({
+    status: [404],
+    reason: "Names B's workflow as the template source, so it must not be found.",
+    body: { workflow_id: '{workflowId}' },
+  }),
   'GET /workspace-templates/{templateId}': unseeded('templateId'),
   'DELETE /workspace-templates/{templateId}': unseeded('templateId'),
-  'GET /organization': list(),
-  'PATCH /organization': write(),
-  'GET /workspace': list(),
-  'PATCH /workspace': write(),
-  'GET /projects': list(),
-  'POST /projects': write(),
+  'GET /organization': list(session),
+  'PATCH /organization': write(session),
+  'GET /workspace': list(session),
+  'PATCH /workspace': write(session),
+  'GET /projects': list(session),
+  'POST /projects': write(session),
   'PATCH /projects/{projectId}': unseeded('projectId'),
   'DELETE /projects/{projectId}': unseeded('projectId'),
   'GET /projects/{projectId}/grants': unseeded('projectId'),
   'PUT /projects/{projectId}/grants/{userId}': unseeded('projectId', 'userId'),
   'DELETE /projects/{projectId}/grants/{userId}': unseeded('projectId', 'userId'),
-  'PUT /workflows/{workflowId}/project': sessionOnly(),
+  'PUT /workflows/{workflowId}/project': probe(session),
   'GET /workflows': list(),
   'POST /workflows': write(),
   'GET /workflows/{workflowId}': probe(),
@@ -304,7 +327,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /workflows/{workflowId}/secret-bindings': probe(),
   'PUT /workflows/{workflowId}/secret-bindings/{tenant}': unseeded('tenant'),
   'GET /workflows/{workflowId}/reviews': probe(),
-  'POST /workflows/{workflowId}/reviews': sessionOnly(),
+  'POST /workflows/{workflowId}/reviews': probe(session),
   'POST /workflows/{workflowId}/reviews/{reviewId}/approve': unseeded('reviewId'),
   'POST /workflows/{workflowId}/reviews/{reviewId}/request-changes': unseeded('reviewId'),
   'POST /workflows/{workflowId}/reviews/{reviewId}/withdraw': unseeded('reviewId'),
@@ -312,8 +335,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /workflows/{workflowId}/reviews/{reviewId}/comments': unseeded('reviewId'),
   'GET /environment': list(),
   'POST /workflows/{workflowId}/versions/{version}/export': probe(),
-  'POST /workflows/{workflowId}/promotions/preview': probe({ status: [400], reason: BUNDLE }),
-  'POST /workflows/{workflowId}/promotions/publish': probe({ status: [400], reason: BUNDLE }),
+  'POST /workflows/{workflowId}/promotions/preview': probe(promotion),
+  'POST /workflows/{workflowId}/promotions/publish': probe(promotion),
   'GET /approvals': list(),
   'GET /approvals/{approvalId}': probe(),
   'POST /approvals/{approvalId}/approve': probe(),
@@ -340,12 +363,14 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /secrets/{name}': probe(),
   'GET /secrets': list(),
   'POST /secrets/{name}/versions/{version}/revoke': unseeded('version'),
-  'POST /connections/{name}/consent': sessionOnly(),
+  'POST /connections/{name}/consent': probe(session),
   'GET /connections/oauth/callback': exempt(
     'OAuth redirect target authenticated by its state parameter (REQ-466).',
   ),
   'POST /connections/{name}/disconnect': probe(),
-  'PUT /connections/{name}': upsert({ body: { allowed_origins: ['https://example.com'] } }),
+  'PUT /connections/{name}': upsert({
+    body: { allowed_origins: ['https://example.com'], secrets: { token: 'probe' } },
+  }),
   'GET /connections/{name}': probe(),
   'GET /catalog/connections': list(),
   'GET /connections': list(),
@@ -353,15 +378,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /connections/{name}/check': probe(),
   'POST /connections/{name}/disable': probe(),
   'POST /connections/{name}/enable': probe(),
-  'POST /slack/links/preview': write(),
-  'POST /slack/links': write(),
-  'GET /slack/links': list(),
+  'POST /slack/links/preview': write(session),
+  'POST /slack/links': write(session),
+  'GET /slack/links': list(session),
   'DELETE /slack/links/{teamId}/{slackUserId}': unseeded('teamId', 'slackUserId'),
-  'POST /approvals/email-links/preview': write(),
-  'POST /approvals/email-links/confirm': write(),
-  'POST /teams/links/preview': write(),
-  'POST /teams/links': write(),
-  'GET /teams/links': list(),
+  'POST /approvals/email-links/preview': write(session),
+  'POST /approvals/email-links/confirm': write(session),
+  'POST /teams/links/preview': write(session),
+  'POST /teams/links': write(session),
+  'GET /teams/links': list(session),
   'DELETE /teams/links/{tenantId}/{aadObjectId}': unseeded('tenantId', 'aadObjectId'),
   'GET /teams/conversations': list(),
   'PUT /integrations/{name}': unseeded('name'),
@@ -373,32 +398,35 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'DELETE /integrations/{name}/mark': unseeded('name'),
   'GET /integrations/{name}/mark/light.svg': unseeded('name'),
   'GET /integrations/{name}/mark/dark.svg': unseeded('name'),
-  'GET /ai/connections': list(),
-  'POST /ai/connections': write(),
-  'GET /ai/connections/health': list(),
+  'GET /ai/connections': list(session),
+  'POST /ai/connections': write({
+    status: [400],
+    reason: 'Refuses the sampled provider connection before storing it; it names no tenant.',
+  }),
+  'GET /ai/connections/health': list(session),
   'GET /ai/connections/{connectionId}/models': unseeded('connectionId'),
   'POST /ai/connections/{connectionId}/test': unseeded('connectionId'),
   'PUT /ai/connections/{connectionId}/enabled': unseeded('connectionId'),
   'GET /ai/connections/{connectionId}/keys': unseeded('connectionId'),
   'POST /ai/connections/{connectionId}/keys': unseeded('connectionId'),
   'POST /ai/connections/{connectionId}/keys/{keyId}/revoke': unseeded('connectionId', 'keyId'),
-  'GET /ai/gateway-keys': list(),
+  'GET /ai/gateway-keys': list(session),
   'POST /ai/gateway-keys': exempt(GATEWAY),
   'POST /ai/gateway-keys/{keyId}/revoke': unseeded('keyId'),
-  'GET /ai/run-key': list(),
-  'POST /ai/run-key': write(),
-  'GET /ai/routes': list(),
+  'GET /ai/run-key': list(session),
+  'POST /ai/run-key': write(session),
+  'GET /ai/routes': list(session),
   'GET /ai/routes/{alias}': unseeded('alias'),
   'POST /ai/routes/{alias}': unseeded('alias'),
   'POST /ai/routes/{alias}/retire': unseeded('alias'),
   'POST /ai/routes/{alias}/test': unseeded('alias'),
-  'GET /ai/route-gates': list(),
-  'PUT /ai/route-gates': write(),
-  'GET /ai/default-route': list(),
-  'PUT /ai/default-route': write(),
+  'GET /ai/route-gates': list(session),
+  'PUT /ai/route-gates': write(session),
+  'GET /ai/default-route': list(session),
+  'PUT /ai/default-route': write(session),
   'GET /ai/requests': exempt(GATEWAY),
   'GET /ai/capture': exempt(GATEWAY),
-  'PUT /ai/capture': write(),
+  'PUT /ai/capture': exempt(GATEWAY),
   'GET /ai/requests/{requestId}/content': unseeded('requestId'),
   'POST /webhooks': write(),
   'GET /webhooks': list(),
