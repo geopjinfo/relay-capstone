@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 sign-up, verify, reset and accept-invite pages in the console (REQ-720, 721, 723, 732, D-2091): `#/signup`, `#/verify`, `#/reset` and `#/invite/{token}` load as their own chunk outside the sign-in gate, send no bearer token, and say sign-up is closed until the api offers `/auth/options`.
 - v3 account and org contracts (REQ-720, 721, 723, 726, 729-733, 755, D-2090): Zod schemas in `packages/contract` and plain rules in `@relay/contract/tenancy-rules` for sign-up, email verification, password reset, account settings, the who-may-join policy, the org and workspace switcher, slugs, invites, members and usage, so the console and api build to one shape. The `token_invalid`, `token_expired` and `token_used` error codes are production-only.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.
 - The Stripe row of the published proof is measured: 10 kill -9 rounds against Stripe test mode at `72b2e58f` gave 0 repeats, against 10 from 10 for a receiver that ignores the key (E-025, REQ-483, REQ-484). The RUNBOOK says the drill can't run on native Windows.
