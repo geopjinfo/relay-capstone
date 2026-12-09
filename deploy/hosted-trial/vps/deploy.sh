@@ -284,6 +284,8 @@ case "${1:-}" in
     if [ "$build" = true ]; then
       # One image at a time: builds run outside the services' caps, on a host other services share.
       COMPOSE_PARALLEL_LIMIT=1 compose build
+      # A reset must restart what this up built, not the images an earlier pull named.
+      rm -f "$DEPLOYED"
       set_db_password
       [ "$account" = true ] && create_account_db
       compose up -d --wait --remove-orphans
@@ -340,6 +342,10 @@ case "${1:-}" in
   install-reset)
     [ "$account" = true ] || die "the demo account is off; set RELAY_VPS_ACCOUNT=true in $ENV_FILE"
     command -v crontab >/dev/null || die "crontab is missing; run reset-account from the host's scheduler instead"
+    # The paths go into the cron line inside single quotes, and cron reads % as a newline.
+    case "$PWD$ENV_FILE" in
+      *"'"* | *%*) die "the checkout or env file path has a ' or %; move it, or add the cron line by hand" ;;
+    esac
     # 03:17 on the host's clock, logged beside the env file. Replaces an earlier line of ours.
     line="17 3 * * * cd '$PWD' && RELAY_VPS_ENV='$ENV_FILE' bash deploy/hosted-trial/vps/deploy.sh reset-account >>'$(dirname "$ENV_FILE")/reset.log' 2>&1 # relay-trial-reset"
     { crontab -l 2>/dev/null | grep -v '# relay-trial-reset$' || true; printf '%s\n' "$line"; } | crontab - ||

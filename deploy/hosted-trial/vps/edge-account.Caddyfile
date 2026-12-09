@@ -2,7 +2,8 @@
 # ../edge.Caddyfile, but only the open /demo api and the chaos visitor routes reach the trial's
 # api and controller. Everything else, the console and sign-in included, goes to the demo
 # account's api, which serves a workspace of its own. One origin, so the console's
-# connect-src 'self' covers both.
+# connect-src 'self' covers both. /ready is the account api's, the one the console talks to;
+# deploy.sh's `up --wait` has already seen the trial's api healthy before it asks.
 {
 	auto_https off
 	admin off

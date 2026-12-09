@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,7 +205,10 @@ describe('REQ-652: deploy.sh with the demo account', () => {
 
   it('REQ-652: up makes the account database and the editor, with the password on stdin only', () => {
     rmSync(join(dir, 'docker.log'), { force: true });
+    // An earlier pull's record must not outlive a build, or the next reset starts those images.
+    writeFileSync(join(dir, 'deployed-images'), 'RELAY_TRIAL_TAG=sha-old\n');
     run(['up', '--build'], envFile);
+    expect(existsSync(join(dir, 'deployed-images'))).toBe(false);
     const password =
       /^RELAY_DEMO_ACCOUNT_PASSWORD=(.+)$/m.exec(readFileSync(envFile, 'utf8'))?.[1] ?? '';
     const log = calls();
@@ -246,6 +249,11 @@ describe('REQ-652: deploy.sh with the demo account', () => {
     expect(cron[0]).toMatch(
       /^17 3 \* \* \* cd '.*' && RELAY_VPS_ENV='.*account\.env' bash deploy\/hosted-trial\/vps\/deploy\.sh reset-account >>'.*reset\.log' 2>&1 # relay-trial-reset$/,
     );
+    // Cron reads % as a newline and the paths sit in single quotes, so neither may appear.
+    const odd = join(dir, '50%.env');
+    writeFileSync(odd, readFileSync(envFile, 'utf8'), { mode: 0o600 });
+    expect(() => run(['install-reset'], odd)).toThrow(/has a ' or %/);
+    expect(readFileSync(join(dir, 'crontab.txt'), 'utf8').trim().split('\n')).toEqual(cron);
   });
 
   it('REQ-652: refuses a bad email or password, and reset without the account', () => {
