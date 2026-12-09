@@ -91,6 +91,7 @@ const CONTRACT_BROWSER_ENTRIES = [
   'settings-history',
   'settings-rollback',
   'setup',
+  'tenancy-rules',
   'undo-handler',
   'webhook-events',
 ];

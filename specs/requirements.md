@@ -5266,12 +5266,16 @@ Part two (D-1601) is the panel on the Try page.
 - Only workers are labelled, only in the demo overlay. Neither the api nor the worker source mentions the controller or the socket, their packages don't depend on it and their Dockerfiles don't build it. `compose.yaml` and the Helm chart have no chaos service, socket mount or label. Under the overlay the gate is the only service with the socket, sits only on an internal network, publishes no port, drops every capability and runs read-only (tests).
 
 ## v3 console contracts (T2, T3, T5)
-Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land with T1 and the api lanes.
+Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
 ### REQ-720 Public sign-up in multi mode (v3 Must, T2)
 - Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
 - `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
 - `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
+
+### REQ-721 Email verification (v3 Must, T2)
+- `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
+- A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
 
 ### REQ-723 Password reset by email (v3 Must, T2)
 - `POST /auth/reset` takes an email and answers 202 every time.
@@ -5283,23 +5287,23 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 
 ### REQ-729 Access policy: who may join (v3 Must, T2)
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
-- `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased and refuses schemes, wildcards, emails, single labels and a trailing dot.
+- `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased, takes punycode TLDs, and refuses schemes, wildcards, emails, single labels and a trailing dot.
 - The read adds whether env pins the policy and the SSO provider status, so the settings page can say why a field is read-only.
 
 ### REQ-730 Org and workspace APIs (v3 Must, T3)
 - A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
-- `slugify` suggests a valid slug from a name, which the create dialogs pre-fill and `GET /slugs/check` confirms live as `taken`, `reserved` or `invalid`.
-- Create, rename and archive bodies for orgs and workspaces; the org workspaces list carries member and run counts.
+- `slugify` suggests a valid slug from a name, or null when the name gives none, which the create dialogs pre-fill; `localSlugProblem` answers `reserved` or `invalid` before the api is asked, and `GET /slugs/check` adds `taken`. Both are in the plain-TypeScript `@relay/contract/tenancy-rules` entry, so the console imports them by value.
+- Create and rename bodies for orgs and workspaces; a rename must change at least one field. Archiving a workspace is its own bodiless action (`POST …/archive`, `…/unarchive`). The org workspaces list carries member and run counts.
 
 ### REQ-731 Console org and workspace switcher (v3 Must, T3)
 - `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
-- `GET /invites/{token}` previews the org, inviter, roles, expiry and whether an account with that email exists, and nothing about other members.
+- `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
 
 ### REQ-733 Membership management (v3 Must, T3)
-- A member update changes the org role (never to owner) or the workspace roles; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
+- A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
 - The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
 
 ### REQ-755 Usage page (v3 Must, T5)

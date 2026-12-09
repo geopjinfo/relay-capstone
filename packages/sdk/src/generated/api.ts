@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source b18a59a5e916dc46f3b2a6eb5edf61c33e8c4f49168c7b96b7493529edadb08f, body ffa5008d800104d366962049e8e332273dfb9fc3fed26fa4b90d9fd2645fc347.
+// Stamp: source e60c057304f1e493f846f8303602fac270364e1e144b5cb7cb497aba351056a8, body 7a9bdb2e0eb45f9fc5120d05f712a72195b58360f96a10069fd1d24bed4e31f9.
 
 export interface paths {
   '/admin/features': {
@@ -175,7 +175,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -313,7 +316,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -451,7 +457,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -589,7 +598,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -784,7 +796,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -922,7 +937,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1060,7 +1078,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1198,7 +1219,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1336,7 +1360,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1474,7 +1501,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1650,7 +1680,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1788,7 +1821,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -1926,7 +1962,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2064,7 +2103,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2202,7 +2244,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2340,7 +2385,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2478,7 +2526,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2616,7 +2667,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2754,7 +2808,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -2892,7 +2949,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3059,7 +3119,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3197,7 +3260,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3335,7 +3401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3473,7 +3542,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3611,7 +3683,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3749,7 +3824,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -3887,7 +3965,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4065,7 +4146,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4203,7 +4287,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4341,7 +4428,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4479,7 +4569,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4617,7 +4710,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4801,7 +4897,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -4939,7 +5038,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5077,7 +5179,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5215,7 +5320,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5353,7 +5461,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5491,7 +5602,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5629,7 +5743,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5767,7 +5884,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -5955,7 +6075,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6093,7 +6216,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6231,7 +6357,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6369,7 +6498,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6507,7 +6639,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6693,7 +6828,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6831,7 +6969,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -6969,7 +7110,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7107,7 +7251,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7245,7 +7392,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7383,7 +7533,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7579,7 +7732,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7717,7 +7873,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7855,7 +8014,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -7993,7 +8155,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8131,7 +8296,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8269,7 +8437,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8460,7 +8631,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8598,7 +8772,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8736,7 +8913,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -8874,7 +9054,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9012,7 +9195,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9150,7 +9336,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9335,7 +9524,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9473,7 +9665,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9611,7 +9806,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9749,7 +9947,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -9887,7 +10088,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10025,7 +10229,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10163,7 +10370,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10301,7 +10511,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10494,7 +10707,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10632,7 +10848,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10770,7 +10989,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -10908,7 +11130,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11046,7 +11271,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11184,7 +11412,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11373,7 +11604,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11511,7 +11745,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11649,7 +11886,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11787,7 +12027,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -11925,7 +12168,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12063,7 +12309,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12243,7 +12492,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12381,7 +12633,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12519,7 +12774,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12657,7 +12915,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12795,7 +13056,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -12933,7 +13197,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13123,7 +13390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13261,7 +13531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13399,7 +13672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13537,7 +13813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13675,7 +13954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13854,7 +14136,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -13992,7 +14277,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14130,7 +14418,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14268,7 +14559,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14439,7 +14733,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14577,7 +14874,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14715,7 +15015,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14853,7 +15156,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -14991,7 +15297,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15129,7 +15438,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15331,7 +15643,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15469,7 +15784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15607,7 +15925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15745,7 +16066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -15883,7 +16207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16021,7 +16348,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16265,7 +16595,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16403,7 +16736,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16541,7 +16877,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16679,7 +17018,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16817,7 +17159,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -16955,7 +17300,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17093,7 +17441,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17295,7 +17646,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17433,7 +17787,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17571,7 +17928,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17709,7 +18069,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17847,7 +18210,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -17985,7 +18351,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18123,7 +18492,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18261,7 +18633,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18532,7 +18907,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18670,7 +19048,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18808,7 +19189,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -18946,7 +19330,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19084,7 +19471,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19222,7 +19612,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19360,7 +19753,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19498,7 +19894,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19684,7 +20083,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19822,7 +20224,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -19960,7 +20365,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20098,7 +20506,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20236,7 +20647,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20374,7 +20788,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20579,7 +20996,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20717,7 +21137,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20855,7 +21278,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -20993,7 +21419,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21131,7 +21560,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21269,7 +21701,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21407,7 +21842,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21667,7 +22105,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21805,7 +22246,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -21943,7 +22387,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22081,7 +22528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22219,7 +22669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22357,7 +22810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22495,7 +22951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22633,7 +23092,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22771,7 +23233,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -22909,7 +23374,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23120,7 +23588,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23258,7 +23729,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23396,7 +23870,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23534,7 +24011,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23672,7 +24152,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23810,7 +24293,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -23948,7 +24434,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24086,7 +24575,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24224,7 +24716,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24362,7 +24857,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24550,7 +25048,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24688,7 +25189,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24826,7 +25330,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -24964,7 +25471,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25102,7 +25612,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25240,7 +25753,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25378,7 +25894,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25586,7 +26105,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25724,7 +26246,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -25862,7 +26387,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26000,7 +26528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26138,7 +26669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26276,7 +26810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26414,7 +26951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26552,7 +27092,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26690,7 +27233,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26828,7 +27374,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -26991,7 +27540,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27129,7 +27681,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27267,7 +27822,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27405,7 +27963,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27543,7 +28104,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27681,7 +28245,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -27819,7 +28386,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28005,7 +28575,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28143,7 +28716,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28281,7 +28857,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28419,7 +28998,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28557,7 +29139,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28695,7 +29280,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -28833,7 +29421,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29039,7 +29630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29177,7 +29771,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29315,7 +29912,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29453,7 +30053,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29591,7 +30194,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29729,7 +30335,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -29867,7 +30476,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30055,7 +30667,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30193,7 +30808,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30331,7 +30949,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30469,7 +31090,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30607,7 +31231,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30789,7 +31416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -30927,7 +31557,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31065,7 +31698,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31203,7 +31839,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31341,7 +31980,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31479,7 +32121,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31617,7 +32262,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31805,7 +32453,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -31943,7 +32594,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32081,7 +32735,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32219,7 +32876,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32357,7 +33017,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32607,7 +33270,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32745,7 +33411,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -32883,7 +33552,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33021,7 +33693,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33159,7 +33834,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33297,7 +33975,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33565,7 +34246,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33703,7 +34387,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33841,7 +34528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -33979,7 +34669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34117,7 +34810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34255,7 +34951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34441,7 +35140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34579,7 +35281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34717,7 +35422,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34855,7 +35563,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -34993,7 +35704,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35183,7 +35897,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35321,7 +36038,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35459,7 +36179,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35597,7 +36320,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35735,7 +36461,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -35873,7 +36602,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36070,7 +36802,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36208,7 +36943,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36346,7 +37084,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36484,7 +37225,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36622,7 +37366,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36760,7 +37507,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -36898,7 +37648,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37134,7 +37887,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37272,7 +38028,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37410,7 +38169,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37548,7 +38310,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37686,7 +38451,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -37873,7 +38641,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38011,7 +38782,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38149,7 +38923,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38287,7 +39064,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38425,7 +39205,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38563,7 +39346,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38749,7 +39535,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -38887,7 +39676,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39025,7 +39817,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39163,7 +39958,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39348,7 +40146,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39486,7 +40287,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39624,7 +40428,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39762,7 +40569,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -39900,7 +40710,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40038,7 +40851,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40231,7 +41047,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40369,7 +41188,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40507,7 +41329,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40645,7 +41470,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40783,7 +41611,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -40982,7 +41813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41120,7 +41954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41258,7 +42095,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41396,7 +42236,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41534,7 +42377,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41672,7 +42518,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -41940,7 +42789,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42078,7 +42930,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42216,7 +43071,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42354,7 +43212,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42492,7 +43353,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42630,7 +43494,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42768,7 +43635,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -42906,7 +43776,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43044,7 +43917,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43302,7 +44178,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43440,7 +44319,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43578,7 +44460,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43716,7 +44601,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43854,7 +44742,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -43992,7 +44883,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44130,7 +45024,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44328,7 +45225,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44466,7 +45366,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44604,7 +45507,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44742,7 +45648,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -44880,7 +45789,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45018,7 +45930,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45156,7 +46071,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45335,7 +46253,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45473,7 +46394,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45611,7 +46535,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45749,7 +46676,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -45887,7 +46817,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46054,7 +46987,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46192,7 +47128,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46330,7 +47269,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46468,7 +47410,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46606,7 +47551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46825,7 +47773,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -46963,7 +47914,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47101,7 +48055,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47239,7 +48196,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47377,7 +48337,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47515,7 +48478,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47740,7 +48706,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -47878,7 +48847,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48016,7 +48988,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48154,7 +49129,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48292,7 +49270,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48430,7 +49411,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48568,7 +49552,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48760,7 +49747,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -48898,7 +49888,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49036,7 +50029,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49174,7 +50170,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49370,7 +50369,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49508,7 +50510,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49646,7 +50651,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49784,7 +50792,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -49922,7 +50933,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50060,7 +51074,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50198,7 +51215,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50336,7 +51356,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50528,7 +51551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50666,7 +51692,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50804,7 +51833,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -50942,7 +51974,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51080,7 +52115,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51218,7 +52256,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51418,7 +52459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51556,7 +52600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51694,7 +52741,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51832,7 +52882,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -51970,7 +53023,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52108,7 +53164,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52246,7 +53305,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52384,7 +53446,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52610,7 +53675,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52748,7 +53816,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -52886,7 +53957,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53024,7 +54098,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53220,7 +54297,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53358,7 +54438,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53496,7 +54579,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53634,7 +54720,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53772,7 +54861,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -53987,7 +55079,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54125,7 +55220,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54263,7 +55361,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54401,7 +55502,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54539,7 +55643,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54677,7 +55784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54815,7 +55925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -54953,7 +56066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55091,7 +56207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55304,7 +56423,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55442,7 +56564,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55580,7 +56705,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55718,7 +56846,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55856,7 +56987,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -55994,7 +57128,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56132,7 +57269,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56270,7 +57410,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56408,7 +57551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56611,7 +57757,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56749,7 +57898,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -56887,7 +58039,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57025,7 +58180,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57163,7 +58321,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57301,7 +58462,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57516,7 +58680,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57654,7 +58821,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57792,7 +58962,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -57930,7 +59103,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58068,7 +59244,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58253,7 +59432,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58391,7 +59573,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58529,7 +59714,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58667,7 +59855,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58805,7 +59996,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -58943,7 +60137,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59153,7 +60350,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59291,7 +60491,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59429,7 +60632,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59567,7 +60773,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59705,7 +60914,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59843,7 +61055,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -59981,7 +61196,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60119,7 +61337,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60257,7 +61478,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60448,7 +61672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60586,7 +61813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60724,7 +61954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -60862,7 +62095,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61000,7 +62236,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61138,7 +62377,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61276,7 +62518,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61474,7 +62719,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61612,7 +62860,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61750,7 +63001,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -61888,7 +63142,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62026,7 +63283,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62217,7 +63477,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62355,7 +63618,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62493,7 +63759,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62631,7 +63900,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -62769,7 +64041,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63023,7 +64298,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63161,7 +64439,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63299,7 +64580,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63437,7 +64721,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63575,7 +64862,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63784,7 +65074,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -63922,7 +65215,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64060,7 +65356,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64198,7 +65497,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64336,7 +65638,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64474,7 +65779,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64678,7 +65986,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64816,7 +66127,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -64954,7 +66268,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65092,7 +66409,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65230,7 +66550,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65368,7 +66691,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65566,7 +66892,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65704,7 +67033,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65842,7 +67174,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -65980,7 +67315,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66118,7 +67456,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66256,7 +67597,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66394,7 +67738,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66532,7 +67879,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66709,7 +68059,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66847,7 +68200,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -66985,7 +68341,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67123,7 +68482,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67261,7 +68623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67399,7 +68764,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67537,7 +68905,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67711,7 +69082,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67849,7 +69223,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -67987,7 +69364,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68125,7 +69505,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68263,7 +69646,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68451,7 +69837,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68589,7 +69978,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68727,7 +70119,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -68865,7 +70260,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69003,7 +70401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69217,7 +70618,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69355,7 +70759,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69493,7 +70900,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69631,7 +71041,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69769,7 +71182,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -69907,7 +71323,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70045,7 +71464,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70183,7 +71605,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70321,7 +71746,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70459,7 +71887,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70597,7 +72028,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70813,7 +72247,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -70951,7 +72388,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71089,7 +72529,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71227,7 +72670,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71365,7 +72811,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71503,7 +72952,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71641,7 +73093,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71779,7 +73234,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -71917,7 +73375,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72055,7 +73516,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72193,7 +73657,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72404,7 +73871,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72542,7 +74012,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72680,7 +74153,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72818,7 +74294,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -72956,7 +74435,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73094,7 +74576,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73232,7 +74717,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73370,7 +74858,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73508,7 +74999,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73646,7 +75140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -73784,7 +75281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74000,7 +75500,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74138,7 +75641,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74276,7 +75782,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74414,7 +75923,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74552,7 +76064,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74690,7 +76205,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74828,7 +76346,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -74966,7 +76487,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75104,7 +76628,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75242,7 +76769,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75380,7 +76910,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75565,7 +77098,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75703,7 +77239,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75841,7 +77380,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -75979,7 +77521,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76117,7 +77662,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76255,7 +77803,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76393,7 +77944,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76531,7 +78085,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76797,7 +78354,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -76935,7 +78495,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77073,7 +78636,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77211,7 +78777,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77403,7 +78972,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77541,7 +79113,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77679,7 +79254,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -77817,7 +79395,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78035,7 +79616,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78173,7 +79757,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78311,7 +79898,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78449,7 +80039,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78587,7 +80180,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78786,7 +80382,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -78924,7 +80523,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79062,7 +80664,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79200,7 +80805,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79444,7 +81052,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79582,7 +81193,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79720,7 +81334,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79858,7 +81475,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -79996,7 +81616,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -80134,7 +81757,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -80514,7 +82140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -80652,7 +82281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -80790,7 +82422,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -80928,7 +82563,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81066,7 +82704,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81204,7 +82845,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81342,7 +82986,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81480,7 +83127,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81618,7 +83268,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81817,7 +83470,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -81955,7 +83611,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82093,7 +83752,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82231,7 +83893,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82369,7 +84034,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82507,7 +84175,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82645,7 +84316,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82783,7 +84457,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -82921,7 +84598,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83104,7 +84784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83242,7 +84925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83380,7 +85066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83518,7 +85207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83656,7 +85348,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83794,7 +85489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -83932,7 +85630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84070,7 +85771,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84208,7 +85912,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84456,7 +86163,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84594,7 +86304,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84732,7 +86445,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -84870,7 +86586,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85008,7 +86727,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85146,7 +86868,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85284,7 +87009,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85422,7 +87150,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85670,7 +87401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85808,7 +87542,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -85946,7 +87683,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86084,7 +87824,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86222,7 +87965,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86360,7 +88106,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86498,7 +88247,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86636,7 +88388,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -86774,7 +88529,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87022,7 +88780,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87160,7 +88921,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87298,7 +89062,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87436,7 +89203,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87574,7 +89344,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87712,7 +89485,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87850,7 +89626,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -87988,7 +89767,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88170,7 +89952,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88308,7 +90093,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88446,7 +90234,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88584,7 +90375,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88722,7 +90516,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -88860,7 +90657,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89037,7 +90837,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89175,7 +90978,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89313,7 +91119,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89451,7 +91260,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89589,7 +91401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89727,7 +91542,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -89924,7 +91742,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90062,7 +91883,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90200,7 +92024,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90338,7 +92165,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90476,7 +92306,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90614,7 +92447,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90752,7 +92588,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -90890,7 +92729,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91028,7 +92870,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91166,7 +93011,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91349,7 +93197,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91487,7 +93338,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91625,7 +93479,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91799,7 +93656,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -91937,7 +93797,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92075,7 +93938,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92213,7 +94079,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92351,7 +94220,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92489,7 +94361,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92627,7 +94502,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92765,7 +94643,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -92903,7 +94784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -93041,7 +94925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -93631,7 +95518,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -93769,7 +95659,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -93907,7 +95800,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94045,7 +95941,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94183,7 +96082,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94387,7 +96289,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94525,7 +96430,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94663,7 +96571,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94801,7 +96712,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -94939,7 +96853,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95077,7 +96994,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95215,7 +97135,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95353,7 +97276,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95491,7 +97417,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95814,7 +97743,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -95952,7 +97884,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96090,7 +98025,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96228,7 +98166,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96366,7 +98307,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96555,7 +98499,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96693,7 +98640,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96831,7 +98781,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -96983,7 +98936,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97121,7 +99077,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97259,7 +99218,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97397,7 +99359,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97599,7 +99564,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97737,7 +99705,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -97875,7 +99846,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98013,7 +99987,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98151,7 +100128,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98289,7 +100269,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98427,7 +100410,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98565,7 +100551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98703,7 +100692,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -98886,7 +100878,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99024,7 +101019,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99162,7 +101160,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99300,7 +101301,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99478,7 +101482,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99616,7 +101623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99754,7 +101764,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -99931,7 +101944,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100069,7 +102085,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100207,7 +102226,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100345,7 +102367,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100526,7 +102551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100664,7 +102692,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100802,7 +102833,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -100940,7 +102974,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101078,7 +103115,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101216,7 +103256,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101400,7 +103443,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101538,7 +103584,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101676,7 +103725,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101814,7 +103866,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -101984,7 +104039,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102122,7 +104180,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102260,7 +104321,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102398,7 +104462,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102536,7 +104603,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102702,7 +104772,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102840,7 +104913,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -102978,7 +105054,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103116,7 +105195,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103356,7 +105438,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103494,7 +105579,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103632,7 +105720,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103770,7 +105861,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -103908,7 +106002,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104046,7 +106143,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104184,7 +106284,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104322,7 +106425,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104460,7 +106566,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104598,7 +106707,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104821,7 +106933,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -104959,7 +107074,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105097,7 +107215,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105235,7 +107356,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105373,7 +107497,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105511,7 +107638,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105649,7 +107779,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105787,7 +107920,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -105925,7 +108061,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106063,7 +108202,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106248,7 +108390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106386,7 +108531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106524,7 +108672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106662,7 +108813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -106922,7 +109076,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107060,7 +109217,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107198,7 +109358,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107336,7 +109499,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107474,7 +109640,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107612,7 +109781,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -107964,7 +110136,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108102,7 +110277,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108240,7 +110418,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108378,7 +110559,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108516,7 +110700,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108654,7 +110841,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108792,7 +110982,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -108930,7 +111123,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109068,7 +111264,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109206,7 +111405,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109467,7 +111669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109605,7 +111810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109743,7 +111951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -109881,7 +112092,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110019,7 +112233,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110157,7 +112374,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110295,7 +112515,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110482,7 +112705,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110620,7 +112846,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110758,7 +112987,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -110896,7 +113128,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111034,7 +113269,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111172,7 +113410,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111310,7 +113551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111448,7 +113692,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111586,7 +113833,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111748,7 +113998,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -111886,7 +114139,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112024,7 +114280,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112162,7 +114421,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112300,7 +114562,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112438,7 +114703,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112613,7 +114881,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112751,7 +115022,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -112889,7 +115163,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113027,7 +115304,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113165,7 +115445,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113303,7 +115586,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113481,7 +115767,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113619,7 +115908,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113757,7 +116049,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -113895,7 +116190,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114033,7 +116331,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114171,7 +116472,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114430,7 +116734,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114568,7 +116875,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114706,7 +117016,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114844,7 +117157,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -114982,7 +117298,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115120,7 +117439,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115296,7 +117618,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115434,7 +117759,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115572,7 +117900,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115710,7 +118041,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -115848,7 +118182,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116104,7 +118441,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116242,7 +118582,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116380,7 +118723,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116518,7 +118864,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116656,7 +119005,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116794,7 +119146,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -116976,7 +119331,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117114,7 +119472,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117252,7 +119613,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117390,7 +119754,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117528,7 +119895,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117666,7 +120036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117841,7 +120214,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -117979,7 +120355,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118117,7 +120496,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118255,7 +120637,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118393,7 +120778,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118531,7 +120919,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118669,7 +121060,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118807,7 +121201,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -118990,7 +121387,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119128,7 +121528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119266,7 +121669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119404,7 +121810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119542,7 +121951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119680,7 +122092,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119818,7 +122233,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -119990,7 +122408,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120128,7 +122549,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120266,7 +122690,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120404,7 +122831,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120542,7 +122972,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120680,7 +123113,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -120818,7 +123254,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121003,7 +123442,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121141,7 +123583,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121279,7 +123724,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121417,7 +123865,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121555,7 +124006,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121693,7 +124147,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -121831,7 +124288,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122016,7 +124476,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122154,7 +124617,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122292,7 +124758,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122430,7 +124899,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122568,7 +125040,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122706,7 +125181,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122844,7 +125322,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -122982,7 +125463,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123120,7 +125604,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123258,7 +125745,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123396,7 +125886,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123587,7 +126080,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123725,7 +126221,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -123863,7 +126362,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124001,7 +126503,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124139,7 +126644,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124277,7 +126785,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124415,7 +126926,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124599,7 +127113,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124737,7 +127254,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -124875,7 +127395,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125013,7 +127536,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125151,7 +127677,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125289,7 +127818,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125427,7 +127959,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125565,7 +128100,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125749,7 +128287,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -125887,7 +128428,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126025,7 +128569,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126246,7 +128793,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126384,7 +128934,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126522,7 +129075,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126660,7 +129216,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126798,7 +129357,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -126974,7 +129536,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127112,7 +129677,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127250,7 +129818,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127388,7 +129959,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127526,7 +130100,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127664,7 +130241,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127838,7 +130418,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -127976,7 +130559,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128114,7 +130700,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128252,7 +130841,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128390,7 +130982,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128528,7 +131123,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128666,7 +131264,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128804,7 +131405,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -128980,7 +131584,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129118,7 +131725,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129256,7 +131866,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129394,7 +132007,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129532,7 +132148,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129670,7 +132289,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129846,7 +132468,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -129984,7 +132609,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130122,7 +132750,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130260,7 +132891,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130398,7 +133032,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130536,7 +133173,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130674,7 +133314,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130812,7 +133455,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -130950,7 +133596,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131128,7 +133777,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131266,7 +133918,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131404,7 +134059,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131542,7 +134200,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131680,7 +134341,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131818,7 +134482,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -131956,7 +134623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132134,7 +134804,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132272,7 +134945,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132410,7 +135086,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132548,7 +135227,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132686,7 +135368,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132824,7 +135509,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -132962,7 +135650,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133100,7 +135791,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133238,7 +135932,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133415,7 +136112,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133553,7 +136253,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133691,7 +136394,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133829,7 +136535,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -133967,7 +136676,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134105,7 +136817,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134297,7 +137012,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134435,7 +137153,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134573,7 +137294,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134711,7 +137435,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134849,7 +137576,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -134987,7 +137717,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135125,7 +137858,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135263,7 +137999,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135401,7 +138140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135565,7 +138307,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135703,7 +138448,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135841,7 +138589,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -135979,7 +138730,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136117,7 +138871,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136255,7 +139012,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136428,7 +139188,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136663,7 +139426,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136801,7 +139567,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -136939,7 +139708,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -137077,7 +139849,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -137672,7 +140447,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -137810,7 +140588,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -137948,7 +140729,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138086,7 +140870,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138224,7 +141011,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138409,7 +141199,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138547,7 +141340,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138685,7 +141481,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138823,7 +141622,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -138961,7 +141763,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139163,7 +141968,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139301,7 +142109,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139439,7 +142250,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139577,7 +142391,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139715,7 +142532,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -139917,7 +142737,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140055,7 +142878,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140193,7 +143019,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140331,7 +143160,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140469,7 +143301,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140607,7 +143442,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140745,7 +143583,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -140935,7 +143776,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141073,7 +143917,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141211,7 +144058,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141349,7 +144199,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141487,7 +144340,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141625,7 +144481,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141763,7 +144622,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -141901,7 +144763,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142039,7 +144904,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142177,7 +145045,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142499,7 +145370,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142637,7 +145511,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142775,7 +145652,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -142913,7 +145793,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143051,7 +145934,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143189,7 +146075,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143327,7 +146216,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143515,7 +146407,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143653,7 +146548,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143791,7 +146689,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -143929,7 +146830,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144081,7 +146985,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144219,7 +147126,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144357,7 +147267,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144559,7 +147472,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144697,7 +147613,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144835,7 +147754,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -144973,7 +147895,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145111,7 +148036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145249,7 +148177,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145387,7 +148318,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145525,7 +148459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145663,7 +148600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145801,7 +148741,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -145939,7 +148882,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146144,7 +149090,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146282,7 +149231,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146420,7 +149372,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146558,7 +149513,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146696,7 +149654,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146834,7 +149795,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -146972,7 +149936,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147110,7 +150077,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147362,7 +150332,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147500,7 +150473,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147638,7 +150614,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147776,7 +150755,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -147914,7 +150896,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148136,7 +151121,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148274,7 +151262,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148412,7 +151403,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148550,7 +151544,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148688,7 +151685,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -148871,7 +151871,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149009,7 +152012,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149147,7 +152153,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149285,7 +152294,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149423,7 +152435,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149609,7 +152624,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149747,7 +152765,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -149885,7 +152906,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150023,7 +153047,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150161,7 +153188,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150490,7 +153520,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150628,7 +153661,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150766,7 +153802,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -150904,7 +153943,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151042,7 +154084,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151180,7 +154225,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151318,7 +154366,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151456,7 +154507,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151594,7 +154648,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -151921,7 +154978,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152059,7 +155119,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152197,7 +155260,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152335,7 +155401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152473,7 +155542,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152611,7 +155683,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152749,7 +155824,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -152887,7 +155965,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153025,7 +156106,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153204,7 +156288,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153342,7 +156429,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153480,7 +156570,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153618,7 +156711,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153806,7 +156902,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -153944,7 +157043,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154082,7 +157184,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154220,7 +157325,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154358,7 +157466,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154496,7 +157607,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154670,7 +157784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154808,7 +157925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -154946,7 +158066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155084,7 +158207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155222,7 +158348,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155360,7 +158489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155498,7 +158630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155636,7 +158771,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155825,7 +158963,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -155963,7 +159104,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156101,7 +159245,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156239,7 +159386,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156377,7 +159527,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156515,7 +159668,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156653,7 +159809,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156791,7 +159950,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -156987,7 +160149,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157125,7 +160290,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157263,7 +160431,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157401,7 +160572,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157642,7 +160816,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157780,7 +160957,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -157918,7 +161098,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158056,7 +161239,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158194,7 +161380,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158332,7 +161521,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158530,7 +161722,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158668,7 +161863,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158806,7 +162004,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -158944,7 +162145,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159082,7 +162286,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159401,7 +162608,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159539,7 +162749,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159677,7 +162890,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159815,7 +163031,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -159995,7 +163214,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160133,7 +163355,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160271,7 +163496,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160409,7 +163637,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160547,7 +163778,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160761,7 +163995,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -160899,7 +164136,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161037,7 +164277,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161175,7 +164418,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161313,7 +164559,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161451,7 +164700,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161589,7 +164841,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161781,7 +165036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -161919,7 +165177,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162057,7 +165318,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162195,7 +165459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162333,7 +165600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162553,7 +165823,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162691,7 +165964,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162829,7 +166105,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -162967,7 +166246,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163105,7 +166387,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163243,7 +166528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163381,7 +166669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163557,7 +166848,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163695,7 +166989,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163833,7 +167130,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -163971,7 +167271,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164109,7 +167412,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164247,7 +167553,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164385,7 +167694,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164523,7 +167835,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164692,7 +168007,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164830,7 +168148,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -164968,7 +168289,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165106,7 +168430,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165244,7 +168571,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165382,7 +168712,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165520,7 +168853,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165658,7 +168994,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -165870,7 +169209,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166008,7 +169350,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166146,7 +169491,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166284,7 +169632,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166422,7 +169773,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166645,7 +169999,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166783,7 +170140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -166921,7 +170281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167059,7 +170422,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167197,7 +170563,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167415,7 +170784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167553,7 +170925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167691,7 +171066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167829,7 +171207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -167967,7 +171348,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168105,7 +171489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168243,7 +171630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168448,7 +171838,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168586,7 +171979,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168724,7 +172120,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -168862,7 +172261,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169000,7 +172402,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169221,7 +172626,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169359,7 +172767,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169497,7 +172908,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169635,7 +173049,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169773,7 +173190,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -169911,7 +173331,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170049,7 +173472,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170187,7 +173613,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170402,7 +173831,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170540,7 +173972,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170678,7 +174113,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170816,7 +174254,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -170954,7 +174395,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171092,7 +174536,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171230,7 +174677,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171368,7 +174818,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171546,7 +174999,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171684,7 +175140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171822,7 +175281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -171960,7 +175422,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172136,7 +175601,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172274,7 +175742,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172412,7 +175883,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172550,7 +176024,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172688,7 +176165,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172826,7 +176306,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -172964,7 +176447,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173145,7 +176631,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173283,7 +176772,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173421,7 +176913,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173559,7 +177054,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173697,7 +177195,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -173835,7 +177336,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174024,7 +177528,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174162,7 +177669,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174300,7 +177810,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174438,7 +177951,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174576,7 +178092,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174714,7 +178233,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -174852,7 +178374,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175073,7 +178598,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175211,7 +178739,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175349,7 +178880,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175487,7 +179021,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175714,7 +179251,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175852,7 +179392,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -175990,7 +179533,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -176128,7 +179674,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -176370,7 +179919,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -176508,7 +180060,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -176646,7 +180201,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -176784,7 +180342,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177023,7 +180584,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177161,7 +180725,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177299,7 +180866,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177437,7 +181007,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177639,7 +181212,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177777,7 +181353,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -177915,7 +181494,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178053,7 +181635,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178260,7 +181845,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178398,7 +181986,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178536,7 +182127,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178674,7 +182268,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178860,7 +182457,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -178998,7 +182598,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179136,7 +182739,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179274,7 +182880,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179454,7 +183063,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179592,7 +183204,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179730,7 +183345,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -179868,7 +183486,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180044,7 +183665,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180182,7 +183806,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180320,7 +183947,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180458,7 +184088,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180596,7 +184229,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180734,7 +184370,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -180872,7 +184511,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181053,7 +184695,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181191,7 +184836,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181329,7 +184977,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181467,7 +185118,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181605,7 +185259,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181743,7 +185400,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -181930,7 +185590,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182068,7 +185731,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182206,7 +185872,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182344,7 +186013,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182482,7 +186154,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182620,7 +186295,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182758,7 +186436,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -182972,7 +186653,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183110,7 +186794,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183248,7 +186935,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183386,7 +187076,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183524,7 +187217,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183662,7 +187358,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -183960,7 +187659,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184098,7 +187800,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184236,7 +187941,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184374,7 +188082,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184512,7 +188223,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184650,7 +188364,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -184953,7 +188670,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185091,7 +188811,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185229,7 +188952,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185367,7 +189093,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185505,7 +189234,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185643,7 +189375,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185781,7 +189516,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -185919,7 +189657,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186057,7 +189798,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186195,7 +189939,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186377,7 +190124,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186515,7 +190265,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186653,7 +190406,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186791,7 +190547,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -186929,7 +190688,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187067,7 +190829,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187205,7 +190970,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187343,7 +191111,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187481,7 +191252,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187619,7 +191393,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187757,7 +191534,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -187931,7 +191711,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188069,7 +191852,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188207,7 +191993,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188345,7 +192134,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188483,7 +192275,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188621,7 +192416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188815,7 +192613,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -188953,7 +192754,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189091,7 +192895,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189229,7 +193036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189367,7 +193177,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189505,7 +193318,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189643,7 +193459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189781,7 +193600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -189979,7 +193801,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190117,7 +193942,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190255,7 +194083,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190393,7 +194224,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190531,7 +194365,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190669,7 +194506,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190807,7 +194647,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -190945,7 +194788,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191083,7 +194929,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191221,7 +195070,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191423,7 +195275,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191561,7 +195416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191699,7 +195557,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -191837,7 +195698,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192052,7 +195916,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192190,7 +196057,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192328,7 +196198,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192466,7 +196339,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192604,7 +196480,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192742,7 +196621,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -192880,7 +196762,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193018,7 +196903,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193220,7 +197108,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193358,7 +197249,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193496,7 +197390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193634,7 +197531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193772,7 +197672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -193910,7 +197813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194072,7 +197978,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194210,7 +198119,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194348,7 +198260,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194486,7 +198401,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194624,7 +198542,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194762,7 +198683,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -194974,7 +198898,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195112,7 +199039,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195250,7 +199180,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195388,7 +199321,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195526,7 +199462,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195664,7 +199603,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195802,7 +199744,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -195940,7 +199885,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196133,7 +200081,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196271,7 +200222,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196409,7 +200363,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196547,7 +200504,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196685,7 +200645,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -196823,7 +200786,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197024,7 +200990,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197162,7 +201131,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197300,7 +201272,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197438,7 +201413,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197576,7 +201554,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197714,7 +201695,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197852,7 +201836,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -197990,7 +201977,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198199,7 +202189,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198337,7 +202330,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198475,7 +202471,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198613,7 +202612,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198751,7 +202753,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -198889,7 +202894,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199027,7 +203035,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199165,7 +203176,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199364,7 +203378,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199502,7 +203519,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199640,7 +203660,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199778,7 +203801,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -199916,7 +203942,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200054,7 +204083,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200192,7 +204224,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200330,7 +204365,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200541,7 +204579,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200679,7 +204720,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200817,7 +204861,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -200955,7 +205002,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -201093,7 +205143,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -201449,7 +205502,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -201587,7 +205643,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -201725,7 +205784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -201863,7 +205925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202001,7 +206066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202139,7 +206207,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202277,7 +206348,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202415,7 +206489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202553,7 +206630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202832,7 +206912,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -202970,7 +207053,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -203108,7 +207194,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -203246,7 +207335,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -203384,7 +207476,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -203741,7 +207836,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -203879,7 +207977,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204017,7 +208118,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204155,7 +208259,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204293,7 +208400,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204431,7 +208541,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204569,7 +208682,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204707,7 +208823,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -204845,7 +208964,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205075,7 +209197,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205213,7 +209338,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205351,7 +209479,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205489,7 +209620,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205627,7 +209761,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205765,7 +209902,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -205968,7 +210108,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206106,7 +210249,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206244,7 +210390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206382,7 +210531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206520,7 +210672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206658,7 +210813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -206901,7 +211059,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207039,7 +211200,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207177,7 +211341,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207315,7 +211482,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207453,7 +211623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207591,7 +211764,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207729,7 +211905,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -207867,7 +212046,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208005,7 +212187,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208143,7 +212328,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208366,7 +212554,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208504,7 +212695,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208642,7 +212836,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208780,7 +212977,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -208918,7 +213118,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209056,7 +213259,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209194,7 +213400,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209332,7 +213541,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209666,7 +213878,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209804,7 +214019,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -209942,7 +214160,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210080,7 +214301,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210218,7 +214442,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210356,7 +214583,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210592,7 +214822,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210730,7 +214963,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -210868,7 +215104,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211006,7 +215245,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211144,7 +215386,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211282,7 +215527,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211564,7 +215812,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211702,7 +215953,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211840,7 +216094,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -211978,7 +216235,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212116,7 +216376,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212254,7 +216517,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212392,7 +216658,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212530,7 +216799,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212668,7 +216940,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212833,7 +217108,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -212971,7 +217249,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -213109,7 +217390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -213247,7 +217531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -213385,7 +217672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -213523,7 +217813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -213661,7 +217954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214003,7 +218299,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214141,7 +218440,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214279,7 +218581,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214417,7 +218722,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214555,7 +218863,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214693,7 +219004,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214831,7 +219145,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -214969,7 +219286,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215107,7 +219427,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215364,7 +219687,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215502,7 +219828,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215640,7 +219969,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215778,7 +220110,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -215916,7 +220251,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216054,7 +220392,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216192,7 +220533,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216330,7 +220674,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216468,7 +220815,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216606,7 +220956,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216744,7 +221097,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -216938,7 +221294,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217076,7 +221435,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217214,7 +221576,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217352,7 +221717,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217490,7 +221858,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217628,7 +221999,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217766,7 +222140,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -217904,7 +222281,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218097,7 +222477,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218235,7 +222618,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218373,7 +222759,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218511,7 +222900,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218649,7 +223041,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218787,7 +223182,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -218949,7 +223347,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219087,7 +223488,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219225,7 +223629,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219363,7 +223770,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219501,7 +223911,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219639,7 +224052,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -219924,7 +224340,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220062,7 +224481,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220200,7 +224622,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220338,7 +224763,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220476,7 +224904,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220614,7 +225045,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220752,7 +225186,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -220890,7 +225327,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221028,7 +225468,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221228,7 +225671,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221366,7 +225812,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221504,7 +225953,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221642,7 +226094,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221780,7 +226235,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -221918,7 +226376,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222109,7 +226570,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222247,7 +226711,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222385,7 +226852,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222523,7 +226993,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222661,7 +227134,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222799,7 +227275,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -222937,7 +227416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223075,7 +227557,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223213,7 +227698,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223415,7 +227903,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223553,7 +228044,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223691,7 +228185,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223829,7 +228326,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -223967,7 +228467,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224105,7 +228608,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224307,7 +228813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224445,7 +228954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224583,7 +229095,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224721,7 +229236,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224859,7 +229377,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -224997,7 +229518,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225189,7 +229713,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225327,7 +229854,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225465,7 +229995,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225603,7 +230136,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225741,7 +230277,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -225879,7 +230418,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226069,7 +230611,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226207,7 +230752,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226345,7 +230893,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226483,7 +231034,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226621,7 +231175,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226759,7 +231316,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -226947,7 +231507,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227085,7 +231648,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227223,7 +231789,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227361,7 +231930,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227499,7 +232071,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227637,7 +232212,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227775,7 +232353,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -227913,7 +232494,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228075,7 +232659,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228213,7 +232800,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228351,7 +232941,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228489,7 +233082,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228627,7 +233223,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228765,7 +233364,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -228944,7 +233546,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229082,7 +233687,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229220,7 +233828,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229358,7 +233969,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229496,7 +234110,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229634,7 +234251,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229807,7 +234427,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -229945,7 +234568,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230083,7 +234709,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230221,7 +234850,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230359,7 +234991,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230497,7 +235132,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230635,7 +235273,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230773,7 +235414,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -230939,7 +235583,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231077,7 +235724,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231215,7 +235865,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231353,7 +236006,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231491,7 +236147,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231629,7 +236288,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231827,7 +236489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -231965,7 +236630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232103,7 +236771,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232241,7 +236912,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232379,7 +237053,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232517,7 +237194,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232655,7 +237335,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232793,7 +237476,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -232931,7 +237617,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233093,7 +237782,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233231,7 +237923,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233369,7 +238064,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233507,7 +238205,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233645,7 +238346,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233783,7 +238487,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -233965,7 +238672,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234103,7 +238813,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234241,7 +238954,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234379,7 +239095,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234517,7 +239236,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234655,7 +239377,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234793,7 +239518,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -234931,7 +239659,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235256,7 +239987,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235394,7 +240128,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235532,7 +240269,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235670,7 +240410,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235808,7 +240551,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -235946,7 +240692,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -236084,7 +240833,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -236222,7 +240974,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -236360,7 +241115,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -236498,7 +241256,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -236898,7 +241659,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237036,7 +241800,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237174,7 +241941,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237312,7 +242082,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237450,7 +242223,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237588,7 +242364,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237726,7 +242505,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -237864,7 +242646,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238002,7 +242787,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238140,7 +242928,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238425,7 +243216,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238563,7 +243357,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238701,7 +243498,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238839,7 +243639,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -238977,7 +243780,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239115,7 +243921,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239253,7 +244062,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239391,7 +244203,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239529,7 +244344,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239727,7 +244545,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -239865,7 +244686,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240003,7 +244827,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240141,7 +244968,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240279,7 +245109,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240417,7 +245250,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240636,7 +245472,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240774,7 +245613,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -240912,7 +245754,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241050,7 +245895,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241188,7 +246036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241326,7 +246177,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241464,7 +246318,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241602,7 +246459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241740,7 +246600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -241935,7 +246798,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242073,7 +246939,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242211,7 +247080,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242349,7 +247221,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242487,7 +247362,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242625,7 +247503,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242826,7 +247707,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -242964,7 +247848,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243102,7 +247989,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243240,7 +248130,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243378,7 +248271,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243516,7 +248412,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243654,7 +248553,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243792,7 +248694,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -243930,7 +248835,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244128,7 +249036,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244266,7 +249177,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244404,7 +249318,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244542,7 +249459,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244680,7 +249600,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244818,7 +249741,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -244956,7 +249882,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245094,7 +250023,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245232,7 +250164,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245419,7 +250354,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245557,7 +250495,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245695,7 +250636,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245833,7 +250777,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -245971,7 +250918,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246109,7 +251059,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246288,7 +251241,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246426,7 +251382,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246564,7 +251523,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246702,7 +251664,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246840,7 +251805,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -246978,7 +251946,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247116,7 +252087,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247254,7 +252228,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247392,7 +252369,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247590,7 +252570,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247728,7 +252711,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -247866,7 +252852,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248004,7 +252993,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248142,7 +253134,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248280,7 +253275,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248418,7 +253416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248556,7 +253557,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248694,7 +253698,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -248886,7 +253893,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249024,7 +254034,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249162,7 +254175,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249300,7 +254316,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249438,7 +254457,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249576,7 +254598,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249714,7 +254739,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249852,7 +254880,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -249990,7 +255021,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250193,7 +255227,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250331,7 +255368,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250469,7 +255509,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250607,7 +255650,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250745,7 +255791,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -250883,7 +255932,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251078,7 +256130,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251216,7 +256271,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251354,7 +256412,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251492,7 +256553,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251630,7 +256694,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251768,7 +256835,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -251906,7 +256976,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252090,7 +257163,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252228,7 +257304,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252366,7 +257445,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252504,7 +257586,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252642,7 +257727,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252780,7 +257868,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -252970,7 +258061,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253108,7 +258202,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253246,7 +258343,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253384,7 +258484,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253522,7 +258625,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253660,7 +258766,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253848,7 +258957,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -253986,7 +259098,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254124,7 +259239,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254262,7 +259380,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254400,7 +259521,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254538,7 +259662,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254676,7 +259803,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254814,7 +259944,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -254952,7 +260085,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255142,7 +260278,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255280,7 +260419,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255418,7 +260560,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255556,7 +260701,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255694,7 +260842,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -255832,7 +260983,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256019,7 +261173,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256157,7 +261314,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256295,7 +261455,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256433,7 +261596,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256571,7 +261737,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256709,7 +261878,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256847,7 +262019,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -256985,7 +262160,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257123,7 +262301,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257285,7 +262466,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257423,7 +262607,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257561,7 +262748,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257699,7 +262889,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257837,7 +263030,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -257975,7 +263171,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258162,7 +263361,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258300,7 +263502,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258438,7 +263643,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258576,7 +263784,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258714,7 +263925,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -258852,7 +264066,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259048,7 +264265,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259186,7 +264406,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259324,7 +264547,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259462,7 +264688,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259600,7 +264829,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259738,7 +264970,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -259876,7 +265111,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260014,7 +265252,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260208,7 +265449,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260346,7 +265590,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260484,7 +265731,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260622,7 +265872,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260760,7 +266013,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -260898,7 +266154,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261036,7 +266295,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261174,7 +266436,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261358,7 +266623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261496,7 +266764,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261634,7 +266905,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261772,7 +267046,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -261910,7 +267187,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262048,7 +267328,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262244,7 +267527,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262382,7 +267668,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262520,7 +267809,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262658,7 +267950,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262796,7 +268091,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -262934,7 +268232,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -263072,7 +268373,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -263210,7 +268514,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -263348,7 +268655,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -263787,7 +269097,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -263925,7 +269238,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264063,7 +269379,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264201,7 +269520,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264339,7 +269661,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264477,7 +269802,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264615,7 +269943,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264753,7 +270084,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -264891,7 +270225,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265145,7 +270482,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265283,7 +270623,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265421,7 +270764,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265559,7 +270905,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265697,7 +271046,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -265835,7 +271187,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266171,7 +271526,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266309,7 +271667,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266447,7 +271808,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266585,7 +271949,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266723,7 +272090,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266861,7 +272231,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -266999,7 +272372,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267137,7 +272513,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267275,7 +272654,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267437,7 +272819,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267575,7 +272960,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267713,7 +273101,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267851,7 +273242,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -267989,7 +273383,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268127,7 +273524,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268315,7 +273715,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268453,7 +273856,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268591,7 +273997,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268729,7 +274138,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -268867,7 +274279,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269005,7 +274420,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269143,7 +274561,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269334,7 +274755,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269472,7 +274896,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269610,7 +275037,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269748,7 +275178,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -269886,7 +275319,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270024,7 +275460,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270162,7 +275601,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270300,7 +275742,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270497,7 +275942,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270635,7 +276083,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270773,7 +276224,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -270911,7 +276365,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271049,7 +276506,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271187,7 +276647,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271466,7 +276929,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271604,7 +277070,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271742,7 +277211,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -271880,7 +277352,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272018,7 +277493,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272156,7 +277634,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272448,7 +277929,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272586,7 +278070,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272724,7 +278211,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -272862,7 +278352,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273000,7 +278493,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273138,7 +278634,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273276,7 +278775,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273414,7 +278916,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273552,7 +279057,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273690,7 +279198,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -273978,7 +279489,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274116,7 +279630,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274254,7 +279771,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274392,7 +279912,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274530,7 +280053,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274668,7 +280194,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274806,7 +280335,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -274944,7 +280476,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275082,7 +280617,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275220,7 +280758,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275527,7 +281068,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275665,7 +281209,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275803,7 +281350,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -275941,7 +281491,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276079,7 +281632,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276217,7 +281773,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276355,7 +281914,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276493,7 +282055,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276631,7 +282196,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -276769,7 +282337,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277066,7 +282637,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277204,7 +282778,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277342,7 +282919,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277480,7 +283060,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277618,7 +283201,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277756,7 +283342,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -277894,7 +283483,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278069,7 +283661,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278207,7 +283802,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278345,7 +283943,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278483,7 +284084,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278621,7 +284225,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278759,7 +284366,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -278934,7 +284544,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279072,7 +284685,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279210,7 +284826,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279348,7 +284967,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279486,7 +285108,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279624,7 +285249,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279762,7 +285390,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -279900,7 +285531,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280077,7 +285711,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280215,7 +285852,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280353,7 +285993,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280491,7 +286134,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280629,7 +286275,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -280767,7 +286416,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281186,7 +286838,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281324,7 +286979,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281462,7 +287120,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281600,7 +287261,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281738,7 +287402,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -281876,7 +287543,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282014,7 +287684,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282152,7 +287825,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282290,7 +287966,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282714,7 +288393,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282852,7 +288534,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -282990,7 +288675,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283128,7 +288816,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283266,7 +288957,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283404,7 +289098,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283567,7 +289264,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283705,7 +289405,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283843,7 +289546,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -283981,7 +289687,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284119,7 +289828,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284257,7 +289969,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284444,7 +290159,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284582,7 +290300,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284720,7 +290441,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284858,7 +290582,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -284996,7 +290723,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285134,7 +290864,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285272,7 +291005,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285410,7 +291146,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285548,7 +291287,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285735,7 +291477,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -285873,7 +291618,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286011,7 +291759,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286149,7 +291900,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286287,7 +292041,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286425,7 +292182,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286563,7 +292323,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286701,7 +292464,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -286839,7 +292605,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287020,7 +292789,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287158,7 +292930,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287296,7 +293071,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287434,7 +293212,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287572,7 +293353,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287710,7 +293494,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -287848,7 +293635,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288028,7 +293818,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288166,7 +293959,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288304,7 +294100,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288442,7 +294241,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288580,7 +294382,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288718,7 +294523,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -288856,7 +294664,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289033,7 +294844,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289171,7 +294985,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289309,7 +295126,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289447,7 +295267,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289585,7 +295408,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289723,7 +295549,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289861,7 +295690,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -289999,7 +295831,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290137,7 +295972,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290314,7 +296152,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290452,7 +296293,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290590,7 +296434,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290728,7 +296575,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -290933,7 +296783,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291071,7 +296924,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291209,7 +297065,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291347,7 +297206,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291485,7 +297347,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291623,7 +297488,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291761,7 +297629,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;
@@ -291899,7 +297770,10 @@ export interface paths {
                   | 'database_unavailable'
                   | 'database_busy'
                   | 'draining'
-                  | 'internal_error';
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used';
                 details?: {
                   code: string;
                   message: string;

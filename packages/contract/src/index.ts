@@ -910,7 +910,6 @@ export {
   Account,
   AccountDelete,
   AccountUpdate,
-  EMAIL_TOKEN_ERRORS,
   EmailDomain,
   EmailToken,
   JOIN_MODES,
@@ -926,7 +925,6 @@ export {
   SignupAccepted,
   SignupRequest,
   VerifyEmailRequest,
-  type EmailTokenError,
 } from './accounts.js';
 export {
   InvitePreview,
@@ -945,7 +943,6 @@ export {
   OrgWorkspace,
   OrgWorkspaces,
   OwnershipTransfer,
-  RESERVED_SLUGS,
   Slug,
   SlugCheck,
   SwitcherOrg,
@@ -957,6 +954,18 @@ export {
   WorkspaceGrant,
   WorkspaceId,
   WorkspaceUpdate,
+} from './orgs.js';
+export {
+  EMAIL_TOKEN_ERRORS,
+  EMAIL_TOKEN_PATTERN,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  RESERVED_SLUGS,
+  SLUG_PATTERN,
+  isSlug,
+  localSlugProblem,
   slugify,
   usageLevel,
-} from './orgs.js';
+  type EmailTokenError,
+  type UsageLevel,
+} from './tenancy-rules.js';
