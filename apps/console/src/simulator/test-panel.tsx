@@ -365,12 +365,14 @@ export function TestPanel(props: {
   // The api runs a saved case against the stored definition, so a case made from an unpublished
   // draft would fail there. Same test as publish's, so publishing always clears it.
   const { saved } = props;
-  const draftIsStored = useMemo(
-    () => saved === undefined || draftChanges(saved, definition).length === 0,
-    [definition, saved],
-  );
   const saveable =
     storeId !== null && result !== null && !stale && ran !== null && ran.events === result.events;
+  // Diffed only once there is a result to save: a 200-step diff on every key press is what made
+  // typing in a large workflow slow (D-1902).
+  const draftIsStored = useMemo(
+    () => !saveable || saved === undefined || draftChanges(saved, definition).length === 0,
+    [saveable, definition, saved],
+  );
   const canSaveCase = saveable && draftIsStored;
   // Playback ends by itself at the last event, or when an edit makes the result stale.
   const moving = playing && result !== null && !stale && result.shown < result.events.length;

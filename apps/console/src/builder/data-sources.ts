@@ -127,27 +127,67 @@ function dominators(g: Graph): Map<number, Set<number>> {
   return out;
 }
 
+type Reach = readonly { readonly id: string; readonly availability: Availability }[];
+
+// The answer depends on the links alone, and a key press in a step's settings changes no link:
+// keyed by them, typing in a 200-step workflow skips the graph walks (D-1902).
+let lastReach: { readonly key: string; readonly reach: Reach } | undefined;
+
+function linksKey(def: Flow, nodeId: string): string {
+  const parts: (string | null)[] = [nodeId, def.entry];
+  for (const n of def.nodes) {
+    parts.push(n.id);
+    for (const key of EDGE_KEYS) {
+      const target = n[key];
+      // A missing edge and an edge to '' are not the same link.
+      parts.push(typeof target === 'string' ? target : null);
+    }
+  }
+  return JSON.stringify(parts);
+}
+
+/** Steps that reach `target` in one or more moves: one walk back along the links. */
+function reaching(g: Graph, target: number): Set<number> {
+  const preds = g.next.map((): number[] => []);
+  g.next.forEach((outs, from) => {
+    for (const to of outs) preds[to]?.push(from);
+  });
+  const seen = new Set<number>();
+  const queue = [...(preds[target] ?? [])];
+  for (let i = 0; i < queue.length; i++) {
+    const n = queue[i];
+    if (n === undefined || seen.has(n)) continue;
+    seen.add(n);
+    queue.push(...(preds[n] ?? []));
+  }
+  return seen;
+}
+
 /**
  * Which steps' outputs step `nodeId` can read, in reading order, and whether each one has always
  * run by then or only on some paths. The rule is publish lint's (REQ-312): a source counts when a
  * run reaches it before the step's first visit and can go on from it to the step, and it is
  * "always" when it dominates the step. A step can't read its own output.
  */
-export function availableSteps(
-  def: Flow,
-  nodeId: string,
-): { readonly id: string; readonly availability: Availability }[] {
+export function availableSteps(def: Flow, nodeId: string): Reach {
+  const key = linksKey(def, nodeId);
+  if (lastReach?.key === key) return lastReach.reach;
   const g = graphOf(def);
   const target = g.byId.get(nodeId);
-  if (g.entry === undefined || target === undefined) return [];
-  const firstVisit = new Set(walk(g, [g.entry], target));
-  const dom = dominators(g).get(target);
-  return walk(g, [g.entry]).flatMap((source) => {
-    const node = def.nodes[source];
-    if (node === undefined || source === target || !firstVisit.has(source)) return [];
-    if (!walk(g, g.next[source] ?? []).includes(target)) return [];
-    return [{ id: node.id, availability: dom?.has(source) === true ? 'always' : 'some_paths' }];
-  });
+  let reach: Reach = [];
+  if (g.entry !== undefined && target !== undefined) {
+    const firstVisit = new Set(walk(g, [g.entry], target));
+    const dom = dominators(g).get(target);
+    const leadsOn = reaching(g, target);
+    reach = walk(g, [g.entry]).flatMap((source) => {
+      const node = def.nodes[source];
+      if (node === undefined || source === target || !firstVisit.has(source)) return [];
+      if (!leadsOn.has(source)) return [];
+      return [{ id: node.id, availability: dom?.has(source) === true ? 'always' : 'some_paths' }];
+    });
+  }
+  lastReach = { key, reach };
+  return reach;
 }
 
 /** An example value as text: one line, no hidden characters, short enough for a row. */
@@ -222,6 +262,34 @@ export function outputSchemaOf(node: StepDef, catalog: readonly CatalogNode[]): 
     : own(node.params, entry.output_schema_param);
 }
 
+// A key press changes one node, so the other steps' fields are kept from the last call rather
+// than walked again for every earlier step of a 200-step flow (D-1902).
+const fieldsCache = new WeakMap<
+  Readonly<StepDef>,
+  {
+    readonly catalog: readonly CatalogNode[];
+    readonly sample: unknown;
+    readonly fields: DataField[];
+  }
+>();
+
+function outputFields(
+  node: Readonly<StepDef>,
+  catalog: readonly CatalogNode[],
+  sample: unknown,
+): DataField[] {
+  const hit = fieldsCache.get(node);
+  if (hit !== undefined && hit.catalog === catalog && hit.sample === sample) return hit.fields;
+  const path = `nodes.${node.id}.output`;
+  const fields = withWhole(
+    fieldsOf(outputSchemaOf(node, catalog), sample, path, '', 1, { left: MAX_FIELDS }),
+    path,
+    sample,
+  );
+  fieldsCache.set(node, { catalog, sample, fields });
+  return fields;
+}
+
 /** What the data picker lists for one step: the trigger's input, then each earlier step's output. */
 export function dataSources(
   def: WorkflowDefinition,
@@ -245,8 +313,11 @@ export function dataSources(
       opts.samples?.trigger,
     ),
   };
+  // First of an id, as graphOf reads it.
+  const byId = new Map<string, Readonly<StepDef>>();
+  for (const n of def.nodes) if (!byId.has(n.id)) byId.set(n.id, n);
   const steps = availableSteps(def, nodeId).flatMap(({ id, availability }): DataSource[] => {
-    const node = def.nodes.find((n) => n.id === id);
+    const node = byId.get(id);
     // An id like `fetch.order` can't be written as a path the engine reads as data.
     if (node === undefined || !addressable(id)) return [];
     return [
@@ -255,18 +326,7 @@ export function dataSources(
         id,
         name: stepName(id, opts.names),
         availability,
-        fields: withWhole(
-          fieldsOf(
-            outputSchemaOf(node, opts.catalog),
-            opts.samples?.outputs?.[id],
-            `nodes.${id}.output`,
-            '',
-            1,
-            { left: MAX_FIELDS },
-          ),
-          `nodes.${id}.output`,
-          opts.samples?.outputs?.[id],
-        ),
+        fields: outputFields(node, opts.catalog, opts.samples?.outputs?.[id]),
       },
     ];
   });

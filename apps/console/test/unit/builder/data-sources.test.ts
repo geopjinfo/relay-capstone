@@ -8,7 +8,7 @@ import {
   sampleText,
 } from '../../../src/builder/data-sources.js';
 import { readRef } from '../../../src/builder/template-parts.js';
-import { definitionOf } from '../../support/definitions.js';
+import { definitionOf, type Row } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 function node(type: string, output: Record<string, unknown> | null, param?: string): CatalogNode {
@@ -226,5 +226,44 @@ describe('Data picker sources (REQ-319)', () => {
     const text = sampleText(`${'x'.repeat(58)}😀tail`);
     expect(text).toBe(`${'x'.repeat(58)}…`);
     expect(refLabel(readRef('nodes.a\u202eb.output.x'))).toBe('a b › X');
+  });
+
+  it("REQ-326: a key press in one step of 200 walks no links and rebuilds only that step's fields", () => {
+    const rows = Array.from({ length: 200 }, (_, i): Row => [
+      `s${String(i + 1)}`,
+      'notify',
+      i + 1 < 200 ? `s${String(i + 2)}` : null,
+    ]);
+    const schema = { type: 'object', properties: { label: { type: 'string' } } };
+    const base = definitionOf(rows);
+    const def = {
+      ...base,
+      nodes: base.nodes.map((n) => ({ ...n, type: 'ai', params: { output_schema: schema } })),
+    };
+    const before = dataSources(def, 's200', { catalog: CATALOG });
+    const reach = availableSteps(def, 's200');
+    const typed = {
+      ...def,
+      nodes: def.nodes.map((n) =>
+        n.id === 's5' ? { ...n, params: { ...n.params, prompt: 'Step s5 t' } } : n,
+      ),
+    };
+    const after = dataSources(typed, 's200', { catalog: CATALOG });
+    expect(availableSteps(typed, 's200')).toBe(reach);
+    expect(after.find((s) => s.id === 's4')?.fields).toBe(
+      before.find((s) => s.id === 's4')?.fields,
+    );
+    expect(after.find((s) => s.id === 's5')?.fields).not.toBe(
+      before.find((s) => s.id === 's5')?.fields,
+    );
+    expect(after).toEqual(before);
+    // A new link is a new graph: s11 is skipped, so s200 can no longer read it.
+    const relinked = {
+      ...typed,
+      nodes: typed.nodes.map((n) => (n.id === 's10' ? { ...n, next: 's12' } : n)),
+    };
+    const ids = availableSteps(relinked, 's200').map((s) => s.id);
+    expect(ids).toHaveLength(198);
+    expect(ids).not.toContain('s11');
   });
 });

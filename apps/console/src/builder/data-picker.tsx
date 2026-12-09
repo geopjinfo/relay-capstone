@@ -31,9 +31,13 @@ export function DataPicker(props: {
     f.label.toLowerCase().includes(words) ||
     f.path.toLowerCase().includes(words) ||
     s.name.toLowerCase().includes(words);
-  const shown = props.sources
-    .map((s) => ({ source: s, fields: s.fields.filter((f) => matches(s, f)) }))
-    .filter((g) => g.fields.length > 0);
+  // A closed picker shows nothing, and building every field of 200 steps on each key press in the
+  // step's settings is what made typing slow (D-1902).
+  const shown = props.open
+    ? props.sources
+        .map((s) => ({ source: s, fields: s.fields.filter((f) => matches(s, f)) }))
+        .filter((g) => g.fields.length > 0)
+    : [];
   const all = shown.flatMap((g) => g.fields);
   // A pick the filter now hides isn't one the person can see, so it can't be inserted.
   const chosen = all.some((f) => f.path === picked) ? picked : null;
