@@ -955,7 +955,8 @@ With `RELAY_BILLING` on (off by default, refused under graded) Stripe keeps each
 
 - **Set it up.** In the Stripe dashboard add a webhook endpoint at `<public api URL>/billing/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`. Put its signing secret in `STRIPE_WEBHOOK_SECRET` (or `STRIPE_WEBHOOK_SECRET_FILE`). While rotating, set both secrets comma-separated, then drop the old one.
 - **What it changes.** An active subscription sets the plan named in its `plan_key` metadata; a deleted one drops the org to `free`; `past_due` starts the 7-day grace (REQ-773). Each event id is applied once and an older event never undoes a newer one.
-- **Check it.** `SELECT event_id, type, outcome, received_at FROM stripe_events ORDER BY received_at DESC LIMIT 20;` as the owner. `unknown_org` means a subscription names an org this install doesn't have. 403s in the api log mean a wrong secret or a clock more than 5 minutes off.
+- **Check it.** `SELECT event_id, type, outcome, received_at FROM stripe_events ORDER BY received_at DESC LIMIT 20;` as the owner. `unknown_org` means a subscription names an org this install doesn't have. `mismatch` means the event names a customer or subscription another org already holds, and `superseded` an old subscription while the org has a newer live one; neither changes anything, so look at the subscription's metadata in Stripe. 403s in the api log mean a wrong secret or a clock more than 5 minutes off.
+- **Portal settings.** In the Customer Portal settings turn off subscription updates (plan switching). A Portal switch keeps the old `plan_key` metadata, so Relay wouldn't follow it.
 
 ## Usage metering
 

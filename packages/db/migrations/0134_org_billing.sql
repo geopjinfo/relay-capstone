@@ -31,16 +31,20 @@ CREATE POLICY org_billing_api_org ON org_billing AS RESTRICTIVE FOR ALL TO relay
 CREATE TABLE stripe_events (
   event_id     text PRIMARY KEY CHECK (event_id ~ '^evt_[A-Za-z0-9]{1,250}$'),
   type         text NOT NULL CHECK (char_length(type) BETWEEN 1 AND 100),
-  outcome      text NOT NULL CHECK (outcome IN ('applied', 'stale', 'unknown_org')),
+  -- Set in the same transaction that claims the row; never null once committed.
+  outcome      text CHECK (outcome IN ('applied', 'stale', 'superseded', 'mismatch', 'unknown_org')),
   received_at  timestamptz NOT NULL DEFAULT now()
 );
 
 DO $$
 BEGIN
-  -- Applies one verified subscription event. Returns 'duplicate' for an event id already seen,
-  -- 'unknown_org' when the org named in the subscription's metadata doesn't exist, 'stale' when
-  -- a newer event was applied first, and 'applied' otherwise. A plan key with limits replaces the
-  -- org's plan; null leaves it.
+  -- Applies one verified subscription event. The event id is claimed first, so a concurrent or
+  -- later delivery of the same event waits for this one and then answers 'duplicate'. Otherwise:
+  -- 'unknown_org' when the org named in the metadata doesn't exist; 'mismatch' when the customer
+  -- or subscription already belongs to another org; 'superseded' when it is about a subscription
+  -- other than the org's live one (an old one being cleaned up); 'stale' when a newer event for
+  -- the org was applied first; 'applied' otherwise. A plan key (free or team only) with its
+  -- limits replaces the org's plan; null leaves it.
   EXECUTE format($f$
     CREATE FUNCTION relay_billing_apply(
       p_event_id text, p_type text, p_created timestamptz, p_org_id text, p_customer_id text,
@@ -52,15 +56,31 @@ BEGIN
       cur org_billing%%ROWTYPE;
       result text;
     BEGIN
-      IF EXISTS (SELECT 1 FROM stripe_events WHERE event_id = p_event_id) THEN
+      -- Billing sets self-serve plans only; contact and unlimited are the operator's.
+      IF p_plan_key IS NOT NULL AND (p_plan_key NOT IN ('free', 'team') OR p_limits IS NULL) THEN
+        RAISE EXCEPTION 'billing may set only the free or team plan, with limits'
+          USING ERRCODE = 'check_violation';
+      END IF;
+      INSERT INTO stripe_events (event_id, type) VALUES (p_event_id, p_type)
+        ON CONFLICT (event_id) DO NOTHING;
+      IF NOT FOUND THEN
         RETURN 'duplicate';
       END IF;
       IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = p_org_id) THEN
         result := 'unknown_org';
+      ELSIF EXISTS (SELECT 1 FROM org_billing
+                     WHERE org_id <> p_org_id
+                       AND (stripe_customer_id = p_customer_id
+                            OR stripe_subscription_id = p_subscription_id)) THEN
+        result := 'mismatch';
       ELSE
         INSERT INTO org_billing (org_id) VALUES (p_org_id) ON CONFLICT (org_id) DO NOTHING;
         SELECT * INTO cur FROM org_billing WHERE org_id = p_org_id FOR UPDATE;
-        IF cur.last_event_at IS NOT NULL AND cur.last_event_at > p_created THEN
+        IF cur.stripe_subscription_id IS NOT NULL
+           AND cur.stripe_subscription_id <> p_subscription_id
+           AND cur.status IN ('active', 'past_due') THEN
+          result := 'superseded';
+        ELSIF cur.last_event_at IS NOT NULL AND cur.last_event_at > p_created THEN
           result := 'stale';
         ELSE
           UPDATE org_billing SET
@@ -82,8 +102,7 @@ BEGIN
           result := 'applied';
         END IF;
       END IF;
-      -- A concurrent delivery of the same event loses here and rolls back whole.
-      INSERT INTO stripe_events (event_id, type, outcome) VALUES (p_event_id, p_type, result);
+      UPDATE stripe_events SET outcome = result WHERE event_id = p_event_id;
       RETURN result;
     END
     $body$

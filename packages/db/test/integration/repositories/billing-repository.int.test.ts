@@ -81,6 +81,48 @@ describe('billing state (REQ-771, REQ-773)', () => {
     expect((await row()).billing).toEqual({ status: 'active', past_due_since: null });
   });
 
+  it('REQ-771: two deliveries of one event at once apply it once; the other answers duplicate', async () => {
+    const e = event();
+    const db2 = createBillingRepository(createDb(db.pool));
+    const outcomes = await Promise.all([billing.apply(e), db2.apply(e)]);
+    expect(outcomes.sort()).toEqual(['applied', 'duplicate']);
+  });
+
+  it("REQ-771: events about an old subscription can't overwrite the live one", async () => {
+    expect(await billing.apply(event({ subscriptionId: 'sub_A1', status: 'active' }))).toBe(
+      'applied',
+    );
+    const old = event({
+      subscriptionId: 'sub_OLD',
+      status: 'canceled',
+      plan: { key: 'free', limits: {} },
+    });
+    expect(await billing.apply(old)).toBe('superseded');
+    expect(await row()).toMatchObject({
+      billing: { status: 'active' },
+      plan: { plan_key: 'team' },
+    });
+  });
+
+  it('REQ-771: a customer or subscription already tied to another org is a mismatch and changes nothing', async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_two', 'Two')`);
+    expect(await billing.apply(event({ orgId: 'org_two' }))).toBe('mismatch');
+    expect(await billing.apply(event({ orgId: 'org_two', customerId: 'cus_Z9' }))).toBe('mismatch');
+    const two = await db.pool.query(`SELECT 1 FROM org_billing WHERE org_id = 'org_two'`);
+    expect(two.rowCount).toBe(0);
+  });
+
+  it('REQ-771: billing can set only the free or team plan, always with limits', async () => {
+    await expect(
+      billing.apply(event({ plan: { key: 'contact', limits: {} } })),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      db.pool.query(
+        `SELECT relay_billing_apply('evt_nolimits', 't', now(), 'org_pay', 'cus_A1', 'sub_A1', 'active', 'team', null)`,
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+
   it('REQ-771: an event naming an org that does not exist changes nothing and is recorded', async () => {
     expect(await billing.apply(event({ orgId: 'org_nope' }))).toBe('unknown_org');
     const seen = await db.pool.query(
@@ -94,8 +136,10 @@ describe('billing state (REQ-771, REQ-773)', () => {
     try {
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_api');
-      await client.query("SELECT set_config('relay.workspace_id', 'ws_default', true)");
-      expect((await client.query('SELECT org_id FROM org_billing')).rowCount).toBe(0);
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_pay', true)");
+      expect((await client.query('SELECT org_id FROM org_billing')).rows).toEqual([
+        { org_id: 'org_pay' },
+      ]);
       await client.query('SAVEPOINT s');
       await expect(client.query(`UPDATE org_billing SET status = 'active'`)).rejects.toMatchObject({
         code: '42501',

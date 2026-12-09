@@ -986,6 +986,31 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('stripe billing config (REQ-771)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_BILLING: 'true',
+    STRIPE_WEBHOOK_SECRET: 'whsec_current_secret,whsec_previous_secret',
+  };
+
+  it('REQ-771: the flag reads every signing secret during a rotation and is null when off', () => {
+    expect(loadApiConfig(READY).billing).toEqual({
+      webhookSecrets: ['whsec_current_secret', 'whsec_previous_secret'],
+    });
+    expect(loadApiConfig({ ...READY, RELAY_BILLING: 'false' }).billing).toBeNull();
+  });
+
+  it('REQ-771: the flag needs its webhook secret and is refused under graded', () => {
+    const withoutSecret = Object.fromEntries(
+      Object.entries(READY).filter(([k]) => k !== 'STRIPE_WEBHOOK_SECRET'),
+    );
+    expect(errorFor(withoutSecret).variables).toEqual(['STRIPE_WEBHOOK_SECRET']);
+    expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain('RELAY_BILLING');
+  });
+});
+
 describe('email approval links config (REQ-464)', () => {
   const READY = {
     ...BASE,

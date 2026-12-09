@@ -12,7 +12,7 @@ export function rememberRawBody(req: FastifyRequest, text: string): void {
   // An inbound email post (REQ-468) is up to 10 MiB and signed by nothing, so it keeps no copy.
   if (
     (req.url.startsWith('/hooks/') && !isInboundEmailUrl(req.url)) ||
-    req.url === STRIPE_WEBHOOK_PATH
+    req.url.split('?')[0] === STRIPE_WEBHOOK_PATH
   )
     raw.set(req, text);
 }

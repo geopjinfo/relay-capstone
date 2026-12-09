@@ -168,6 +168,18 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: false, source: 'default' });
   });
 
+  it('REQ-771: Stripe billing is off by default in production and refused under graded', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_BILLING')).toBe(false);
+    expect(issuesOf({ RELAY_BILLING: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_BILLING' }),
+    ]);
+    const production = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(
+      production.ok && production.flags.find(({ name }) => name === 'RELAY_BILLING'),
+    ).toMatchObject({ value: false, source: 'default' });
+  });
+
   it('REQ-437: Admin integrations are opt-in in production and absent from graded flags', () => {
     const graded = resolveProfile({}, 'api');
     expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_ADMIN_INTEGRATIONS')).toBe(

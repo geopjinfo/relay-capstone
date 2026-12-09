@@ -88,4 +88,32 @@ describe('Stripe webhook route (REQ-771)', () => {
     expect(tampered.statusCode).toBe(403);
     expect(applied).toEqual([]);
   });
+
+  it('REQ-771: a signature older than the tolerance is 403 even over the right bytes', async () => {
+    const applied: BillingEvent[] = [];
+    const old = NOW - 3600;
+    const stale = `t=${String(old)},v1=${createHmac('sha256', SECRET)
+      .update(`${String(old)}.${body}`)
+      .digest('hex')}`;
+    const res = await build(applied).inject({
+      method: 'POST',
+      url: '/billing/stripe/webhook',
+      headers: { 'content-type': 'application/json', 'stripe-signature': stale },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(applied).toEqual([]);
+  });
+
+  it('REQ-771: a query string on the webhook URL still verifies over the raw bytes', async () => {
+    const applied: BillingEvent[] = [];
+    const res = await build(applied).inject({
+      method: 'POST',
+      url: '/billing/stripe/webhook?source=stripe',
+      headers: { 'content-type': 'application/json', 'stripe-signature': sig(body) },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(applied).toHaveLength(1);
+  });
 });

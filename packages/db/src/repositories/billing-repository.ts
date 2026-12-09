@@ -5,7 +5,14 @@ import type { Database } from '../schema/tables.js';
 export const BILLING_STATUSES = ['none', 'active', 'past_due', 'canceled'] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
 
-export const BILLING_OUTCOMES = ['applied', 'duplicate', 'stale', 'unknown_org'] as const;
+export const BILLING_OUTCOMES = [
+  'applied',
+  'duplicate',
+  'stale',
+  'superseded',
+  'mismatch',
+  'unknown_org',
+] as const;
 export type BillingOutcome = (typeof BILLING_OUTCOMES)[number];
 
 export interface BillingEvent {

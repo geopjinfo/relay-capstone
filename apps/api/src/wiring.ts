@@ -529,13 +529,13 @@ export interface Wiring {
   readonly environment?: Environment | null;
   readonly connectionCodeExchange?: CodeExchange;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
-  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
-  readonly billing?: { readonly webhookSecrets: readonly string[] };
   readonly slack?: {
     readonly signingSecret: string;
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
+  readonly billing?: { readonly webhookSecrets: readonly string[] };
   /** Email approval links' shared secret (REQ-464), from the config. */
   readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
