@@ -265,6 +265,13 @@ const keyHasRoom = (self: 'ready' | 'leased') => sql<boolean>`(j.concurrency_key
                ->> (length(j.workspace_id) || ':' || j.workspace_id || ':' || j.concurrency_key))::bigint, 0)
      - ${self === 'leased' ? sql`1` : sql`0`} < j.concurrency_limit)`;
 
+/**
+ * Sets the transaction's workspace to the job's own in the statement that takes the lease or the
+ * fence, so every later statement of the checkpoint writes and reads as that tenant (REQ-714) at
+ * no extra round trip. Transaction-local: it ends with COMMIT or ROLLBACK.
+ */
+const SCOPE_TO_JOB = sql<string>`set_config('relay.workspace_id', j.workspace_id, true)`;
+
 export function createJobRepository(
   db: Kysely<Database>,
   /** The api's workspace, for `dueReadyUpTo`; the worker passes none and drains every queue. */
@@ -273,7 +280,7 @@ export function createJobRepository(
   const ws = scope?.workspaceId;
   const leasedUpdate = (lease: Lease) =>
     db
-      .updateTable('jobs')
+      .updateTable('jobs as j')
       .where('run_id', '=', lease.runId)
       .where('state', '=', 'leased')
       .where('lease_version', '=', String(lease.leaseVersion))
@@ -288,8 +295,9 @@ export function createJobRepository(
         updated_at: sql<Date>`now()`,
         ...(checkpoint ? { last_error: null } : {}),
       })
-      .executeTakeFirst();
-    requireLeasedRow(res.numUpdatedRows, lease);
+      .returning(SCOPE_TO_JOB.as('workspace_id'))
+      .execute();
+    requireLeasedRow(res.length, lease);
   }
 
   /** Moves a just-leased job's run to `running`, in the claim's transaction. */
@@ -389,8 +397,9 @@ export function createJobRepository(
         lease_expires_at: null,
         updated_at: sql<Date>`now()`,
       })
-      .executeTakeFirst();
-    requireLeasedRow(res.numUpdatedRows, lease);
+      .returning(SCOPE_TO_JOB.as('workspace_id'))
+      .execute();
+    requireLeasedRow(res.length, lease);
   }
 
   return {
@@ -491,9 +500,8 @@ export function createJobRepository(
                updated_at = now()
           FROM next
          WHERE j.run_id = next.run_id
-        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms`.execute(
-        db,
-      );
+        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms,
+                  ${SCOPE_TO_JOB} AS workspace_id`.execute(db);
       const row = claimed.rows[0];
       if (row === undefined) return null;
       return startRun(row, owner, leaseMs);
@@ -592,7 +600,7 @@ export function createJobRepository(
                claims = j.claims + 1,
                updated_at = now()
          WHERE j.run_id = ${candidate.run_id}
-        RETURNING j.lease_version, j.last_error`.execute(db);
+        RETURNING j.lease_version, j.last_error, ${SCOPE_TO_JOB} AS workspace_id`.execute(db);
       const job = leased[0];
       if (job === undefined) {
         throw new RepositoryError('unexpected_row', `locked job ${candidate.run_id} is gone`);

@@ -5305,3 +5305,11 @@ Part one (D-2006): webhooks.
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
 
+### REQ-714 Worker tenancy (v3 Must, T1, GR)
+Part one (D-2008): the lease sets the workspace.
+- The statement that takes a job's lease (`claimNext`, the keyed claim) and the fence that opens every checkpoint, the heartbeat and the lease release set `relay.workspace_id` to the job's own workspace in their `RETURNING`, transaction-local, with no extra round trip.
+- A row the checkpoint writes without naming a workspace (a step, an approval, a job) lands in the job's workspace. A lost lease sets nothing and still throws `LeaseLostError`.
+- The batch claim spans workspaces and sets none; each claimed job's first checkpoint fence sets it.
+- The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
+- Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
+
