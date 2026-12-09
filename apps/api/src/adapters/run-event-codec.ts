@@ -19,6 +19,7 @@ const WireRunEvent = z.strictObject({
   currentNodeId: z.string().max(200).nullable(),
   errorCode: z.string().max(200).nullable(),
   createdAt: z.iso.datetime(),
+  timeline: z.number().int().min(1).max(2_147_483_647).optional(),
 });
 
 /**
@@ -30,6 +31,11 @@ export const runEventCodec: EventCodec<RunEvent> = {
   decode: (raw) => {
     const parsed = WireRunEvent.safeParse(raw);
     if (!parsed.success) return null;
-    return { ...parsed.data, createdAt: new Date(parsed.data.createdAt) };
+    const { timeline, ...rest } = parsed.data;
+    return {
+      ...rest,
+      createdAt: new Date(parsed.data.createdAt),
+      ...(timeline === undefined ? {} : { timeline }),
+    };
   },
 };

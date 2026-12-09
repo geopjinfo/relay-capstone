@@ -80,6 +80,7 @@ interface EventRow {
   readonly current_node_id: string | null;
   readonly error_code: string | null;
   readonly created_at: Date;
+  readonly timeline: number | null;
 }
 
 const toEvent = (r: EventRow): RunEvent => ({
@@ -93,6 +94,7 @@ const toEvent = (r: EventRow): RunEvent => ({
   currentNodeId: r.current_node_id,
   errorCode: r.error_code,
   createdAt: r.created_at,
+  ...(r.timeline === null ? {} : { timeline: r.timeline }),
 });
 
 export function createRunEventRepository(db: Kysely<Database>): RunEventRepository {
@@ -115,7 +117,7 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
       const p = checked(position);
       const res = await sql<EventRow>`
         SELECT id::text AS id, xact_id::text AS xact_id, workspace_id, run_id, workflow_id, seq,
-               from_status, to_status, current_node_id, error_code, created_at
+               from_status, to_status, current_node_id, error_code, created_at, timeline
           FROM relay_run_events_after(${p.xactId}::xid8, ${p.eventId}::bigint, ${limit})`.execute(
         db,
       );
@@ -125,7 +127,7 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
       const p = checked(position);
       const res = await sql<EventRow>`
         SELECT id::text AS id, xact_id::text AS xact_id, workspace_id, run_id, workflow_id, seq,
-               from_status, to_status, current_node_id, error_code, created_at
+               from_status, to_status, current_node_id, error_code, created_at, timeline
           FROM relay_run_events_workspace_after(${p.xactId}::xid8, ${p.eventId}::bigint, ${limit})`.execute(
         db,
       );

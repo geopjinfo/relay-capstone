@@ -124,6 +124,36 @@ describe('run events outbox', () => {
     expect(seq.rows[0]?.event_seq).toBe(5);
   });
 
+  it('REQ-467: each event carries the WAL timeline it was written on; older rows read without one', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await setStatus(runId, 'running');
+    const now = await db.pool.query<{ t: number }>(
+      `SELECT ('x' || left(pg_walfile_name(pg_current_wal_lsn()), 8))::bit(32)::integer AS t`,
+    );
+    const timeline = now.rows[0]?.t;
+    expect(timeline).toBeGreaterThanOrEqual(1);
+    const got = (await drainUntil(atLeast(2))).filter((e) => e.runId === runId);
+    expect(got.map((e) => e.timeline)).toEqual([timeline, timeline]);
+    const scoped = await createUnitOfWork(createDb(pool), createRepositories, {
+      workspaceId: 'ws_default',
+    }).transaction(async (r) => ({
+      ok: true,
+      e: await r.runEvents.afterInWorkspace(FEED_START, 1000),
+    }));
+    expect(scoped.e.filter((e) => e.runId === runId).map((e) => e.timeline)).toEqual([
+      timeline,
+      timeline,
+    ]);
+    // A row from before the column, and one written after a restore moved to a new timeline.
+    await db.pool.query(
+      `UPDATE run_events SET timeline = CASE WHEN seq = 1 THEN NULL ELSE 7 END WHERE run_id = $1`,
+      [runId],
+    );
+    const later = (await drain()).filter((e) => e.runId === runId);
+    expect(later[0]).not.toHaveProperty('timeline');
+    expect(later[1]?.timeline).toBe(7);
+  });
+
   it('REQ-235: a rolled-back change leaves no event', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     const client = await db.pool.connect();

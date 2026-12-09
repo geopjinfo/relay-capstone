@@ -35,7 +35,13 @@ export function eventBusContract(
       if (event === undefined) throw new Error('expected an event');
       expect(event.position).not.toEqual(cursor);
       expect(Object.keys(event.position).sort()).toEqual(['eventId', 'xactId']);
-      expect(Object.keys(event).sort()).toEqual([
+      // A feed that knows the WAL timeline adds it (REQ-467, D-1934); others leave it out.
+      if (event.timeline !== undefined) expect(event.timeline).toBeGreaterThanOrEqual(1);
+      expect(
+        Object.keys(event)
+          .filter((k) => k !== 'timeline')
+          .sort(),
+      ).toEqual([
         'createdAt',
         'currentNodeId',
         'errorCode',

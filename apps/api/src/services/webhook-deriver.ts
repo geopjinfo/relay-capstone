@@ -7,8 +7,16 @@ import { eventIdOf, toMessage } from './event-stream-service.js';
 /** The deriver's cursor name in run_event_cursors. */
 export const WEBHOOK_CONSUMER = 'webhooks';
 
-export function deliveryIdOf(endpointId: string, eventId: string): string {
-  const hash = createHash('sha256').update(`${endpointId}:${eventId}`).digest('hex');
+/**
+ * A stable ID per endpoint and event. After a point-in-time restore the feed can hand out a
+ * position again, so an event from a later timeline adds it; the first keeps its IDs (D-1934).
+ */
+export function deliveryIdOf(endpointId: string, eventId: string, timeline?: number): string {
+  const key =
+    timeline === undefined || timeline <= 1
+      ? `${endpointId}:${eventId}`
+      : `${endpointId}:${eventId}:t${String(timeline)}`;
+  const hash = createHash('sha256').update(key).digest('hex');
   return `msg_${hash.slice(0, 24)}`;
 }
 
@@ -50,7 +58,7 @@ export function createWebhookDeriver(): ChangeFeedConsumer<{
             // A relay that lags must not hand a new endpoint what happened before it existed.
             if (e.createdAt < ep.createdAt) continue;
             out.push({
-              id: deliveryIdOf(ep.id, eventId),
+              id: deliveryIdOf(ep.id, eventId, e.timeline),
               endpointId: ep.id,
               eventId,
               eventType: type,

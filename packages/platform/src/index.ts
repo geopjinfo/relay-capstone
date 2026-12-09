@@ -19,6 +19,11 @@ export interface RunEvent<Status extends string> extends EventReference {
   readonly currentNodeId: string | null;
   readonly errorCode: string | null;
   readonly createdAt: Date;
+  /**
+   * The WAL timeline the event was written on, when the feed knows it. A point-in-time restore
+   * moves to a new one and can reuse positions, so an ID derived from a position adds it.
+   */
+  readonly timeline?: number;
 }
 
 export interface EventBus<Event extends EventReference> {

@@ -22,6 +22,16 @@ describe('run event codec', () => {
     expect(runEventCodec.decode(wire())).toEqual(EVENT);
   });
 
+  it('REQ-467: a run event keeps its WAL timeline across the Redis wire', () => {
+    const stamped: RunEvent = { ...EVENT, timeline: 3 };
+    const sent: unknown = JSON.parse(JSON.stringify(runEventCodec.encode(stamped)));
+    expect(runEventCodec.decode(sent)).toEqual(stamped);
+    if (typeof sent !== 'object' || sent === null) throw new Error('expected an object');
+    for (const timeline of [0, -1, 1.5, '3', null]) {
+      expect(runEventCodec.decode({ ...sent, timeline })).toBeNull();
+    }
+  });
+
   it('REQ-587a: anything but an exact run event is refused', () => {
     const base = wire();
     if (typeof base !== 'object' || base === null) throw new Error('expected an object');
