@@ -59,6 +59,14 @@ export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean
   );
 }
 
+/** The api serves `/sandbox/simulate/live` only in production with `RELAY_SANDBOX_LIVE_AI` on (REQ-338). */
+export function liveSimulationEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SANDBOX_LIVE_AI' && value)
+  );
+}
+
 /** The api serves AI spend only in production with `RELAY_COST_LEDGER` on (REQ-281). */
 export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   return (

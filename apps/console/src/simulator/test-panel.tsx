@@ -7,7 +7,13 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { draftChanges } from '../builder/draft-changes.js';
 import { PlaybackBar, usePlayTimer } from '../components/playback-bar.js';
 import { useCatalog } from '../hooks/use-catalog.js';
-import { sampleCaptureEnabled, useBootFlags, useProfile } from '../hooks/use-profile.js';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
+import {
+  liveSimulationEnabled,
+  sampleCaptureEnabled,
+  useBootFlags,
+  useProfile,
+} from '../hooks/use-profile.js';
 import { CaptureSample } from './capture-sample.js';
 import {
   aiSteps,
@@ -146,7 +152,15 @@ export function TestPanel(props: {
   const profile = useProfile();
   const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
   const stored = useStoredTestData(storeId);
-  const captureOn = sampleCaptureEnabled(useBootFlags());
+  const boot = useBootFlags();
+  const captureOn = sampleCaptureEnabled(boot);
+  // The api lets editors, admins and owners on a signed-in session run AI steps on the real model.
+  const role = useWorkspaceRole();
+  const liveOffered =
+    liveSimulationEnabled(boot) && (role === 'editor' || role === 'admin' || role === 'owner');
+  // Off on every page load: each live run costs money, so it is opted into, never remembered.
+  const [realModel, setRealModel] = useState(false);
+  const realModelId = useId();
   // Pins write through only once the store has answered; until then they're page state.
   const pinStore = stored.query.isSuccess ? storeId : null;
   // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
@@ -185,6 +199,8 @@ export function TestPanel(props: {
   const caseNameId = useId();
   const catalog = useCatalog();
   const [busy, setBusy] = useState(false);
+  // Whether the result on screen came from the real model, so its status says so.
+  const [liveResult, setLiveResult] = useState(false);
   const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
   const triggerId = useId();
   const pending = useRef<AbortController | null>(null);
@@ -199,6 +215,7 @@ export function TestPanel(props: {
   const run = async (mode: TestMode): Promise<boolean> => {
     if (busy) return false;
     const built = buildRequest(definition, settings, mode);
+    const live = realModel && liveOffered && aiSteps(definition).length > 0;
     if (!built.ok) {
       setProblem({ message: built.message });
       return false;
@@ -210,10 +227,14 @@ export function TestPanel(props: {
     // A note about an earlier save would read as if it described this run.
     setSavedNote('');
     try {
-      const events = await calls.simulate(built.body, controller.signal);
+      const events = live
+        ? await calls.simulateLive(built.body, controller.signal)
+        : await calls.simulate(built.body, controller.signal);
       setPlaying(false);
-      // A one-step run replays the last result, so it isn't a run a test case can repeat.
-      setRan(mode.kind === 'step' ? null : { events, body: built.body });
+      setLiveResult(live);
+      // A one-step run replays the last result, and a live run's answers came from the model,
+      // not the body's AI settings, so neither is a run a test case can repeat.
+      setRan(mode.kind === 'step' || live ? null : { events, body: built.body });
       setSavedCase(null);
       onResult({ events, definition, shown: events.length });
       return true;
@@ -387,6 +408,7 @@ export function TestPanel(props: {
     definition.nodes.some((n) => n.id === id),
   );
   const ais = aiSteps(definition);
+  const liveOn = realModel && liveOffered && ais.length > 0;
   const gates = approvalSteps(definition);
   return (
     <section aria-labelledby="simulation-title" className="grid gap-3 rounded-control border p-3">
@@ -495,16 +517,38 @@ export function TestPanel(props: {
           </select>
         </label>
       ))}
-      {ais.map((n) => (
-        <AiChoice
-          key={n.id}
-          node={n}
-          value={Object.hasOwn(settings.ai, n.id) ? (settings.ai[n.id] ?? NO_AI) : NO_AI}
-          onChange={(next) => {
-            setSettings((s) => ({ ...s, ai: { ...s.ai, [n.id]: next } }));
-          }}
-        />
-      ))}
+      {liveOffered && ais.length > 0 && (
+        <div className="grid gap-1 text-sm">
+          <label htmlFor={realModelId} className="flex items-center gap-2">
+            <input
+              id={realModelId}
+              type="checkbox"
+              checked={realModel}
+              aria-describedby={`${realModelId}-note`}
+              onChange={(e) => {
+                setRealModel(e.target.checked);
+              }}
+            />
+            Use the real model for AI steps
+          </label>
+          <p id={`${realModelId}-note`} className="m-0 text-xs text-fg-muted">
+            {realModel
+              ? "Each AI step calls the model through its route, else the workspace's default route, and every call is billed: at most 10 a simulation, and Relay's AI budgets apply. Every other step stays simulated."
+              : 'Off: AI steps answer from their simulated settings below, at no cost.'}
+          </p>
+        </div>
+      )}
+      {!liveOn &&
+        ais.map((n) => (
+          <AiChoice
+            key={n.id}
+            node={n}
+            value={Object.hasOwn(settings.ai, n.id) ? (settings.ai[n.id] ?? NO_AI) : NO_AI}
+            onChange={(next) => {
+              setSettings((s) => ({ ...s, ai: { ...s.ai, [n.id]: next } }));
+            }}
+          />
+        ))}
       {pinned.length > 0 && (
         <section aria-labelledby="simulation-pins" className="grid gap-1">
           <h3 id="simulation-pins" ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
@@ -584,7 +628,15 @@ export function TestPanel(props: {
       </div>
       {/* aria-live, not role="status": the editor's own status stays the page's one status. */}
       <p aria-live="polite" className="m-0 min-h-5 text-sm">
-        {busy ? 'Simulating…' : result === null ? '' : 'Simulation finished.'}
+        {busy
+          ? liveOn
+            ? 'Simulating, with AI steps on the real model…'
+            : 'Simulating…'
+          : result === null
+            ? ''
+            : liveResult
+              ? "Simulation finished. AI steps answered from the real model, so it can't be saved as a test case."
+              : 'Simulation finished.'}
       </p>
       {problem !== null &&
         ('error' in problem ? (

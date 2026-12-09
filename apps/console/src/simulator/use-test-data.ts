@@ -16,6 +16,7 @@ import {
   putPin,
   putTestCase,
   simulate,
+  simulateLive,
 } from '../api/endpoints.js';
 import { queryKeys } from '../hooks/query-keys.js';
 
@@ -78,6 +79,8 @@ export function useTestCalls() {
     },
     simulate: (body: Parameters<typeof simulate>[1], signal: AbortSignal) =>
       simulate(client, body, signal),
+    simulateLive: (body: Parameters<typeof simulateLive>[1], signal: AbortSignal) =>
+      simulateLive(client, body, signal),
     putPin: (workflowId: string, node: string, data: Record<string, unknown>) =>
       putPin(client, workflowId, node, data),
     deletePin: (workflowId: string, node: string) => deletePin(client, workflowId, node),

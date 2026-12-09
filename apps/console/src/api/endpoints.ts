@@ -781,6 +781,26 @@ export async function simulate(
   return res.body;
 }
 
+/**
+ * The same simulation with each `ai` step on the real model through its gateway route
+ * (REQ-338): `POST /sandbox/simulate/live`, a signed-in editor's only, so it never sends a token.
+ * Every call costs money, at most 10 a simulation.
+ */
+export async function simulateLive(
+  client: ApiClient,
+  body: SimulateRequest,
+  signal?: AbortSignal,
+): Promise<SimulationEvent[]> {
+  const res = await client.request<SimulationEvent[]>('/sandbox/simulate/live', {
+    method: 'POST',
+    body,
+    ndjson: true,
+    cookieOnly: true,
+    ...(signal ? { signal } : {}),
+  });
+  return res.body;
+}
+
 /** A workflow's live trigger samples and pins, without data (REQ-334); production only. */
 export async function listSamples(
   client: ApiClient,
