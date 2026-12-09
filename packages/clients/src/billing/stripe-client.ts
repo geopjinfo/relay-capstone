@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Dispatcher } from 'undici';
 import { z } from 'zod';
 import { exchange, type ExchangeResponse } from '../http/exchange.js';
@@ -39,6 +38,8 @@ export interface CheckoutRequest {
   readonly planKey: string;
   readonly successUrl: string;
   readonly cancelUrl: string;
+  /** The caller's own key, reused on its retry, so a lost answer can't make a second session. */
+  readonly idempotencyKey: string;
 }
 
 export interface MeterEvent {
@@ -59,12 +60,21 @@ export interface StripeClient {
   createPortalSession(
     customerId: string,
     returnUrl: string,
+    idempotencyKey: string,
   ): Promise<{ readonly id: string; readonly url: string }>;
   sendMeterEvent(event: MeterEvent): Promise<void>;
 }
 
 // Stripe's API takes form bodies; nested keys go in brackets.
 const MAX_RESPONSE_BYTES = 256 * 1024;
+
+/** A 2xx that isn't the object asked for: Stripe's side changed, not ours. */
+function parsed<T>(schema: z.ZodType<T>, body: unknown): T {
+  const r = schema.safeParse(body);
+  if (!r.success)
+    throw new StripeError(200, 'invalid_response', 'Stripe answered with an unexpected shape');
+  return r.data;
+}
 
 /**
  * Stripe over plain HTTPS (REQ-771, D-2074): four calls, each with a timeout, a pinned API
@@ -111,7 +121,7 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
   return {
     async createCustomer(orgId, idempotencyKey) {
       const body = await post('/v1/customers', { 'metadata[org_id]': orgId }, idempotencyKey);
-      return { id: customer.parse(body).id };
+      return { id: parsed(customer, body).id };
     },
     async createCheckoutSession(req) {
       const body = await post(
@@ -128,23 +138,25 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
           'subscription_data[metadata][org_id]': req.orgId,
           'subscription_data[metadata][plan_key]': req.planKey,
         },
-        randomUUID(),
+        req.idempotencyKey,
       );
-      const s = session.parse(body);
+      const s = parsed(session, body);
       return { id: s.id, url: s.url };
     },
-    async createPortalSession(customerId, returnUrl) {
+    async createPortalSession(customerId, returnUrl, idempotencyKey) {
       const body = await post(
         '/v1/billing_portal/sessions',
         { customer: customerId, return_url: returnUrl },
-        randomUUID(),
+        idempotencyKey,
       );
-      const s = session.parse(body);
+      const s = parsed(session, body);
       return { id: s.id, url: s.url };
     },
     async sendMeterEvent(event) {
       if (!Number.isSafeInteger(event.value) || event.value < 0)
         throw new RangeError('a meter value is a non-negative whole number');
+      if (!Number.isSafeInteger(event.timestamp) || event.timestamp <= 0)
+        throw new RangeError('a meter timestamp is a positive whole number of Unix seconds');
       await post(
         '/v1/billing/meter_events',
         {
