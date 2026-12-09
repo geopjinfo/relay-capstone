@@ -169,8 +169,9 @@ describe('initial migration', () => {
       '0128_ai_budget_holds_api_read',
       '0129_ai_ledger_simulations',
       '0130_validate_ai_ledger_origin',
-      '0131_org_plans',
-      '0132_org_usage_daily',
+      '0131_account_tokens',
+      '0132_org_plans',
+      '0133_org_usage_daily',
     ]);
   });
 

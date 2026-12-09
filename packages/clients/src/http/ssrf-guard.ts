@@ -100,9 +100,46 @@ export class DestinationBlockedError extends Error {
   }
 }
 
+/** One deny entry: a host name refused by name, or an address range refused after resolution. */
+export type DenyEntry =
+  | { readonly kind: 'host'; readonly host: string }
+  | {
+      readonly kind: 'net';
+      readonly net: string;
+      readonly prefix: number;
+      readonly family: 'ipv4' | 'ipv6';
+    };
+
+/** A host name, an address (brackets allowed for v6) or a CIDR; undefined for anything else. */
+export function parseDenyEntry(raw: string): DenyEntry | undefined {
+  const text = bare(raw.trim());
+  const slash = text.indexOf('/');
+  const addr = slash === -1 ? text : text.slice(0, slash);
+  const family = isIP(addr);
+  if (family !== 0) {
+    const max = family === 4 ? 32 : 128;
+    const bits = slash === -1 ? String(max) : text.slice(slash + 1);
+    if (!/^\d{1,3}$/.test(bits) || Number(bits) > max) return undefined;
+    return { kind: 'net', net: addr, prefix: Number(bits), family: family === 4 ? 'ipv4' : 'ipv6' };
+  }
+  // A DNS name (labels of letters, digits and hyphens); a trailing dot names the same host.
+  const host = text.endsWith('.') ? text.slice(0, -1) : text;
+  return /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,62}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,62}[a-z0-9_])?)*$/.test(
+    host,
+  )
+    ? { kind: 'host', host }
+    : undefined;
+}
+
 export interface SsrfGuardOptions {
   /** `host:port` pairs that skip the check, such as the mock world and the loopback forwarder. */
   readonly allow: readonly string[];
+  /**
+   * Host names and address ranges refused even when allowlisted or public: the deployment's own
+   * services and public addresses in multi mode (REQ-764). Entries that don't parse are ignored,
+   * so config must validate them with parseDenyEntry first.
+   */
+  readonly deny?: readonly string[];
   /** Every address for a name; dns.lookup (which reads /etc/hosts) by default. Tests swap it. */
   readonly resolve?: (hostname: string, family: number) => Promise<readonly LookupAddress[]>;
   /** isBlockedAddress by default; tests narrow it to reach a local server through the guard. */
@@ -142,7 +179,27 @@ export function allowKey(hostname: string, port: string | number, protocol: stri
 export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
   const allow = new Set(opts.allow.map((entry) => entry.toLowerCase()));
   const resolve = opts.resolve ?? defaultResolve;
-  const blocked = opts.blocked ?? isBlockedAddress;
+  const deniedHosts = new Set<string>();
+  const deniedNets = new BlockList();
+  for (const entry of (opts.deny ?? []).map(parseDenyEntry)) {
+    if (entry?.kind === 'host') deniedHosts.add(entry.host);
+    else if (entry?.kind === 'net') deniedNets.addSubnet(entry.net, entry.prefix, entry.family);
+  }
+  const inDeniedNet = (address: string): boolean => {
+    const family = isIP(address);
+    if (family === 4) return deniedNets.check(address, 'ipv4');
+    if (family !== 6) return false;
+    // BlockList matches the mapped form of a v4 entry but not NAT64, so unwrap both first.
+    const h = hextets(address);
+    const v4 = h === undefined ? undefined : embeddedV4(h);
+    return v4 !== undefined ? deniedNets.check(v4, 'ipv4') : deniedNets.check(address, 'ipv6');
+  };
+  const isDefault = opts.blocked ?? isBlockedAddress;
+  const blocked = (address: string): boolean => isDefault(address) || inDeniedNet(address);
+  const deniedName = (hostname: string): boolean => {
+    const host = bare(hostname);
+    return deniedHosts.has(host.endsWith('.') ? host.slice(0, -1) : host);
+  };
   const timeout = opts.connectTimeoutMs ?? 10_000;
 
   const guardedLookup: LookupFunction = (hostname, options, callback) => {
@@ -168,6 +225,11 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
   return new Agent({
     connect: (connectOpts, callback) => {
       const { hostname, port, protocol } = connectOpts;
+      // Deny wins over the allowlist, so a stale allow entry can't reopen a service (REQ-764).
+      if (deniedName(hostname) || inDeniedNet(bare(hostname))) {
+        callback(new DestinationBlockedError(bare(hostname)), null);
+        return;
+      }
       if (allow.has(allowKey(hostname, port, protocol))) {
         open(connectOpts, callback);
         return;

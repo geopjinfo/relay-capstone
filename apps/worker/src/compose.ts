@@ -199,7 +199,9 @@ export interface ComposedWorker {
 export function guardedDispatcher(
   config: Pick<WorkerConfig, 'ssrf'>,
 ): ReturnType<typeof createSsrfGuardedAgent> | null {
-  return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+  return config.ssrf.enabled
+    ? createSsrfGuardedAgent({ allow: config.ssrf.allow, deny: config.ssrf.deny })
+    : null;
 }
 
 /**
@@ -609,7 +611,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
   const guard = guardedDispatcher(config);
   logger.info(
-    { ssrf_guard: guard !== null, ssrf_allow: guard === null ? null : config.ssrf.allow },
+    {
+      ssrf_guard: guard !== null,
+      ssrf_allow: guard === null ? null : config.ssrf.allow,
+      ssrf_deny: guard === null ? null : config.ssrf.deny,
+    },
     'outbound http',
   );
   const http = new HttpSideEffectClient({

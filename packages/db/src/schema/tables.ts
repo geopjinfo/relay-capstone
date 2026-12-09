@@ -296,6 +296,20 @@ export interface SessionsTable {
   verified_email: Defaulted<string | null>;
 }
 
+export type AccountTokenPurposeColumn = 'verify_email' | 'reset_password' | 'invite';
+
+/** Single-use verify, reset and invite tokens (REQ-721/723/732); only the SHA-256 is stored. */
+export interface AccountTokensTable {
+  id: string;
+  purpose: AccountTokenPurposeColumn;
+  token_sha256: Buffer;
+  subject: string;
+  email: string;
+  created_at: CreatedAt;
+  expires_at: Timestamp;
+  used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
 export interface UserIdentitiesTable {
   issuer: string;
@@ -1440,6 +1454,7 @@ export interface Database {
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
+  account_tokens: AccountTokensTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
   workspace_invites: WorkspaceInvitesTable;
