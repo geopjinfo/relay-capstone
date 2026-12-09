@@ -26,6 +26,32 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('api config', () => {
+  it('REQ-701: tenancy is single by default; multi needs production and no shared demo credentials', () => {
+    const graded = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' });
+    expect(graded.tenancy).toBe('single');
+    expect(graded.flags.some((f) => f.name === 'RELAY_TENANCY')).toBe(false);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TENANCY: 'multi' }).message,
+    ).toContain('RELAY_TENANCY: multi needs RELAY_PROFILE=production');
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).flags.find((f) => f.name === 'RELAY_TENANCY')).toMatchObject({
+      value: false,
+      source: 'default',
+    });
+    const multi = loadApiConfig({ ...prod, RELAY_TENANCY: 'multi' });
+    expect(multi.tenancy).toBe('multi');
+    expect(multi.flags.find((f) => f.name === 'RELAY_TENANCY')).toMatchObject({
+      value: true,
+      source: 'env',
+    });
+    expect(
+      errorFor({ ...prod, RELAY_TENANCY: 'multi', RELAY_DEMO_TOKEN: STRONG }).message,
+    ).toContain('RELAY_DEMO_TOKEN: must be unset with RELAY_TENANCY=multi');
+    expect(
+      errorFor({ ...prod, RELAY_TENANCY: 'multi', RELAY_HOSTED_DEMO: 'true' }).message,
+    ).toContain('RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi');
+  });
+
   it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');

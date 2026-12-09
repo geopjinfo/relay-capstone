@@ -10,6 +10,7 @@ import {
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
   pendingApprovalCount,
+  roleBypassesRls,
   WORKSPACE_SETTING,
 } from '@relay/db';
 import { insertQueuedRun, insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
@@ -747,6 +748,11 @@ afterAll(async () => {
 });
 
 describe('workspace row-level security', () => {
+  it('REQ-701: a relay_api login is held by the policies, the migrating owner is not', async () => {
+    expect(await roleBypassesRls(createDb(apiPool))).toBe(false);
+    expect(await roleBypassesRls(createDb(db.pool))).toBe(true);
+  });
+
   it('REQ-219: every table with a workspace_id has RLS on and a restrictive workspace policy for the api', async () => {
     const tables = await db.pool.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.columns col

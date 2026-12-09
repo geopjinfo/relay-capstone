@@ -19,7 +19,14 @@ import {
   type OtlpExport,
   resolveSecretFiles,
 } from '@relay/clients';
-import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
+import {
+  flagOn,
+  resolveProfile,
+  resolveTenancy,
+  type RelayProfile,
+  type ResolvedFlag,
+  type TenancyMode,
+} from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 import type { NodeModels } from '@relay/engine';
 
@@ -424,6 +431,8 @@ export interface WorkerConfig {
   readonly profile: RelayProfile;
   /** Every registry flag this process reads, resolved for the profile (REQ-201). */
   readonly flags: readonly ResolvedFlag[];
+  /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
+  readonly tenancy: TenancyMode;
   readonly workerId: string;
   readonly log: { readonly level: LogLevel; readonly workerId: string };
   readonly database: DatabasePoolConfig;
@@ -602,6 +611,8 @@ export function loadWorkerConfig(
         })
       : null;
   const lease = parsed.success && profile.ok ? leaseNumbers(profile.profile, parsed.data) : null;
+  const tenancy = profile.ok ? resolveTenancy(env, profile.profile) : null;
+  const multi = tenancy?.ok === true && tenancy.mode === 'multi';
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -609,6 +620,15 @@ export function loadWorkerConfig(
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(tenancy === null || tenancy.ok ? [] : tenancy.issues),
+    // Tenants' steps must not reach the platform's own network, and sign-up mail must go out
+    // (REQ-701, D-2001).
+    ...(multi && profile.ok && !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_SSRF_GUARD', message: 'must be on with RELAY_TENANCY=multi' }]
+      : []),
+    ...(multi && parsed.success && parsed.data.RELAY_EMAIL_TRANSPORT === 'none'
+      ? [{ path: 'RELAY_EMAIL_TRANSPORT', message: 'must name a sender with RELAY_TENANCY=multi' }]
+      : []),
     ...(lease !== null && lease.heartbeatMs >= lease.leaseMs / 2
       ? [{ path: 'WORKER_HEARTBEAT_MS', message: 'must be below WORKER_LEASE_MS / 2' }]
       : []),
@@ -768,6 +788,7 @@ export function loadWorkerConfig(
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
     flags: profile.flags,
+    tenancy: multi ? 'multi' : 'single',
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
     costLedger: flagOn(profile.flags, 'RELAY_COST_LEDGER'),
     aiBudgets: flagOn(profile.flags, 'RELAY_AI_BUDGETS'),

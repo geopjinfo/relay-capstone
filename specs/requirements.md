@@ -5264,3 +5264,14 @@ Part two (D-1601) is the panel on the Try page.
 - One kill per 30 s across every caller: the gate answers 429 with `Retry-After` inside the gap, and two calls in the same instant can't both pass. A kill refused before Docker acts, or aimed at a container that was already gone, doesn't use up the gap; one that failed after Docker may have acted (timeout, 5xx) does. With `CHAOS_GATE_STATE_FILE` set (the overlay keeps it on a volume) the time of the last kill outlives a gate restart, and a gate that can't write it answers 503 `gate_state_unavailable` and kills nothing.
 - `POST /runs/{runId}/kill-worker` on the controller, with its own bearer token, reads the run's `lease_owner` while its job is leased and asks the gate to kill the host named before the first `:` (a container's hostname is its short id). A run with no lease answers 409, a host outside the labelled workers or a container that died first answers 409 `worker_not_killable` (only on the gate's own `not_a_target` or `bad_target`), and the gate's 429 passes through; any other gate answer, such as a 404 from a wrong `CHAOS_GATE_URL`, is 502 `gate_failed`. The controller refuses to start when its token and the gate's are the same.
 - Only workers are labelled, only in the demo overlay. Neither the api nor the worker source mentions the controller or the socket, their packages don't depend on it and their Dockerfiles don't build it. `compose.yaml` and the Helm chart have no chaos service, socket mount or label. Under the overlay the gate is the only service with the socket, sits only on an internal network, publishes no port, drops every capability and runs read-only (tests).
+
+## v3 T0 foundations
+
+### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
+- `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
+
+### REQ-701 RELAY_TENANCY single or multi (v3 Must, T0)
+- `RELAY_TENANCY` is `single` (the default) or `multi`, read by the api and the worker through `resolveTenancy` in `@relay/contract`. Any other value is refused at startup, naming the variable.
+- `RELAY_PROFILE=graded` refuses `multi`, and graded's `/ops/flags` list is unchanged. Under production, `/ops/flags` and `GET /admin/features` show a `RELAY_TENANCY` row whose value is true in multi mode.
+- With `multi`, the api refuses to start when `RELAY_DEMO_TOKEN` is set or `RELAY_HOSTED_DEMO` is on, and when its database role bypasses row-level security (a superuser, a `BYPASSRLS` role or the owner of the tenant tables). The worker refuses `multi` with `RELAY_SSRF_GUARD` off or `RELAY_EMAIL_TRANSPORT=none` (D-2001).
+- Single mode behaves exactly as before: no other setting reads the mode yet.

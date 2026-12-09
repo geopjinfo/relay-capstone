@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Tenancy mode (v3, REQ-700, REQ-701, ADR-0012, D-2000, D-2001): `RELAY_TENANCY` is `single` by default or `multi`. Graded refuses `multi`; under production the api also refuses it with `RELAY_DEMO_TOKEN` or `RELAY_HOSTED_DEMO` set or on a database role that bypasses row-level security, and the worker refuses it without the SSRF guard or an email transport. Production's `/ops/flags` shows the mode. Single mode is unchanged.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.
 - The Stripe row of the published proof is measured: 10 kill -9 rounds against Stripe test mode at `72b2e58f` gave 0 repeats, against 10 from 10 for a receiver that ignores the key (E-025, REQ-483, REQ-484). The RUNBOOK says the drill can't run on native Windows.
 - Threat model rows brought up to date (security audit S-04, D-1961): the B6 tool-use row describes the agent node's controls, and the B11 email approval link, approval message, inbound email and vendor webhook rows say Built with their tests and decisions.

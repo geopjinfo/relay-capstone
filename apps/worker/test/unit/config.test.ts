@@ -26,6 +26,24 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('worker config', () => {
+  it('REQ-701: tenancy is single by default; multi needs production, the SSRF guard and a mail sender', () => {
+    expect(loadWorkerConfig(BASE).tenancy).toBe('single');
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual(['RELAY_TENANCY']);
+    const prod = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    const err = errorFor({ ...prod, RELAY_SSRF_GUARD: 'false' });
+    expect(err.variables).toEqual(['RELAY_SSRF_GUARD', 'RELAY_EMAIL_TRANSPORT']);
+    expect(err.message).toContain('RELAY_SSRF_GUARD: must be on with RELAY_TENANCY=multi');
+    expect(err.message).toContain(
+      'RELAY_EMAIL_TRANSPORT: must name a sender with RELAY_TENANCY=multi',
+    );
+    const smtp = {
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+    };
+    expect(loadWorkerConfig({ ...prod, ...smtp }).tenancy).toBe('multi');
+  });
+
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
     expect(c.lease).toEqual({
