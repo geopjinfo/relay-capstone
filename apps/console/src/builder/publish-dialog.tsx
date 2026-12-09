@@ -11,6 +11,7 @@ import type { StepNames } from '@relay/contract/narrate';
 import { draftChanges } from './draft-changes.js';
 import { IdempotencySummary } from './idempotency-badge.js';
 import { PublishEstimate } from './publish-estimate-panel.js';
+import { usePublishCost } from './use-publish-cost.js';
 import { whereOf } from './issues-panel.js';
 import { useSaveDraft } from './use-save-draft.js';
 import { useUndoHandlerWrites } from './use-undo-handler.js';
@@ -55,6 +56,7 @@ export function PublishDialog(props: {
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
   const boot = useBootFlags();
+  const cost = usePublishCost(workflowId, props.open);
   const handlerWrites = useUndoHandlerWrites();
   const undo = props.undoSave ?? null;
   // How far the handler got, by its content: a retry never creates it twice, and a definition
@@ -198,7 +200,11 @@ export function PublishDialog(props: {
           }}
         />
       )}
-      <PublishEstimate definition={definition} limitsEnforced={limitsEnforced(boot)} />
+      <PublishEstimate
+        definition={definition}
+        limitsEnforced={limitsEnforced(boot)}
+        {...(cost === undefined ? {} : { cost })}
+      />
       <Narration
         definition={definition}
         names={props.names}

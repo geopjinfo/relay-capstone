@@ -4,7 +4,7 @@ import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDefinition, type CatalogNode, type ValidateResponse } from '@relay/contract';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
@@ -277,6 +277,58 @@ describe('builder checks and publish', () => {
       '50 steps. Recorded, not enforced yet: 5 min to finish, 10,000 AI tokens.',
     );
     expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
+  });
+
+  it("REQ-373: with the cost ledger on, the dialog prices AI calls from this workflow's last 30 days", async () => {
+    const totals = { prompt_tokens: 0, completion_tokens: 0, unpriced_calls: 0, cache_hits: 0 };
+    const now = Date.parse('2026-12-09T12:00:00.000Z');
+    const from = new Date(now - 30 * 86_400_000).toISOString();
+    const path = `/stats/ai-spend/breakdown?${new URLSearchParams({ from, workflowId: WF }).toString()}`;
+    const { user, calls } = await openBuilder(() => json(200, CLEAN), {
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_COST_LEDGER',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'ledger',
+            },
+          ],
+        }),
+      [`GET ${path}`]: () =>
+        json(200, {
+          from: '2026-11-09T00:00:00.000Z',
+          to: '2026-12-09T00:00:00.000Z',
+          total: { calls: 4, cost_micros: '4000', ...totals },
+          models: [],
+          nodes: [
+            { workflow_id: WF, node_id: 'classify', calls: 4, cost_micros: '4000', ...totals },
+          ],
+          days: [],
+        }),
+    });
+    const breakdowns = () => calls.filter((c) => c.path.startsWith('/stats/ai-spend/breakdown'));
+    const publish = await screen.findByRole('button', { name: 'Publish…' });
+    // Closed, the dialog reads nothing.
+    expect(breakdowns()).toHaveLength(0);
+    // The window ends at the read; pin the clock so the read's path is known.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await user.click(publish);
+      const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+      const estimate = within(dialog).getByRole('region', { name: 'The most one run can take' });
+      expect(
+        await within(estimate).findByText(
+          "About $0.002 at most, each call at this workflow's average booked call over the last 30 days.",
+        ),
+      ).toBeVisible();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(breakdowns().map((c) => c.path)).toEqual([path]);
   });
 
   it('REQ-323: the publish dialog refuses while errors stand and lists them', async () => {

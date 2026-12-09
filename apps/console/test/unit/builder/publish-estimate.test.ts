@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowDefinition } from '@relay/contract';
-import { estimatePublish, formatSpan } from '../../../src/builder/publish-estimate.js';
+import {
+  callPriceFromSpend,
+  estimatePublish,
+  formatSpan,
+} from '../../../src/builder/publish-estimate.js';
 import { SEEDS } from '../../support/fixtures.js';
 
 const seed = (id: string): WorkflowDefinition => {
@@ -42,6 +46,8 @@ describe('publish estimate (REQ-373)', () => {
       approvals: 1,
       delaySeconds: 3900,
       delayUnknown: false,
+      aiCostMicros: 0n,
+      aiCostUnpriced: false,
     });
   });
 
@@ -175,5 +181,117 @@ describe('publish estimate (REQ-373)', () => {
     expect(formatSpan(0.49)).toBe('under 1 s');
     expect(formatSpan(0.5)).toBe('1 s');
     expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('too long to show');
+  });
+});
+
+describe('publish cost estimate (REQ-373 part two)', () => {
+  const totals = (calls: number, cost: string, unpriced = 0) => ({
+    calls,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    cost_micros: cost,
+    unpriced_calls: unpriced,
+    cache_hits: 0,
+  });
+  const spend = (
+    total: ReturnType<typeof totals>,
+    nodes: { node_id: string; t: ReturnType<typeof totals> }[],
+  ) => ({
+    total,
+    nodes: nodes.map((n) => ({ workflow_id: 'wf_t', node_id: n.node_id, ...n.t })),
+  });
+
+  it("REQ-373: the dearest AI path costs two calls a step at each step's booked average", () => {
+    const price = callPriceFromSpend(
+      spend(totals(6, '600'), [
+        { node_id: 'ask', t: totals(2, '300') },
+        { node_id: 'judge', t: totals(4, '300') },
+      ]),
+      'wf_t',
+    );
+    const e = estimatePublish(
+      flow([
+        { id: 'pick', type: 'condition', params: {}, on_true: 'ask', on_false: 'judge' },
+        { id: 'ask', type: 'ai', params: {}, next: null },
+        { id: 'judge', type: 'ai', params: {}, next: null },
+      ]),
+      price ?? undefined,
+    );
+    // ask averages 150 a call, judge 75: the dearest path is ask's, two calls.
+    expect(e.aiCostMicros).toBe(300n);
+    expect(e.aiCostUnpriced).toBe(false);
+  });
+
+  it("REQ-373: a step with no booked calls takes the workflow's average, rounded up", () => {
+    const price = callPriceFromSpend(
+      spend(totals(3, '100'), [{ node_id: 'old', t: totals(3, '100') }]),
+      'wf_t',
+    );
+    const e = estimatePublish(
+      flow([{ id: 'fresh', type: 'ai', params: {}, next: null }]),
+      price ?? undefined,
+    );
+    expect(e.aiCostMicros).toBe(68n);
+  });
+
+  it('REQ-373: unpriced calls are left out of an average, so only unpriced calls give no price', () => {
+    expect(
+      callPriceFromSpend(
+        spend(totals(4, '0', 4), [{ node_id: 'ask', t: totals(4, '0', 4) }]),
+        'wf_t',
+      ),
+    ).toBeNull();
+    const price = callPriceFromSpend(
+      spend(totals(5, '100', 4), [{ node_id: 'ask', t: totals(5, '100', 4) }]),
+      'wf_t',
+    );
+    const e = estimatePublish(
+      flow([{ id: 'ask', type: 'ai', params: {}, next: null }]),
+      price ?? undefined,
+    );
+    expect(e.aiCostMicros).toBe(200n);
+  });
+
+  it("REQ-373: a step its pricer can't price adds nothing and is flagged", () => {
+    const e = estimatePublish(
+      flow([
+        { id: 'a', type: 'ai', params: {}, next: 'b' },
+        { id: 'b', type: 'ai', params: {}, next: null },
+      ]),
+      (node) => (node.id === 'a' ? 10n : null),
+    );
+    expect(e).toMatchObject({ aiCostMicros: 20n, aiCostUnpriced: true });
+  });
+
+  it('REQ-373: with nothing booked there is no price at all', () => {
+    expect(callPriceFromSpend(spend(totals(0, '0'), []), 'wf_t')).toBeNull();
+  });
+
+  it('REQ-373: around a loop the cost is per pass', () => {
+    const price = callPriceFromSpend(spend(totals(1, '50'), []), 'wf_t');
+    const e = estimatePublish(
+      flow([
+        { id: 'ask', type: 'ai', params: {}, next: 'again' },
+        { id: 'again', type: 'condition', params: {}, on_true: 'ask', on_false: null },
+      ]),
+      price ?? undefined,
+    );
+    expect(e).toMatchObject({ loops: true, aiCalls: null, aiCostMicros: 100n });
+  });
+
+  it("REQ-373: another workflow's rows never price this one's steps", () => {
+    const price = callPriceFromSpend(
+      {
+        total: totals(1, '900'),
+        nodes: [{ workflow_id: 'wf_other', node_id: 'ask', ...totals(1, '900') }],
+      },
+      'wf_t',
+    );
+    const e = estimatePublish(
+      flow([{ id: 'ask', type: 'ai', params: {}, next: null }]),
+      price ?? undefined,
+    );
+    // Falls back to the total, which the api already scoped to this workflow.
+    expect(e.aiCostMicros).toBe(1800n);
   });
 });

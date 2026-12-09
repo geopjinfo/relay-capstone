@@ -1,4 +1,4 @@
-import type { WorkflowDefinition } from '@relay/contract';
+import type { AiSpendBreakdown, WorkflowDefinition } from '@relay/contract';
 import { linksOf } from './graph-model.js';
 
 type NodeDef = WorkflowDefinition['nodes'][number];
@@ -23,7 +23,17 @@ export interface PathEstimate {
   readonly delaySeconds: number;
   /** Some delay on a reachable path is a template, so its length is known only at run time. */
   readonly delayUnknown: boolean;
+  /**
+   * Micro-dollars of model calls on the path with the dearest of them, AI_CALLS_PER_STEP per AI
+   * step at its price (part two); per pass when a loop is reachable. 0n without a price list.
+   */
+  readonly aiCostMicros: bigint;
+  /** A reachable AI step has no price to go on, so it adds nothing to `aiCostMicros`. */
+  readonly aiCostUnpriced: boolean;
 }
+
+/** What one model call of an AI step costs, in micro-dollars, or null with nothing to go on. */
+export type CallPrice = (node: NodeDef) => bigint | null;
 
 /**
  * A delay's fixed length in seconds, or null when it is a template. A missing or bad value adds
@@ -40,9 +50,10 @@ interface Totals {
   ai: number;
   approvals: number;
   delay: number;
+  cost: bigint;
 }
 
-const ZERO: Totals = { steps: 0, ai: 0, approvals: 0, delay: 0 };
+const ZERO: Totals = { steps: 0, ai: 0, approvals: 0, delay: 0, cost: 0n };
 
 /**
  * What publishing commits a run to, worked out from the definition alone (REQ-373): the worst
@@ -50,22 +61,32 @@ const ZERO: Totals = { steps: 0, ai: 0, approvals: 0, delay: 0 };
  * need not be the longest. With a reachable loop the step count is the cap, and the per-pass
  * counts say what one trip round can cost. Missing targets end a path, as the engine ends it.
  */
-export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
+export function estimatePublish(
+  definition: WorkflowDefinition,
+  callPrice: CallPrice = () => 0n,
+): PathEstimate {
   const byId = new Map(definition.nodes.map((n) => [n.id, n]));
   const cap = definition.limits.max_steps;
   // Set from inside the walk; an object, so the reads after it aren't narrowed to the start value.
-  const found = { loop: false, delayUnknown: false };
+  const found = { loop: false, delayUnknown: false, unpriced: false };
   const memo = new Map<string, Totals>();
   const onStack = new Set<string>();
 
   const own = (node: NodeDef, best: Totals): Totals => {
     const delay = node.type === 'delay' ? delayOf(node) : 0;
     if (delay === null) found.delayUnknown = true;
+    let cost = 0n;
+    if (node.type === 'ai') {
+      const price = callPrice(node);
+      if (price === null) found.unpriced = true;
+      else cost = price * BigInt(AI_CALLS_PER_STEP);
+    }
     return {
       steps: best.steps + 1,
       ai: best.ai + (node.type === 'ai' ? 1 : 0),
       approvals: best.approvals + (node.type === 'approval' ? 1 : 0),
       delay: best.delay + (delay ?? 0),
+      cost: best.cost + cost,
     };
   };
   const max = (a: Totals, b: Totals): Totals => ({
@@ -73,6 +94,7 @@ export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
     ai: Math.max(a.ai, b.ai),
     approvals: Math.max(a.approvals, b.approvals),
     delay: Math.max(a.delay, b.delay),
+    cost: a.cost > b.cost ? a.cost : b.cost,
   });
 
   // Depth-first with its own stack rather than recursion, so a long chained draft can't
@@ -134,7 +156,38 @@ export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
     approvals: totals.approvals,
     delaySeconds: totals.delay,
     delayUnknown: found.delayUnknown,
+    aiCostMicros: totals.cost,
+    aiCostUnpriced: found.unpriced,
   };
+}
+
+type SpendTotals = AiSpendBreakdown['total'];
+
+/** Priced calls' average cost, rounded up so an estimate never comes in under the books. */
+function average(t: SpendTotals): bigint | null {
+  const priced = BigInt(t.calls - t.unpriced_calls);
+  if (priced <= 0n) return null;
+  const cost = BigInt(t.cost_micros);
+  return (cost + priced - 1n) / priced;
+}
+
+/**
+ * A price per model call from the cost ledger's breakdown of this workflow (REQ-373 part two):
+ * each AI step at its own average booked call, a step with no priced call at the workflow's
+ * average, and null when the workflow has no priced call to go on. Unpriced calls are left out
+ * of both averages, since they carry no cost; cache hits stay in, as they cost what they cost.
+ */
+export function callPriceFromSpend(
+  spend: Pick<AiSpendBreakdown, 'total' | 'nodes'>,
+  workflowId: string,
+): CallPrice | null {
+  const fallback = average(spend.total);
+  const byNode = new Map<string, bigint | null>();
+  for (const row of spend.nodes) {
+    if (row.workflow_id === workflowId) byNode.set(row.node_id, average(row));
+  }
+  if (fallback === null && [...byNode.values()].every((p) => p === null)) return null;
+  return (node) => byNode.get(node.id) ?? fallback;
 }
 
 /** A length of time as a person reads it: its two largest units, "2 h 5 min", "3 d 4 h". */
