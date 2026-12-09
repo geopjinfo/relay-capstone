@@ -21,10 +21,15 @@ export function createOrgPlanRepository(
         .select(['p.plan_key', 'p.limits'])
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
+      if (row === undefined) return null;
       // A malformed limits object throws here: a quota read as unlimited by mistake is worse.
-      return row === undefined
-        ? null
-        : { planKey: row.plan_key, limits: parsePlanLimits(row.limits) };
+      try {
+        return { planKey: row.plan_key, limits: parsePlanLimits(row.limits) };
+      } catch (err) {
+        throw new Error(`malformed plan limits for the org of workspace ${scope.workspaceId}`, {
+          cause: err,
+        });
+      }
     },
   };
 }
