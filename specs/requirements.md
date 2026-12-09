@@ -5264,3 +5264,44 @@ Part two (D-1601) is the panel on the Try page.
 - One kill per 30 s across every caller: the gate answers 429 with `Retry-After` inside the gap, and two calls in the same instant can't both pass. A kill refused before Docker acts, or aimed at a container that was already gone, doesn't use up the gap; one that failed after Docker may have acted (timeout, 5xx) does. With `CHAOS_GATE_STATE_FILE` set (the overlay keeps it on a volume) the time of the last kill outlives a gate restart, and a gate that can't write it answers 503 `gate_state_unavailable` and kills nothing.
 - `POST /runs/{runId}/kill-worker` on the controller, with its own bearer token, reads the run's `lease_owner` while its job is leased and asks the gate to kill the host named before the first `:` (a container's hostname is its short id). A run with no lease answers 409, a host outside the labelled workers or a container that died first answers 409 `worker_not_killable` (only on the gate's own `not_a_target` or `bad_target`), and the gate's 429 passes through; any other gate answer, such as a 404 from a wrong `CHAOS_GATE_URL`, is 502 `gate_failed`. The controller refuses to start when its token and the gate's are the same.
 - Only workers are labelled, only in the demo overlay. Neither the api nor the worker source mentions the controller or the socket, their packages don't depend on it and their Dockerfiles don't build it. `compose.yaml` and the Helm chart have no chaos service, socket mount or label. Under the overlay the gate is the only service with the socket, sits only on an internal network, publishes no port, drops every capability and runs read-only (tests).
+
+## v3 console contracts (T2, T3, T5)
+Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land with T1 and the api lanes.
+
+### REQ-720 Public sign-up in multi mode (v3 Must, T2)
+- Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
+- `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
+- `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
+
+### REQ-723 Password reset by email (v3 Must, T2)
+- `POST /auth/reset` takes an email and answers 202 every time.
+- `POST /auth/reset/confirm` takes a 43-character base64url token and a new password of 12 to 256 characters; a refused token is `token_invalid`, `token_expired` or `token_used`.
+
+### REQ-726 Account and org lifecycle (v3 Must, T2)
+- `GET /account` lists the account, its linked Google and GitHub identities, whether TOTP is on or will be required, and the orgs the user is the only owner of.
+- `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
+
+### REQ-729 Access policy: who may join (v3 Must, T2)
+- The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
+- `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased and refuses schemes, wildcards, emails, single labels and a trailing dot.
+- The read adds whether env pins the policy and the SSO provider status, so the settings page can say why a field is read-only.
+
+### REQ-730 Org and workspace APIs (v3 Must, T3)
+- A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
+- `slugify` suggests a valid slug from a name, which the create dialogs pre-fill and `GET /slugs/check` confirms live as `taken`, `reserved` or `invalid`.
+- Create, rename and archive bodies for orgs and workspaces; the org workspaces list carries member and run counts.
+
+### REQ-731 Console org and workspace switcher (v3 Must, T3)
+- `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
+
+### REQ-732 Invites across orgs (v3 Must, T3)
+- An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
+- `GET /invites/{token}` previews the org, inviter, roles, expiry and whether an account with that email exists, and nothing about other members.
+
+### REQ-733 Membership management (v3 Must, T3)
+- A member update changes the org role (never to owner) or the workspace roles; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
+- The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
+
+### REQ-755 Usage page (v3 Must, T5)
+- `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in cents, members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
+- `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
