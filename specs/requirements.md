@@ -5292,3 +5292,13 @@ The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) li
 - Issuing a token retires the subject's live tokens of the same purpose. Expiry is 24 h to verify, 1 h to reset and 7 days for an invite.
 - A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
 - The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
+
+## v3 T6 isolation hardening
+
+### REQ-764 SSRF guard in multi mode (v3 Must, T6)
+- The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
+- `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.
+- `RELAY_SSRF_DENY` takes comma-separated host names, addresses (brackets allowed for IPv6) and CIDRs; a malformed entry stops the worker. A denied name or a literal in a denied range is refused before the allowlist is consulted; a name whose answers include a denied address is refused like a private one. It applies in both modes, for the host's own public address.
+- In multi mode the hosts of `DATABASE_URL`, `DATABASE_LISTEN_URL`, `MOCK_WORLD_URL`, `NOTIFY_EMAIL_URL`, `AI_BASE_URL`, `RELAY_SMTP_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `METRICS_HOST` (unless a wildcard) and the forwarder join, each host of a multi-host database URL on its own, the deny list, with the metadata names `metadata`, `metadata.google.internal`, `metadata.goog`, `instance-data` and `instance-data.ec2.internal`, refused before any DNS lookup.
+- The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
+- A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
