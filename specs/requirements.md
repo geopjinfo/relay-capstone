@@ -1649,6 +1649,11 @@ Decision D-1311. Follows the 2026-12-05 standards audit.
 - It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
 - The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
 
+### REQ-653 Add-ons on the hosted trial with the visitor's own key (v2 Should, G11)
+Dependencies REQ-486, REQ-560, REQ-520. Decisions D-1970 onward. The NL compiler and the Prism-lite gateway on the public trial, called with a key the visitor brings, which only ever lives in their browser tab and in the memory of the one call it pays for.
+- Prism-lite takes `PRISM_BYOK_KEY` (32+ characters, production only) and `PRISM_BYOK_ALLOWLIST` (the provider connections' allowlist format). The migrate step seeds key `byok`, whose only listed model is `@byok`, so it can call no alias or route. A call with that key and `x-prism-provider-key` (8 to 512 printable characters, no spaces) names `provider/model` from the allowlist and goes to that provider once, with the caller's key, priced at the allowlist's price; OpenRouter keeps the operator's provider pin. Any other model is 403 `model_not_allowed` before a call. Another key sending the header, or a malformed header, is 400 naming the header and never quoting it.
+- A byok call is never served from or written to the exact or semantic cache, never answer-replayed, never captured, and can't stream. The key is redacted from every log line and is on no request log row.
+
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
 
