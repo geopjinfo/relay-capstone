@@ -14,6 +14,8 @@ export const SESSION_COOKIE = '__Host-relay_session';
  * never grants, so the header proves the request came from the console's own origin.
  */
 export const CSRF_HEADER = 'x-relay-csrf';
+/** Multi mode: the workspace a signed-in request acts in, checked against membership (REQ-710). */
+export const WORKSPACE_HEADER = 'x-relay-workspace';
 
 /** `POST /auth/login` (REQ-211): local login, with TOTP required. */
 export const LoginRequest = z.strictObject({

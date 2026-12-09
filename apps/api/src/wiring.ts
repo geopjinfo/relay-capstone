@@ -461,7 +461,12 @@ import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
-import { currentScope, currentWorkspaceId } from './tenancy/request-tenant.js';
+import {
+  currentScope,
+  currentWorkspaceId,
+  DEFAULT_TENANT,
+  runAsTenant,
+} from './tenancy/request-tenant.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
@@ -1789,10 +1794,13 @@ export function wireApi(w: Wiring): WiredApi {
               ...eventsDep,
               validateSessionPolicy:
                 w.validateSessionPolicy ??
-                (async () => {
-                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
-                  validateSessionLimits(idleSeconds, absoluteSeconds);
-                }),
+                // At boot there's no request: check tenant one; every workspace's own limits are
+                // validated when they are written (REQ-436).
+                (() =>
+                  runAsTenant(DEFAULT_TENANT, async () => {
+                    const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                    validateSessionLimits(idleSeconds, absoluteSeconds);
+                  })),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:

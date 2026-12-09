@@ -1,0 +1,122 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WORKSPACE_HEADER } from '@relay/contract';
+import { createApiKeyRepository, createSessionRepository, DEFAULT_WORKSPACE_ID } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
+import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
+import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
+import { startApi, type ApiHarness } from '../../support/api-harness.js';
+
+// Two workspaces on one multi-mode api: ws_default (A) and ws_tb (B), in their own orgs.
+const B = 'ws_tb';
+let h: ApiHarness;
+let seq = 0;
+
+async function key(workspaceId: string, scopes: string[]) {
+  const minted = mintApiKey('test');
+  await createApiKeyRepository(h.db, { workspaceId }).create({
+    id: `key_mt${String(++seq).padStart(5, '0')}`,
+    name: 'multi',
+    prefix: minted.prefix,
+    secretSha256: minted.secretSha256,
+    scopes,
+    createdByUserId: null,
+    expiresAt: null,
+  });
+  return { authorization: `Bearer ${minted.key}` };
+}
+
+async function member(workspaceId: string) {
+  const id = `usr_${randomUUID()}`;
+  await h.db
+    .insertInto('users')
+    .values({ id, email: `${id}@example.com` })
+    .execute();
+  await h.db
+    .insertInto('workspace_memberships')
+    .values({ workspace_id: workspaceId, user_id: id, role: 'admin' })
+    .execute();
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: minted.tokenSha256,
+    userId: id,
+    method: 'local',
+    expiresAt: new Date(Date.now() + 60_000),
+    userAgent: null,
+  });
+  const [cookie] = sessionCookie(minted.token, 60).split(';');
+  if (cookie === undefined) throw new Error('missing session cookie');
+  return { cookie, 'x-relay-csrf': '1' };
+}
+
+const definition = (id: string) => ({
+  id,
+  name: id,
+  trigger: { type: 'manual' },
+  entry: 'done',
+  limits: { max_steps: 5 },
+  nodes: [{ id: 'done', type: 'notify', params: { channel: 'chat', to: '#t', message: 'x' } }],
+});
+
+describe('multi mode tenant routing (REQ-710)', () => {
+  beforeAll(async () => {
+    setTenancyMode('multi');
+    h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TENANCY: 'multi',
+        RELAY_DEMO_TOKEN: '',
+        RELAY_DEMO_TOKEN_DISABLED: 'true',
+        RELAY_LOCAL_LOGIN: 'true',
+      },
+    });
+    await h.db.insertInto('organizations').values({ id: 'org_tb', name: 'B' }).execute();
+    await h.db.insertInto('workspaces').values({ id: B, org_id: 'org_tb', name: 'B' }).execute();
+  });
+  afterAll(async () => {
+    setTenancyMode('single');
+    await h.close();
+  });
+
+  it("REQ-710: an API key acts in its own workspace and another tenant's workflow is a 404", async () => {
+    const a = await key(DEFAULT_WORKSPACE_ID, ['workflows:read', 'workflows:write']);
+    const b = await key(B, ['workflows:read', 'workflows:write']);
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: { ...b, 'content-type': 'application/json' },
+      payload: JSON.stringify(definition('wf_tenant_b_only')),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const fromB = await h.app.inject({ url: '/workflows/wf_tenant_b_only', headers: b });
+    expect(fromB.statusCode).toBe(200);
+    const fromA = await h.app.inject({ url: '/workflows/wf_tenant_b_only', headers: a });
+    expect(fromA.statusCode).toBe(404);
+    const listA = await h.app.inject({ url: '/workflows', headers: a });
+    expect(listA.statusCode).toBe(200);
+    expect(listA.body).not.toContain('wf_tenant_b_only');
+  });
+
+  it('REQ-710: a session names its workspace per request; a workspace it is not a member of is a 404', async () => {
+    const inB = await member(B);
+    const missing = await h.app.inject({ url: '/workflows', headers: inB });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.body).toContain(WORKSPACE_HEADER);
+    const own = await h.app.inject({
+      url: '/workflows',
+      headers: { ...inB, [WORKSPACE_HEADER]: B },
+    });
+    expect(own.statusCode).toBe(200);
+    const other = await h.app.inject({
+      url: '/workflows',
+      headers: { ...inB, [WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID },
+    });
+    expect(other.statusCode).toBe(404);
+    const junk = await h.app.inject({
+      url: '/workflows',
+      headers: { ...inB, [WORKSPACE_HEADER]: "ws_x' OR 1=1" },
+    });
+    expect(junk.statusCode).toBe(400);
+  });
+});

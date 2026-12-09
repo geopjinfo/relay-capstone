@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
+import { API_KEY_SCOPES, CSRF_HEADER, WORKSPACE_HEADER, type ApiKeyScope } from '@relay/contract';
 import type { Cache } from '@relay/platform';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
@@ -25,7 +25,7 @@ import {
   type Resource,
 } from '../lib/permissions.js';
 import { permissionFor, type RoutePermission } from './route-scopes.js';
-import { DEFAULT_TENANT, setRequestTenant } from '../tenancy/request-tenant.js';
+import { DEFAULT_TENANT, setRequestTenant, tenancyMode } from '../tenancy/request-tenant.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
 
@@ -74,6 +74,22 @@ async function unauthorized(reply: FastifyReply): Promise<void> {
     .code(ERROR_STATUS.unauthorized)
     .header('www-authenticate', 'Bearer')
     .send(errorBody({ code: 'unauthorized', message: 'Missing or invalid bearer token' }));
+}
+
+// Another tenant's workspace is reported as missing, never as forbidden, so ids can't be probed
+// (D-V3-8, ADR-0012).
+async function notFound(reply: FastifyReply): Promise<void> {
+  await reply
+    .code(ERROR_STATUS.not_found)
+    .send(errorBody({ code: 'not_found', message: 'Not found' }));
+}
+
+const WORKSPACE_ID = /^ws_[A-Za-z0-9_-]{1,64}$/;
+
+/** The workspace a multi-mode session names, or null when the header is absent or malformed. */
+function requestedWorkspace(req: FastifyRequest): string | null {
+  const raw = req.headers[WORKSPACE_HEADER];
+  return typeof raw === 'string' && WORKSPACE_ID.test(raw) ? raw : null;
 }
 
 async function forbidden(reply: FastifyReply, message: string): Promise<void> {
@@ -154,6 +170,8 @@ export function createPlatformAuth(
       events?.record(req, 'api_key_rejected', { reason: 'unknown_revoked_or_expired' });
       return unauthorized(reply);
     }
+    // Multi mode: everything after this, the key's rate limit included, is the key's workspace.
+    if (tenancyMode() === 'multi') setRequestTenant({ workspaceId: key.workspaceId });
 
     // From here the caller is a real key holder, so the answer may say what is missing.
     const scopes = key.scopes.filter(isKnownScope);
@@ -177,7 +195,9 @@ export function createPlatformAuth(
       events?.record(req, 'api_key_forbidden', { reason });
     };
     // The workspace first, as before roles, so a foreign key always hears about its workspace.
-    if (key.workspaceId !== keys.servedWorkspaceId) {
+    // A multi-mode api serves every workspace, and a key acts only in its own (REQ-710).
+    const served = tenancyMode() === 'multi' ? key.workspaceId : keys.servedWorkspaceId;
+    if (key.workspaceId !== served) {
       denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
@@ -186,7 +206,7 @@ export function createPlatformAuth(
       denied('no_key_route');
       return forbidden(reply, 'API keys can not call this route');
     }
-    const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
+    const verdict = decide(actor, route.action, { workspaceId: served });
     if (!verdict.allowed) {
       denied(verdict.reason);
       return forbidden(reply, denialMessage(verdict, route.action));
@@ -197,7 +217,7 @@ export function createPlatformAuth(
       const again = await keys.find(hash);
       if (again === null) return false;
       const fresh: Actor = { ...actor, scopes: again.scopes.filter(isKnownScope) };
-      return decide(fresh, route.action, { workspaceId: keys.servedWorkspaceId }).allowed;
+      return decide(fresh, route.action, { workspaceId: served }).allowed;
     });
   };
 }
@@ -223,6 +243,21 @@ async function sessionAuth(
     }
     return unauthorized(reply);
   }
+  const multi = tenancyMode() === 'multi';
+  if (multi) {
+    // A session spans the user's workspaces, so each request names the one it acts in; the
+    // session's limits and the membership are read there (REQ-710). Single mode ignores it.
+    const workspaceId = requestedWorkspace(req);
+    if (workspaceId === null) {
+      return reply.code(ERROR_STATUS.invalid_request).send(
+        errorBody({
+          code: 'invalid_request',
+          message: `A signed-in request needs the ${WORKSPACE_HEADER} header naming a workspace`,
+        }),
+      );
+    }
+    setRequestTenant({ workspaceId });
+  }
   const tokenHash = hashSessionToken(token);
   const found = await sessions.find(tokenHash);
   if (found === null) {
@@ -242,6 +277,7 @@ async function sessionAuth(
   const member = await access.accessOf(found.userId);
   if (member === null) {
     events?.record(req, 'session_forbidden', { reason: 'not_member' });
+    if (multi) return notFound(reply);
     return forbidden(reply, 'You are not a member of this workspace');
   }
   if (await sessions.requiresTotpEnrolment?.(found.userId, member.role)) {
