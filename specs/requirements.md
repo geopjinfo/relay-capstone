@@ -5279,8 +5279,8 @@ Part two (D-1601) is the panel on the Try page.
 
 ### REQ-761 Database leak suite (v3 Must, T6)
 Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the worker running under RLS (REQ-714).
-- The suite connects as a real LOGIN member of `relay_api`, seeds two tenants with fresh orgs (REQ-704), and sets tenant A's workspace. The tenant tables come from the catalog (every non-partition table with a `workspace_id`), so a new table is covered with no edit.
-- Every table the api can read returns no row outside A's workspace, and exactly A's own rows, so a zero isn't an empty read.
-- In every tenant table, an insert carrying B's workspace fails with SQLSTATE 42501; where the api may insert `workspace_id`, the error names a row-level security policy. A bare row is tried first, since RLS is checked before NOT NULL and CHECK constraints; where a BEFORE trigger fails on it, a copy of one of B's rows is inserted instead.
-- An update or delete aimed at B's workspace touches 0 rows in every table the api may update or delete, and an update moving A's rows into B's workspace fails with 42501.
-- Dropping one table's api policy makes the suite fail on that table.
+- The suite connects as a real LOGIN member of `relay_api` and seeds two tenants with fresh orgs (REQ-704). The tenant tables come from the catalog: every non-partition table with a `workspace_id`, else with an `org_id`, and `organizations` by its id, so a new table is covered with no edit.
+- With A's workspace set, every table the api can read returns no row keyed to anything but A, and exactly A's own rows, so a zero isn't an empty read.
+- In every tenant table, an insert carrying B's workspace or org fails with SQLSTATE 42501; where the api may insert the key column, the error names that table's row-level security policy. A bare row is tried first, since RLS is checked before NOT NULL and CHECK constraints; only where a BEFORE trigger fails on it with another error is a copy of one of B's rows inserted instead. A bare insert that succeeds fails the suite.
+- From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
+- With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.

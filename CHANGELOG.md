@@ -6,7 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Database leak suite, api half (REQ-761, D-2033): as a `relay_api` login with tenant A's workspace set, every table with a `workspace_id` (from the catalog) shows none of tenant B's rows, refuses an insert carrying B's workspace with the RLS error, touches 0 of B's rows on update and delete, and can't move A's rows into B.
+- Database leak suite, api half (REQ-761, D-2033): as a `relay_api` login with tenant A's workspace set, every tenant table from the catalog (keyed by workspace or org) shows only A's rows, refuses an insert carrying B's workspace or org with that table's RLS error, lets no update or delete reach a row from an empty workspace, and can't move A's rows into B.
 - Two-tenant test fixture (REQ-704, D-2031): `seedTwoTenants` seeds tenant A (the default workspace, or a fresh org) and tenant B (its own org) with a user, API key, published workflow, run parked on an approval, secret, connection and AI budget each, for the cross-tenant suites to share.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.
 - The Stripe row of the published proof is measured: 10 kill -9 rounds against Stripe test mode at `72b2e58f` gave 0 repeats, against 10 from 10 for a receiver that ignores the key (E-025, REQ-483, REQ-484). The RUNBOOK says the drill can't run on native Windows.
