@@ -5309,6 +5309,13 @@ The checks a sign-up runs before it creates anything (D-2054). The `/signup` rou
 - With a Turnstile secret configured, the visitor's token is checked against Cloudflare's siteverify over plain HTTPS (a form POST with the secret, token, client address and an idempotency key, a timeout on every call, one retry with the same key on a transient failure only). A rejected, reused or wrong-host token, or a 4xx answer, refuses the sign-up; an unreachable service, a 5xx, an unreadable answer or our own bad secret fails closed unless the install chooses fail open; a misconfiguration throws. An empty or oversized token is refused without a call.
 - Checks run cheapest first (counts, then the list, then the captcha), so a limited or disposable attempt never spends a captcha call.
 
+### REQ-727 Terms and privacy acceptance (v3 Should, T2)
+The record behind the sign-up form's terms box and the re-accept prompt (D-2056). The routes and the install's current version setting come with the sign-up route (T1).
+- `terms_acceptances` keeps one row per person per accepted version (the contract's `terms_version`, one version covering the terms and privacy notice), with `signup` or `reaccept` and the time. Rows are only added: the api can insert and read, never change or delete one, and they go only with the person.
+- Accepting a version already on record keeps the first record. A version is 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or digit; the service refuses a current version outside that shape before it touches the database.
+- A person is current only when they accepted the install's current version; otherwise the status says which version they last accepted (or none) and the console asks again.
+- Only the current version can be accepted: a form opened before a terms update answers `terms_outdated` and records nothing.
+
 ## v3 T6 isolation hardening
 
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)

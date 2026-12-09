@@ -306,6 +306,12 @@ export {
   type NewOutboxEmail,
 } from './repositories/email-outbox-repository.js';
 export {
+  createTermsAcceptanceRepository,
+  type TermsAcceptance,
+  type TermsAcceptanceRepository,
+  type TermsContext,
+} from './repositories/terms-acceptance-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
