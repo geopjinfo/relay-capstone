@@ -1,7 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LIVE, orderReset, type TxClient } from '../../src/order-reset.js';
+import { orderReset, type TxClient } from '../../src/order-reset.js';
+
+const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1`;
 
 // REQ-585: the demo resets the mock world's refunded orders, only when no demo run is live.
 const servers: Server[] = [];

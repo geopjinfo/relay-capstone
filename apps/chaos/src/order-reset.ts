@@ -25,11 +25,11 @@ export interface OrderResetOptions {
 export type ResetTick = 'not_needed' | 'waiting' | 'reset';
 
 // The runs that could send again under a key the mock world already holds, which a reset would
-// forget: any queued or running run, and a run parked for an approval while one of its sends is
-// still `dispatching` or waiting to retry. A parked run whose sends all have an outcome sends only
-// new keys after the approval, and the approval itself writes `runs` (which the lock holds back),
-// so it no longer holds the reset until its visitor decides (D-1932).
-export const LIVE = `SELECT 1 FROM runs r WHERE r.status IN ('queued', 'running') OR (r.status = 'waiting_approval' AND EXISTS (SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.status IN ('dispatching', 'retry_wait'))) LIMIT 1`;
+// forget. A run parked for an approval isn't one: its only open step is the gate (one open step
+// per run), and once approved it sends again only after a claim, which writes `runs` and so waits
+// for the lock, and only under new keys. So it no longer holds the reset until its visitor
+// decides (D-1932).
+export const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1`;
 
 /**
  * Keeps the refund showcase working on a long-lived demo (REQ-585, D-1607). The mock world
