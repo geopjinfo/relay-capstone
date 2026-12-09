@@ -440,3 +440,9 @@ export {
   type PlanLimitKey,
   type PlanLimits,
 } from './plans/plan-limits.js';
+export {
+  catalogPlan,
+  PLAN_CATALOG,
+  SELF_SERVE_PLAN_KEYS,
+  type CatalogPlan,
+} from './plans/plan-catalog.js';

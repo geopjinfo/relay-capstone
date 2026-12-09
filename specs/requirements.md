@@ -5290,3 +5290,12 @@ Decision D-2072.
 - `relay_usage_recount(day)` is the recount check: each org and meter whose stored value differs from a fresh count. A count above the stored value is usage the rollup missed; a count below it is source rows removed since.
 - With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up yesterday and today every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), then recounts yesterday and logs an error when usage was missed.
 - The api reads only its own org's counters and writes them only through the rollup; the worker can't call either function.
+
+## v3 T7 plans and billing
+
+### REQ-770 Plan catalog (v3 Could, T7)
+Decision D-2073.
+- `PLAN_CATALOG` in `@relay/engine` lists `free`, `team` and `contact`, each with a REQ-750 limits object that parses with `planLimitsSchema`.
+- Team allows more than free of every limit free sets. AI spend is unset on all three, since tenant runs use their own keys or Mock until a plan grants the operator key (REQ-754).
+- Free and team are self-serve; `contact` is a starting point the operator overrides per org.
+- `catalogPlan(key)` returns the plan as an org plan and refuses a key outside the catalog, `unlimited` included.

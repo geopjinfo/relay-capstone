@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Plan catalog (REQ-770, D-2073): free, team and contact plans, each a REQ-750 limits object; nothing assigns them yet.
 - Usage metering per org (REQ-751, D-2072): migration 0132 adds `org_usage_daily` and the rollup and recount functions; with `RELAY_USAGE_METERING` on the api counts runs, steps and AI spend per org and day and logs usage the counters missed.
 - Retention per org (REQ-753, D-2071): the retention job purges at the shorter of the workspace's run retention and its org plan's `retention_days`, and its audit rows record both.
 - Plan limits per org (REQ-750, D-2070): migration 0131 adds `org_plans` with a Zod-checked limits object (runs, steps, AI spend, members, workspaces, workflows, storage, retention, running and queued jobs); single mode's org gets the unlimited plan.
