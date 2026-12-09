@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- The README links the hosted trial at relay.georgepj.me and says why Kill worker isn't on it, shows Node 26.14 in its badge row, and points to the verification report's final run on current main.
 - The verification report has a final run on current main from a fresh clone (section 12): smoke 28 of 28, `gate:graded` with the live kill -9 and two workers (32 sends, 0 duplicates), a live kill with the shipment call in flight (1 replay, 0 duplicates), and the real-model scenes on `gpt-6-luna`, which close the live injection-trace exception from the tag.
 - AI enum spread drift (REQ-376, D-1930): with `RELAY_AI_DRIFT` on, the daily drift sweep also flags a declared enum value of an `ai` step's output whose share of the day's answers jumped (at least 0.25, 0.20 above and 3 times its 7 days before). Flags are kept in `ai_enum_drifts` (migration 0126, with the `ai_enum_daily` rollup) and sent as a new `ai.enum_drift` delivery, with a one-line Slack, Teams and email summary.
 - `eval:trustdesk` reports record the reasoning effort the eval stack's worker ran with (`reasoning_effort`, read from the worker container by `eval:real`), and `eval:publish` refuses TrustDesk reports without it or with one that differs from `AI_REASONING_EFFORT`. The valid efforts are one shared list in `@relay/clients` (D-1920).
