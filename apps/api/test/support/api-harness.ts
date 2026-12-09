@@ -200,6 +200,7 @@ export async function startApi(
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
     loginThrottle: config.auth.loginThrottle,
+    demoAccountEmail: config.demoAccountEmail,
     rateLimits: config.rateLimits,
     ...(opts.redisRateLimitBuckets === undefined
       ? {}

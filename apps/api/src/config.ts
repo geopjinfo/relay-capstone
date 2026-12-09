@@ -305,6 +305,8 @@ export const API_ENV_SCHEMA = z
     RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
     // How often the trial sweep clears expired visitors' runs (REQ-486 part three, D-1457).
     RELAY_DEMO_SWEEP_SECONDS: int(10, 86_400).default(300),
+    // The hosted trial's shared demo account (REQ-652); read only with RELAY_DEMO_ACCOUNT on.
+    RELAY_DEMO_ACCOUNT_EMAIL: z.preprocess(blankIsUnset, z.email().max(254).optional()),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -512,6 +514,8 @@ export interface ApiConfig {
   readonly demo: DemoSettings | null;
   /** The add-ons on the caller's own key (REQ-653); null unless RELAY_BYOK is on. The key is never logged. */
   readonly byok: ByokConfig | null;
+  /** The demo account's email, lowercased (REQ-652); null unless RELAY_DEMO_ACCOUNT is on. */
+  readonly demoAccountEmail: string | null;
   /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
   readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
@@ -823,6 +827,9 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT')
+      ? demoAccountIssues(parsed.data, profile.flags)
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
@@ -1042,6 +1049,10 @@ export function loadApiConfig(
     },
     environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
     byok: flagOn(profile.flags, 'RELAY_BYOK') ? byokOf(e) : null,
+    demoAccountEmail:
+      flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT') && e.RELAY_DEMO_ACCOUNT_EMAIL !== undefined
+        ? e.RELAY_DEMO_ACCOUNT_EMAIL.toLowerCase()
+        : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,
@@ -1188,6 +1199,24 @@ function secureOrLoopback(url: URL): boolean {
 }
 
 /** Email approval links (REQ-464) are confirmed by a signed-in person, checked by a shared secret. */
+/** The demo account needs its email and the local login it signs in through (REQ-652). */
+function demoAccountIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (e.RELAY_DEMO_ACCOUNT_EMAIL === undefined) {
+    issues.push({
+      path: 'RELAY_DEMO_ACCOUNT_EMAIL',
+      message: 'is required when RELAY_DEMO_ACCOUNT=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN')) {
+    issues.push({ path: 'RELAY_DEMO_ACCOUNT', message: 'needs RELAY_LOCAL_LOGIN=true' });
+  }
+  return issues;
+}
+
 function emailApprovalIssues(
   e: ApiEnv,
   flags: readonly ResolvedFlag[],

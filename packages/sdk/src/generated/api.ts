@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source e78539efe8197bc24cc96035baf01c7d0b0ca2d0424fd50f94c7b4bec80f3407, body 032dbf48987295f69821a430b5ef3527db5c77cdabc4e0cde09ad97d7eee52c7.
+// Stamp: source a1553bea191231852e9a8c477bb90d1ce1d5b6e108db419ccef6fb5bfd1f15fc, body dfa0f782dc66f861b4475e12292c770296bea5719a6f9fdef9f5d2feb8740ddd.
 
 export interface paths {
   '/admin/features': {
@@ -66292,7 +66292,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            code: string;
+            code?: string;
             email: string;
             password: string;
           };
@@ -68493,6 +68493,9 @@ export interface paths {
           };
           content: {
             'application/json': {
+              demo_account?: {
+                email: string;
+              };
               local: boolean;
               oidc: boolean;
             };
@@ -267103,6 +267106,7 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
@@ -284730,6 +284734,7 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
@@ -286277,6 +286282,7 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'

@@ -498,6 +498,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_DEMO_ACCOUNT',
+    description:
+      'Hosted trial demo account: the one account RELAY_DEMO_ACCOUNT_EMAIL names signs in with its password alone while its workspace role is editor or below, with failed sign-ins counted per account and address (REQ-652)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_HOSTED_DEMO',
     description:
       'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
@@ -735,6 +744,7 @@ export const FLAG_NAMES = [
   'RELAY_GIT_WORKFLOWS',
   'RELAY_SECRET_BINDINGS',
   'RELAY_DRAFT_REVIEW',
+  'RELAY_DEMO_ACCOUNT',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',

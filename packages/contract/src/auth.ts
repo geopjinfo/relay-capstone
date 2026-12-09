@@ -20,7 +20,11 @@ export const LoginRequest = z.strictObject({
   email: z.string().trim().min(3).max(254),
   // argon2 hashes any length, but a megabyte password is only a way to burn CPU.
   password: z.string().min(1).max(256),
-  code: z.string().regex(/^[0-9]{6}$/, 'must be the 6-digit code'),
+  // Left out only by the hosted trial's demo account (REQ-652); any other account is refused.
+  code: z
+    .string()
+    .regex(/^[0-9]{6}$/, 'must be the 6-digit code')
+    .optional(),
 });
 export type LoginRequest = z.infer<typeof LoginRequest>;
 
@@ -51,6 +55,8 @@ export type SessionView = z.infer<typeof SessionView>;
 export const AuthMethods = z.strictObject({
   local: z.boolean(),
   oidc: z.boolean(),
+  // The hosted trial's demo account, which signs in without a code (REQ-652); absent elsewhere.
+  demo_account: z.strictObject({ email: z.string() }).optional(),
 });
 export type AuthMethods = z.infer<typeof AuthMethods>;
 

@@ -1052,6 +1052,32 @@ describe('email approval links config (REQ-464)', () => {
   });
 });
 
+describe('demo account config (REQ-652)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_DEMO_ACCOUNT: 'true',
+    RELAY_DEMO_ACCOUNT_EMAIL: 'Grader@Example.com',
+  };
+
+  it('REQ-652: the flag reads the email lowercased, needs one and needs local login; off, there is none', () => {
+    expect(loadApiConfig(READY).demoAccountEmail).toBe('grader@example.com');
+    expect(loadApiConfig({ ...READY, RELAY_DEMO_ACCOUNT: 'false' }).demoAccountEmail).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_DEMO_ACCOUNT_EMAIL')).toEqual(['RELAY_DEMO_ACCOUNT_EMAIL']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_DEMO_ACCOUNT']);
+    expect(errorFor({ ...READY, RELAY_DEMO_ACCOUNT_EMAIL: 'not an email' }).variables).toEqual([
+      'RELAY_DEMO_ACCOUNT_EMAIL',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_DEMO_ACCOUNT');
+  });
+});
+
 describe('knowledge base embeddings config (REQ-475)', () => {
   const READY = {
     ...BASE,

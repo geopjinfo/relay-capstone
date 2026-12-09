@@ -577,6 +577,8 @@ export interface Wiring {
   readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /** The hosted trial's demo account email, lowercased (REQ-652); absent or null, none. */
+  readonly demoAccountEmail?: string | null;
   /**
    * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
    * config's, and the default (10,000) applies when absent.
@@ -1774,6 +1776,18 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+      ? {}
+      : {
+          demoAccount: {
+            email: w.demoAccountEmail,
+            // Editor at most: the password-only path must never reach admin or owner powers.
+            mayUsePasswordOnly: async (userId: string) => {
+              const role = (await access.accessOf(userId))?.role;
+              return role === 'editor' || role === 'approver' || role === 'viewer';
+            },
+          },
+        }),
   });
   const loginRoutes =
     localOn || oidcOn
@@ -1781,7 +1795,13 @@ export function wireApi(w: Wiring): WiredApi {
           authRoutes(
             createAuthController(
               loginService,
-              { local: localOn, oidc: oidcOn },
+              {
+                local: localOn,
+                oidc: oidcOn,
+                ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+                  ? {}
+                  : { demo_account: { email: w.demoAccountEmail } }),
+              },
               {
                 ...eventsDep,
                 log: w.logger,

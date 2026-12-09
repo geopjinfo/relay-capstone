@@ -7114,7 +7114,7 @@
                   "password": { "type": "string", "minLength": 1, "maxLength": 256 },
                   "code": { "type": "string", "pattern": "^[0-9]{6}$" }
                 },
-                "required": ["email", "password", "code"],
+                "required": ["email", "password"],
                 "additionalProperties": false
               }
             }
@@ -8466,7 +8466,16 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": { "local": { "type": "boolean" }, "oidc": { "type": "boolean" } },
+                  "properties": {
+                    "local": { "type": "boolean" },
+                    "oidc": { "type": "boolean" },
+                    "demo_account": {
+                      "type": "object",
+                      "properties": { "email": { "type": "string" } },
+                      "required": ["email"],
+                      "additionalProperties": false
+                    }
+                  },
                   "required": ["local", "oidc"],
                   "additionalProperties": false
                 }
@@ -180742,6 +180751,7 @@
                               "RELAY_GIT_WORKFLOWS",
                               "RELAY_SECRET_BINDINGS",
                               "RELAY_DRAFT_REVIEW",
+                              "RELAY_DEMO_ACCOUNT",
                               "RELAY_HOSTED_DEMO",
                               "RELAY_AI_NODE_MODELS",
                               "RELAY_SAMPLE_CAPTURE",
@@ -183758,6 +183768,7 @@
                               "RELAY_GIT_WORKFLOWS",
                               "RELAY_SECRET_BINDINGS",
                               "RELAY_DRAFT_REVIEW",
+                              "RELAY_DEMO_ACCOUNT",
                               "RELAY_HOSTED_DEMO",
                               "RELAY_AI_NODE_MODELS",
                               "RELAY_SAMPLE_CAPTURE",
@@ -185736,6 +185747,7 @@
                               "RELAY_GIT_WORKFLOWS",
                               "RELAY_SECRET_BINDINGS",
                               "RELAY_DRAFT_REVIEW",
+                              "RELAY_DEMO_ACCOUNT",
                               "RELAY_HOSTED_DEMO",
                               "RELAY_AI_NODE_MODELS",
                               "RELAY_SAMPLE_CAPTURE",

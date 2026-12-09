@@ -1659,6 +1659,12 @@ Dependencies REQ-486, REQ-560, REQ-520. Decisions D-1970 onward. The NL compiler
 - Each call is counted against the caller (visitor or user) and its address bucket, `RELAY_BYOK_CALLS_PER_HOUR` each (default 20); past it the call is 429 `rate_limited` with `Retry-After`. At most `RELAY_BYOK_CONCURRENCY` calls (default 4) run at once per api, past which it is 503 `queue_full`. A provider failure is 502 `model_upstream_failed`, logged by error class and status only.
 - The console shows the add-ons on the Try page (visitor token) and at `#/ai/addons` (signed-in, linked as AI add-ons only with `RELAY_BYOK` on under production). Beside the key field it says that the key stays in this browser tab, is sent over HTTPS to the gateway for each call and passed to the provider for that call only, is never saved, logged or cached by Relay, and is billed for the calls, with the hourly limit. The key is kept in sessionStorage only (never localStorage, a cookie or the page's markup, which shows its last four characters), is sent only on add-on calls, and Forget key removes it. A server that answers the offer with 404, or a viewer's 403, shows no panel.
 
+### REQ-652 Demo account on the hosted trial (v2 Should, G11)
+Dependency REQ-486. Decisions D-1971 onward. Graders sign in to the full console with a shared editor login, on data of their own that is rebuilt every night, without touching what the anonymous Try page runs.
+- `RELAY_DEMO_ACCOUNT` (off by default, production only, refused under graded, needs `RELAY_LOCAL_LOGIN`) with `RELAY_DEMO_ACCOUNT_EMAIL` lets that one account sign in with its password alone; `code` becomes optional on `POST /auth/login`, and every other account without one is refused as a wrong code. The account's sign-in is refused, as a wrong password is, while its workspace role is admin or owner, checked on every sign-in. The session's audit row says `mfa: demo_account`.
+- The account's failed sign-ins count per account and address bucket, so one caller's failures lock only that caller out of it. Every other account keeps the per-account lockout.
+- `GET /auth/methods` adds `demo_account: {email}` with the flag on. The console's sign-in page then names the account and drops the code field while that email is typed.
+
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
 
