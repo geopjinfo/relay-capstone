@@ -15,6 +15,21 @@ export const DEADLINE_HEADER = 'x-prism-timeout-ms';
 // Left for the response to travel back, so a gateway never spends the whole budget upstream.
 const DEADLINE_MARGIN_MS = 250;
 
+/**
+ * The values AI_REASONING_EFFORT may take (REQ-288, D-590). The worker's config, eval:nl and
+ * eval:publish all read this one list, so they agree on what is valid (D-1920).
+ */
+export const REASONING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export interface OpenAiCompatibleConfig {
   /** AI_BASE_URL, up to and including `/v1`. */
   readonly baseUrl: string;
@@ -36,7 +51,7 @@ export interface OpenAiCompatibleConfig {
   /** AI_PROVIDER_ROUTING (REQ-288): OpenRouter's `provider` object, sent only when set. */
   readonly routing?: Readonly<Record<string, unknown>>;
   /** AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set. */
-  readonly reasoningEffort?: string;
+  readonly reasoningEffort?: ReasoningEffort;
   /** AI_SEED (REQ-288): sent as `seed` only when set; best effort upstream. */
   readonly seed?: number;
 }

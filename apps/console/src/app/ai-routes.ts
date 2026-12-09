@@ -37,9 +37,10 @@ export interface RouteDraft {
 /** Which control of a step a problem is about, when it is about one. */
 export type StepPart = 'connection' | 'model' | 'timeout';
 
-/** A problem with the draft: the name, or a step by its index (0-based). */
+/** A problem with the draft: the name, the cache, or a step by its index (0-based). */
 export type DraftProblem =
   | { readonly field: 'name'; readonly message: string }
+  | { readonly field: 'cache'; readonly message: string }
   | { readonly field: 'gate'; readonly message: string }
   | { readonly field: 'steps'; readonly message: string }
   | {

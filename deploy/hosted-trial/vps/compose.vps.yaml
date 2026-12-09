@@ -39,8 +39,9 @@ services:
         limits: { cpus: "0.25", memory: 128M }
 
   # Image names of its own, so another Relay checkout on the host never runs or prunes these.
+  # deploy.sh points them at the GHCR images CI builds (D-1845); a local build keeps `:local`.
   migrate:
-    image: relay-trial-worker:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
     labels:
       traefik.enable: "false"
     deploy:
@@ -48,7 +49,7 @@ services:
         limits: { cpus: "1.0", memory: 512M }
 
   demo-secrets:
-    image: relay-trial-api:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
     labels:
       traefik.enable: "false"
     deploy:
@@ -57,7 +58,7 @@ services:
 
   api:
     <<: *limits
-    image: relay-trial-api:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
     ports: !reset []
     deploy:
       resources:
@@ -66,7 +67,7 @@ services:
   # Two workers, so a run survives one of them restarting; each capped on its own.
   worker:
     <<: *limits
-    image: relay-trial-worker:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
     labels:
       relay.chaos: allowed
       traefik.enable: "false"
@@ -80,7 +81,7 @@ services:
   # fills it with a value nothing reads.
   chaos:
     <<: *limits
-    image: relay-trial-chaos:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-chaos:${RELAY_TRIAL_TAG:-local}
     environment:
       CHAOS_GATE_TOKEN: !reset null
     # Without the gate there is nothing on the internal chaos network, so it isn't made.
@@ -119,7 +120,7 @@ services:
   # The landing page, only with `--profile site`; its Try link points at the trial's domain.
   site:
     <<: *limits
-    image: relay-trial-site:local
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-site:${RELAY_TRIAL_TAG:-local}
     build:
       args:
         RELAY_SITE_URL: ${RELAY_VPS_SITE_URL:-http://127.0.0.1:18085}

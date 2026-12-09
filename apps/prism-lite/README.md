@@ -53,7 +53,7 @@ The admin routes exist only when `PRISM_ADMIN_TOKEN` is set. The `/admin/workspa
 
 ### Errors
 
-Every refusal from the chat route is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529). The table lists every code it answers with. The admin routes answer `{"error": {"code", "message"}}` without a `type`, with codes of their own, such as `unauthorized` 401 for a wrong admin token, `invalid_request` 400, `not_found` 404, `internal` 500, and on the workspace routes `route_version_conflict`, `run_key_taken` or a limit such as `route_limit` (409).
+Every refusal from the chat route is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529). The table lists every code it answers with. The admin routes answer `{"error": {"code", "message"}}` without a `type`, with codes of their own, such as `unauthorized` 401 for a wrong admin token, `invalid_request` 400, `not_found` 404, `internal` 500, and on the workspace routes `route_cache_zero_retention` (400, a route that requires zero retention asking for the cache), `route_version_conflict`, `run_key_taken` or a limit such as `route_limit` (409).
 
 | Code | Status | Type | When | Relay retries |
 |---|---|---|---|---|
@@ -115,7 +115,7 @@ There are three caches, and none crosses virtual keys.
 
 | Cache | On when | Keyed by | A hit |
 |---|---|---|---|
-| Exact match (REQ-280, D-593) | `PRISM_CACHE_TTL_SECONDS` > 0 and the call sends `x-prism-cache: allow` at temperature 0 | SHA-256 of key id, alias (with the version on a workspace route, which must have `cache: true`), `max_tokens` and the sorted body | costs 0, spends no hold or rate slot |
+| Exact match (REQ-280, D-593) | `PRISM_CACHE_TTL_SECONDS` > 0 and the call sends `x-prism-cache: allow` at temperature 0. On a workspace route the version must have `cache: true` (never with `requires.zeroRetention`, D-1893), and an answer is kept only if it finished with `stop` and, from a run key or under a `response_format`, parses as JSON (D-1892) | SHA-256 of key id, alias (with the version on a workspace route), `max_tokens` and the sorted body | costs 0, spends no hold or rate slot; the stored `usage` tokens are still logged, at cost 0 |
 | Answer replay (REQ-570, D-1545) | `PRISM_ANSWER_REPLAY=true` and the call carries Relay's step key and call phase | key id, workspace, step key, phase, alias, `max_tokens` and body | returns the step's earlier answer with `x-prism-replay: true`, so a retried step isn't paid twice |
 | Semantic (REQ-524, D-1723, D-1724) | `PRISM_EMBEDDER=onnx`, a TTL and `PRISM_SEMANTIC_CACHE_THRESHOLD`; showcase keys only, temperature 0 | the key, plus a scope hash over the alias, `max_tokens`, every parameter and every message before the last | the closest of the scope's newest `PRISM_SEMANTIC_CACHE_CANDIDATES` entries at or above the threshold, by cosine similarity of the last user message |
 

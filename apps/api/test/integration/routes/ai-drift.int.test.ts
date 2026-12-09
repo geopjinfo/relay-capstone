@@ -393,7 +393,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     ]);
     expect(rows.rows).toHaveLength(5);
     for (const r of rows.rows) {
-      expect(r.event_id).toMatch(/^0-\d+$/);
+      expect(r.event_id).toMatch(/^0-2\d{19}$/);
       expect(OutboundWebhookBody.safeParse(r.payload).success).toBe(true);
     }
     const classify = rows.rows

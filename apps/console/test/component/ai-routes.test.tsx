@@ -938,6 +938,52 @@ describe('REQ-422: the exact-match cache on routes', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-422: a refusal for a zero-retention route that asks for the cache shows on the cache field', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [fast]),
+      'POST /ai/routes/fast': () =>
+        apiError(
+          400,
+          'route_cache_zero_retention',
+          'A route that requires zero retention cannot keep answers in the cache; turn one of them off',
+        ),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    const requirements = within(form.getByRole('group', { name: 'Data requirements' }));
+    await user.click(requirements.getByRole('checkbox', { name: 'No data retention' }));
+    const toggle = form.getByRole('checkbox', { name: 'Answer repeat calls from the cache' });
+    await user.click(toggle);
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    await waitFor(() => {
+      expect(form.getByRole('alert')).toHaveTextContent(
+        'A route that requires zero retention cannot keep answers in the cache',
+      );
+    });
+    expect(toggle).toHaveAttribute('aria-invalid', 'true');
+    expect(toggle).toHaveAccessibleDescription(/cannot keep answers in the cache/);
+    await waitFor(() => {
+      expect(toggle).toHaveFocus();
+    });
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: {
+          steps: [first, second],
+          requires: { zeroRetention: true },
+          cache: true,
+          expectedVersion: 2,
+        },
+      },
+    ]);
+    // Turning the cache off clears the mark, as the problem it named is gone.
+    await user.click(toggle);
+    expect(toggle).not.toHaveAttribute('aria-invalid');
+    expect(form.queryByRole('alert')).toBeNull();
+  });
+
   it('REQ-422: turning the cache on saves it with the version', async () => {
     const user = userEvent.setup();
     const { calls } = open({

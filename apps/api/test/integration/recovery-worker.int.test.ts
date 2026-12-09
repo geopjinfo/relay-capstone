@@ -14,6 +14,7 @@ import {
   failedRecoverySource,
   startRecoveryApi,
 } from '../support/recovery-fixture.js';
+import { refusedAddress } from '../../../../test/harness/refused-port.js';
 import { isMsg, spawnWorker } from '../../../../test/harness/worker-process.js';
 
 let api: ApiHarness;
@@ -220,32 +221,34 @@ function portOf(server: Server): number {
   return address.port;
 }
 
-// An email host that takes one request, drops it after reading it, and then stops listening.
-async function dropsOnceThenRefuses(): Promise<{ url: string; seen: () => number }> {
+// An email host that takes one request and drops it after reading it, then cuts every later
+// connection before a request is read. It keeps its port, so no other test's server can take it
+// and answer the retry (D-1901).
+async function dropsEveryRequest(): Promise<{
+  url: string;
+  seen: () => number;
+  close: () => void;
+}> {
   let seen = 0;
   const server = createServer((req) => {
     seen++;
     req.resume();
     req.on('end', () => {
       req.socket.destroy();
+    });
+  });
+  server.on('connection', (socket) => {
+    if (seen > 0) socket.destroy();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = portOf(server);
+  return {
+    url: `http://127.0.0.1:${String(port)}`,
+    seen: () => seen,
+    close: () => {
       server.close();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = portOf(server);
-  return { url: `http://127.0.0.1:${String(port)}`, seen: () => seen };
-}
-
-async function refusedPort(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = portOf(server);
-  await new Promise<void>((resolve) => {
-    server.close(() => {
-      resolve();
-    });
-  });
-  return `http://127.0.0.1:${String(port)}`;
+    },
+  };
 }
 
 describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () => {
@@ -254,7 +257,7 @@ describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () =>
     async (mode) => {
       const { source } = await failedRecoverySource(api.tdb.pool);
       const dropped = mode === 'dropped';
-      const host = dropped ? await dropsOnceThenRefuses() : { url: await refusedPort() };
+      const host = dropped ? await dropsEveryRequest() : await refusedAddress();
       const node = {
         id: 'retry',
         type: 'notify',
@@ -318,6 +321,7 @@ describe('REQ-585: a connection that was never made', { timeout: 40_000 }, () =>
         );
       } finally {
         await worker.kill();
+        if ('close' in host) host.close();
       }
     },
   );

@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { getContainerRuntimeClient } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startValkey, type Valkey } from '../../../../test/harness/valkey.js';
 import { closeRedis, openRedis, type RedisConnection } from '../../src/connection.js';
@@ -21,6 +22,10 @@ function freePort(): Promise<number> {
     });
   });
 }
+
+/** Docker's refusal when a host port was taken between choosing it and starting on it. */
+const portTaken = (err: unknown) =>
+  err instanceof Error && /port is already allocated|address already in use/i.test(err.message);
 
 let valkey: Valkey;
 let client: RedisConnection;
@@ -121,17 +126,33 @@ describe('Redis rate limit buckets', () => {
   });
 
   it('REQ-587: a client opened while Redis is down uses it once it starts', async () => {
-    const port = await freePort();
-    const early = openRedis({
-      url: `redis://127.0.0.1:${String(port)}`,
-      name: 'relay-test-early',
-      onError: () => undefined,
-    });
+    // The Docker host, which isn't loopback when the tests talk to a remote daemon.
+    const host = (await getContainerRuntimeClient()).info.containerRuntime.host;
+    let early: RedisConnection | undefined;
     let late: Valkey | undefined;
     try {
+      // The port is chosen before Valkey starts on it, and something else can take it in between.
+      // freePort checks this machine; on a remote Docker host the retry covers a port taken there.
+      for (let attempt = 1; late === undefined; attempt += 1) {
+        const port = await freePort();
+        early = openRedis({
+          url: `redis://${host}:${String(port)}`,
+          name: 'relay-test-early',
+          onError: () => undefined,
+        });
+        await expect(
+          createRedisRateLimitBuckets(early).hit('api_key', 'early', 60),
+        ).rejects.toThrow();
+        try {
+          late = await startValkey(port);
+        } catch (err) {
+          closeRedis(early);
+          early = undefined;
+          if (!portTaken(err) || attempt === 3) throw err;
+        }
+      }
+      if (early === undefined) throw new Error('no client was opened before Valkey');
       const buckets = createRedisRateLimitBuckets(early);
-      await expect(buckets.hit('api_key', 'early', 60)).rejects.toThrow();
-      late = await startValkey(port);
       await vi.waitFor(
         async () => {
           expect(await buckets.hit('api_key', 'early', 60)).toMatchObject({
@@ -141,10 +162,34 @@ describe('Redis rate limit buckets', () => {
         { timeout: 15_000, interval: 200 },
       );
     } finally {
-      closeRedis(early);
+      if (early !== undefined) closeRedis(early);
       await late?.stop();
     }
   }, 120_000);
+
+  it('REQ-587: with no option, a hung server is given up after about 250 ms', async () => {
+    const paused = openRedis({
+      url: valkey.url,
+      name: 'relay-test-paused-default',
+      onError: () => undefined,
+    });
+    await vi.waitFor(() => {
+      expect(paused.isReady).toBe(true);
+    });
+    const buckets = createRedisRateLimitBuckets(paused);
+    await client.sendCommand(['CLIENT', 'PAUSE', '800', 'ALL']);
+    try {
+      const started = Date.now();
+      await expect(buckets.hit('api_key', 'hung-default', 60)).rejects.toThrow();
+      const took = Date.now() - started;
+      expect(took).toBeGreaterThanOrEqual(DEFAULT_COMMAND_TIMEOUT_MS - 20);
+      expect(took).toBeLessThan(1_000);
+    } finally {
+      closeRedis(paused);
+      // The pause outlasts the check; end it so a later test meets a live server.
+      await client.sendCommand(['CLIENT', 'UNPAUSE']);
+    }
+  });
 
   it('REQ-587: a check gives up after 250 ms by default', () => {
     expect(DEFAULT_COMMAND_TIMEOUT_MS).toBe(250);

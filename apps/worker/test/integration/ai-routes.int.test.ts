@@ -66,6 +66,7 @@ class Gateway implements AiProvider {
   constructor(
     private readonly version: string,
     private readonly text = '{"category":"refund"}',
+    private readonly meta: Readonly<Record<string, string>> = {},
   ) {}
   complete(req: AiRequest): Promise<AiResponse> {
     this.requests.push(req);
@@ -74,7 +75,7 @@ class Gateway implements AiProvider {
       usage: { prompt: 3, completion: 2 },
       model: 'vendor/chat',
       finishReason: 'stop',
-      meta: { 'x-prism-route-version': this.version },
+      meta: { 'x-prism-route-version': this.version, ...this.meta },
     });
   }
 }
@@ -171,6 +172,39 @@ function routed(): WorkflowDefinition {
   return def;
 }
 
+/** A one-node routed workflow that opts in to the exact-match cache (D-1774, D-1776). */
+function cachedRouted(): WorkflowDefinition {
+  seq += 1;
+  const def: WorkflowDefinition = {
+    id: `wf_routed_cached_${String(seq)}`,
+    name: 'Routed cached',
+    trigger: { type: 'manual' },
+    entry: 'first',
+    limits: { max_steps: 5 },
+    ai_routes: { first: 'smart' },
+    ai_cache: true,
+    nodes: [
+      { id: 'first', type: 'ai', params: { prompt: 'Sort it', output_schema: schema }, next: null },
+    ],
+  };
+  const checked = validateDefinition(def, catalog, { aiRoutes: true, aiCache: true });
+  if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+  return def;
+}
+
+const cacheLeases = () =>
+  createLeaseService(
+    uow,
+    {
+      owner: 'w1',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: ['ai_routes', 'ai_cache'],
+    },
+    { log },
+  );
+
 async function trigger(def: WorkflowDefinition): Promise<string> {
   const runId = newRunId();
   await uow.transaction(async (r) => {
@@ -193,8 +227,8 @@ async function trigger(def: WorkflowDefinition): Promise<string> {
   return runId;
 }
 
-async function claim(runId: string): Promise<Lease> {
-  const lease = await leases.claim();
+async function claim(runId: string, from: LeaseService = leases): Promise<Lease> {
+  const lease = await from.claim();
   if (lease?.runId !== runId) throw new Error('claimed the wrong run');
   return lease;
 }
@@ -260,6 +294,67 @@ describe('routed ai steps (REQ-416 part three)', () => {
     expect(run).toMatchObject({ status: 'succeeded', route_pins: { smart: 3 } });
     // The key goes out on the call only: no run or step row keeps it.
     expect(run?.stored).not.toContain(RUN_KEY);
+  });
+
+  it('REQ-422: in an ai_cache workflow a routed first call asks with its workspace, never a repair, and a workflow without ai_cache never asks', async () => {
+    await storeRunKey(1);
+    const asked = new Gateway('3', 'not json');
+    const runId = await trigger(cachedRouted());
+    await service(asked).runHandler(await claim(runId, cacheLeases()), ctx());
+    // The first call asks; the repair after the bad answer never does.
+    expect(
+      asked.requests.map((r) => [r.route?.name, r.callPhase, r.cacheAllowed, r.cacheScope]),
+    ).toEqual([
+      ['smart', 'first', true, WS],
+      ['smart', 'repair', undefined, undefined],
+    ]);
+    const plain = new Gateway('3');
+    const plainRun = await trigger(routed());
+    await service(plain).runHandler(await claim(plainRun), ctx());
+    expect(plain.requests).toHaveLength(2);
+    expect(plain.requests.some((r) => 'cacheAllowed' in r || 'cacheScope' in r)).toBe(false);
+  });
+
+  it('REQ-422: a routed call the gateway answers from its cache books cost 0 in the ledger, with its tokens', async () => {
+    await storeRunKey(1);
+    const hit = new Gateway('3', '{"category":"refund"}', {
+      'x-prism-cache': 'hit',
+      'x-prism-cost-usd': '0.000000',
+    });
+    const miss = new Gateway('3', '{"category":"refund"}', {
+      'x-prism-cache': 'miss',
+      'x-prism-cost-usd': '0.000010',
+    });
+    const budgets = { aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 } };
+    const booked = async (gateway: Gateway) => {
+      const runId = await trigger(cachedRouted());
+      await service(gateway, undefined, true, budgets).runHandler(
+        await claim(runId, cacheLeases()),
+        ctx(),
+      );
+      expect((await runOf(runId))?.status).toBe('succeeded');
+      const rows = await db.pool.query<{
+        cost_micros: string;
+        prompt_tokens: number;
+        completion_tokens: number;
+        cache_hit: boolean;
+      }>(
+        `SELECT cost_micros::text, prompt_tokens, completion_tokens, cache_hit
+           FROM ai_cost_ledger WHERE run_id = $1`,
+        [runId],
+      );
+      return rows.rows;
+    };
+    try {
+      expect(await booked(hit)).toEqual([
+        { cost_micros: '0', prompt_tokens: 3, completion_tokens: 2, cache_hit: true },
+      ]);
+      expect(await booked(miss)).toEqual([
+        { cost_micros: '10', prompt_tokens: 3, completion_tokens: 2, cache_hit: false },
+      ]);
+    } finally {
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    }
   });
 
   it('REQ-416: a run that already pinned a version keeps sending it, whatever the gateway answers', async () => {

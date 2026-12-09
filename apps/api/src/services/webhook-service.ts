@@ -96,7 +96,7 @@ const newDeliveryId = (): string => `msg_${randomBytes(12).toString('hex')}`;
 /**
  * A test delivery's event id. Transaction id 0 is never assigned, so `0-…` can't be a feed
  * position; milliseconds plus six random digits (19 digits, inside the 20-digit check) keep two
- * quick tests apart.
+ * quick tests apart. Digests and drift flags use 20 digits under `0-` (D-1888), so never 19.
  */
 const testEventId = (nowMs: number): string =>
   `0-${String(nowMs)}${String(randomInt(1_000_000)).padStart(6, '0')}`;

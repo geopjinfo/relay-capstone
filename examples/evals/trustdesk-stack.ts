@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
 
 // `node examples/evals/trustdesk-stack.ts up|down <dir> [--no-build]` (D-1781): the stack
 // `pnpm eval:real` runs the TrustDesk eval on. Its own compose project and volumes, though it uses
@@ -83,6 +84,53 @@ export const upArgs = (overridePath: string, build: boolean, extraFile?: string)
 export const downArgs = (overridePath: string, extraFile?: string): string[] =>
   composeArgs(overridePath, ['down', '-v', '--remove-orphans'], extraFile);
 
+/** What the stack's worker really ran with, read from its container after `up` (D-1920). */
+export interface WorkerSettings {
+  /** null: the worker sends no reasoning_effort. */
+  readonly reasoning_effort: ReasoningEffort | null;
+}
+
+/** Where `up` writes the worker settings; eval:trustdesk copies them into its report. */
+export const workerSettingsPath = (dir: string): string => join(dir, 'trustdesk-stack.worker.json');
+
+/** The env var that hands that path to eval:trustdesk. */
+export const WORKER_SETTINGS_ENV = 'RELAY_EVAL_WORKER_SETTINGS';
+
+/**
+ * The settings from one worker container's `NAME=value` env list. Only the effort is kept: the
+ * list also holds the model key, so nothing else from it is returned or printed.
+ */
+export function workerSettingsFrom(env: readonly string[]): WorkerSettings {
+  const line = env.findLast((e) => e.startsWith('AI_REASONING_EFFORT='));
+  const value = (line?.slice('AI_REASONING_EFFORT='.length) ?? '').trim();
+  if (value === '') return { reasoning_effort: null };
+  const effort = REASONING_EFFORTS.find((e) => e === value);
+  // The worker refuses to start on an unknown value, so this means the container changed under us.
+  if (effort === undefined) throw new Error('the worker runs with an unknown AI_REASONING_EFFORT');
+  return { reasoning_effort: effort };
+}
+
+/** Every worker container must agree, or the report could not say which effort a case ran on. */
+export function oneWorkerSettings(each: readonly WorkerSettings[]): WorkerSettings {
+  const [first, ...rest] = each;
+  if (first === undefined) throw new Error('the stack has no worker container');
+  if (rest.some((s) => s.reasoning_effort !== first.reasoning_effort))
+    throw new Error("the stack's workers run with different AI_REASONING_EFFORT values");
+  return first;
+}
+
+/** Reads the file `up` wrote; anything else in it, or a missing field, is refused. */
+export function parseWorkerSettings(text: string): WorkerSettings {
+  const v: unknown = JSON.parse(text);
+  const effort: unknown =
+    typeof v === 'object' && v !== null && 'reasoning_effort' in v ? v.reasoning_effort : undefined;
+  if (effort === null) return { reasoning_effort: null };
+  const known = REASONING_EFFORTS.find((e) => e === effort);
+  if (known === undefined)
+    throw new Error('the worker settings file has no valid reasoning_effort');
+  return { reasoning_effort: known };
+}
+
 export interface SeedTarget {
   readonly apiUrl: string;
   readonly token: string;
@@ -162,11 +210,38 @@ if (isMain) {
   writeFileSync(override, overrideYaml(mock));
   const docker = (args: readonly string[]) =>
     execFileSync('docker', [...args], { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
+  // Output stays in this process: the inspected env holds the model key.
+  const dockerRead = (args: readonly string[]): string =>
+    execFileSync('docker', [...args], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+  const readWorkerSettings = (): WorkerSettings => {
+    const ids = dockerRead(composeArgs(override, ['ps', '-q', 'worker'], extra))
+      .split('\n')
+      .filter((id) => id.trim() !== '');
+    return oneWorkerSettings(
+      ids.map((id) => {
+        let env: unknown;
+        try {
+          env = JSON.parse(dockerRead(['inspect', '--format', '{{json .Config.Env}}', id.trim()]));
+        } catch {
+          // A parse error quotes its input, which holds the model key: say only what failed.
+          throw new Error('docker inspect gave no readable env for the worker');
+        }
+        if (!Array.isArray(env) || !env.every((e): e is string => typeof e === 'string'))
+          throw new Error('docker inspect gave no env list for the worker');
+        return workerSettingsFrom(env);
+      }),
+    );
+  };
   try {
     // A stack left by --keep-stack would answer 409 on the workflow, so every run starts empty.
     docker(downArgs(override, extra));
     if (verb === 'up') {
       docker(upArgs(override, build, extra));
+      writeFileSync(workerSettingsPath(dir), `${JSON.stringify(readWorkerSettings())}\n`);
       await seed({
         apiUrl: STACK_ENDPOINTS.RELAY_API_URL,
         token: process.env.RELAY_DEMO_TOKEN ?? '',

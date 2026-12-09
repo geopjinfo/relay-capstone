@@ -201,6 +201,19 @@ describe('workspace routes (REQ-415 part one)', () => {
     );
   });
 
+  it('REQ-422: a route that requires zero retention refuses the cache, and stores nothing', async () => {
+    const { routes, repo, models } = service();
+    expect(
+      await routes.save(workspace, 'private', {
+        steps: [step(connA, 'smart')],
+        requires: { zeroRetention: true },
+        cache: true,
+      }),
+    ).toEqual({ kind: 'cache_zero_retention' });
+    expect(repo.rows).toHaveLength(0);
+    expect(models).not.toHaveBeenCalled();
+  });
+
   it('REQ-415: route names and steps are checked before anything is stored', () => {
     expect(clients.RouteAlias.safeParse('eu-only').success).toBe(true);
     for (const bad of ['Fast', 'a/b', '1st', '', 'x'.repeat(41)]) {
@@ -265,6 +278,15 @@ describe('workspace routes (REQ-415 part one)', () => {
       expect(badStep.json()).toMatchObject({
         error: { code: 'invalid_route_step', index: 0, reason: 'no_structured_output' },
       });
+      // REQ-422: a route that must leave nothing behind can't keep answers in the cache.
+      const keeps = await app.inject({
+        method: 'POST',
+        url: `${url}/smart`,
+        headers,
+        payload: { steps: [step(connA, 'smart')], requires: { zeroRetention: true }, cache: true },
+      });
+      expect(keeps.statusCode).toBe(400);
+      expect(keeps.json()).toMatchObject({ error: { code: 'route_cache_zero_retention' } });
       expect(
         (await app.inject({ method: 'POST', url: `${url}/Bad`, headers, payload: { steps: [] } }))
           .statusCode,
