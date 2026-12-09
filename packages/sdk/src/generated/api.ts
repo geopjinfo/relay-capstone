@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source b18a59a5e916dc46f3b2a6eb5edf61c33e8c4f49168c7b96b7493529edadb08f, body ffa5008d800104d366962049e8e332273dfb9fc3fed26fa4b90d9fd2645fc347.
+// Stamp: source 4f65173e95650225cad4e2ac64b610994e7aa130dc7195b7318e4658bdf04973, body 7e3c584ce307b68b34e994210c6eb8ffc19c48c10984e9498c2c59c5df38bd26.
 
 export interface paths {
   '/admin/features': {
@@ -65408,7 +65408,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            code: string;
+            code?: string;
             email: string;
             password: string;
           };
@@ -67579,6 +67579,9 @@ export interface paths {
           };
           content: {
             'application/json': {
+              demo_account?: {
+                email: string;
+              };
               local: boolean;
               oidc: boolean;
             };
@@ -263564,6 +263567,7 @@ export interface paths {
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
                   | 'RELAY_HOSTED_DEMO'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'
@@ -280962,6 +280966,7 @@ export interface paths {
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
                   | 'RELAY_HOSTED_DEMO'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'
@@ -282490,6 +282495,7 @@ export interface paths {
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
                   | 'RELAY_HOSTED_DEMO'
+                  | 'RELAY_DEMO_ACCOUNT'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'

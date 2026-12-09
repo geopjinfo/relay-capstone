@@ -260,6 +260,7 @@ const wired = wireApi({
     absoluteSeconds: config.auth.sessionAbsoluteSeconds,
   },
   loginThrottle: config.auth.loginThrottle,
+  demoAccountEmail: config.demoAccountEmail,
   rateLimits: config.rateLimits,
   ...(redis === null || config.rateLimits === null
     ? {}

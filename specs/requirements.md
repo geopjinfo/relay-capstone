@@ -1649,6 +1649,12 @@ Decision D-1311. Follows the 2026-12-05 standards audit.
 - It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
 - The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
 
+### REQ-652 Demo account on the hosted trial (v2 Should, G11)
+Dependency REQ-486. Decisions D-1971 onward. Graders sign in to the full console with a shared editor login, on data of their own that is rebuilt every night, without touching what the anonymous Try page runs.
+- `RELAY_DEMO_ACCOUNT` (off by default, production only, refused under graded, needs `RELAY_LOCAL_LOGIN`) with `RELAY_DEMO_ACCOUNT_EMAIL` lets that one account sign in with its password alone; `code` becomes optional on `POST /auth/login`, and every other account without one is refused as a wrong code. The account's sign-in is refused, as a wrong password is, while its workspace role is admin or owner, checked on every sign-in. The session's audit row says `mfa: demo_account`.
+- The account's failed sign-ins count per account and address bucket, so one caller's failures lock only that caller out of it. Every other account keeps the per-account lockout.
+- `GET /auth/methods` adds `demo_account: {email}` with the flag on. The console's sign-in page then names the account and drops the code field while that email is typed.
+
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
 
