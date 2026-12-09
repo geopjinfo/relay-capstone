@@ -55,14 +55,14 @@
     {
       "id": "drill-stripe",
       "what": "Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key",
-      "figure": "Waiting on a Stripe sandbox key",
+      "figure": "0 repeats from 10 kills",
       "setup": "The same drill against a Stripe sandbox, one customer per round",
-      "status": "waiting",
-      "date": null,
-      "commit": null,
+      "status": "measured",
+      "date": "2026-12-09",
+      "commit": "72b2e58f",
       "command": "STRIPE_TEST_SECRET_KEY=sk_test_... RELAY_DRILL_ROUNDS=10 pnpm drill:real-api",
       "source": "E-025",
-      "caveat": "Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents gave 0 repeats, which checks the drill, not Stripe.",
+      "caveat": "Stripe test mode, one customer per round, run in a Linux container (native Windows can't send a real SIGKILL). The same run's receiver that ignores the key gave 10 repeats from 10 kills.",
       "source_path": "EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483"
     }
   ],
