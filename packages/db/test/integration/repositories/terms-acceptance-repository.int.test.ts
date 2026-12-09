@@ -100,7 +100,18 @@ describe('terms acceptances', () => {
     expect(again).toEqual(first);
   });
 
-  it("REQ-727: the api can't change or delete an acceptance, and a bad version is refused", async () => {
+  it('REQ-727: two accepts of one version at once both get the single first record', async () => {
+    const user = await newUser();
+    const [a, b] = await Promise.all([
+      terms.accept(user, 'v9', 'signup'),
+      terms.accept(user, 'v9', 'reaccept'),
+    ]);
+    expect(a).toEqual(b);
+    const n = await db.pool.query('SELECT 1 FROM terms_acceptances WHERE user_id = $1', [user]);
+    expect(n.rowCount).toBe(1);
+  });
+
+  it("REQ-727: the api can't change or delete an acceptance", async () => {
     const user = await newUser();
     await terms.accept(user, 'v1', 'signup');
     await expect(
@@ -109,7 +120,15 @@ describe('terms acceptances', () => {
     await expect(apiPool.query('DELETE FROM terms_acceptances')).rejects.toThrow(
       /permission denied/,
     );
-    await expect(terms.accept(user, 'v 1; drop', 'signup')).rejects.toThrow(/check constraint/);
+  });
+
+  it('REQ-727: a version is 1 to 40 safe characters', async () => {
+    const user = await newUser();
+    expect(await terms.accept(user, `v${'1'.repeat(39)}`, 'signup')).toMatchObject({
+      context: 'signup',
+    });
+    for (const bad of [`v${'1'.repeat(40)}`, 'v 1; drop', '-v1', ''])
+      await expect(terms.accept(user, bad, 'signup')).rejects.toThrow(/check constraint/);
   });
 
   it('REQ-727: deleting a person deletes their acceptances', async () => {

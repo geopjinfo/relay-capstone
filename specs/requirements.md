@@ -5270,6 +5270,6 @@ Part two (D-1601) is the panel on the Try page.
 ### REQ-727 Terms and privacy acceptance (v3 Should, T2)
 The record behind the sign-up form's terms box and the re-accept prompt (D-2056). The routes and the install's current version setting come with the sign-up route (T1).
 - `terms_acceptances` keeps one row per person per accepted version (the contract's `terms_version`, one version covering the terms and privacy notice), with `signup` or `reaccept` and the time. Rows are only added: the api can insert and read, never change or delete one, and they go only with the person.
-- Accepting a version already on record keeps the first record. A version is 1 to 40 letters, digits, dots, dashes or underscores.
+- Accepting a version already on record keeps the first record. A version is 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or digit; the service refuses a current version outside that shape before it touches the database.
 - A person is current only when they accepted the install's current version; otherwise the status says which version they last accepted (or none) and the console asks again.
 - Only the current version can be accepted: a form opened before a terms update answers `terms_outdated` and records nothing.

@@ -13,7 +13,6 @@ CREATE TABLE terms_acceptances (
   accepted_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, terms_version)
 );
--- The latest acceptance per person, read on sign-in.
-CREATE INDEX terms_acceptances_latest_idx ON terms_acceptances (user_id, accepted_at DESC);
+-- The primary key serves both reads: a person has a handful of rows at most.
 
 GRANT SELECT, INSERT ON terms_acceptances TO relay_api;

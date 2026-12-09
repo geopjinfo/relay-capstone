@@ -10,6 +10,13 @@ export type TermsStatus =
       readonly accepted: string | null;
     };
 
+// The table's check (0134): a malformed RELAY_TERMS_VERSION should fail here, by name, not as a 500.
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const assertVersion = (v: string): void => {
+  if (!VERSION.test(v))
+    throw new Error(`terms version ${JSON.stringify(v.slice(0, 50))} is malformed`);
+};
+
 type Terms = Pick<TermsAcceptanceRepository, 'accept' | 'hasAccepted' | 'latest'>;
 
 /**
@@ -19,6 +26,7 @@ type Terms = Pick<TermsAcceptanceRepository, 'accept' | 'hasAccepted' | 'latest'
  */
 export const termsAcceptance = {
   async status(terms: Terms, userId: string, current: string): Promise<TermsStatus> {
+    assertVersion(current);
     if (await terms.hasAccepted(userId, current)) return { kind: 'current' };
     const latest = await terms.latest(userId);
     return { kind: 'needs_acceptance', current, accepted: latest?.version ?? null };
@@ -37,6 +45,7 @@ export const termsAcceptance = {
       readonly context: 'signup' | 'reaccept';
     },
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: 'terms_outdated' }> {
+    assertVersion(input.current);
     if (input.acceptedVersion !== input.current) return { ok: false, reason: 'terms_outdated' };
     await terms.accept(input.userId, input.current, input.context);
     return { ok: true };

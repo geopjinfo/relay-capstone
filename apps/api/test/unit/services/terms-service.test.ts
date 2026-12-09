@@ -37,6 +37,22 @@ describe('terms acceptance', () => {
     });
   });
 
+  it('REQ-727: a malformed current version fails by name before the store is touched', async () => {
+    const { repo, rows } = fakeTerms();
+    await expect(termsAcceptance.status(repo, 'usr_1', 'x'.repeat(41))).rejects.toThrow(
+      /malformed/,
+    );
+    await expect(
+      termsAcceptance.accept(repo, {
+        userId: 'usr_1',
+        acceptedVersion: '-v1',
+        current: '-v1',
+        context: 'signup',
+      }),
+    ).rejects.toThrow(/malformed/);
+    expect(rows).toEqual([]);
+  });
+
   it('REQ-727: only the current version can be accepted, so a stale form records nothing', async () => {
     const { repo, rows } = fakeTerms();
     expect(
