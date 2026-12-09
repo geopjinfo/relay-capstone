@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export const BILLING_STATUSES = ['none', 'active', 'past_due', 'canceled'] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
@@ -44,6 +45,32 @@ export function createBillingRepository(db: Kysely<Database>): BillingRepository
           ${e.customerId}, ${e.subscriptionId}, ${e.status}, ${e.plan?.key ?? null},
           ${e.plan === null ? null : JSON.stringify(e.plan.limits)}::jsonb) AS outcome`.execute(db);
       return z.object({ outcome: z.enum(BILLING_OUTCOMES) }).parse(res.rows[0]).outcome;
+    },
+  };
+}
+
+/** Dunning for the org that owns the scope's workspace (REQ-773). */
+export interface BillingHoldRepository {
+  /** When the org's failing payment streak began, once it has outlasted `graceDays`; else null. */
+  readOnlySince(graceDays: number): Promise<Date | null>;
+}
+
+export function createBillingHoldRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope,
+): BillingHoldRepository {
+  return {
+    async readOnlySince(graceDays) {
+      // The database clock decides, so replicas with drifting clocks agree on the cut-over.
+      const row = await db
+        .selectFrom('org_billing as b')
+        .innerJoin('workspaces as w', 'w.org_id', 'b.org_id')
+        .select('b.past_due_since')
+        .where('w.id', '=', scope.workspaceId)
+        .where('b.status', '=', 'past_due')
+        .where(sql<boolean>`b.past_due_since <= now() - make_interval(days => ${graceDays})`)
+        .executeTakeFirst();
+      return row?.past_due_since ?? null;
     },
   };
 }

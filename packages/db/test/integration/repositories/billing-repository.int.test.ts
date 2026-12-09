@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  createBillingHoldRepository,
   createBillingRepository,
   createDb,
   type BillingEvent,
@@ -186,5 +187,27 @@ describe('billing state (REQ-771, REQ-773)', () => {
       await client.query('ROLLBACK');
       client.release();
     }
+  });
+});
+
+describe('dunning (REQ-773)', () => {
+  it('REQ-773: an org is read-only only once its past_due streak outlasts the grace, and only that org', async () => {
+    await db.pool
+      .query(`INSERT INTO organizations (id, name) VALUES ('org_dun', 'Dun'), ('org_ok', 'Ok');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_dun', 'org_dun', 'Dun'), ('ws_ok', 'org_ok', 'Ok'),
+        ('ws_none', 'org_other', 'None');
+      INSERT INTO org_billing (org_id, status, past_due_since)
+        VALUES ('org_dun', 'past_due', now() - interval '8 days'),
+               ('org_ok', 'past_due', now() - interval '6 days')`);
+    const hold = (ws: string) =>
+      createBillingHoldRepository(createDb(db.pool), { workspaceId: ws }).readOnlySince(7);
+    expect(await hold('ws_dun')).toBeInstanceOf(Date);
+    expect(await hold('ws_ok')).toBeNull();
+    // No billing row at all (single mode, or an org that never subscribed) is never held.
+    expect(await hold('ws_none')).toBeNull();
+    await db.pool.query(
+      `UPDATE org_billing SET status = 'active', past_due_since = NULL WHERE org_id = 'org_dun'`,
+    );
+    expect(await hold('ws_dun')).toBeNull();
   });
 });

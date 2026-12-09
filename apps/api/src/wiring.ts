@@ -78,6 +78,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createUsageRepository,
+  createBillingHoldRepository,
   createBillingRepository,
   createHealthRepository,
   createRetentionRepository,
@@ -478,6 +479,8 @@ const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 const AI_DRIFT_SWEEP_MS = 3_600_000;
+// A week to update a card before new runs stop (REQ-773, D-2076).
+const BILLING_GRACE_DAYS = 7;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
@@ -1354,8 +1357,9 @@ export function wireApi(w: Wiring): WiredApi {
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const billingOn = w.billing !== undefined;
   const triggerUow =
-    secretsOn || connectionsOn
+    secretsOn || connectionsOn || billingOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1370,6 +1374,7 @@ export function wireApi(w: Wiring): WiredApi {
                   secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
                 }
               : {}),
+            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) } : {}),
           }),
           hooks,
         )
@@ -1409,6 +1414,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(intakeHoldOn
       ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
       : {}),
+    ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child

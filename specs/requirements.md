@@ -5313,3 +5313,10 @@ Part two (D-2075) keeps each org's subscription from Stripe's webhook.
 - Stripe's status folds into `active` (active, trialing), `past_due` (past_due, unpaid), `canceled` (canceled, incomplete_expired, or a deleted subscription) and `none` (anything else).
 - An active subscription whose `plan_key` is a self-serve catalog plan (REQ-770) sets that plan's limits on the org; a cancelled one drops the org to `free`; any other event leaves the plan.
 - `org_billing` (migration 0134) keeps the customer, subscription, status and the start of a failing streak. `relay_billing_apply` records each event id once (a redelivery answers `duplicate`), ignores an event older than the last applied (`stale`), records an unknown org as `unknown_org`, a customer or subscription another org holds as `mismatch` (also when two orgs race for one customer), an old subscription while a newer one is live as `superseded`, and sets the plan in the same transaction. It sets only `free` or `team` and never replaces an operator-set `contact` or `unlimited` plan. The api reads only its own org's billing row and writes it only through the function; the worker can't call it.
+
+### REQ-773 Dunning: read-only after a payment grace (v3 Could, T7)
+With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` for 7 days (from the first failing event, REQ-771) gets no new runs until Stripe reports it paid.
+- A manual trigger, a webhook, a scheduled fire and a re-run are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on.
+- A failure handler and a `call_workflow` child still start, because they belong to a run already going; runs already queued or running finish.
+- Reading data, editing workflows and settings stay allowed, so an owner can see what is stopped and fix billing.
+- Within the grace, once paid, with no billing row, or with the flag off, nothing changes and the billing state is never read. The cut-over uses the database clock.

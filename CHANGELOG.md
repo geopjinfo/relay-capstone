@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Dunning (REQ-773, D-2076): with `RELAY_BILLING` on, an org whose payment has been overdue for 7 days gets 403 on new manual, webhook, scheduled and re-run triggers until it is paid; runs already going finish.
 - Stripe webhook and billing state (REQ-771 part two, D-2075): with `RELAY_BILLING` on, `POST /billing/stripe/webhook` verifies Stripe's signature and keeps each org's subscription status and plan; migration 0134 adds `org_billing` and `relay_billing_apply`.
 - Stripe client (REQ-771 part one, D-2074): customers, Checkout and Customer Portal sessions and meter events over plain HTTPS with a pinned API version, idempotency keys and timeouts; nothing calls it yet.
 - Plan catalog (REQ-770, D-2073): free, team and contact plans, each a REQ-750 limits object; nothing assigns them yet.
