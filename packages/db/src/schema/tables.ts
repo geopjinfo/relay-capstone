@@ -296,6 +296,14 @@ export interface SessionsTable {
   verified_email: Defaulted<string | null>;
 }
 
+/** Which terms version a person accepted, and when (REQ-727); rows are only added. */
+export interface TermsAcceptancesTable {
+  user_id: string;
+  terms_version: string;
+  context: 'signup' | 'reaccept';
+  accepted_at: CreatedAt;
+}
+
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
 export interface UserIdentitiesTable {
   issuer: string;
@@ -1420,6 +1428,7 @@ export interface Database {
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
+  terms_acceptances: TermsAcceptancesTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
   workspace_invites: WorkspaceInvitesTable;

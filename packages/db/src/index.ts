@@ -278,6 +278,12 @@ export {
   type TriggerKeyRepository,
 } from './repositories/trigger-key-repository.js';
 export {
+  createTermsAcceptanceRepository,
+  type TermsAcceptance,
+  type TermsAcceptanceRepository,
+  type TermsContext,
+} from './repositories/terms-acceptance-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,

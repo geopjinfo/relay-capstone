@@ -171,6 +171,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Teams links and one-time codes (REQ-462), as Slack's.
     teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
     teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
+    // What each person accepted and when (REQ-727): only added, never changed.
+    terms_acceptances: ['INSERT', 'SELECT'],
     // Hosted-trial visitors are minted and swept; their run links are only added (REQ-486).
     demo_visitors: ['DELETE', 'INSERT', 'SELECT'],
     demo_runs: ['INSERT', 'SELECT'],
@@ -639,6 +641,7 @@ describe('database roles', () => {
 
   it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets, schedules and Slack links and codes", async () => {
     for (const table of [
+      'terms_acceptances',
       'api_keys',
       'users',
       'org_memberships',
