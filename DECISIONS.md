@@ -6279,3 +6279,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the runtime stage of `apps/api/Dockerfile` and `apps/worker/Dockerfile` runs `apt-get install --only-upgrade libc6 libc-bin`, then deletes the apt lists, to clear CVE-2026-136270 (HIGH, glibc `OUTPUT_CHARSET`), fixed in Debian 2.41-12+deb13u6. No newer `node:26.14.0-slim` digest carries the fix yet. A build that passes the `extra_ca` secret (behind a TLS-intercepting proxy) fetches over https with that CA and `HTTPS_PROXY`, mounted world-readable because apt reads it as `_apt`. A TODO in both Dockerfiles drops the step once a base digest ships the fixed glibc.
 - **Why:** the scan in `ci:local` (REQ-271) fails on a fixable HIGH, and patching removes the library rather than accepting it. Only the two packages move, so nothing else in the base changes.
 - **Trade-off:** the image is no longer only the bytes of the pinned digest (D-172): the two packages come from the Debian mirror at build time, so two builds a week apart can differ if Debian ships another glibc update. The other images (chaos, trustdesk, prism-lite, site) aren't scanned and keep the base as it is.
+
+## D-2002 v3 pins the whole v2 test-id set, not only the graded one
+- **Date:** 2026-12-09
+- **Decision:** `test/single-mode-test-ids.txt` holds all 8,817 test ids `vitest list` collected at `f45471fd`, and a unit test fails when one is gone. `ci:local` exports `RELAY_TENANCY=single`. Response pins stay where they are: the graded contract tests, `openapi.json` and smoke.
+- **Why:** v3 changes the routing under every production route, and single mode is meant to behave exactly as before. The graded pin (REQ-204) covers about 890 ids; the production behaviour lives in the other 7,900. A test edited to pass is visible in the diff, but a deleted or renamed one isn't unless something pins it.
+- **Trade-off:** renaming a v2 test now needs a hand edit of a large data file. The pin checks that tests exist, not what they assert, so review still has to read changed assertions.
+
