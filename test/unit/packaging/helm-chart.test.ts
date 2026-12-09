@@ -151,6 +151,24 @@ describe('Helm chart (REQ-270)', () => {
     );
   });
 
+  it('REQ-270: NetworkPolicies are opt-in, admit metrics only from the sources named, and guard Postgres only when its pods are named', () => {
+    const np = record(v['networkPolicy']);
+    expect(np['enabled']).toBe(false);
+    expect(np['apiFrom']).toEqual([]);
+    expect(Array.isArray(np['metricsFrom']) && np['metricsFrom'].length).toBeGreaterThan(0);
+    expect(record(np['postgres'])['podSelector']).toEqual({});
+    const template = read('templates/network-policy.yaml');
+    expect(template.startsWith('{{- if .Values.networkPolicy.enabled }}')).toBe(true);
+    expect(template.match(/policyTypes: \[Ingress\]/g)).toHaveLength(3);
+    // An empty source list would admit every pod, so the metrics rule is left out instead.
+    expect(template).toMatch(/\{\{- with \$np\.metricsFrom \}\}\n\s+# A rule with no sources/);
+    expect(template).toMatch(/\{\{- else \}\}\n\s+ingress: \[\]/);
+    expect(template).toContain('{{- with $np.postgres.podSelector }}');
+    expect(template).toContain('{{- range $component := list "api" "worker" "migrate" }}');
+    const script = readFileSync(`${root}scripts/helm-check.sh`, 'utf8');
+    expect(script).toContain('helm_validate.py" 1.30.0 "$out/netpol.yaml"');
+  });
+
   it('REQ-270: pnpm helm:check runs Helm pinned by digest', () => {
     const script = readFileSync(`${root}scripts/helm-check.sh`, 'utf8');
     expect(script).toMatch(

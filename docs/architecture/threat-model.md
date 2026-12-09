@@ -164,6 +164,7 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
 | I | Metrics leak ids or payloads | Labels are node types, classes and statuses only, never `run_id` (SAD 12) | Built |
+| I | Under Kubernetes, any pod in the namespace scrapes the metrics listeners or reaches Postgres | The Helm chart's opt-in `networkPolicy` admits the api's HTTP port from `apiFrom`, both metrics ports only from `metricsFrom` (Prometheus pods by default) and nothing else into workers; with `networkPolicy.postgres.podSelector` set it admits only the api, worker and migrate pods and `extraFrom` to Postgres | Built (REQ-270, D-1963), off by default: it needs a CNI that enforces NetworkPolicy, and without it placement is the only control |
 | D | Scrapes load the database | Two indexed reads per scrape (queue depth, pending approvals) on bounded pools | Built |
 | S, T, R, E | Not applicable: read-only and unauthenticated by placement, never published by compose | | |
 
