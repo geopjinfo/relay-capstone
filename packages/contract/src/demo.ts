@@ -50,8 +50,6 @@ export const DemoRunParams = z.strictObject({ runId: z.string().min(1).max(200) 
  * caller's own model key, sent in `PROVIDER_KEY_HEADER` and kept by nothing on the server.
  */
 export const PROVIDER_KEY_HEADER = 'x-relay-provider-key';
-/** `provider/model` from `GET /demo/addons`; the server's first model when left out. */
-export const PROVIDER_MODEL_HEADER = 'x-relay-provider-model';
 export const ADDON_PROMPT_MAX = 2_000;
 const AddonModel = z
   .string()

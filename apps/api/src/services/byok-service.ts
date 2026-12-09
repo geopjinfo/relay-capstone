@@ -1,4 +1,5 @@
 import {
+  ADDON_PROMPT_MAX,
   WorkflowDefinition,
   type DemoChatResponse,
   type DemoCompileResponse,
@@ -44,6 +45,8 @@ export interface ByokService {
   readonly settings: ByokSettings;
   /** Whether the NL compiler is offered; the gateway chat always is. */
   readonly compilerOn: boolean;
+  /** The longest prompt or description the routes take, in characters. */
+  readonly promptMax: number;
   /** The caller's key and model checked against what this server offers. */
   modelFor(providerKey: string | undefined, model: string | undefined): Result<ByokModel>;
   /**
@@ -59,17 +62,41 @@ export interface ByokService {
   ): Promise<Result<DemoCompileResponse>>;
 }
 
-/** A failed call says which class of failure it was and nothing the provider sent back. */
+/**
+ * A failed call says which class of failure it was and nothing the provider sent back. Prism-lite
+ * answers a provider's 4xx as 422 (the caller's key or model was refused upstream); its own 401
+ * or 403 means this server's gateway key or model list is wrong, which no caller can fix.
+ */
 function upstreamFailure(err: unknown, log: Logger, what: string): Result<never> {
   if (!(err instanceof UpstreamError)) throw err;
+  const status = err.status ?? null;
   // The code and status only: a provider's 401 text can quote part of the caller's key.
-  log.warn({ err_code: err.code, upstream_status: err.status ?? null }, `${what} failed`);
-  const refused = err.status === 401 || err.status === 403;
+  if (status === 401 || status === 403) {
+    log.error(
+      { err_code: err.code, upstream_status: status },
+      `${what} refused by the gateway: check RELAY_BYOK_GATEWAY_KEY and that RELAY_BYOK_MODELS are on PRISM_BYOK_ALLOWLIST`,
+    );
+    return fail(
+      'model_upstream_failed',
+      'The add-ons are not set up right on this server. Try again later.',
+    );
+  }
+  log.warn({ err_code: err.code, upstream_status: status }, `${what} failed`);
+  if (status === 422) {
+    return fail(
+      'model_upstream_failed',
+      'The model provider refused the call. Check the key, and that it may use this model.',
+    );
+  }
+  if (status === 429) {
+    return fail(
+      'model_upstream_failed',
+      'The model provider or the gateway is busy. Try again in a minute.',
+    );
+  }
   return fail(
     'model_upstream_failed',
-    refused
-      ? 'The model provider refused the key. Check it and try again.'
-      : 'The model call failed or timed out. Nothing was kept; try again.',
+    'The model call failed or timed out. Nothing was kept; try again.',
   );
 }
 
@@ -87,6 +114,7 @@ export function createByokService(deps: {
   return {
     settings,
     compilerOn: deps.compile !== undefined,
+    promptMax: ADDON_PROMPT_MAX,
     modelFor(providerKey, model) {
       if (providerKey === undefined || !PROVIDER_KEY.test(providerKey)) {
         return fail(
