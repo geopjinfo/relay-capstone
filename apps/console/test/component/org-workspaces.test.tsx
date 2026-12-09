@@ -30,7 +30,9 @@ const MY_ORGS: MyOrgs = {
       name: 'Acme',
       role: 'owner',
       personal: false,
-      workspaces: [{ id: 'ws_1', slug: 'prod', name: 'Production', role: 'owner', archived: false }],
+      workspaces: [
+        { id: 'ws_1', slug: 'prod', name: 'Production', role: 'owner', archived: false },
+      ],
     },
   ],
   last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
