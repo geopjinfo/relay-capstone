@@ -12,7 +12,7 @@ import {
 } from '@relay/db';
 import type { Kysely } from 'kysely';
 import type { Database } from '../../../src/schema/tables.js';
-import type { Lease } from '@relay/engine';
+import { LeaseLostError, type Lease } from '@relay/engine';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -145,11 +145,55 @@ describe('worker tenancy (REQ-714)', () => {
       leaseMs: 30_000,
       reclaimed: false,
     };
-    await expect(
-      uow.transaction(async (r) => {
-        await r.jobs.fence(stale);
-        return { ok: true };
-      }),
-    ).rejects.toThrow();
+    const seen = await uow.transaction(async (r) => {
+      const err = await r.jobs.fence(stale).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      const ws = await sql<{ ws: string }>`
+        SELECT current_setting('relay.workspace_id', true) AS ws`.execute(r.ex);
+      return { ok: false, err, ws: ws.rows[0]?.ws ?? '' };
+    });
+    expect(seen.err).toBeInstanceOf(LeaseLostError);
+    expect(seen.ws).toBe('');
+  });
+
+  it('REQ-714: the setting is transaction-local; the next transaction on the connection starts unset', async () => {
+    const onePool = createPool(
+      {
+        connectionString: db.url,
+        max: 1,
+        applicationName: 'relay-worker:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    const single = createUnitOfWork(createDb(onePool), (ex) => ({
+      ...createRepositories(ex),
+      ex,
+    }));
+    await queueInB();
+    await single.transaction(async (r) => ({ ok: true, c: await r.jobs.claimNext('w1', 30_000) }));
+    const next = await single.transaction(async (r) => {
+      const ws = await sql<{ ws: string }>`
+        SELECT current_setting('relay.workspace_id', true) AS ws`.execute(r.ex);
+      return { ok: true, ws: ws.rows[0]?.ws ?? '' };
+    });
+    await onePool.end();
+    expect(next.ws).toBe('');
+  });
+
+  it('REQ-714: the batch claim spans workspaces and sets no workspace of its own', async () => {
+    await queueInB();
+    await queueInB();
+    const seen = await uow.transaction(async (r) => {
+      const claims = await r.jobs.claimBatch('batch', 30_000, 2);
+      const ws = await sql<{ ws: string }>`
+        SELECT current_setting('relay.workspace_id', true) AS ws`.execute(r.ex);
+      return { ok: true, n: claims.length, ws: ws.rows[0]?.ws ?? '' };
+    });
+    expect(seen.n).toBe(2);
+    expect(seen.ws).toBe('');
   });
 });
