@@ -24,7 +24,11 @@ export interface RedisRateLimitOptions {
 }
 
 /** Hashed like the Postgres bucket, so client addresses and key ids never sit in Redis. */
-export function redisBucketKey(scope: BucketScope, id: string, prefix = DEFAULT_KEY_PREFIX): string {
+export function redisBucketKey(
+  scope: BucketScope,
+  id: string,
+  prefix = DEFAULT_KEY_PREFIX,
+): string {
   return `${prefix}${createHash('sha256').update(`${scope}:${id}`, 'utf8').digest('hex')}`;
 }
 

@@ -43,11 +43,7 @@ const html = (s: string): string => s.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? 
 // One line, no control characters, so a name can't add a header or fake a second paragraph.
 // eslint-disable-next-line no-control-regex -- control characters are what this removes
 const CONTROLS = /[\u0000-\u001f\u007f\u2028\u2029]+/g;
-const line = (s: string, max: number): string =>
-  s
-    .replace(CONTROLS, ' ')
-    .trim()
-    .slice(0, max);
+const line = (s: string, max: number): string => s.replace(CONTROLS, ' ').trim().slice(0, max);
 // A token is base64url plus an optional `rly_inv_`; anything else never makes it into a link.
 const TOKEN = /^(?:rly_inv_)?[A-Za-z0-9_-]{43}$/;
 
