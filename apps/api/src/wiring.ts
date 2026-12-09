@@ -1062,7 +1062,7 @@ function connectionRoutesFor(
   const service = createConnectionService({
     uow,
     cipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
     tokenProbe:
       w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
@@ -1072,7 +1072,7 @@ function connectionRoutesFor(
   const consent = createConnectionConsentService({
     uow,
     cipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     publicUrl: w.publicUrl ?? null,
     exchange:
       w.connectionCodeExchange ??
@@ -1198,7 +1198,7 @@ export function wireApi(w: Wiring): WiredApi {
     (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
     uow,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     guardsField: flags.profile === 'production',
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
@@ -1278,7 +1278,7 @@ export function wireApi(w: Wiring): WiredApi {
   const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
   const settings = createSettingsService({
     profile: flags.profile,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     windowSeconds: ratePolicy.windowSeconds,
     limits: {
       rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
@@ -1359,7 +1359,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(throttleKeysOn ? { throttleKeys: true } : {}),
     ...(w.secretCipher === undefined
       ? {}
-      : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+      : { cipher: w.secretCipher, workspaceId: currentWorkspaceId }),
     ...(usageOn ? { inputCheck: createInputChecker() } : {}),
     ...(rateLimiter === undefined
       ? {}
@@ -1590,7 +1590,7 @@ export function wireApi(w: Wiring): WiredApi {
                   hooks,
                 ),
                 cipher: w.secretCipher,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
               }),
             ),
           ),
@@ -1757,7 +1757,7 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({ access: createAccessRepository(ex, currentScope()) }),
       hooks,
     ),
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
   });
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
@@ -1827,7 +1827,7 @@ export function wireApi(w: Wiring): WiredApi {
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
   const members = production
     ? createMembersService({
-        workspaceId: DEFAULT_SCOPE.workspaceId,
+        workspaceId: currentWorkspaceId,
         lifetimesFor,
         uow: createUnitOfWork(
           w.db,
@@ -2197,8 +2197,8 @@ export function wireApi(w: Wiring): WiredApi {
                         : {}),
                     }),
                   ),
-                  // The eval repositories above are on DEFAULT_SCOPE, so runs live there.
-                  DEFAULT_SCOPE.workspaceId,
+                  // Runs live in the request's workspace, as the eval repositories above do.
+                  currentWorkspaceId,
                 ),
               ]
             : []),
@@ -2241,7 +2241,7 @@ export function wireApi(w: Wiring): WiredApi {
                   }),
                   hooks,
                 ),
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
                 pageKey: toAuditPageKey,
                 exportMax: AUDIT_EXPORT_MAX,
                 verifyMax: AUDIT_VERIFY_MAX,
@@ -2252,7 +2252,7 @@ export function wireApi(w: Wiring): WiredApi {
             createDecisionLogController(
               createDecisionLogService({
                 uow,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
                 pageKey: toApprovalPageKey,
                 exportMax: DECISION_LOG_EXPORT_MAX,
               }),
@@ -2337,7 +2337,7 @@ export function wireApi(w: Wiring): WiredApi {
                   createRetentionController(
                     createRetentionService({
                       uow,
-                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      workspaceId: currentWorkspaceId,
                       purgeConfigured: w.purgeDb !== undefined,
                     }),
                   ),
@@ -2354,7 +2354,7 @@ export function wireApi(w: Wiring): WiredApi {
                               purge: createPurgeRepository(ex, currentScope()),
                             })),
                       apiUow: uow,
-                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      workspaceId: currentWorkspaceId,
                       batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
                     }),
                   ),
@@ -2703,7 +2703,7 @@ export function wireApi(w: Wiring): WiredApi {
                   ),
                   environment: w.environment ?? null,
                   workflows,
-                  workspaceId: DEFAULT_SCOPE.workspaceId,
+                  workspaceId: currentWorkspaceId,
                   gitWorkflows,
                   ...eventsDep,
                 }),
@@ -3087,7 +3087,7 @@ function webhookEndpointRoutesFor(
       hooks,
     ),
     cipher: w.secretCipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     teamsBot: w.teams !== undefined,
     spendAnomalies: jobs.spendAnomalies,
     spendDigests: jobs.spendDigests,

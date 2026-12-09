@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Request-scoped services read the request's workspace (v3, REQ-711 part two, D-2004): workflows, settings, secrets, connections, webhooks, signed triggers, members, access, audit, decision log, retention, erasure, promotions and eval runs act in the workspace of the request that calls them, and the settings cache is kept per workspace. Single mode is unchanged.
 - Request tenant context (v3, REQ-710 to REQ-712 part one, D-2003): every api request carries the workspace its credential acts in, the api's unit-of-work repositories and `relay.workspace_id` read it per transaction, and in multi mode work that names no tenant is refused. Single mode is unchanged.
 - Tenancy mode (v3, REQ-700, REQ-701, ADR-0012, D-2000, D-2001): `RELAY_TENANCY` is `single` by default or `multi`. Graded refuses `multi`; under production the api also refuses it with `RELAY_DEMO_TOKEN` or `RELAY_HOSTED_DEMO` set or on a database role that bypasses row-level security, and the worker refuses it without the SSRF guard or an email transport. Production's `/ops/flags` shows the mode. Single mode is unchanged.
 - The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.

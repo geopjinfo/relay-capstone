@@ -72,3 +72,13 @@ export function currentScope(): WorkspaceScope {
 export function currentWorkspaceId(): string {
   return currentTenant().workspaceId;
 }
+
+/**
+ * A service's workspace: a fixed id (tests, one-off tools) or a function read at the moment of
+ * use, which the composition root passes so each request acts in its own workspace (REQ-711).
+ */
+export type WorkspaceRef = string | (() => string);
+
+export function workspaceOf(ref: WorkspaceRef): string {
+  return typeof ref === 'function' ? ref() : ref;
+}

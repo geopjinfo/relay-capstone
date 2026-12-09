@@ -10,6 +10,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** What controllers see; they never import the db package. */
 export type DecisionLogFilterView = DecisionLogFilter;
@@ -46,7 +47,7 @@ const CURSOR_LIST = 'decisions';
  */
 export function createDecisionLogService(deps: {
   readonly uow: UnitOfWork<DecisionLogRepositories>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** `toApprovalPageKey` from the db package: checks a decoded cursor's parts. */
   readonly pageKey: (decidedAt: string, id: string) => PageKey | null;
   readonly exportMax: number;
@@ -86,7 +87,7 @@ export function createDecisionLogService(deps: {
           area: 'approvals',
           action: 'decisions_exported',
           targetType: 'workspace',
-          targetId: deps.workspaceId,
+          targetId: workspaceOf(deps.workspaceId),
           summary: {
             format: 'csv',
             rows: page.decisions.length,

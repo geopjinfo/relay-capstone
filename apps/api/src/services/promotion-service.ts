@@ -23,6 +23,7 @@ import { literalCredentials, withoutTriggerSecret } from '../lib/promotion-defin
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import type { PublishedWorkflow, WorkflowService } from './workflow-service.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export type EnvironmentName = Environment;
 
@@ -127,7 +128,7 @@ export function createPromotionService(deps: {
   readonly uow: UnitOfWork<PromotionRepositories>;
   readonly environment: EnvironmentName | null;
   readonly workflows: Pick<WorkflowService, 'promote'>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** RELAY_GIT_WORKFLOWS: a linked workflow refuses the publish, so the preview says so. */
   readonly gitWorkflows: boolean;
   readonly events?: SecurityEventSink;
@@ -284,7 +285,10 @@ export function createPromotionService(deps: {
       if (opts.actor === undefined)
         return fail('forbidden', 'Publishing a promotion needs a platform actor');
       const action = 'approvals:decide';
-      const verdict = decide(opts.actor, action, { workspaceId: deps.workspaceId, workflowId });
+      const verdict = decide(opts.actor, action, {
+        workspaceId: workspaceOf(deps.workspaceId),
+        workflowId,
+      });
       if (!verdict.allowed) {
         deps.events?.record(
           { log: opts.log, ip: opts.clientIp },

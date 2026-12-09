@@ -8,7 +8,9 @@ import {
   setTenancyMode,
   UnscopedError,
   withTenantSlot,
+  workspaceOf,
 } from '../../../src/tenancy/request-tenant.js';
+import { createAccessService } from '../../../src/services/access-service.js';
 
 afterEach(() => {
   setTenancyMode('single');
@@ -61,5 +63,23 @@ describe('request tenant', () => {
     const wiring = readFileSync(new URL('../../../src/wiring.ts', import.meta.url), 'utf8');
     expect(wiring).not.toMatch(/\(ex, DEFAULT_SCOPE\)/);
     expect(wiring.match(/\(ex, currentScope\(\)\)/g)?.length).toBeGreaterThan(100);
+  });
+
+  it("REQ-711: a service given the current-workspace function reads each request's own workspace", async () => {
+    expect(workspaceOf('ws_x')).toBe('ws_x');
+    const access = createAccessService({
+      uow: { transaction: () => Promise.reject(new Error('unused')) },
+      workspaceId: () => currentScope().workspaceId,
+    });
+    const seen = await Promise.all(
+      ['ws_a', 'ws_b'].map((ws) =>
+        withTenantSlot(async () => {
+          setRequestTenant({ workspaceId: ws });
+          await Promise.resolve();
+          return access.workspaceId;
+        }),
+      ),
+    );
+    expect(seen).toEqual(['ws_a', 'ws_b']);
   });
 });

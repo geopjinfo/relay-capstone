@@ -5287,6 +5287,7 @@ Part one (D-2003): the request carries its workspace.
 
 ### REQ-711 The request's scope replaces DEFAULT_SCOPE (v3 Must, T1)
 Part one (D-2003): every repository bundle the api builds inside a unit of work takes `currentScope()` instead of `DEFAULT_SCOPE`, and every api transaction sets `relay.workspace_id` from the same source. Single-mode answers are unchanged (the whole suite and the graded gate run in single mode, REQ-702). Later parts move the scopes the composition root still fixes at boot, then a lint rule bans `DEFAULT_SCOPE` outside the composition root.
+Part two (D-2004): the request-scoped services (workflows, settings, secrets, connections and consents, webhooks, signed triggers, members, access, audit read, decision log, retention, erasure, promotions, eval runs) take a `WorkspaceRef`, a fixed id or a function, and read it at the moment of use; the composition root passes `currentWorkspaceId`. The settings cache is keyed by the workspace read at each call, so one request is never answered from another workspace's cache. Background sweeps keep `ws_default` until REQ-715.
 
 ### REQ-712 Scoped unit of work (v3 Must, T1)
 - `UnitOfWorkOptions.workspaceId` takes a function read at the start of each transaction, so one unit of work serves each request's own workspace; a function that throws rolls the transaction back before any statement runs.
