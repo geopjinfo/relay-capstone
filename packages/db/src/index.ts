@@ -34,6 +34,16 @@ export {
 } from './datasource/unit-of-work.js';
 export { setWorkspace, withWorkspace, WORKSPACE_SETTING } from './datasource/workspace-session.js';
 export {
+  checkRlsCoverage,
+  ORG_POLICY_EXPR,
+  RLS_EXCEPTIONS,
+  WORKSPACE_POLICY_EXPR,
+  workspaceTables,
+  type RlsException,
+  type RlsRule,
+  type RlsViolation,
+} from './datasource/rls-coverage.js';
+export {
   isDatabaseFailure,
   RepositoryError,
   sqlState,
@@ -277,6 +287,17 @@ export {
   type TriggerKeyOutcome,
   type TriggerKeyRepository,
 } from './repositories/trigger-key-repository.js';
+export {
+  ACCOUNT_TOKEN_PURPOSES,
+  type AccountTokenPurpose,
+  type AccountTokenRefusal,
+  type AccountTokenRepository,
+  createAccountTokenRepository,
+  type IssuedAccountToken,
+  type NewAccountToken,
+  type SpendOutcome,
+  type SpentAccountToken,
+} from './repositories/account-token-repository.js';
 export {
   type ActiveSession,
   createSessionRepository,
