@@ -147,3 +147,53 @@ describe('rate limit buckets', () => {
     expect(left.rows[0]?.n).toBe(1);
   });
 });
+
+describe('sign-up buckets', () => {
+  it('REQ-724: sign-up attempts count per address and network over an hour', async () => {
+    const ip = id();
+    expect(await limits.hit('signup_ip', ip, 3_600)).toMatchObject({ hits: 1 });
+    const second = await limits.hit('signup_ip', ip, 3_600);
+    expect(second.hits).toBe(2);
+    expect(second.windowLeftSeconds).toBeGreaterThan(3_500);
+    expect((await limits.hit('signup_net', ip, 3_600)).hits).toBe(1);
+  });
+
+  it("REQ-724: the minute limiter's sweep keeps a sign-up bucket for two hours", async () => {
+    const young = id();
+    const old = id();
+    const hook = id();
+    await limits.hit('signup_ip', young, 3_600);
+    await limits.hit('signup_net', old, 3_600);
+    await limits.hit('hook_ip', hook, 60);
+    await db.pool.query(
+      `UPDATE rate_limit_buckets SET updated_at = now() - make_interval(secs => $2)
+        WHERE bucket_sha256 = $1`,
+      [bucketKey('signup_ip', young), 1_800],
+    );
+    await db.pool.query(
+      `UPDATE rate_limit_buckets SET updated_at = now() - make_interval(secs => $2)
+        WHERE bucket_sha256 = $1`,
+      [bucketKey('signup_net', old), 7_300],
+    );
+    await db.pool.query(
+      `UPDATE rate_limit_buckets SET updated_at = now() - interval '10 minutes'
+        WHERE bucket_sha256 = $1`,
+      [bucketKey('hook_ip', hook)],
+    );
+    await limits.sweep(120, 1_000);
+    const left = await db.pool.query<{ scope: string }>(
+      'SELECT scope FROM rate_limit_buckets WHERE bucket_sha256 = ANY($1)',
+      [[bucketKey('signup_ip', young), bucketKey('signup_net', old), bucketKey('hook_ip', hook)]],
+    );
+    expect(left.rows.map((r) => r.scope)).toEqual(['signup_ip']);
+  });
+
+  it('REQ-724: the table refuses an unknown scope', async () => {
+    await expect(
+      db.pool.query(
+        `INSERT INTO rate_limit_buckets (bucket_sha256, scope) VALUES ($1, 'signup_any')`,
+        [randomBytes(32)],
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+});

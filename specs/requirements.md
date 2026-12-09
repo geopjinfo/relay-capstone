@@ -5302,6 +5302,13 @@ Part one (D-2052) is the outbox and its drain; part two adds the verify, reset a
 - Once sent or failed, the row keeps no subject or body (a check constraint), so no live link lingers; settled rows are deleted after 7 days. With no transport configured nothing is claimed and emails wait.
 - The api can insert and read a row's state but never its subject or body; the worker can only settle (column grants), read and delete settled rows. A settle that fails after the email went never records it as failed: the lease lapses and the next send is the provider's replay.
 
+### REQ-724 Sign-up abuse controls (v3 Must, T2)
+The checks a sign-up runs before it creates anything (D-2054). The `/signup` route that calls them waits on tenant routing (T1); trial limits for unverified orgs come with it.
+- Attempts count per client address (`signup_ip`) and per network (`signup_net`: the IPv4 /24, or the IPv6 /48) in hour-long windows in `rate_limit_buckets`: 5 an hour per address and 20 per network by default. Every attempt counts, refused or not, and a refusal carries the seconds left in the window. The request limiter's minute sweep keeps sign-up buckets for two hours, so a slow script can't reset its count.
+- An address whose domain, or any domain above it, is on the shipped disposable-domain list is refused. `pnpm disposable:refresh` regenerates `apps/api/data/disposable-domains.txt` from the CC0 community list, refusing a download with fewer than 1,000 domains or any line that isn't a domain; `--check` reports a stale copy without writing.
+- With a Turnstile secret configured, the visitor's token is checked against Cloudflare's siteverify over plain HTTPS (a form POST with the secret, token, client address and an idempotency key, a timeout on every call, one retry with the same key on a transient failure only). A rejected, reused or wrong-host token, or a 4xx answer, refuses the sign-up; an unreachable service, a 5xx, an unreadable answer or our own bad secret fails closed unless the install chooses fail open; a misconfiguration throws. An empty or oversized token is refused without a call.
+- Checks run cheapest first (counts, then the list, then the captcha), so a limited or disposable attempt never spends a captcha call.
+
 ## v3 T6 isolation hardening
 
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)

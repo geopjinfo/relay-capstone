@@ -38,6 +38,7 @@
     "eval:suites": "node --conditions=@relay/source --import tsx examples/eval-suites/run.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
     "docs:check": "node scripts/docs-check.mjs",
+    "disposable:refresh": "node scripts/refresh-disposable-domains.mjs",
     "wiki:build": "node scripts/wiki-build.mjs",
     "board:plan": "node scripts/board-plan.mjs",
     "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=96 --coverage.thresholds.branches=92 --coverage.thresholds.statements=95 --coverage.thresholds.functions=98 --coverage.reporter=text-summary",
