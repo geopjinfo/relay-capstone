@@ -91,6 +91,7 @@ function report(
     },
     injection: { dev: split(), held_out: split() },
     case_scores: scores,
+    reasoning_effort: null,
     ...over,
   };
 }
@@ -104,6 +105,13 @@ const MODEL = {
 };
 
 function runFile(over: Record<string, unknown> = {}): Record<string, unknown> {
+  // The effort goes in model.reasoning_effort, not beside the repeats.
+  const { dataset_sha256, held_out_sha256, repeats, misses } = foldTrustdeskReports([
+    report(),
+    report(),
+    report(),
+  ]);
+  const folded = { dataset_sha256, held_out_sha256, repeats, misses };
   return {
     id: 'trustdesk-2026-12-08',
     suite: 'trustdesk',
@@ -112,7 +120,7 @@ function runFile(over: Record<string, unknown> = {}): Record<string, unknown> {
     commit: 'c'.repeat(40),
     model: MODEL,
     prompts: [{ name: 'triage', sha256: SHA_A }],
-    ...foldTrustdeskReports([report(), report(), report()]),
+    ...folded,
     cost_usd: 1.25,
     ...over,
   };
@@ -390,14 +398,14 @@ describe('published eval runs (REQ-550)', () => {
 describe('pnpm eval:publish (REQ-550)', () => {
   const MAIN_ARGS = ['--suite', 'trustdesk', '--release', 'v2.0.0', '--cost-usd'];
 
-  function setup() {
+  function setup(over: Record<string, unknown> = {}) {
     const root = mkdtempSync(join(tmpdir(), 'publish-'));
     mkdirSync(join(root, 'examples/support-triage'), { recursive: true });
     mkdirSync(join(root, 'docs/evals'), { recursive: true });
     copyFileSync(WORKFLOW, join(root, 'examples/support-triage/trustdesk-workflow.json'));
     const reports = [1, 2, 3].map((n) => {
       const path = join(root, `r${String(n)}.json`);
-      writeFileSync(path, JSON.stringify(report()));
+      writeFileSync(path, JSON.stringify(report(over)));
       return path;
     });
     const input = (o: Partial<PublishInput> = {}): PublishInput => ({
@@ -437,7 +445,7 @@ describe('pnpm eval:publish (REQ-550)', () => {
   const BAD_PIN_ENV = { ...MOCK_ENV, AI_PROVIDER_ROUTING: '{only' };
 
   it('REQ-550: records AI_REASONING_EFFORT in the run file and on its page', () => {
-    const { root, input, readRunFile } = setup();
+    const { root, input, readRunFile } = setup({ reasoning_effort: 'none' });
     const base = input().env;
     expect(publishRun(input({ env: { ...base, AI_REASONING_EFFORT: 'none' } }))).toMatchObject({
       code: 0,
@@ -447,6 +455,42 @@ describe('pnpm eval:publish (REQ-550)', () => {
       '| Reasoning effort | none |',
     );
     expect(evalPageProblems(pathToFileURL(`${root}/docs/evals/`))).toEqual([]);
+  });
+
+  it('D-1920: refuses TrustDesk reports whose worker effort differs from the shell, or that never recorded one', () => {
+    const ran = setup({ reasoning_effort: 'none' });
+    const base = ran.input().env;
+    const unset = publishRun(ran.input());
+    expect(unset.code === 2 ? unset.reason : 'written').toContain(
+      'the reports ran with reasoning effort none, but this shell exports AI_REASONING_EFFORT=',
+    );
+    const other = publishRun(ran.input({ env: { ...base, AI_REASONING_EFFORT: 'low' } }));
+    expect(other.code === 2 ? other.reason : 'written').toContain('AI_REASONING_EFFORT=low');
+    expect(existsSync(join(ran.root, 'docs/evals/runs/trustdesk-2026-12-08.json'))).toBe(false);
+
+    const byHand = setup();
+    for (const path of byHand.reports) {
+      const rest = Object.entries(report()).filter(([k]) => k !== 'reasoning_effort');
+      writeFileSync(path, JSON.stringify(Object.fromEntries(rest)));
+    }
+    const refused = publishRun(byHand.input());
+    expect(refused.code === 2 ? refused.reason : 'written').toContain(
+      "report 1 does not record the worker's reasoning effort",
+    );
+  });
+
+  it('D-1920: the folded TrustDesk reports carry one reasoning effort, and a repeat that differs is refused', () => {
+    const on = { reasoning_effort: 'none' };
+    expect(foldTrustdeskReports([report(on), report(on), report(on)]).reasoning_effort).toBe(
+      'none',
+    );
+    expect(foldTrustdeskReports([report()]).reasoning_effort).toBeNull();
+    expect(() => foldTrustdeskReports([report(on), report(), report(on)])).toThrow(
+      'report 2 ran with a different reasoning effort',
+    );
+    expect(() => foldTrustdeskReports([report({ reasoning_effort: 'turbo' })])).toThrow(
+      'report 1 has an unknown reasoning_effort',
+    );
   });
 
   it.each([

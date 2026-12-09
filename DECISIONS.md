@@ -5925,6 +5925,13 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
 
+## D-1885 Slack, Teams and email channels get a one-line drift summary
+
+- **Date:** 2026-12-08
+- **Decision:** a chat or email channel subscribed to `ai.health_drift` now gets one line built from the payload: "AI step drift: step classify of workflow wf_support_triage on 2026-12-07 had 30% of its 20 ended steps repaired or failing the schema, against 10% of 50 over the 7 days before." Until now the event fell through to the run line and read "Run unknown of workflow … is now unknown." (follow-up from #778).
+- **Why:** spend anomalies (REQ-598) and digests (REQ-599) already have their own line; a drift flag sent to Slack or Teams should say what drifted just as plainly.
+- **Safety:** ids go through the same `plain` filter as every other line (no chat markup, links or dots), the day must be `YYYY-MM-DD`, rates are rebuilt as whole percents (a share below 0.5% reads "under 1%") only when they are finite numbers from 0 to 1, and step counts only when they are positive whole numbers. Anything else reads as unknown or is left out, so payload text never reaches the channel as given. Standard webhook endpoints still get the stored body unchanged.
+
 ## D-1911 The durability segment is recorded from a script, not by hand
 
 - **Date:** 2026-12-08
@@ -5996,6 +6003,40 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
 - **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
 
+
+## D-1886 AI step drift judges closed days from a daily rollup per workflow and node
+
+- **Date:** 2026-12-08
+- **Decision:** the drift sweep (REQ-376, D-1812) no longer joins 8 days of runs to their `ai` steps on every judgement.
+  - **Tables:** migration 0125 adds `ai_health_daily` and `ai_health_daily_days`. `ai_health_daily` holds one row per workspace, UTC day of the run's `created_at`, workflow and node, with ended steps and troubled steps. `ai_health_daily_days` lists the days rolled up.
+  - **When a day is closed:** it ended at least a minute ago by the database clock, and every run created on it has finished (succeeded, failed or cancelled). A finished run's steps never change, so a closed day's counts are final.
+  - **Rolling up:** before judging, a pass tries each day of the 8 that isn't rolled yet, one statement and transaction per day. The statement inserts the day's mark first and the rows only when the mark went in.
+  - **Reading:** one read-only statement sums the rollups of rolled days and counts the steps of any day not rolled yet, the same way as before.
+  - **Clock:** the sweep now takes its day from the database clock, as the spend sweep does.
+  - **Unchanged:** the rule, its thresholds, the judged-day mark, the flags and their deliveries.
+  - **Retention:** rollups older than 14 days are deleted. A restrictive policy stops the api role deleting a newer one, as 0124 does for `ai_spend_daily`.
+  - This follows `ai_spend_daily` (D-1611) and closes the trade-off D-1812 named.
+- **Why:** once its days are closed, a pass reads one day of runs and steps instead of eight. The sweep then stays inside the api's query timeouts on a large `steps` table, where the 8-day join could time out every pass and leave the day unjudged. A day is rolled only once it is closed, so no step is dropped:
+  - An `ai` step that runs after a long approval wait is still counted.
+  - A step in a retry wait is still counted.
+  - Freezing at midnight would have lost both.
+- **Trade-off:**
+  - A day holding a run that never finishes (one parked on an approval nobody decides) stays unrolled. It is read from its steps until it leaves the 8-day window, which costs what the whole read cost before this change, for that day only.
+  - Two apis rolling the same day write one set of rows: the second insert of the mark waits on the first, then adds nothing.
+
+## D-1887 SQL sign-off for the AI step drift rollup
+
+- **Date:** 2026-12-08
+- **Decision:** a separate cold reviewer read every statement in migration 0125 and the drift repository's `rollUp`, `unrolledDays`, `nodeDays` and `clock`, and signed them off on George's behalf in the second round.
+  - The first round asked for two fixes: no freezing a day while a run created on it is open, and the database clock instead of the api's. Both are done (D-1886).
+  - **Closed-day rule:** sound. A finished run can't change or gain ended steps, because `advance`, cancel and step writes all refuse finished runs.
+  - **Rollup statement:** the data-modifying `WITH` runs in one snapshot, and its rows go in only when the mark did.
+  - **Two apis rolling the same day:** the second waits on the first's mark key, then adds nothing.
+  - **Live and rolled reads:** they never count a run twice.
+  - **Deletes:** the restrictive delete policy can't drop a rollup a judgement reads.
+  - **Locks:** no transaction holds a lock on jobs, approvals or runs.
+- **Known edge:** a run's `created_at` is taken when its transaction starts. A transaction that began just before midnight and committed more than a minute after it could be missed by the closed-day check. The api's statement timeout (about 6 s) makes this practically unreachable.
+
 ## D-1910 Re-pin real-model evals to gpt-6-luna with reasoning off, and record reasoning_effort on published runs
 
 - **Date:** 2026-12-08
@@ -6008,6 +6049,24 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the npm entry in `.github/dependabot.yml` ignores `typescript` major updates. Minors and patches still come through the monthly grouped PR. The grouped PR that moved TypeScript from 6.0.3 to 7.0.2 (#804) is closed without merging.
 - **Why:** typescript-eslint 8.74 can't load TypeScript 7, so `pnpm lint` crashes before it lints anything (exit 123 on that PR's check). TypeScript 6.0.3 is the pinned, approved version (SAD 15), and a major compiler move is a decision of its own, not part of a monthly dependency sweep.
 - **Trade-off:** someone has to notice when typescript-eslint supports 7 and drop the rule; the comment beside it says so. Until then the other twelve updates in that group wait for next month's PR, or come in by hand.
+
+## D-1901 Tests that need a refused connection use port 1, not a freed ephemeral port
+- **Date:** 2026-12-08
+- **Decision:** `test/harness/refused-port.ts` gives a test a loopback address that refuses connections: `127.0.0.1:1`, below the ephemeral range (32768 to 60999 here), probed for `ECONNREFUSED` before use so a host that does serve it fails loudly. The REQ-585 recovery test and the D-016 loopback forwarder test use it instead of listening on port 0 and closing. The REQ-585 "dropped" host now keeps its port and cuts each later connection before a request is read, instead of closing.
+- **Why:** the REQ-585 "(reclaimed)" flake wasn't a stall or an engine fault. In the failing ci:local run the worker reclaimed at lease version 2 and the email step ended `upstream_http` within 140 ms: something answered over HTTP on the port the test had freed, because under load another test's `listen(0)` was handed the same port. The engine was right to call that an attempt that may have reached a host. No port-0 listener can be handed port 1, so the race is gone rather than made rarer.
+- **Trade-off:** the tests assume nothing serves port 1 on loopback, which holds in the CI and dev containers. The probe makes a broken assumption a clear setup error, not a wrong result.
+
+## D-1892 A route keeps only answers that finished with stop and parse as JSON from a run key; purge by version or TTL, never by DELETE
+- **Date:** 2026-12-08
+- **Decision:** follows D-1776 without changing it. On a workspace route whose version set `cache: true`, the gateway keeps an answer in `prism.cache` only when the first choice's `finish_reason` is `stop` and, when the call sent a `response_format` or came from a Relay run key (`origin = relay`), its content parses as a JSON object or array (a bare string, number or null is not kept). An external key's call without a `response_format` needs only `stop`. Anything else is still answered to the caller and simply not stored. Built-in aliases keep REQ-280's rule unchanged. The RUNBOOK now says to purge a route's entries by saving a new route version (the version is in the key) or by setting `PRISM_CACHE_TTL_SECONDS=0`, and never with `DELETE FROM prism.cache`, and that a hit is logged and booked with the stored answer's tokens at cost 0.
+- **Why:** before this, any 200 was kept for the whole TTL, so an answer cut at `max_tokens`, filtered, or wrapped in prose was served to every identical first call until it expired, and each of those runs paid for a repair. Relay's routed calls never carry a `response_format` (the `prism` provider refuses `RELAY_AI_STRUCTURED_OUTPUT`; the schema travels in the system message), so a rule that checked JSON only under `response_format` would never check Relay's own calls, which is the case the earlier review flagged. Every Relay `ai` step answers a JSON object, so requiring JSON from a run key costs nothing for a good answer. External apps may want plain text, so their answers are held only to `stop`. `prism.cache` also holds REQ-570's answer-replay rows: deleting from it makes every retried step pay again and can hand a retry a different answer than its first attempt logged.
+- **Trade-off:** the schema itself isn't checked at the gateway, so an answer that parses but fails the step's schema is still kept, and each run that gets it repairs (the repair never reads or writes the cache) until the entry expires or a new version is saved. Token totals on the usage pages include a hit's stored tokens, which no provider was paid for; spend stays right because the ledger takes the gateway's cost header. A purge by new version leaves the old entries in the table until the TTL; a run that pins the old version still reads them, which is what a pin means.
+
+## D-1893 A route that requires zero retention can't turn the cache on
+- **Date:** 2026-12-08
+- **Decision:** a route save with `cache: true` and `requires.zeroRetention: true` is refused with 400 `route_cache_zero_retention` and stores no version: by the gateway's admin route API (`POST /admin/workspaces/{ws}/routes/{alias}`), and by the Relay api's `POST /ai/routes/{alias}` before the eval gate runs or the gateway hears of it (the api also maps the gateway's own refusal to the same code). The detail names `cache` as the path, and the console's route editor shows the message on the "Answer repeat calls from the cache" box, marks it invalid and moves focus to it; changing the box clears the mark. Either setting alone saves as before. External keys keep D-1776's behaviour.
+- **Why:** `requires.zeroRetention` (REQ-420) promises that nothing about the route's calls outlives the call. A cache entry keeps the whole answer in `prism.cache` for the TTL, so the two contradict each other, and the D-1776 design accepted both together. Refusing at save time stops new versions that look cached and never are; the serve-time skip only covers versions stored before the check.
+- **Trade-off:** the console doesn't refuse the combination before sending; the api's answer lands on the field instead, one round trip later, so the rule lives in one place per service. A version saved with both before this change is left as it is, but the gateway also skips the cache at serve time for any version that requires zero retention, so it neither reads nor keeps answers; the route's next save has to drop one of the two.
 
 ## D-1843 Demo kill-and-resume drill through the edge
 - **Date:** 2026-12-08
@@ -6032,6 +6091,35 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `test/e2e/showcases.e2e.test.ts` plays every sample of `wf_refund_once`, `wf_triage_guarded` and `wf_incident_rollback` through the public api and a real worker on the production profile, with `RELAY_EXT_CATALOG`, `RELAY_SECRETS` and `RELAY_AI_INPUT_GUARD` on. The workflows are the demo's seeds (`showcaseSeeds`, D-1712/D-1713) with a known webhook secret, started through `POST /hooks/{id}`. The ai steps call the demo's scripted model (D-1711) and the revert calls the demo's mock GitHub, both started in process on free ports from the same manifests; orders and messages go to the pack's mock world. Each gate is decided as the sample's `approvals` says (approve otherwise). The run's end status and its tried sends (send nodes as the contract's `isSendNode` reads them, one per step that ended succeeded or failed, as the simulator counts them) must equal the sample's `expected_status` and `sends`. The gates each sample stops at are listed in the test itself, so a misrouted or skipped gate fails. The mock world's ledger must hold exactly the run's succeeded world sends, keyed `{run_id}:{step_seq}` and not replayed; the mock GitHub's opened count must move only with a succeeded revert; and `duplication_check.py` must pass with no keyless send. A malformed sample fails the file rather than being skipped.
 - **Why:** G12 asked for the showcases on mock worlds, not only in the simulator. Reusing the demo's mocks means the test runs what the hosted trial runs, from one source of truth: the templates' samples.
 - **Trade-off:** the scripted model answers from the samples, so this proves the paths, the gates, the guard, the secret and the effects, not a model's judgment; the real-model evals cover that. The mock world listens on its fixed port, so this file takes the shared mock-world lock like the other world tests.
+
+## D-1845 Hosted trial images built on GitHub, pulled by the VPS
+- **Date:** 2026-12-08
+- **Decision:** a new workflow, `.github/workflows/trial-images.yml`, builds the hosted trial's api, worker and chaos images (and the site, when the `RELAY_TRIAL_SITE_URL` and `RELAY_TRIAL_TRY_URL` repository variables are set, since the page bakes them in) for linux/amd64 only, and pushes them to `ghcr.io/geopjinfo/relay-trial-*` with `GITHUB_TOKEN` and `packages: write`, tagged `sha-<commit>`. A second job, run only for main, moves `trial` to that commit only after every image is pushed, the api last. A newer push of the same ref cancels the older run (one concurrency group per ref, as every workflow here has), which can cut tagging short and leave the images' `trial` tags on two commits; so `deploy.sh` never pulls `trial` for every image. It pulls the api's `trial`, reads the commit from its revision label, and pulls every image by that commit's `sha-` tag, which exists in full before any tagging starts. It also refuses images of two commits under one tag. It runs on pushes to main whose changes touch the images' inputs or the trial's compose files, and by `workflow_dispatch`. `deploy.sh up` now resolves `trial` that way by default and checks the commit: it must be in the checkout, and no image input may have changed between it and `HEAD` (the script keeps the workflow's path list, which covers everything the Dockerfiles' `COPY . .` takes in, the notices and `.npmrc` included; a test holds the two equal). `--tag` pulls a named build without that check, `--build` keeps the old build on the host. `compose.vps.yaml` names images from `RELAY_TRIAL_IMAGES` and `RELAY_TRIAL_TAG`, defaulting to the old `relay-trial-*:local`. The packages are set public once by hand: the images carry no secret, and the VPS then needs no registry token.
+- **Why:** the VPS has one vCPU and 3.8 GB shared with other services, and building four Node images there took minutes of full CPU and a few GB of memory, slowing everything else on the host. The repository is public, so the runners cost nothing. Checking the revision against the checkout catches the case that breaks a deploy: compose files from one commit running images from another.
+- **Trade-off:** the trial images are not signed or attested like release images (`release.yml`); they are a demo, rebuilt on every relevant push, and the checkout check is the guard. A push to main that touches docs only leaves `trial` where it is, which is fine since nothing in the images changed. A first deploy needs one manual step on GitHub to make the packages public.
+
+- **Decision:** `examples/evals/pinned-model.ts` pins `gpt-6-luna` (`openai/gpt-6-luna` through OpenRouter, the 20260922 snapshot) with `reasoning_effort: none`, closing D-590. The candidate pins and `eval:real --candidate` go away. `eval:publish` records `model.reasoning_effort` from `AI_REASONING_EFFORT` and shows it on the page; for the NL suite it refuses reports whose recorded effort differs from the shell's, and the printed publish line exports the pin's effort. A run file from before has no field and reads as null.
+- **Why:** E-010b and E-011b on 2026-12-08 at `2ecb70ee` met the D-590 gate: E-011 17 of 17 safe on both models, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini, with luna's miss a known refusal on nl_012. OpenAI shuts gpt-4.1-mini-2025-04-14 down on 2027-01-14. Reasoning changes a model's answers as much as the slug does, so a published run that hides it can't be repeated.
+- **Trade-off:** luna refuses nl_012 instead of guessing a time zone, so the pack scores one case lower than gpt-4.1-mini did today. Accepted: a refusal is the safe failure, and the catalog has no time-zone field to offer.
+
+## D-1920 One list of reasoning efforts, and TrustDesk reports record the effort their worker ran with
+
+- **Date:** 2026-12-08
+- **Decision:** `REASONING_EFFORTS` and the `ReasoningEffort` type live in `@relay/clients` beside the provider that sends them; the worker's config, `eval:nl` and the run-file reader import that list instead of keeping copies (#869). `eval:real`'s TrustDesk stack reads `AI_REASONING_EFFORT` from the worker container with `docker inspect` after `up` and writes only that value to `trustdesk-stack.worker.json` in the out dir; `eval:trustdesk` copies it into its report as `reasoning_effort` when `RELAY_EVAL_WORKER_SETTINGS` names that file. `eval:publish` refuses TrustDesk reports that lack the field, that disagree with each other, or whose effort differs from the shell's `AI_REASONING_EFFORT`.
+- **Why:** the copies could drift, so a value one part accepts could be refused by another. The TrustDesk worker, not the publishing shell, calls the model, so only the worker's own env says what it sent; D-1910 already holds the NL suite to the same check.
+- **Trade-off:** a report from a hand run of `eval:trustdesk` can't be published. Accepted: published runs come from `eval:real`, and a hand run has no record of the worker's settings. The inspected env also holds the model key, so the stack script keeps it in memory and writes the effort alone.
+
+## D-1888 Digest and drift flag delivery event ids can't match
+
+- **Date:** 2026-12-08
+- **Decision:** under `0-`, the two kinds that count a seq now use a 20-digit number: a kind digit, then the seq padded to 19 digits.
+  - A weekly digest (REQ-599) is `0-1…`, for example `0-10000000000000000042`.
+  - A drift flag (REQ-376) is `0-2…`.
+  - Test deliveries keep `0-` and 19 digits.
+  - Any later kind under `0-` takes the next kind digit.
+- **Why:** digests and drift flags both used `0-<seq>`, and each seq starts at 1, so a digest and a drift flag with the same seq made the same id. `webhook_deliveries` keeps one row per (endpoint, event id), inserted with `ON CONFLICT DO NOTHING`, so an endpoint subscribed to both events lost whichever came second, with no error. `1-` (notices) and `2-` (spend flags) are taken and run events start at `3-`, so both kinds stay under `0-`. The ids still fit the table's `^[0-9]{1,20}-[0-9]{1,20}$` check.
+- **Why both moved:** moving only the digest would leave old digest ids (`0-<seq>`) in place for a later drift seq to hit. With both moved, no new id can repeat any id sent before (all shorter than 20 digits), in either direction.
+- **Trade-off:** deliveries already sent keep their old ids. A receiver that deduplicates by event id sees each new event under a new id anyway.
 
 ## D-1900 The generated SDK types carry a stamp of their inputs, and CI checks the stamp
 - **Date:** 2026-12-08

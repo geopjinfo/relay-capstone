@@ -1,6 +1,7 @@
 // A published real-model eval run (REQ-550): everything a reader needs to trust or repeat the
 // numbers, in one file that the page under docs/evals/ is generated from. Plain checks rather
 // than a schema library: this folder has no dependencies of its own.
+import { REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
 
 export const SUITES = ['trustdesk', 'nl'] as const;
 export type Suite = (typeof SUITES)[number];
@@ -27,18 +28,6 @@ export interface RunModel {
   readonly reasoning_effort: ReasoningEffort | null;
   readonly temperature: 0;
 }
-
-/** The values the worker and eval:nl accept for AI_REASONING_EFFORT (REQ-288). */
-export const REASONING_EFFORTS = [
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 // A run file from before D-1910 has no reasoning_effort; none was sent then.
 function readReasoning(model: Json): ReasoningEffort | null {

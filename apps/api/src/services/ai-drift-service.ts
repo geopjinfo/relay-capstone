@@ -15,9 +15,14 @@ import { deliveryIdOf } from './webhook-deriver.js';
 
 /**
  * A drift flag's delivery event id: digits, apart from runs (`>=3-`), notices (`1-`) and spend
- * flags (`2-`); test deliveries share `0-` with a 19-digit number, which a seq never reaches.
+ * flags (`2-`). Under `0-`, the kinds that count a seq take a 20-digit number, a kind digit then
+ * the seq padded to 19: digests `1`, drift flags `2` (D-1888). Test deliveries use 19 digits, and
+ * the shorter `0-<seq>` ids sent before D-1888 can't meet a 20-digit one.
  */
-export const driftEventIdOf = (seq: string): string => `0-${seq}`;
+export function driftEventIdOf(seq: string): string {
+  if (!/^\d{1,19}$/.test(seq)) throw new Error(`not a drift seq: ${seq}`);
+  return `0-2${seq.padStart(19, '0')}`;
+}
 
 export function driftPayload(
   d: AiDrift,
@@ -66,21 +71,38 @@ export interface AiDriftSweeper {
 
 /**
  * The daily drift job (REQ-376 part two, D-1812). Every `everyMs` it judges the last whole UTC
- * day once: it counts each ai node's ended steps that day and the 7 days before, applies the rule,
+ * day once: it rolls up each day of the window not rolled yet (one day's runs per transaction),
+ * sums each ai node's ended steps that day and the 7 days before, applies the rule,
  * and records the flags, their deliveries and the day's mark in one transaction. The mark's key
  * and the flags' unique key mean several apis sweeping at once record and send each flag once.
  */
 export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweeper {
-  const now = opts.now ?? (() => new Date());
-
   async function sweep(): Promise<readonly AiDrift[]> {
-    const at = now();
-    const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+    // Runs' created_at comes from the database clock, so the day ends by that clock too.
+    const pending = await opts.uow.transaction(async ({ aiDrift }) => {
+      const at = opts.now === undefined ? await aiDrift.clock() : opts.now();
+      const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+      return {
+        ok: true,
+        value: (await aiDrift.judged(day))
+          ? null
+          : { at, day, unrolled: await aiDrift.unrolledDays(day, BASELINE_DAYS) },
+      };
+    });
+    if (pending.value === null) return [];
+    const { at, day } = pending.value;
+    // One transaction per day, so a first sweep over a long history stays within the timeout;
+    // after that, each pass rolls only the day it judges (D-1886).
+    for (const d of pending.value.unrolled) {
+      await opts.uow.transaction(async ({ aiDrift }) => {
+        await aiDrift.rollUp(d);
+        return { ok: true, value: null };
+      });
+    }
     const read = await opts.uow.transaction(async ({ aiDrift }) => ({
       ok: true,
-      value: (await aiDrift.judged(day)) ? null : await aiDrift.nodeDays(day, BASELINE_DAYS),
+      value: await aiDrift.nodeDays(day, BASELINE_DAYS),
     }));
-    if (read.value === null) return [];
     const flags = driftingNodes(read.value);
     const res = await opts.uow.transaction(async ({ aiDrift, webhookDerive }) => {
       // The mark counts the flags the rule raised that pass, recorded now or before.

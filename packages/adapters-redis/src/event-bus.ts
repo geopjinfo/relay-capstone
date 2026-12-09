@@ -203,6 +203,11 @@ export function createRedisEventBus<E extends EventReference>(
     // outlives the lease and a crash mid-backlog loses at most a page.
     for (let pages = 0; pages < MAX_PAGES_PER_TICK; pages += 1) {
       if (pages > 0 && !(await holdLease())) {
+        // Another replica took over mid-backlog; it resumes from the cursor saved above.
+        opts.log.warn(
+          { instance_id: opts.instanceId, pages_published: pages },
+          'event feed lease lost mid-backlog; following',
+        );
         leading = false;
         tail = null;
         return;

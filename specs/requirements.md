@@ -1976,6 +1976,8 @@ Part two (D-1812) is the drift alert.
 - A node is flagged when the day has at least 20 ended steps, the 7 days at least 50, and the day's rate is at least 0.10 above the 7-day rate and at least twice it. A flag is recorded once per workspace, workflow, node and day, so several apis or repeated sweeps never duplicate it; the day is marked judged in the same transaction, and later passes read nothing.
 - With `RELAY_WEBHOOKS` on, a new flag is queued as an `ai.health_drift` delivery to every active endpoint subscribed to it (one scoped to a workflow gets only that workflow's flags), carrying the workflow, node, day, both rates and both step counts. With the flag off the api refuses an endpoint subscribing to it (400) and the console's webhook form doesn't offer it.
 - `GET /workflows/{id}/ai-health` gives each node `drift`: its newest flag whose day falls in the window (`{day, rate, baseline_rate, steps, baseline_steps}`), else null; always null with the flag off. The panel marks a drifting step with the day and the two rates.
+- Slack, Teams and email channels (D-1885) get one plain line per flag: the step, workflow and day, the day's repaired or schema-failed share and step count, and the same for the 7 days before. Ids lose chat markup, and a rate or count outside its range is left out or reads as unknown.
+- Daily rollup (D-1886): once a UTC day is closed, the sweep rolls it up once into `ai_health_daily`. A day is closed when it ended a minute ago by the database clock and every run created on it has finished. Each rollup row holds, per workflow and node, the ended and troubled steps of runs created that day. The sweep rolls one day per transaction and judges from the rollups. A day not closed yet is counted from its steps, so a step that ends late, after an approval wait or a retry, still counts. Rollups older than 14 days are deleted, and the api role can't delete a newer one.
 - Under `graded` nothing of this exists and `apps/api/openapi.json` is unchanged.
 
 ### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
@@ -4655,6 +4657,14 @@ Part three, per route (D-1776):
 - Relay sends `x-prism-cache: allow` on a routed `ai` step's first call too, when its workflow set `ai_cache`; both the workflow and the route have to opt in.
 - The route's audit row records `cache: true` when the version has it. The console's route editor has an "Answer repeat calls from the cache" checkbox, the route card says when a route caches, and a save that turns it on or off says so.
 
+Part three guards (D-1892, D-1893):
+
+- A route save with `cache: true` and `requires.zeroRetention: true` is refused with 400 `route_cache_zero_retention` and stores no version, at the gateway's admin route API and at the api's `POST /ai/routes/{alias}`, where it is refused before the eval gate or the gateway hears of it, with a detail on `cache`. The console shows the refusal on the cache checkbox. Either setting alone saves as before.
+- On a route version with the cache, the gateway keeps an answer only when its first choice finished with `finish_reason: "stop"` and, when the call sent a `response_format` or came from a Relay run key, its content parses as JSON; any other answer goes back to the caller and is not stored. An external key's answer without a `response_format` needs only `stop`.
+- A different `response_format`, prompt or `max_tokens` is a different entry; a stream neither reads nor writes the cache; a hit writes no answer-replay row, so REQ-570's rows stay each step's own answer.
+- A hit is logged and booked with the stored answer's prompt and completion tokens at cost 0 (`x-prism-cost-usd: 0.000000`); a workflow without `ai_cache` never asks, routed or not.
+- Purging is by a new route version or `PRISM_CACHE_TTL_SECONDS=0`, never by deleting from `prism.cache`, which also holds REQ-570's replay rows (RUNBOOK).
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).
@@ -4757,6 +4767,7 @@ Part two, the weekly digest (D-1742):
 
 - With `RELAY_AI_INSIGHTS` on, the api checks every hour whether the last whole week, Monday to Sunday in UTC, has a digest, from a minute after Monday starts. If not, it works out that week's insights as `GET /ai/insights?as_of=<that Monday>` would and stores them with their summary as one `ai_insight_digests` row. Only that week is made: weeks the api was down for are not made later. Several apis checking at once store one digest a week, and only the one that stored it sends it.
 - With `RELAY_WEBHOOKS` on, a new digest goes out as an `ai.spend_digest` delivery to every enabled endpoint that subscribes to it and isn't for one workflow. A standard endpoint gets the week, its spend and the week before's, the change, the open flags and the suggestions in the signed body; a Slack, Teams or email channel gets one line with the week, the spend, the change and how many suggestions there are, built from numbers and days only. Subscribing to `ai.spend_digest` without `RELAY_AI_INSIGHTS` is 400 `invalid_request`, and the console offers it only with the flag on.
+- A digest delivery's event id is `0-1` and the digest's seq padded to 19 digits, and a drift flag's (REQ-376) is `0-2` and its seq padded the same way (D-1888), so the two never match and an endpoint subscribed to both gets each.
 - `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
 - The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
 

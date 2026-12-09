@@ -163,6 +163,7 @@ describe('initial migration', () => {
       '0122_validate_throttle_keys',
       '0123_builder_presence_grants',
       '0124_ai_spend_daily_delete_expired',
+      '0125_ai_health_daily',
     ]);
   });
 

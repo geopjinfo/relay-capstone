@@ -662,6 +662,23 @@ export interface AiHealthDriftDaysTable {
   flags: number;
 }
 
+/** One ai node's ended steps on runs created on one UTC day (#778, D-1886). */
+export interface AiHealthDailyTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  workflow_id: string;
+  node_id: string;
+  steps: number;
+  troubled: number;
+}
+
+/** A UTC day the drift sweep has rolled up (#778, D-1886). */
+export interface AiHealthDailyDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  rolled_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** One workspace's AI spend insights for one UTC week, Monday to Sunday (REQ-599). */
 export interface AiInsightDigestsTable {
   id: string;
@@ -1384,6 +1401,8 @@ export interface Database {
   ai_spend_daily: AiSpendDailyTable;
   ai_health_drifts: AiHealthDriftsTable;
   ai_health_drift_days: AiHealthDriftDaysTable;
+  ai_health_daily: AiHealthDailyTable;
+  ai_health_daily_days: AiHealthDailyDaysTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
   knowledge_bases: KnowledgeBasesTable;

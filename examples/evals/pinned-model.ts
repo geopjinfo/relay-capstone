@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from '@relay/clients';
+
 // The real model every published eval runs on (D-590, D-1780, D-1778): gpt-6-luna with reasoning
 // off since E-010b and E-011b passed on it (D-1910). It is reached through OpenRouter when
 // OPENROUTER_API_KEY is set, else straight at OpenAI.
@@ -16,7 +18,7 @@ export interface ModelPin {
   readonly baseUrl: string;
   readonly model: string;
   /** Sent as `reasoning_effort` only when set (REQ-288). */
-  readonly reasoningEffort?: string;
+  readonly reasoningEffort?: ReasoningEffort;
   /** Sent as `provider` on every call; set exactly when the base URL is OpenRouter. */
   readonly routing?: ProviderPin;
 }

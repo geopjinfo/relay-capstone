@@ -77,6 +77,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The drift sweep records flags and marks judged days; nothing changes or deletes one (REQ-376).
     ai_health_drifts: ['INSERT', 'SELECT'],
     ai_health_drift_days: ['INSERT', 'SELECT'],
+    ai_health_daily: ['DELETE', 'INSERT', 'SELECT'],
+    ai_health_daily_days: ['INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
