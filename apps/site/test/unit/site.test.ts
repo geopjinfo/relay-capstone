@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONSOLE_CSP_STRICT } from '../../../api/src/console.js';
+import { ABUSE_ADDRESS, LEGAL_PAGES } from '../../src/legal.js';
 import { siteConfig } from '../../vite.config.js';
 
 const siteDir = fileURLToPath(new URL('../..', import.meta.url));
@@ -158,5 +159,43 @@ describe('site app (REQ-390)', () => {
     expect(runtime).toContain(
       'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
     );
+  });
+});
+
+describe('legal pages (REQ-784)', () => {
+  const built = (path: string): string => readFileSync(join(outDir, path), 'utf8');
+  const mailto = `<a href="mailto:${ABUSE_ADDRESS}">${ABUSE_ADDRESS}</a>`;
+
+  it.each(LEGAL_PAGES.map((p) => [p.path, p] as const))(
+    'REQ-784: %s builds with its title, version and date, and loads nothing but the stylesheet',
+    (path, page) => {
+      const doc = built(path);
+      expect(doc).toMatch(new RegExp(`<h1[^>]*>${page.title}</h1>`));
+      expect(doc).toContain(`Version ${page.version}`);
+      expect(doc).toContain(`<time datetime="${page.version}">`);
+      expect(doc).not.toMatch(/<script\b|<style\b|\sstyle=|\son[a-z]+=/);
+      // A short footer links the other two, so a reader never has to go back to the landing page.
+      for (const other of LEGAL_PAGES) expect(doc).toContain(`href="${other.path}"`);
+      expect(doc).toContain(mailto);
+    },
+  );
+
+  it('REQ-784: the landing page footer links each legal page and the abuse address', () => {
+    const footer = /<footer class="foot">([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? '';
+    for (const page of LEGAL_PAGES) {
+      expect(footer).toMatch(new RegExp(`<a href="${page.path}">${page.label}</a>`));
+    }
+    expect(footer).toContain(mailto);
+  });
+
+  it('REQ-784: the acceptable use page says where to report abuse', () => {
+    const main = /<main[\s\S]*?<\/main>/.exec(built('acceptable-use.html'))?.[0] ?? '';
+    expect(main).toContain(mailto);
+  });
+
+  it('REQ-784: one version per document, in the shape REQ-727 stores at sign-up', () => {
+    expect(LEGAL_PAGES.map((p) => p.id)).toEqual(['terms', 'privacy', 'acceptable-use']);
+    for (const page of LEGAL_PAGES) expect(page.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(ABUSE_ADDRESS).toBe('abuse@georgepj.me');
   });
 });

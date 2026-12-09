@@ -955,3 +955,16 @@ code {
   font-size: 1rem;
   font-weight: 600;
 }
+
+/* The legal pages (REQ-784): plain reading width, as the proof page. */
+.legal-page {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.legal-page h2 {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}

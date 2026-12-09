@@ -58,6 +58,11 @@ describe('FAQ and footer (REQ-402)', () => {
       Changelog: `${repo}/blob/main/CHANGELOG.md`,
       Security: `${repo}/security`,
       Licence: `${repo}/blob/main/LICENSE`,
+      // The legal pages and the abuse address (REQ-784), checked in site.test.ts.
+      Terms: '/terms.html',
+      Privacy: '/privacy.html',
+      'Acceptable use': '/acceptable-use.html',
+      'abuse@georgepj.me': 'mailto:abuse@georgepj.me',
     });
     expect(text(foot)).toContain('Apache-2.0');
   });

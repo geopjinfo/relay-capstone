@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Relay: privacy notice</title>
+    <meta
+      name="description"
+      content="What a Relay install run by George Joseph keeps about you, for how long, and how to export or delete it."
+    />
+    <link rel="icon" href="./src/brand/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="./src/brand/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/site.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar"><a class="wordmark" href="/">relay</a></header>
+    <main id="main" tabindex="-1">
+      <article class="legal-page" aria-labelledby="legal-title">
+        <h1 id="legal-title">Privacy notice</h1>
+        <p class="note-muted">
+          Version 2026-12-09, in effect from <time datetime="2026-12-09">9 December 2026</time>.
+        </p>
+        <p>
+          This notice covers this site and the Relay installs George Joseph runs as an individual:
+          the hosted trial and the hosted service with public sign-up. He decides what is kept and
+          why. If you run Relay yourself, you are the one who decides that for your own install.
+        </p>
+        <h2>This site</h2>
+        <ul>
+          <li>
+            The site sets no cookies, runs no tracking script and loads nothing from another site.
+          </li>
+          <li>
+            Page counting is off by default. When the operator turns it on, the web server’s own
+            access log keeps, for each landing page load and each click on its four main links: the
+            time, the method, the path without its query string, and the status. No address, browser
+            details or referrer is kept, and nothing is sent to a third party. A browser that sends
+            Do Not Track or Global Privacy Control is not logged at all.
+          </li>
+        </ul>
+        <h2>What the hosted service keeps</h2>
+        <p>
+          The hosted service with public sign-up is planned, not open yet. Some controls below, such
+          as export and account deletion, arrive with it; until then, ask through the issue tracker
+          named at the end.
+        </p>
+        <ul>
+          <li>
+            <strong>Your account:</strong> your email address, a hash of your password (never the
+            password), whether you turned on a second factor, and the Google or GitHub account you
+            linked, if any.
+          </li>
+          <li>
+            <strong>Terms acceptance:</strong> the version of the terms and this notice you
+            accepted, and when.
+          </li>
+          <li>
+            <strong>Your work:</strong> orgs, workspaces, workflows, runs, step inputs and outputs,
+            approvals and the secrets you store. Secrets and model keys are encrypted with a key for
+            your workspace.
+          </li>
+          <li>
+            <strong>Audit events:</strong> sign-ins, key and secret changes, approvals and other
+            security events, each with who did it and when, in a log that can’t be edited.
+          </li>
+          <li>
+            <strong>Request logs:</strong> the api logs each request with its time, route, status
+            and timing. Credentials and secret values are redacted.
+          </li>
+          <li>
+            <strong>Usage counts:</strong> runs, steps and storage per org, to apply its limits.
+          </li>
+        </ul>
+        <h2>Cookies</h2>
+        <p>The console sets one cookie, to keep you signed in. It is not used for anything else.</p>
+        <h2>AI steps</h2>
+        <p>
+          An AI step sends its input to the model provider whose key you added, under that
+          provider’s terms. The operator’s own model key is never used for your runs. The built-in
+          Mock model sends nothing out.
+        </p>
+        <h2>How long it is kept</h2>
+        <ul>
+          <li>
+            Runs and their steps are deleted after your org’s retention period, which its plan sets.
+          </li>
+          <li>
+            When you delete an org, it is purged after a 7-day grace period, and its workspace keys
+            are destroyed so stored secrets can’t be read again.
+          </li>
+          <li>
+            When you delete your account, your sign-in details are removed. Audit events that name
+            you stay in the org’s sealed log.
+          </li>
+          <li>Copies in backups last until that backup is rotated out.</li>
+        </ul>
+        <h2>Who sees it</h2>
+        <p>
+          Only members of your org see its data. The operator can see org names, plans and usage
+          counts, and sees anything else only when an org owner grants time-boxed, read-only support
+          access; every read under that grant is recorded in the org’s audit log. Your data is not
+          sold or shared for advertising.
+        </p>
+        <h2>Your choices</h2>
+        <p>
+          From the account settings you can export your data, export or delete an org you own, and
+          delete your account. For anything else, open an issue on the
+          <a href="https://github.com/geopjinfo/relay-capstone/issues">project’s issue tracker</a>
+          without personal details, and George will follow up.
+        </p>
+      </article>
+    </main>
+    <footer class="foot">
+      <nav aria-label="Legal">
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/acceptable-use.html">Acceptable use</a></li>
+        </ul>
+      </nav>
+      <p>Report abuse: <a href="mailto:abuse@georgepj.me">abuse@georgepj.me</a></p>
+    </footer>
+  </body>
+</html>
