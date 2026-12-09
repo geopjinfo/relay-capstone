@@ -1,5 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb, createOrgPlanRepository, DEFAULT_SCOPE } from '@relay/db';
+import {
+  createDb,
+  createOrgPlanRepository,
+  createPool,
+  createUnitOfWork,
+  DEFAULT_SCOPE,
+} from '@relay/db';
 import { UNLIMITED_PLAN } from '@relay/engine';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -14,6 +21,9 @@ beforeAll(async () => {
       VALUES ('org_team', 'team', '{"runs_per_month": 5000, "retention_days": 30}')`);
 });
 afterAll(async () => db.drop());
+
+const API_LOGIN = `relay_api_plans_${randomBytes(4).toString('hex')}`;
+const PASSWORD = randomBytes(12).toString('hex');
 
 describe('org plans (REQ-750)', () => {
   it('REQ-750: single mode org has the unlimited plan after migrations', async () => {
@@ -69,6 +79,41 @@ describe('org plans (REQ-750)', () => {
     } finally {
       await client.query('ROLLBACK');
       client.release();
+    }
+  });
+
+  it('REQ-750: the repository run as the api login reads its own org plan through the unit of work', async () => {
+    await db.pool.query(`CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_api`);
+    const url = new URL(db.url);
+    url.username = API_LOGIN;
+    url.password = PASSWORD;
+    const pool = createPool(
+      {
+        connectionString: url.toString(),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const read = (workspaceId: string) =>
+        createUnitOfWork(createDb(pool), (ex) => createOrgPlanRepository(ex, { workspaceId }), {
+          workspaceId,
+        }).transaction(async (repo) => ({ ok: true, plan: await repo.current() }));
+      expect((await read('ws_team_b')).plan?.planKey).toBe('team');
+      expect((await read('ws_default')).plan).toEqual(UNLIMITED_PLAN);
+      // A scope naming another org's workspace while the transaction is set to this one sees nothing.
+      const crossed = await createUnitOfWork(
+        createDb(pool),
+        (ex) => createOrgPlanRepository(ex, { workspaceId: 'ws_team_a' }),
+        { workspaceId: 'ws_default' },
+      ).transaction(async (repo) => ({ ok: true, plan: await repo.current() }));
+      expect(crossed.plan).toBeNull();
+    } finally {
+      await pool.end();
+      await db.pool.query(`DROP ROLE IF EXISTS ${API_LOGIN}`);
     }
   });
 

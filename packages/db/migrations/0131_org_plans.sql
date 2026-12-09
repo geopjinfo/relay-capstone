@@ -1,5 +1,5 @@
 -- Up Migration
--- Plan limits per org (REQ-750, D-2070). The org is the quota boundary (D-V3-3), so a plan hangs
+-- Plan limits per org (REQ-750, D-2070). The org is the quota boundary (the workspace stays the RLS one), so a plan hangs
 -- off the org and its workspaces share it. `limits` holds only the keys the plan sets; a missing
 -- or null key is no limit, and the api parses the object with one Zod schema before use. Single
 -- mode's one org gets the unlimited plan here. The api reads its own org's row only; who may

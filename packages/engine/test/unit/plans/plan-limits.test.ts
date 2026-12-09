@@ -31,7 +31,8 @@ describe('plan limits (REQ-750)', () => {
     expect(() => parsePlanLimits('not an object')).toThrow();
   });
 
-  it('REQ-750: zero is a real limit, not unlimited', () => {
+  it('REQ-750: zero is a real limit and an explicit null is no limit', () => {
     expect(parsePlanLimits({ queued_jobs: 0 }).queued_jobs).toBe(0);
+    expect(parsePlanLimits({ queued_jobs: null }).queued_jobs).toBeNull();
   });
 });
