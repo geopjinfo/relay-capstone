@@ -56,7 +56,11 @@ export function PublishDialog(props: {
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
   const boot = useBootFlags();
-  const cost = usePublishCost(workflowId, props.open);
+  const cost = usePublishCost(
+    workflowId,
+    props.open,
+    definition.nodes.some((n) => n.type === 'ai'),
+  );
   const handlerWrites = useUndoHandlerWrites();
   const undo = props.undoSave ?? null;
   // How far the handler got, by its content: a retry never creates it twice, and a definition

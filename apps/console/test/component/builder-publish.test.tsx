@@ -284,6 +284,7 @@ describe('builder checks and publish', () => {
     const now = Date.parse('2026-12-09T12:00:00.000Z');
     const from = new Date(now - 30 * 86_400_000).toISOString();
     const path = `/stats/ai-spend/breakdown?${new URLSearchParams({ from, workflowId: WF }).toString()}`;
+    let down = false;
     const { user, calls } = await openBuilder(() => json(200, CLEAN), {
       'GET /ops/flags': () =>
         json(200, {
@@ -299,16 +300,18 @@ describe('builder checks and publish', () => {
           ],
         }),
       [`GET ${path}`]: () =>
-        json(200, {
-          from: '2026-11-09T00:00:00.000Z',
-          to: '2026-12-09T00:00:00.000Z',
-          total: { calls: 4, cost_micros: '4000', ...totals },
-          models: [],
-          nodes: [
-            { workflow_id: WF, node_id: 'classify', calls: 4, cost_micros: '4000', ...totals },
-          ],
-          days: [],
-        }),
+        down
+          ? apiError(503, 'unavailable', 'down')
+          : json(200, {
+              from: '2026-11-09T00:00:00.000Z',
+              to: '2026-12-09T00:00:00.000Z',
+              total: { calls: 4, cost_micros: '4000', ...totals },
+              models: [],
+              nodes: [
+                { workflow_id: WF, node_id: 'classify', calls: 4, cost_micros: '4000', ...totals },
+              ],
+              days: [],
+            }),
     });
     const breakdowns = () => calls.filter((c) => c.path.startsWith('/stats/ai-spend/breakdown'));
     const publish = await screen.findByRole('button', { name: 'Publish…' });
@@ -329,6 +332,30 @@ describe('builder checks and publish', () => {
       clock.mockRestore();
     }
     expect(breakdowns().map((c) => c.path)).toEqual([path]);
+
+    // Closed again, nothing is read; the next opening reads once more, and a failed read says
+    // so rather than showing the last opening's price.
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Publish workflow' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog', { name: 'Publish workflow' })).toBeNull();
+    });
+    expect(breakdowns()).toHaveLength(1);
+    down = true;
+    const again = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await user.click(publish);
+      const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+      expect(
+        await within(dialog).findByText("Unknown: the cost ledger couldn't be read."),
+      ).toBeVisible();
+    } finally {
+      again.mockRestore();
+    }
+    expect(breakdowns()).toHaveLength(2);
   });
 
   it('REQ-323: the publish dialog refuses while errors stand and lists them', async () => {
