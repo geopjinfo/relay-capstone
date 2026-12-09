@@ -5264,3 +5264,13 @@ Part two (D-1601) is the panel on the Try page.
 - One kill per 30 s across every caller: the gate answers 429 with `Retry-After` inside the gap, and two calls in the same instant can't both pass. A kill refused before Docker acts, or aimed at a container that was already gone, doesn't use up the gap; one that failed after Docker may have acted (timeout, 5xx) does. With `CHAOS_GATE_STATE_FILE` set (the overlay keeps it on a volume) the time of the last kill outlives a gate restart, and a gate that can't write it answers 503 `gate_state_unavailable` and kills nothing.
 - `POST /runs/{runId}/kill-worker` on the controller, with its own bearer token, reads the run's `lease_owner` while its job is leased and asks the gate to kill the host named before the first `:` (a container's hostname is its short id). A run with no lease answers 409, a host outside the labelled workers or a container that died first answers 409 `worker_not_killable` (only on the gate's own `not_a_target` or `bad_target`), and the gate's 429 passes through; any other gate answer, such as a 404 from a wrong `CHAOS_GATE_URL`, is 502 `gate_failed`. The controller refuses to start when its token and the gate's are the same.
 - Only workers are labelled, only in the demo overlay. Neither the api nor the worker source mentions the controller or the socket, their packages don't depend on it and their Dockerfiles don't build it. `compose.yaml` and the Helm chart have no chaos service, socket mount or label. Under the overlay the gate is the only service with the socket, sits only on an internal network, publishes no port, drops every capability and runs read-only (tests).
+
+## v3 T0 foundations
+
+### REQ-704 Two-tenant fixture (v3 Must, T0)
+- `seedTwoTenants(pool, options)` in `test/harness/two-tenant.ts` seeds tenant A and tenant B in one transaction through the owner pool and returns each tenant's ids: org, workspace, user and email, API key id and token, a published workflow, a run parked on its approval gate with its pending approval, a secret, a connection with its version, and a workspace-scope AI budget.
+- Tenant B always gets its own org and workspace. Tenant A defaults to `org_default`/`ws_default`, the workspace single mode serves; `a: 'fresh'` gives A its own org too.
+- Every call makes fresh ids, so a test file can seed more than once. A and B share no id.
+- API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
+- As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
+- Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
