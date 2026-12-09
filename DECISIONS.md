@@ -6310,3 +6310,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the api serves one workspace, so a separate workspace for graders means a separate api and database. A second database in the same Postgres costs far less than a second Postgres. The account's worker runs workflows anyone with the shared login can write, so it gets no internet; the scripted model, the mock services and the email relay are on its network instead. A nightly drop is the simplest reset that leaves nothing behind.
 - **Trade-off:** about 1.5 GB more at the caps on a host that runs other services. A reset ends sessions, so a grader active at 03:17 signs in again. The account's console and the trial's Try page share one origin, so a visitor's add-on key in sessionStorage is readable by either page's script, both from this repository.
 
+## D-1975 Prism-lite on the VPS connects as prism_gateway, whose login deploy.sh sets on every up
+- **Date:** 2026-12-09
+- **Decision:** with the demo account on, `deploy.sh` keeps a 20-character `PRISM_GATEWAY_PASSWORD` in the env file (added on its own, so an older file gets one), and before `up` makes `prism_gateway` NOLOGIN with the 10-connection limit when missing, then gives it LOGIN and that password. `prism-migrate` runs as the owner and grants it the Prism tables (migration 0004); `prism-lite` connects as `prism_gateway` (REQ-597). The password must be letters and digits, as it sits in a database URL and a quoted SQL literal.
+- **Why:** a production Prism-lite refuses to start as anything but that login, which the first run of the stack on compose showed. Setting the password on every up follows how the trial already sets the relay login, so a changed env file takes effect on the next up.
+- **Trade-off:** the role is cluster-wide on the trial's Postgres; nothing else there uses it.
+

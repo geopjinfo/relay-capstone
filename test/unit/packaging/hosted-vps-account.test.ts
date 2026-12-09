@@ -21,6 +21,7 @@ const ENV = {
   RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
   RELAY_VPS_POSTGRES_PASSWORD: PASSWORD,
   PRISM_BYOK_KEY: 'b'.repeat(64),
+  PRISM_GATEWAY_PASSWORD: 'G'.repeat(20),
   RELAY_BYOK_MODELS: 'openai/gpt-4.1-mini',
   PRISM_BYOK_ALLOWLIST: '[]',
   RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
@@ -119,6 +120,13 @@ describe('REQ-652, REQ-653: the demo account and add-ons on the VPS', () => {
         RELAY_BYOK_GATEWAY_URL: 'http://prism-lite:8090/v1',
         RELAY_BYOK_GATEWAY_KEY: ENV.PRISM_BYOK_KEY,
       });
+    // REQ-597: the gateway serves as prism_gateway; only its migrate step is the owner.
+    expect(env('prism-lite')['PRISM_DATABASE_URL']).toBe(
+      `postgres://prism_gateway:${ENV.PRISM_GATEWAY_PASSWORD}@postgres:5432/relay`,
+    );
+    expect(env('prism-migrate')['PRISM_DATABASE_URL']).toBe(
+      `postgres://relay:${PASSWORD}@postgres:5432/relay`,
+    );
     const published = Object.entries(services).flatMap(([name, s]) =>
       list(record(s)['ports']).map((p) => `${name} ${String(record(p)['published'])}`),
     );
@@ -198,6 +206,7 @@ describe('REQ-652: deploy.sh with the demo account', () => {
     expect(settings).toMatch(/^RELAY_DEMO_ACCOUNT_PASSWORD=[A-Za-z0-9]{20}$/m);
     expect(settings).toMatch(/^PRISM_BYOK_KEY=[0-9a-f]{64}$/m);
     expect(settings).toMatch(/^RELAY_DEMO_ACCOUNT_EMAIL=demo@trial\.example$/m);
+    expect(settings).toMatch(/^PRISM_GATEWAY_PASSWORD=[A-Za-z0-9]{20}$/m);
     expect(calls()).toEqual([`${base} down --remove-orphans`]);
     run(['down'], envFile);
     expect(readFileSync(envFile, 'utf8')).toBe(settings);
@@ -217,6 +226,7 @@ describe('REQ-652: deploy.sh with the demo account', () => {
       `${base} up -d --wait postgres`,
       `${base} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay`,
       `${base} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay`,
+      `${base} exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay`,
       `${base} up -d --wait --remove-orphans`,
       `${base} exec -T postgres psql -qtA -v ON_ERROR_STOP=1 -v email=demo@trial.example -U relay -d relay_account`,
       `${base} exec -T account-api node dist/user-create.js --email demo@trial.example --name Demo account --org-role member --role editor`,
@@ -224,8 +234,17 @@ describe('REQ-652: deploy.sh with the demo account', () => {
     expect(readFileSync(join(dir, 'stdin.3'), 'utf8')).toContain(
       'CREATE DATABASE relay_account OWNER relay',
     );
-    expect(readFileSync(join(dir, 'stdin.6'), 'utf8')).toBe(`${password}\n`);
+    const gateway = /^PRISM_GATEWAY_PASSWORD=(.+)$/m.exec(readFileSync(envFile, 'utf8'))?.[1] ?? '';
+    const role = readFileSync(join(dir, 'stdin.4'), 'utf8');
+    expect(role).toContain(
+      "SELECT 'CREATE ROLE prism_gateway NOLOGIN CONNECTION LIMIT 10' WHERE NOT EXISTS",
+    );
+    expect(role).toContain(
+      `ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10 PASSWORD '${gateway}';`,
+    );
+    expect(readFileSync(join(dir, 'stdin.7'), 'utf8')).toBe(`${password}\n`);
     expect(log.join('\n')).not.toContain(password);
+    expect(log.join('\n')).not.toContain(gateway);
   });
 
   it('REQ-652: reset-account drops and remakes only the account, and install-reset schedules it nightly', () => {
@@ -276,6 +295,15 @@ describe('REQ-652: deploy.sh with the demo account', () => {
       { mode: 0o600 },
     );
     expect(() => run(['status'], bad)).toThrow(/16 to 128/);
+    writeFileSync(
+      bad,
+      readFileSync(envFile, 'utf8').replace(
+        /^PRISM_GATEWAY_PASSWORD=.*$/m,
+        'PRISM_GATEWAY_PASSWORD=has-dash-in-it-12345',
+      ),
+      { mode: 0o600 },
+    );
+    expect(() => run(['status'], bad)).toThrow(/PRISM_GATEWAY_PASSWORD .* letters and digits/);
     const off = join(dir, 'off.env');
     run(['status'], off);
     expect(() => run(['reset-account'], off)).toThrow(/demo account is off/);

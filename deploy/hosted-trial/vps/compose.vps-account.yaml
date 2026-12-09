@@ -10,6 +10,8 @@
 # here that calls the internet (the model providers on PRISM_BYOK_ALLOWLIST).
 x-account-url: &account-url postgres://relay:${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}@postgres:5432/relay_account
 x-relay-url: &relay-url postgres://relay:${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}@postgres:5432/relay
+# The gateway's own login (REQ-597); prism-migrate alone runs as the owner.
+x-gateway-url: &gateway-url postgres://prism_gateway:${PRISM_GATEWAY_PASSWORD:?run deploy.sh, which sets PRISM_GATEWAY_PASSWORD}@postgres:5432/relay
 
 x-app: &app
   read_only: true
@@ -48,7 +50,9 @@ services:
       RELAY_PROFILE: production
       PRISM_DATABASE_URL: *relay-url
       PRISM_DEMO_KEY: !reset null
+      # Migrate seeds the byok key row, and the config reads the key only with its allowlist.
       PRISM_BYOK_KEY: ${PRISM_BYOK_KEY:?run deploy.sh, which sets PRISM_BYOK_KEY}
+      PRISM_BYOK_ALLOWLIST: ${PRISM_BYOK_ALLOWLIST:?run deploy.sh, which sets PRISM_BYOK_ALLOWLIST}
     depends_on: !override
       postgres: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -65,7 +69,7 @@ services:
       NODE_ENV: production
       RELAY_PROFILE: production
       PRISM_HOST: 0.0.0.0
-      PRISM_DATABASE_URL: *relay-url
+      PRISM_DATABASE_URL: *gateway-url
       PRISM_BYOK_KEY: ${PRISM_BYOK_KEY:?run deploy.sh, which sets PRISM_BYOK_KEY}
       PRISM_BYOK_ALLOWLIST: ${PRISM_BYOK_ALLOWLIST:?run deploy.sh, which sets PRISM_BYOK_ALLOWLIST}
       PRISM_BYOK_RPM: ${PRISM_BYOK_RPM:-30}

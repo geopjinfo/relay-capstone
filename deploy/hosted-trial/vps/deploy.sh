@@ -160,6 +160,14 @@ if [ "${RELAY_VPS_ACCOUNT:-}" = true ] && ! grep -q '^RELAY_DEMO_ACCOUNT_PASSWOR
   . "$ENV_FILE"
   set +a
 fi
+# Prism-lite's own database login (REQ-597), added apart so an env file from before it gets one.
+if [ "${RELAY_VPS_ACCOUNT:-}" = true ] && ! grep -q '^PRISM_GATEWAY_PASSWORD=' "$ENV_FILE"; then
+  gw=$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 20) || die "openssl couldn't make the gateway's password"
+  [ ${#gw} -eq 20 ] || die "openssl couldn't make the gateway's password"
+  printf '%s\n' "# Prism-lite's prism_gateway database login, set on every up." "PRISM_GATEWAY_PASSWORD=$gw" >>"$ENV_FILE"
+  PRISM_GATEWAY_PASSWORD=$gw
+  export PRISM_GATEWAY_PASSWORD
+fi
 
 account=false
 if [ "${RELAY_VPS_ACCOUNT:-}" = true ]; then
@@ -168,6 +176,9 @@ if [ "${RELAY_VPS_ACCOUNT:-}" = true ]; then
     die "RELAY_DEMO_ACCOUNT_EMAIL in $ENV_FILE is not an email address"
   [[ "${RELAY_DEMO_ACCOUNT_PASSWORD:-}" =~ ^[A-Za-z0-9._~-]{16,128}$ ]] ||
     die "RELAY_DEMO_ACCOUNT_PASSWORD in $ENV_FILE must be 16 to 128 letters, digits, '.', '_', '~' or '-'"
+  # Letters and digits only: it goes into Prism-lite's database URL and a quoted SQL literal.
+  [[ "${PRISM_GATEWAY_PASSWORD:-}" =~ ^[A-Za-z0-9]{16,128}$ ]] ||
+    die "PRISM_GATEWAY_PASSWORD in $ENV_FILE must be 16 to 128 letters and digits"
 elif [ -n "${RELAY_VPS_ACCOUNT:-}" ]; then
   die "RELAY_VPS_ACCOUNT in $ENV_FILE must be true or empty"
 fi
@@ -219,6 +230,16 @@ create_account_db() {
   printf '%s\n' "SELECT 'CREATE DATABASE relay_account OWNER relay' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'relay_account')\\gexec" |
     compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay >/dev/null ||
     die "couldn't make the demo account's database; see: deploy.sh logs"
+}
+
+# Prism-lite connects as prism_gateway, never as the owner (REQ-597). Made before prism-migrate
+# runs, whose migration 0004 then grants it the Prism tables; the password is set on every up.
+ensure_gateway_login() {
+  printf '%s\n' \
+    "SELECT 'CREATE ROLE prism_gateway NOLOGIN CONNECTION LIMIT 10' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'prism_gateway')\\gexec" \
+    "ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10 PASSWORD '$PRISM_GATEWAY_PASSWORD';" |
+    compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay >/dev/null ||
+    die "couldn't set Prism-lite's database login; see: deploy.sh logs"
 }
 
 # The demo account itself: an editor with a password, made by the api's own tool when absent.
@@ -287,7 +308,7 @@ case "${1:-}" in
       # A reset must restart what this up built, not the images an earlier pull named.
       rm -f "$DEPLOYED"
       set_db_password
-      [ "$account" = true ] && create_account_db
+      [ "$account" = true ] && create_account_db && ensure_gateway_login
       compose up -d --wait --remove-orphans
     else
       images=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
@@ -315,7 +336,7 @@ case "${1:-}" in
       done
       export RELAY_TRIAL_IMAGES=$images RELAY_TRIAL_TAG=$tag
       set_db_password
-      [ "$account" = true ] && create_account_db
+      [ "$account" = true ] && create_account_db && ensure_gateway_login
       compose up -d --wait --remove-orphans --no-build
       printf 'RELAY_TRIAL_IMAGES=%s\nRELAY_TRIAL_TAG=%s\n' "$images" "$tag" >"$DEPLOYED"
     fi
