@@ -699,6 +699,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The api and worker images no longer ship the glibc hit by CVE-2026-136270 (REQ-271, D-1965): the runtime stage upgrades `libc6` and `libc-bin` to Debian 2.41-12+deb13u6 over the pinned Node base, so `pnpm scan:images` passes again.
 - DEMO.md no longer tells you to send `require_parameters: true` for `gpt-6-luna` through OpenRouter, which made every `ai` step fail with a 404 because the model's endpoint refuses `temperature` (D-1950).
 - On the hosted trial, a visitor's run waiting for an approval no longer keeps Recover and Start disabled with "resetting its sample orders" after another visitor's refund. The order reset now waits only for queued and running runs (REQ-585, D-1932).
 - Typing in a step's settings in a 200-step workflow no longer redraws the whole builder on every key press (REQ-326, D-1902): each press now redraws one Steps row, not 200, edges keep the same insert handler, a closed Insert data picker and a closed publish dialog build nothing, the graph walks and earlier steps' fields are reused until a link changes, and the check request is keyed by its JSON once instead of hashed every render. A press costs about 9 ms of script instead of 26 ms at 200 steps.

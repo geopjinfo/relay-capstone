@@ -27,6 +27,22 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
+# glibc in the pinned base carries CVE-2026-136270, fixed in Debian 2.41-12+deb13u6 (D-1965). Only
+# libc6 and libc-bin move. Behind a TLS-intercepting proxy (extra_ca set) apt fetches over https with
+# that CA, since the proxy refuses plain http and the slim base has no CA store of its own. apt reads
+# it as the unprivileged _apt user, so the secret is mounted world-readable.
+# TODO: drop this step once a node:26.14.x-slim digest ships glibc 2.41-12+deb13u6 or later.
+RUN --mount=type=secret,id=extra_ca,required=false,mode=0444 \
+    set -e; opts=''; \
+    if [ -f /run/secrets/extra_ca ]; then \
+      sed -i 's#http://deb.debian.org#https://deb.debian.org#' /etc/apt/sources.list.d/debian.sources; \
+      opts='-o Acquire::https::CAInfo=/run/secrets/extra_ca'; \
+      if [ -n "${HTTPS_PROXY:-}" ]; then opts="$opts -o Acquire::https::Proxy=$HTTPS_PROXY"; fi; \
+    fi; \
+    apt-get $opts update; \
+    apt-get $opts install -y --no-install-recommends --only-upgrade libc6 libc-bin; \
+    sed -i 's#https://deb.debian.org#http://deb.debian.org#' /etc/apt/sources.list.d/debian.sources; \
+    rm -rf /var/lib/apt/lists/*
 # The service runs node alone; npm and its bundled packages are the base image's main source of
 # known vulnerabilities (REQ-271), so the runtime image drops them.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
