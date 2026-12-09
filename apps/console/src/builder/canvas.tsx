@@ -131,6 +131,8 @@ function ariaLabelOf(
   return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
+const OPENING_FIT = { minZoom: 0.8, maxZoom: 1 } as const;
+
 export type { CardPosition } from './card-position.js';
 
 /** Cards placed by hand keep their place over the layout; an unknown id is ignored. */
@@ -963,6 +965,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
             preventScrolling={false}
             ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
             fitView
+            // Open readable: a fit below 0.8 shrinks card text under 10 px, so a large flow opens
+            // part-shown instead and the map or Fit shows the rest. Never above 100%, as in the mock.
+            fitViewOptions={OPENING_FIT}
             minZoom={0.2}
             maxZoom={1.5}
           >

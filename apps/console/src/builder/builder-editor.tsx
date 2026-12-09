@@ -962,311 +962,313 @@ export function BuilderEditor(props: {
         {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
       </Button>
       {/*
-       * builder-preview's three panes on a wide screen: Steps, canvas, then the selected step's
+       * builder-preview's three panes when the editor is 72rem wide or more: Steps, canvas, then the selected step's
        * form. The key and clipboard handlers stay on the canvas and Steps only, so the inner grid
        * becomes `contents` there rather than taking the form inside it.
        */}
-      <div className="grid gap-3 xl:grid-cols-[16rem_minmax(0,1fr)_22rem] xl:items-start">
-        <InsertContext.Provider value={insertHere}>
-          <div
-            className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem] xl:contents"
-            onKeyDown={onKeyDown}
-            onCopy={(e) => {
-              const text = copySteps(definition, picked);
-              if (text === null) return;
-              e.clipboardData.setData('text/plain', text);
-              e.preventDefault();
-              setStatus(
-                `Copied ${String(picked.length)} ${picked.length === 1 ? 'step' : 'steps'}.`,
-              );
-            }}
-            onPaste={(e) => {
-              e.preventDefault();
-              paste(e.clipboardData.getData('text/plain'));
-            }}
-          >
+      <div className="@container">
+        <div className="grid gap-3 @6xl:grid-cols-[16rem_minmax(0,1fr)_22rem] @6xl:items-start">
+          <InsertContext.Provider value={insertHere}>
             <div
-              id={canvasId}
-              className={`xl:col-start-2 xl:row-start-1 ${showCanvas ? '' : 'hidden md:block'}`}
+              className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem] @6xl:contents"
+              onKeyDown={onKeyDown}
+              onCopy={(e) => {
+                const text = copySteps(definition, picked);
+                if (text === null) return;
+                e.clipboardData.setData('text/plain', text);
+                e.preventDefault();
+                setStatus(
+                  `Copied ${String(picked.length)} ${picked.length === 1 ? 'step' : 'steps'}.`,
+                );
+              }}
+              onPaste={(e) => {
+                e.preventDefault();
+                paste(e.clipboardData.getData('text/plain'));
+              }}
             >
-              <ImportedMarksContext.Provider value={importedMarks}>
-                <IdempotencyContext.Provider value={badges}>
-                  <DraftedContext.Provider value={drafted}>
-                    <TestRunContext.Provider value={testRun}>
-                      <Canvas
-                        graph={drawn}
-                        label="Builder canvas"
-                        mode="edit"
-                        developer
-                        heightClass="h-[70vh]"
-                        selected={selected}
-                        onSelectionChange={onSelectionChange}
-                        {...(definition.on_failure === undefined
-                          ? {}
-                          : { onFailure: definition.on_failure.workflow_id })}
-                        arriving={review.arriving}
-                        pinned={pinned}
-                        onMove={onMove}
-                        {...(props.layout == null
-                          ? {}
-                          : {
-                              notes,
-                              groups,
-                              groupOf: liveGroupOf,
-                              onGroupFold: foldGroup,
-                            })}
-                        showRef={showCard}
-                      />
-                    </TestRunContext.Provider>
-                  </DraftedContext.Provider>
-                </IdempotencyContext.Provider>
-              </ImportedMarksContext.Provider>
-            </div>
-            <div className="order-first md:order-none xl:col-start-1 xl:row-start-1">
-              <ImportedMarksContext.Provider value={importedMarks}>
-                <StepsList
-                  definition={definition}
-                  names={names}
-                  typeNames={typeNames}
-                  trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
-                  selected={selected}
-                  onSelect={(next) => {
-                    setSelected(new Set(next));
-                    setStatus(selectionSaid(next));
-                  }}
-                  onAdd={openPalette}
-                  onDelete={startDelete}
-                />
-              </ImportedMarksContext.Provider>
-            </div>
-          </div>
-        </InsertContext.Provider>
-        <p
-          role="status"
-          className="m-0 min-h-5 text-sm xl:col-span-2 xl:col-start-1 xl:row-start-2"
-        >
-          {said.text}
-          {said.n % 2 === 1 ? '\u00a0' : ''}
-        </p>
-        <section
-          aria-labelledby="step-actions"
-          className="grid content-start gap-2 rounded-control border bg-surface p-3 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:max-h-[70vh] xl:overflow-auto"
-        >
-          <h2 id="step-actions" ref={heading} tabIndex={-1} className="m-0 text-base">
-            {picked.length === 0
-              ? 'No step selected'
-              : picked.length === 1
-                ? `Step ${picked[0] ?? ''}`
-                : `${String(picked.length)} steps selected`}
-          </h2>
-          {picked.length === 0 && (
-            <>
-              <p className="m-0 text-sm text-fg-muted">
-                Select a step on the canvas or in the Steps list to change it. Shift+click adds a
-                step to the selection. Ctrl+V pastes copied steps at the start.
-              </p>
-              <div className="flex flex-wrap gap-1">
-                <Button
-                  variant="secondary"
-                  className={SMALL}
-                  onClick={() => {
-                    openPalette({ trigger: true });
-                  }}
-                >
-                  Add a first step
-                </Button>
-              </div>
-            </>
-          )}
-          {only !== undefined && (
-            <>
-              <StepForm
-                key={only.id}
-                node={only}
-                catalog={formCatalog}
-                name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
-                onName={(name) => {
-                  setNames((prev) => ({ ...prev, [only.id]: name }));
-                }}
-                onLeave={endTyping}
-                issues={stepIssues(checks.issues, only.id)}
-                {...(fieldData === undefined ? {} : { data: fieldData })}
-                onParam={(key, value) => {
-                  setParamOf(only.id, key, value);
-                }}
-                onParams={(update) => {
-                  pickParams(only.id, update);
-                }}
-                {...(conditionData === undefined ? {} : { condition: conditionData })}
-                {...(approvalData === undefined ? {} : { approval: approvalData })}
-                {...(only.type === 'code'
-                  ? {
-                      codeRun: {
-                        last: lastStepEvent(simulation, only.id),
-                        stale: simulation !== null && simulation.definition !== definition,
-                        ran: simulation !== null,
-                        failed: simAskFailed,
-                        busy: simBusy,
-                        onRun: () => {
-                          setSimAskFailed(false);
-                          setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
-                        },
-                      },
-                    }
-                  : {})}
-                onRename={(rename, schema) => {
-                  renameAnswer(only.id, rename, schema);
-                }}
-              />
-              {routesOn && only.type === 'ai' && (
-                <StepRoutePicker
-                  key={`${only.id}:route`}
-                  value={routeOf(definition, only.id)}
-                  routes={routeChoices.routes.data}
-                  failed={routeChoices.routes.isError}
-                  onChange={(route) => {
-                    apply(
-                      setRoute(definition, only.id, route),
-                      route === null
-                        ? `${only.id} now uses the worker's model.`
-                        : `${only.id} now calls ${route}.`,
-                    );
-                  }}
-                />
-              )}
-              {onlyTest !== undefined && (
-                <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
-              )}
-              {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
-              {catalog.data?.nodes.find((n) => n.type === only.type)?.side_effect === true && (
-                <UndoSection
-                  key={`undo:${only.id}`}
-                  nodeId={only.id}
-                  mode={undoMode}
-                  undo={undos[only.id]}
-                  types={catalog.data.nodes}
-                  onLeave={endTyping}
-                  onChange={(next) => {
-                    const rest = Object.fromEntries(
-                      Object.entries(undos).filter(([id]) => id !== only.id),
-                    );
-                    setUndoEdits(next === undefined ? rest : { ...rest, [only.id]: next });
-                  }}
-                />
-              )}
-              <StepIssues
-                nodeId={only.id}
-                issues={checks.issues}
-                definition={definition}
-                catalog={catalog.data?.nodes ?? []}
-                onFix={(fix) => {
-                  applyFix(fix, 'step');
-                }}
-              />
-              <StepComments
-                key={`comments:${only.id}`}
-                workflowId={props.workflowId}
-                nodeId={only.id}
-              />
-              {portsOf(only).map((port) => (
-                <WayOut
-                  key={`${only.id}:${port}`}
-                  node={only}
-                  port={port}
-                  ids={ids}
-                  onConnect={(target) => {
-                    if (target === (only[port] ?? null)) {
-                      setStatus(
-                        `${only.id} ${PORT_NAMES[port]} already goes to ${target ?? 'End'}.`,
-                      );
-                      return;
-                    }
-                    apply(
-                      connect(definition, { from: only.id, port }, target),
-                      `${only.id} ${PORT_NAMES[port]} now goes to ${target ?? 'End'}.`,
-                    );
-                  }}
-                  onAdd={() => {
-                    openPalette({ from: only.id, port });
-                  }}
-                />
-              ))}
-              <div className="flex flex-wrap gap-1">
-                <Button
-                  variant="secondary"
-                  className={SMALL}
-                  aria-disabled={definition.entry === only.id}
-                  onClick={() => {
-                    if (definition.entry === only.id) {
-                      setStatus(`The trigger already starts at ${only.id}.`);
-                      return;
-                    }
-                    apply(setEntry(definition, only.id), `The trigger now starts at ${only.id}.`);
-                  }}
-                >
-                  Set as entry
-                </Button>
-              </div>
-            </>
-          )}
-          {picked.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              <Button
-                variant="destructive"
-                className={SMALL}
-                onClick={() => {
-                  startDelete();
-                }}
+              <div
+                id={canvasId}
+                className={`@6xl:col-start-2 @6xl:row-start-1 ${showCanvas ? '' : 'hidden md:block'}`}
               >
-                {picked.length === 1 ? 'Delete step' : 'Delete steps'}
-              </Button>
-              {props.layout != null && (
-                <Button
-                  variant="secondary"
-                  className={SMALL}
-                  aria-disabled={groups.length >= GROUPS_MAX}
-                  onClick={() => {
-                    if (groups.length >= GROUPS_MAX) {
-                      setStatus(`A workflow keeps up to ${String(GROUPS_MAX)} groups.`);
-                      return;
-                    }
-                    const id = newGroupId(groups);
-                    const label = nextGroupLabel(groups);
-                    knownGroups.current.add(id);
-                    const gone = regroup(
-                      { ...groupOf, ...Object.fromEntries(picked.map((step) => [step, id])) },
-                      { id, label },
-                    );
-                    const n = picked.length;
-                    setStatus(
-                      `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.${gone}`,
-                    );
-                  }}
-                >
-                  Group
-                </Button>
-              )}
-              {props.layout != null && picked.some((step) => (groupOf[step] ?? '') !== '') && (
-                <Button
-                  variant="secondary"
-                  className={SMALL}
-                  onClick={() => {
-                    // '' records "ungrouped here", so a conflict save can't take another tab's group.
-                    const gone = regroup({
-                      ...groupOf,
-                      ...Object.fromEntries(picked.map((step) => [step, ''])),
-                    });
-                    setStatus(
-                      `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
-                    );
-                  }}
-                >
-                  Remove from group
-                </Button>
-              )}
+                <ImportedMarksContext.Provider value={importedMarks}>
+                  <IdempotencyContext.Provider value={badges}>
+                    <DraftedContext.Provider value={drafted}>
+                      <TestRunContext.Provider value={testRun}>
+                        <Canvas
+                          graph={drawn}
+                          label="Builder canvas"
+                          mode="edit"
+                          developer
+                          heightClass="h-[70vh]"
+                          selected={selected}
+                          onSelectionChange={onSelectionChange}
+                          {...(definition.on_failure === undefined
+                            ? {}
+                            : { onFailure: definition.on_failure.workflow_id })}
+                          arriving={review.arriving}
+                          pinned={pinned}
+                          onMove={onMove}
+                          {...(props.layout == null
+                            ? {}
+                            : {
+                                notes,
+                                groups,
+                                groupOf: liveGroupOf,
+                                onGroupFold: foldGroup,
+                              })}
+                          showRef={showCard}
+                        />
+                      </TestRunContext.Provider>
+                    </DraftedContext.Provider>
+                  </IdempotencyContext.Provider>
+                </ImportedMarksContext.Provider>
+              </div>
+              <div className="order-first md:order-none @6xl:col-start-1 @6xl:row-start-1">
+                <ImportedMarksContext.Provider value={importedMarks}>
+                  <StepsList
+                    definition={definition}
+                    names={names}
+                    typeNames={typeNames}
+                    trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+                    selected={selected}
+                    onSelect={(next) => {
+                      setSelected(new Set(next));
+                      setStatus(selectionSaid(next));
+                    }}
+                    onAdd={openPalette}
+                    onDelete={startDelete}
+                  />
+                </ImportedMarksContext.Provider>
+              </div>
             </div>
-          )}
-        </section>
+          </InsertContext.Provider>
+          <p
+            role="status"
+            className="m-0 min-h-5 text-sm @6xl:col-span-2 @6xl:col-start-1 @6xl:row-start-2"
+          >
+            {said.text}
+            {said.n % 2 === 1 ? '\u00a0' : ''}
+          </p>
+          <section
+            aria-labelledby="step-actions"
+            className="grid content-start gap-2 rounded-control border bg-surface p-3 @6xl:col-start-3 @6xl:row-span-2 @6xl:row-start-1 @6xl:max-h-[70vh] @6xl:overflow-auto"
+          >
+            <h2 id="step-actions" ref={heading} tabIndex={-1} className="m-0 text-base">
+              {picked.length === 0
+                ? 'No step selected'
+                : picked.length === 1
+                  ? `Step ${picked[0] ?? ''}`
+                  : `${String(picked.length)} steps selected`}
+            </h2>
+            {picked.length === 0 && (
+              <>
+                <p className="m-0 text-sm text-fg-muted">
+                  Select a step on the canvas or in the Steps list to change it. Shift+click adds a
+                  step to the selection. Ctrl+V pastes copied steps at the start.
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    variant="secondary"
+                    className={SMALL}
+                    onClick={() => {
+                      openPalette({ trigger: true });
+                    }}
+                  >
+                    Add a first step
+                  </Button>
+                </div>
+              </>
+            )}
+            {only !== undefined && (
+              <>
+                <StepForm
+                  key={only.id}
+                  node={only}
+                  catalog={formCatalog}
+                  name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
+                  onName={(name) => {
+                    setNames((prev) => ({ ...prev, [only.id]: name }));
+                  }}
+                  onLeave={endTyping}
+                  issues={stepIssues(checks.issues, only.id)}
+                  {...(fieldData === undefined ? {} : { data: fieldData })}
+                  onParam={(key, value) => {
+                    setParamOf(only.id, key, value);
+                  }}
+                  onParams={(update) => {
+                    pickParams(only.id, update);
+                  }}
+                  {...(conditionData === undefined ? {} : { condition: conditionData })}
+                  {...(approvalData === undefined ? {} : { approval: approvalData })}
+                  {...(only.type === 'code'
+                    ? {
+                        codeRun: {
+                          last: lastStepEvent(simulation, only.id),
+                          stale: simulation !== null && simulation.definition !== definition,
+                          ran: simulation !== null,
+                          failed: simAskFailed,
+                          busy: simBusy,
+                          onRun: () => {
+                            setSimAskFailed(false);
+                            setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
+                          },
+                        },
+                      }
+                    : {})}
+                  onRename={(rename, schema) => {
+                    renameAnswer(only.id, rename, schema);
+                  }}
+                />
+                {routesOn && only.type === 'ai' && (
+                  <StepRoutePicker
+                    key={`${only.id}:route`}
+                    value={routeOf(definition, only.id)}
+                    routes={routeChoices.routes.data}
+                    failed={routeChoices.routes.isError}
+                    onChange={(route) => {
+                      apply(
+                        setRoute(definition, only.id, route),
+                        route === null
+                          ? `${only.id} now uses the worker's model.`
+                          : `${only.id} now calls ${route}.`,
+                      );
+                    }}
+                  />
+                )}
+                {onlyTest !== undefined && (
+                  <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
+                )}
+                {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
+                {catalog.data?.nodes.find((n) => n.type === only.type)?.side_effect === true && (
+                  <UndoSection
+                    key={`undo:${only.id}`}
+                    nodeId={only.id}
+                    mode={undoMode}
+                    undo={undos[only.id]}
+                    types={catalog.data.nodes}
+                    onLeave={endTyping}
+                    onChange={(next) => {
+                      const rest = Object.fromEntries(
+                        Object.entries(undos).filter(([id]) => id !== only.id),
+                      );
+                      setUndoEdits(next === undefined ? rest : { ...rest, [only.id]: next });
+                    }}
+                  />
+                )}
+                <StepIssues
+                  nodeId={only.id}
+                  issues={checks.issues}
+                  definition={definition}
+                  catalog={catalog.data?.nodes ?? []}
+                  onFix={(fix) => {
+                    applyFix(fix, 'step');
+                  }}
+                />
+                <StepComments
+                  key={`comments:${only.id}`}
+                  workflowId={props.workflowId}
+                  nodeId={only.id}
+                />
+                {portsOf(only).map((port) => (
+                  <WayOut
+                    key={`${only.id}:${port}`}
+                    node={only}
+                    port={port}
+                    ids={ids}
+                    onConnect={(target) => {
+                      if (target === (only[port] ?? null)) {
+                        setStatus(
+                          `${only.id} ${PORT_NAMES[port]} already goes to ${target ?? 'End'}.`,
+                        );
+                        return;
+                      }
+                      apply(
+                        connect(definition, { from: only.id, port }, target),
+                        `${only.id} ${PORT_NAMES[port]} now goes to ${target ?? 'End'}.`,
+                      );
+                    }}
+                    onAdd={() => {
+                      openPalette({ from: only.id, port });
+                    }}
+                  />
+                ))}
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    variant="secondary"
+                    className={SMALL}
+                    aria-disabled={definition.entry === only.id}
+                    onClick={() => {
+                      if (definition.entry === only.id) {
+                        setStatus(`The trigger already starts at ${only.id}.`);
+                        return;
+                      }
+                      apply(setEntry(definition, only.id), `The trigger now starts at ${only.id}.`);
+                    }}
+                  >
+                    Set as entry
+                  </Button>
+                </div>
+              </>
+            )}
+            {picked.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                <Button
+                  variant="destructive"
+                  className={SMALL}
+                  onClick={() => {
+                    startDelete();
+                  }}
+                >
+                  {picked.length === 1 ? 'Delete step' : 'Delete steps'}
+                </Button>
+                {props.layout != null && (
+                  <Button
+                    variant="secondary"
+                    className={SMALL}
+                    aria-disabled={groups.length >= GROUPS_MAX}
+                    onClick={() => {
+                      if (groups.length >= GROUPS_MAX) {
+                        setStatus(`A workflow keeps up to ${String(GROUPS_MAX)} groups.`);
+                        return;
+                      }
+                      const id = newGroupId(groups);
+                      const label = nextGroupLabel(groups);
+                      knownGroups.current.add(id);
+                      const gone = regroup(
+                        { ...groupOf, ...Object.fromEntries(picked.map((step) => [step, id])) },
+                        { id, label },
+                      );
+                      const n = picked.length;
+                      setStatus(
+                        `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.${gone}`,
+                      );
+                    }}
+                  >
+                    Group
+                  </Button>
+                )}
+                {props.layout != null && picked.some((step) => (groupOf[step] ?? '') !== '') && (
+                  <Button
+                    variant="secondary"
+                    className={SMALL}
+                    onClick={() => {
+                      // '' records "ungrouped here", so a conflict save can't take another tab's group.
+                      const gone = regroup({
+                        ...groupOf,
+                        ...Object.fromEntries(picked.map((step) => [step, ''])),
+                      });
+                      setStatus(
+                        `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
+                      );
+                    }}
+                  >
+                    Remove from group
+                  </Button>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
       {props.layout != null && (
         <GroupsPanel
