@@ -5279,5 +5279,6 @@ Decision D-2071.
 - The retention job reads the org plan's `retention_days` (REQ-750) with the workspace's own run retention (REQ-267) and purges at the shorter of the two; null on either side means that side keeps everything. A plan with retention purges a workspace that set none.
 - The purge stays scoped to the workspace being purged, so one org's plan never deletes another org's runs. No plan row, or an unlimited plan, leaves the workspace setting as it was.
 - Prism batches use the same effective retention.
+- A plan that can't be read is logged at error level and the pass purges at the workspace's own setting, as before plans existed.
 - Each `purge_batch` audit row records the days used and both inputs (`workspace_days`, `plan_days`).
 - The job still runs for the install's one workspace; running it for every workspace comes with the background-service scoping on the T1 path.

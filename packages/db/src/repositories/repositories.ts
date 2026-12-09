@@ -32,7 +32,6 @@ import {
 import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createIntakeHoldRepository, type IntakeHoldRepository } from './intake-hold-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
-import { createOrgPlanRepository, type OrgPlanRepository } from './org-plan-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
 import { createPromptRepository, type PromptRepository } from './prompt-repository.js';
@@ -100,8 +99,6 @@ export interface Repositories {
   readonly intakeHolds: IntakeHoldRepository;
   /** The api's run retention setting (REQ-267); the worker never calls it. */
   readonly retention: RetentionRepository;
-  /** The org plan of the api's workspace (REQ-750); the worker has no grant to read it. */
-  readonly plans: OrgPlanRepository;
   readonly runs: RunRepository;
   /** Node retry policies (REQ-584): the api appends versions, the worker reads a run's pin. */
   readonly retryPolicies: RetryPolicyRepository;
@@ -163,7 +160,6 @@ export function createRepositories(
     jobs: createJobRepository(executor, scope),
     intakeHolds: createIntakeHoldRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
-    plans: createOrgPlanRepository(executor, scope ?? DEFAULT_SCOPE),
     runs: createRunRepository(executor, scope),
     retryPolicies: createRetryPolicyRepository(executor, scope),
     prompts: createPromptRepository(executor, scope),

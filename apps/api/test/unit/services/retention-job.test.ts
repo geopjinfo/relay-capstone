@@ -5,7 +5,7 @@ import { parsePlanLimits, type OrgPlan } from '@relay/engine';
 import {
   createRetentionJob,
   RETENTION_MAX_ROUNDS,
-  type RetentionRepos,
+  type RetentionJobRepos,
 } from '../../../src/services/retention-service.js';
 
 /** A job over in-memory repos; `batches` is what each purge transaction returns, in order. */
@@ -13,17 +13,19 @@ function setup(
   days: number | null,
   batches: PurgeBatch[],
   purgePrismBatch?: (days: number | null, limit: number) => Promise<boolean>,
-  plan: OrgPlan | null = null,
+  plan: OrgPlan | null | Error = null,
 ) {
   const audits: unknown[] = [];
   const purgeCalls: [number, number][] = [];
   const purged: number[] = [];
-  const repos: RetentionRepos = {
+  const repos: RetentionJobRepos = {
     retention: {
       runRetentionDays: () => Promise.resolve(days),
       setRunRetentionDays: () => Promise.reject(new Error('not used by the job')),
     },
-    plans: { current: () => Promise.resolve(plan) },
+    plans: {
+      current: () => (plan instanceof Error ? Promise.reject(plan) : Promise.resolve(plan)),
+    },
     audit: {
       append: (row) => {
         audits.push(row);
@@ -31,7 +33,7 @@ function setup(
       },
     },
   };
-  const apiUow: UnitOfWork<RetentionRepos> = { transaction: (fn) => fn(repos) };
+  const apiUow: UnitOfWork<RetentionJobRepos> = { transaction: (fn) => fn(repos) };
   const purgeUow: UnitOfWork<{
     readonly purge: { purgeBatch(d: number, l: number): Promise<PurgeBatch> };
   }> = {
@@ -161,9 +163,17 @@ describe('retention job (REQ-267)', () => {
       [90, 30, 30],
       [7, 30, 7],
     ] as const) {
-      const { job, purgeCalls } = setup(ws, [], undefined, planOf(plan));
+      const { job, purgeCalls, audits } = setup(
+        ws,
+        [{ purged: 1, held: 0, full: false }],
+        undefined,
+        planOf(plan),
+      );
       await job.pass();
       expect(purgeCalls).toEqual([[used, 100]]);
+      expect(audits[0]).toMatchObject({
+        summary: { older_than_days: used, workspace_days: ws, plan_days: plan },
+      });
     }
   });
 
@@ -176,6 +186,15 @@ describe('retention job (REQ-267)', () => {
       await set.job.pass();
       expect(set.purgeCalls).toEqual([[14, 100]]);
     }
+  });
+
+  it("REQ-753: an unreadable plan leaves the workspace's own setting in force", async () => {
+    const { job, purgeCalls } = setup(14, [], undefined, new Error('malformed plan limits'));
+    await job.pass();
+    expect(purgeCalls).toEqual([[14, 100]]);
+    const off = setup(null, [], undefined, new Error('malformed plan limits'));
+    await off.job.pass();
+    expect(off.purgeCalls).toEqual([]);
   });
 
   it('REQ-753: Prism batches use the same effective retention', async () => {

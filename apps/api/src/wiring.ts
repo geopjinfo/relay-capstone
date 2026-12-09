@@ -76,6 +76,7 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createOrgPlanRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -765,7 +766,10 @@ export function wireRetentionJob(w: {
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
-      (ex) => createRepositories(ex, DEFAULT_SCOPE),
+      (ex) => ({
+        ...createRepositories(ex, DEFAULT_SCOPE),
+        plans: createOrgPlanRepository(ex, DEFAULT_SCOPE),
+      }),
       apiHooks(w.logger),
     ),
     purgeUow,
