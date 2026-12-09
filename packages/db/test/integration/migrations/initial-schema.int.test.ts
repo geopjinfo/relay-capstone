@@ -164,6 +164,7 @@ describe('initial migration', () => {
       '0123_builder_presence_grants',
       '0124_ai_spend_daily_delete_expired',
       '0125_ai_health_daily',
+      '0127_run_events_timeline',
     ]);
   });
 

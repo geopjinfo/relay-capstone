@@ -3543,6 +3543,7 @@ Depends on REQ-237. Decision D-690.
 - The existing webhook consumer derives one delivery per matching endpoint and committed run transition in its cursor transaction. Rolled-back transitions produce no delivery. The existing workspace, workflow, enabled and endpoint creation-time filters apply.
 - Each delivery uses a stable `webhook-id` for its endpoint and feed event. The existing worker signs and retries deliveries and uses the same ID and stored body on each attempt and on manual redelivery. Receivers can deduplicate repeated sends by that ID.
 - The API initializes the webhook cursor before serving requests when outbound webhooks are enabled. Graded OpenAPI and demo-token behaviour are unchanged.
+- After a point-in-time restore, an event on the new timeline never takes the `webhook-id` of an event a receiver may have had before the restore, even where it reuses that event's feed position (D-1934). IDs from the first timeline don't change.
 
 ### REQ-460 Connections framework (v2 Must, G10, size M, GR)
 
