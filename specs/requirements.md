@@ -5295,6 +5295,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
 - `slugify` suggests a valid slug from a name, or null when the name gives none, which the create dialogs pre-fill; `localSlugProblem` answers `reserved` or `invalid` before the api is asked, and `GET /slugs/check` adds `taken`. Both are in the plain-TypeScript `@relay/contract/tenancy-rules` entry, so the console imports them by value.
 - Create and rename bodies for orgs and workspaces; a rename must change at least one field. Archiving a workspace is its own bodiless action (`POST …/archive`, `…/unarchive`). The org workspaces list carries member and run counts.
+- Console Admin > Workspace > Workspaces (D-2094): the org's workspaces with members and runs this period, archived ones marked; New workspace suggests an address from the name and shows available, taken, reserved or invalid as typed, and creates only when available; rename in place; Archive asks first and says triggers stop; Restore brings it back. A member without the right sees why; an api without the route says so.
 
 ### REQ-731 Console org and workspace switcher (v3 Must, T3)
 - `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.

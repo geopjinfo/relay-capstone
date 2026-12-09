@@ -21,6 +21,7 @@ import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { AccessPolicyPage } from './org/access-policy-page.js';
 import { OrgMembersPage } from './org/org-members-page.js';
+import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
@@ -30,7 +31,7 @@ import { MemberRoleGuidance } from './settings-page.js';
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin', 'organization', 'projects'] },
+  { label: 'Workspace', pages: ['admin', 'organization', 'workspaces', 'projects'] },
   { label: 'Access', pages: ['members', 'org-members', 'api-keys', 'security', 'access'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
@@ -97,7 +98,11 @@ function AdminNav({
                 page === 'security' ? production && writable : writable || !isManagementPage(page),
               )
               // The organization and its projects come with the same flag (REQ-448).
-              .filter((page) => projects || (page !== 'projects' && page !== 'organization'))
+              .filter(
+                (page) =>
+                  projects ||
+                  (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
+              )
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -207,6 +212,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'usage' ||
       page === 'access' ||
       page === 'org-members' ||
+      page === 'workspaces' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -271,6 +277,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </p>
           );
         return <OrganizationPage writable={writable} />;
+      case 'workspaces':
+        if (graded) return <p>Workspaces are available in production.</p>;
+        return <WorkspacesPage />;
       case 'org-members':
         if (graded) return <p>Organization members are available in production.</p>;
         return <OrgMembersPage />;

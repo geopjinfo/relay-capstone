@@ -56,6 +56,7 @@ export const SETTINGS_PAGES = {
   ai: 'AI providers and budgets',
   usage: 'Usage and limits',
   'org-members': 'Organization members',
+  workspaces: 'Workspaces',
   access: 'Sign-in and access',
 } as const;
 
@@ -81,6 +82,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'ai' ||
     value === 'usage' ||
     value === 'org-members' ||
+    value === 'workspaces' ||
     value === 'access' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );
