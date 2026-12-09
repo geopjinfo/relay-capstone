@@ -60,8 +60,8 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
-    // Queues account email (REQ-728); never reads a body back or changes a row.
-    email_outbox: ['INSERT', 'SELECT'],
+    // Queues account email (REQ-728); reads only a row's state, a column grant (checked below).
+    email_outbox: ['INSERT'],
     // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
     // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
     ai_cost_ledger: ['INSERT', 'SELECT'],
@@ -455,6 +455,13 @@ describe('database roles', () => {
        WHERE grantee = 'relay_worker' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
          AND table_name = 'email_outbox' ORDER BY 1`,
     );
+    const apiOutbox = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'SELECT'
+         AND table_name = 'email_outbox' ORDER BY 1`,
+    );
+    for (const col of ['subject', 'body_text', 'body_html'])
+      expect(apiOutbox.rows.map((r) => r.column_name)).not.toContain(col);
     expect(outbox.rows.map((r) => r.column_name)).toEqual([
       'attempts',
       'body_html',

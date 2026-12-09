@@ -102,17 +102,15 @@ export function createEmailOutboxRepository(db: Kysely<Database>): EmailOutboxRe
         RETURNING o.id, o.template, o.to_address, o.subject, o.body_text, o.body_html, o.attempts`.execute(
         db,
       );
-      return res.rows
-        .map((r) => ({
-          id: r.id,
-          template: r.template,
-          to: r.to_address,
-          subject: r.subject,
-          text: r.body_text,
-          html: r.body_html,
-          attempt: r.attempts,
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id));
+      return res.rows.map((r) => ({
+        id: r.id,
+        template: r.template,
+        to: r.to_address,
+        subject: r.subject,
+        text: r.body_text,
+        html: r.body_html,
+        attempt: r.attempts,
+      }));
     },
 
     async markSent(id, owner, providerMessageId) {

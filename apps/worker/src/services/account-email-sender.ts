@@ -1,10 +1,16 @@
-import type { EmailOutboxRepository } from '@relay/db';
+import type { ClaimedOutboxEmail, EmailOutboxRepository } from '@relay/db';
 import { UpstreamError, type EmailTransport } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 
 /** Waits after each failed attempt: 7 attempts over about 2.5 hours, inside a reset link's hour plus margin. */
 export const ACCOUNT_EMAIL_RETRY_SECONDS = [10, 60, 300, 900, 1_800, 5_400] as const;
 export const ACCOUNT_EMAIL_BATCH = 10;
+
+// The error's name and pg code only; a message can quote an address or a body.
+const errName = (err: unknown): string =>
+  err instanceof Error
+    ? `${err.name}${'code' in err && typeof err.code === 'string' ? ` ${err.code}` : ''}`
+    : typeof err;
 export const ACCOUNT_EMAIL_LEASE_SECONDS = 60;
 /** Settled rows are kept a week for support questions ("did my email go?"), then deleted. */
 export const ACCOUNT_EMAIL_RETENTION_SECONDS = 7 * 86_400;
@@ -41,13 +47,15 @@ export interface AccountEmailSender {
 export function createAccountEmailSender(deps: AccountEmailSenderDeps): AccountEmailSender {
   const { transport, from } = deps;
 
-  async function sendOne(email: Awaited<ReturnType<typeof deps.outbox.claim>>[number]) {
+  async function sendOne(email: ClaimedOutboxEmail): Promise<void> {
     if (transport === null || from === null) return;
     const log = deps.log.child({ email_id: email.id, template: email.template });
     const signal =
       deps.shutdown === undefined
         ? AbortSignal.timeout(deps.timeoutMs)
         : AbortSignal.any([AbortSignal.timeout(deps.timeoutMs), deps.shutdown]);
+    let messageId: string;
+    let replayed: boolean;
     try {
       const receipt = await transport.send(
         {
@@ -59,25 +67,37 @@ export function createAccountEmailSender(deps: AccountEmailSenderDeps): AccountE
         },
         { idempotencyKey: email.id, credential: deps.credential, signal },
       );
-      if (!(await deps.outbox.markSent(email.id, deps.owner, receipt.messageId)))
-        log.warn('account email sent after its lease passed to another worker');
-      else log.info({ attempt: email.attempt, replayed: receipt.replayed }, 'account email sent');
+      ({ messageId, replayed } = receipt);
     } catch (err) {
-      if (deps.shutdown?.aborted === true) {
-        await deps.outbox.release(email.id, deps.owner);
-        return;
-      }
-      const transient = err instanceof UpstreamError && err.class === 'transient';
-      // Only the code and class: a transport message could quote the address or the body.
-      const reason = err instanceof UpstreamError ? `${err.code} (${err.class})` : 'send_failed';
-      const wait = ACCOUNT_EMAIL_RETRY_SECONDS[email.attempt - 1];
-      if (transient && wait !== undefined) {
-        await deps.outbox.retryLater(email.id, deps.owner, wait, reason);
-        log.warn({ attempt: email.attempt, reason, retry_in_s: wait }, 'account email will retry');
-      } else {
-        await deps.outbox.markFailed(email.id, deps.owner, reason);
-        log.error({ attempt: email.attempt, reason }, 'account email failed');
-      }
+      await settleFailure(email, err, log);
+      return;
+    }
+    // Outside the send's catch: the email went, so a settle that fails must not record it as
+    // failed. The lease lapses and the next send is the provider's replay of this one.
+    try {
+      if (!(await deps.outbox.markSent(email.id, deps.owner, messageId)))
+        log.warn('account email sent after its lease passed to another worker');
+      else log.info({ attempt: email.attempt, replayed }, 'account email sent');
+    } catch (err) {
+      log.error({ err_name: errName(err) }, 'account email sent but not recorded; it will replay');
+    }
+  }
+
+  async function settleFailure(email: ClaimedOutboxEmail, err: unknown, log: Logger) {
+    if (deps.shutdown?.aborted === true) {
+      await deps.outbox.release(email.id, deps.owner);
+      return;
+    }
+    const transient = err instanceof UpstreamError && err.class === 'transient';
+    // Only the code and class: a transport message could quote the address or the body.
+    const reason = err instanceof UpstreamError ? `${err.code} (${err.class})` : 'send_failed';
+    const wait = ACCOUNT_EMAIL_RETRY_SECONDS[email.attempt - 1];
+    if (transient && wait !== undefined) {
+      await deps.outbox.retryLater(email.id, deps.owner, wait, reason);
+      log.warn({ attempt: email.attempt, reason, retry_in_s: wait }, 'account email will retry');
+    } else {
+      await deps.outbox.markFailed(email.id, deps.owner, reason);
+      log.error({ attempt: email.attempt, reason, err_name: errName(err) }, 'account email failed');
     }
   }
 
@@ -89,7 +109,12 @@ export function createAccountEmailSender(deps: AccountEmailSenderDeps): AccountE
         ACCOUNT_EMAIL_BATCH,
         ACCOUNT_EMAIL_LEASE_SECONDS,
       );
-      await Promise.all(claimed.map(sendOne));
+      // allSettled, so a settle that throws can't end the pass while other sends are still out;
+      // shutdown waits on the pass. A row whose settle threw waits out its lease.
+      const results = await Promise.allSettled(claimed.map(sendOne));
+      for (const r of results)
+        if (r.status === 'rejected')
+          deps.log.error({ err_name: errName(r.reason) }, 'account email settle failed');
       return claimed.length;
     },
     purge: (olderThanSeconds, limit) => deps.outbox.purgeSettled(olderThanSeconds, limit),

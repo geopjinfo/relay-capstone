@@ -5274,4 +5274,4 @@ Part one (D-2052) is the outbox and its drain; part two adds the verify, reset a
 - A claim leases up to 10 due rows with `FOR UPDATE SKIP LOCKED` for 60 s, so two workers never take the same email; a lapsed lease makes it due again, and every settle is fenced on the lease owner.
 - A transient failure retries after 10 s, 1, 5, 15, 30 and 90 minutes, then fails; a permanent one fails at once. The recorded reason is only the error code and class. A send cut short by shutdown is handed back uncounted.
 - Once sent or failed, the row keeps no subject or body (a check constraint), so no live link lingers; settled rows are deleted after 7 days. With no transport configured nothing is claimed and emails wait.
-- The api can only insert and read; the worker can only settle (column grants), read and delete settled rows.
+- The api can insert and read a row's state but never its subject or body; the worker can only settle (column grants), read and delete settled rows. A settle that fails after the email went never records it as failed: the lease lapses and the next send is the provider's replay.

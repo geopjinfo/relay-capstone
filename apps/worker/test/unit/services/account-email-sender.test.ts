@@ -115,6 +115,31 @@ describe('account email sender', () => {
     expect(calls.join()).not.toContain('a@example.com');
   });
 
+  it('REQ-728: a send that went but failed to record is left to replay, never marked failed', async () => {
+    const { outbox, calls } = fakeOutbox([email()]);
+    outbox.markSent = () => Promise.reject(new Error('connection terminated'));
+    const t = transport(() => Promise.resolve({ messageId: 'msg_1' }));
+    await createAccountEmailSender({ ...base, outbox, transport: t.transport }).pass();
+    expect(t.sends).toHaveLength(1);
+    expect(calls).toEqual([]);
+  });
+
+  it('REQ-728: one settle that throws does not end the pass before the other sends finish', async () => {
+    const { outbox, calls } = fakeOutbox([email(), { ...email(), id: 'eml_2' }]);
+    let n = 0;
+    outbox.markSent = (id) => {
+      n += 1;
+      return n === 1
+        ? Promise.reject(new Error('boom'))
+        : (calls.push(`sent ${id}`), Promise.resolve(true));
+    };
+    const t = transport(() => Promise.resolve({ messageId: 'm' }));
+    expect(await createAccountEmailSender({ ...base, outbox, transport: t.transport }).pass()).toBe(
+      2,
+    );
+    expect(calls).toEqual(['sent eml_2']);
+  });
+
   it('REQ-728: shutdown hands a cut-short send back uncounted', async () => {
     const stop = new AbortController();
     const { outbox, calls } = fakeOutbox([email()]);

@@ -13,6 +13,7 @@ let db: TestDatabase;
 const pools: pg.Pool[] = [];
 const logins: string[] = [];
 let api: EmailOutboxRepository;
+let apiPool: pg.Pool;
 let worker: EmailOutboxRepository;
 
 async function poolAs(role: 'relay_api' | 'relay_worker'): Promise<pg.Pool> {
@@ -67,7 +68,8 @@ const row = async (id: string) =>
 beforeAll(async () => {
   db = await createTestDatabase();
   // Each side through its own role, so the grants are part of what's tested.
-  api = createEmailOutboxRepository(createDb(await poolAs('relay_api')));
+  apiPool = await poolAs('relay_api');
+  api = createEmailOutboxRepository(createDb(apiPool));
   worker = createEmailOutboxRepository(createDb(await poolAs('relay_worker')));
 });
 afterAll(async () => {
@@ -173,6 +175,13 @@ describe('email outbox', () => {
       db.pool.query(`UPDATE email_outbox SET status = 'sent', settled_at = now() WHERE id = $1`, [
         id,
       ]),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      db.pool.query(
+        `UPDATE email_outbox SET status = 'sent', settled_at = now(), body_text = NULL,
+                body_html = NULL WHERE id = $1`,
+        [id],
+      ),
     ).rejects.toThrow(/check constraint/);
   });
 });

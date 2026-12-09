@@ -25,15 +25,20 @@ CREATE TABLE email_outbox (
   settled_at          timestamptz,
   -- A pending row has something to send; a settled one keeps no body, so no live link lingers.
   CHECK (status <> 'pending' OR (subject IS NOT NULL AND body_text IS NOT NULL)),
-  CHECK (status = 'pending' OR (body_text IS NULL AND body_html IS NULL AND settled_at IS NOT NULL))
+  CHECK (status = 'pending' OR
+         (subject IS NULL AND body_text IS NULL AND body_html IS NULL AND settled_at IS NOT NULL))
 );
 -- The drain's claim: due pending rows, oldest first.
 CREATE INDEX email_outbox_due_idx ON email_outbox (next_attempt_at) WHERE status = 'pending';
 -- Retention of settled rows.
 CREATE INDEX email_outbox_settled_idx ON email_outbox (settled_at) WHERE status <> 'pending';
 
--- The api only queues; it never reads a body back or changes a row.
-GRANT SELECT, INSERT ON email_outbox TO relay_api;
+-- The api only queues. It may read a row's state for support, never its subject or body, which
+-- carry a live link; it changes nothing.
+GRANT INSERT ON email_outbox TO relay_api;
+GRANT SELECT (id, template, to_address, status, attempts, next_attempt_at, provider_message_id,
+              last_error, created_at, settled_at)
+  ON email_outbox TO relay_api;
 -- The worker claims, settles and clears; deleting old settled rows is its only delete here.
 GRANT SELECT, DELETE ON email_outbox TO relay_worker;
 GRANT UPDATE (subject, body_text, body_html, status, attempts, next_attempt_at, lease_owner,
