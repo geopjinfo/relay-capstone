@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- The verification report's v2 gate exits cover G6, G7h, G12 and G14, each re-run on main `7662ed63`: Lighthouse 100 in all four categories alone, the demo kill drill with 2 kills and 0 duplicates, the G12 e2e files 18 of 18, the G6 node kill drills 5 of 5 and the G14 recovery, promotion and adapter suites 77 of 77. The demo-repo PR preview row stays checked offline only.
 - The Stripe row of the published proof is measured: 10 kill -9 rounds against Stripe test mode at `72b2e58f` gave 0 repeats, against 10 from 10 for a receiver that ignores the key (E-025, REQ-483, REQ-484). The RUNBOOK says the drill can't run on native Windows.
 - The README links the hosted trial at relay.georgepj.me and says why Kill worker isn't on it, shows Node 26.14 in its badge row, and points to the verification report's final run on current main.
 - The verification report has a final run on current main from a fresh clone (section 12): smoke 28 of 28, `gate:graded` with the live kill -9 and two workers (32 sends, 0 duplicates), a live kill with the shipment call in flight (1 replay, 0 duplicates), and the real-model scenes on `gpt-6-luna`, which close the live injection-trace exception from the tag.
