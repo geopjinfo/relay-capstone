@@ -84,6 +84,16 @@ describe('hosted trial demo account (REQ-652)', () => {
     const session = SessionView.parse(JSON.parse(res.body));
     expect(session.user.email).toBe(DEMO_EMAIL);
     expect(session.workspace_role).toBe('editor');
+    // The sign-in is audited as one that skipped the code, so a reader can tell it apart.
+    const rows = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'target_id', 'summary'])
+      .where('area', '=', 'auth')
+      .where('action', '=', 'login')
+      .where('target_id', '=', ids.get(DEMO_EMAIL) ?? '')
+      .execute();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.summary).toMatchObject({ method: 'local', mfa: 'demo_account' });
   });
 
   it('REQ-652: every other account still needs its code', async () => {
