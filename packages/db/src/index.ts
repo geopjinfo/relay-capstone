@@ -278,6 +278,13 @@ export {
   type TriggerKeyRepository,
 } from './repositories/trigger-key-repository.js';
 export {
+  type ClaimedOutboxEmail,
+  createEmailOutboxRepository,
+  type EmailOutboxRepository,
+  type EmailOutboxTemplate,
+  type NewOutboxEmail,
+} from './repositories/email-outbox-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
