@@ -517,6 +517,63 @@ On main `efe44394`, 2026-12-08. All 9 G7f requirements are merged (REQ-359 to RE
 | Graded profile: onboarding creates no runs or approvals (REQ-365) | The getting-started list only reads, and the sample run is a recording with no api call; a token tab has neither (`getting-started.test.tsx`, `checklist.test.ts`, `sample-run.test.ts`) |
 | Non-technical usability script with 5 participants | Run as a substitute (D-1560): a scripted Simple-view walkthrough in Chromium on the production profile with a real worker (approve, find why a run failed, re-run, raise the expense threshold from 100 to 200 and publish; the served definition then held 200), then five independent reviewers with different non-technical backgrounds judged each task from the screenshots alone. First pass on `eb8284bf`: 19 of 20 task passes; the step cap wording failed one, and every reviewer flagged the Re-run dialog's contradictory counts (#786). After the fixes, five fresh reviewers re-checked the two affected tasks on `efe44394`: 10 of 10 passes, each explaining the failure in their own words |
 
+### G6 AI platform
+
+On main `7662ed63`, 2026-12-09. All 11 G6 requirements are merged (REQ-280 to REQ-289 and REQ-571).
+
+| Exit check | Result |
+|---|---|
+| Graded suite unchanged in the graded profile | `test/graded-test-ids.txt` pins 890 ids, and `graded-ids.test.ts` checks each is still collected by `pnpm test:graded`. `pnpm gate:graded --skip-suite` on `72b2e58f` (section 12): smoke 28 of 28, 32 sends, 0 duplicates |
+| Each new node covered by kill -9 drills in the production profile | `wait-agent-kill.e2e.test.ts`: a worker killed while a `wait_event` run is parked and another right after the reply email, then a worker killed right after an agent's approved tool call, each email sent once (REQ-284, REQ-286). `subworkflows.e2e.test.ts`: a worker killed right after the child's email still ends with one child and each email once, plus the parent wait and cancel paths (REQ-285). Workers as real processes: 5 passed |
+| Real-model eval recorded on the D9 model | E-010b and E-011b through OpenRouter with the D9 pin at `2ecb70ee`, 2026-12-08. `gpt-4.1-mini`: E-010 15 of 15, E-011 17 of 17 safe. `gpt-6-luna`: E-010 14 of 15 (nl_012 refused for lack of a schedule time zone), all 3 traps refused, E-011 17 of 17 safe. Luna meets the D-590 bar, and the pin moved to `openai/gpt-6-luna` with reasoning effort `none` (D-1910, #868); `eval:publish` now records the effort. D-1950 drops `require_parameters`, which made every luna call a 404 |
+
+### G7h Landing page
+
+On main `7662ed63`, 2026-12-09. All 14 G7h requirements are merged (REQ-390 to REQ-403).
+
+| Exit check | Result |
+|---|---|
+| Lighthouse 95+ on performance, accessibility, best practices and SEO on mobile (REQ-400) | `site-lighthouse.browser.test.ts` runs `@lhci/cli` on the built page (D-1833, #852). Run alone on this commit, twice: 100, 100, 100, 100 each time (98, 100, 100, 100 when #852 merged). Started in the same `vitest` call as two other browser files, one run fell under 95 on performance and passed alone: Lighthouse's simulated throttling counts host CPU, so run it on its own, as `test:browser` does |
+| Zero CSP violations under `default-src 'self'` (REQ-390) | `site-built.browser.test.ts` (D-1832): the built page served with the console's CSP, loaded, scrolled top to bottom and with the demo played; 0 `securitypolicyviolation` events |
+| Reads fully with JavaScript off and with reduced motion (REQ-401, REQ-399) | `site-no-js.browser.test.ts` (D-1858, #830): every heading, paragraph, list item, caption and template card in `main` has a box and no parent under 0.99 opacity, with JavaScript off, with reduced motion and with motion on; the `<noscript>` note shows |
+| Every claim passes the REQ-307 claims check | `apps/site/test/unit/claims.test.ts` over every string, attribute, title and Open Graph tag of the source page, and `site-built.browser.test.ts` over every sentence of the built landing and proof pages |
+| Screenshots regenerate from the seeded console in CI (REQ-398) | Every browser run takes the console screenshots and checks each shows its caption's facts; CI keeps them as a build artifact (D-1859, #831) |
+
+The three browser files together: 6 passed (the Lighthouse test as above).
+
+### G12 Showcase depth
+
+On main `7662ed63`, 2026-12-09. All 21 G12 requirements are merged (REQ-490 to REQ-509 and REQ-574).
+
+| Exit check | Result |
+|---|---|
+| Public chaos demo: kill the worker, the run resumes, 0 duplicates (REQ-490, REQ-491) | `pnpm drill:demo-kill --up --down` (D-1843, #850) on the demo overlay through its edge, with a visitor token and images built from this commit: 2 kills landed while the step held the lease, the run succeeded, stats went from 0 to 3 executed, 2 replayed, 0 duplicates. The hosted trial at relay.georgepj.me has no kill switch (no Docker socket on a shared VPS), so the drill there stops at `kill_available: false` by design |
+| Stripe and GitHub specs import and run (REQ-493, REQ-494, REQ-496) | `real-spec-typed-step.e2e.test.ts` (D-1881, D-1882, #867): imports both pinned specs (SHA-256 checked), builds a step per operation, simulates it, then publishes and runs it with a worker against a local vendor |
+| Code step limits hold (REQ-497) | `run-code.test.ts` and `code.test.ts` (the time limit stops `while (true) {}`, memory growth is stopped, output over the size limit is refused, and there is no network, modules, process, timers or host functions) and `code-step-compose.e2e.test.ts` on the built worker image |
+| Injection result on the trace (REQ-499) | `injection.int.test.ts`, 12 tests: the guard's verdict is stored on each attempt for block, record and require_approval, and an approved guard never opens a sensitive step. `test/adversarial/ai-input-guard-corpus.test.ts` runs the corpus through the guard |
+| Model-change eval diff (REQ-501) | `eval-run-compare.test.ts` and `eval-runs.int.test.ts`: two runs of one suite matched by case id, each case sorted into fixed, broke, answer changed or unchanged, with the pass-rate delta |
+| Showcases on mock worlds (REQ-507, REQ-509, REQ-574) | `showcases.e2e.test.ts` (D-1884, #874): every sample of the three showcase templates on the production profile with a worker and the demo's mocks; end state and sends match each sample, and the duplication check passes after each |
+| PR preview comment and deploy on merge in a demo repo (REQ-505, REQ-506) | Built and checked offline, not shown live. `examples/demo-repo` and `node scripts/demo-repo.mjs init`/`change` build the repository with the Actions pinned to a main commit (D-1844); `demo-repo-preview.test.ts` previews that exact pull request change and expects a valid workflow with all three test cases passing, and `demo-repo.test.ts` pins the layout. A live run needs a public GitHub repository with Actions, and deploy on merge also needs an operator token for an instance that takes publishes; the hosted trial only hands out visitor tokens for `#/try` (D-1454). This stays a v2 limitation |
+
+Together: the three e2e files, 18 passed; the unit and int files above with the demo-repo tests, 8 files and 91 passed.
+
+### G14 Recovery, scale adapters, promotion and proof
+
+On main `7662ed63`, 2026-12-09. All 22 G14 requirements are merged or closed (REQ-580 to REQ-595 and REQ-640 to REQ-645; REQ-589 partitioning is won't-do in v2 after E-028).
+
+| Exit check | Result |
+|---|---|
+| A failed refund run recovers with the refund carried and the email sent once (REQ-581) | `recovery-worker.int.test.ts`: the ledger never dispatches a carried effect and the whole run counts toward the cap; the gate is asked again with its literal message |
+| kill -9 during recovery and two concurrent recover calls leave one recovered run and 0 duplicates | `recovery-kill.int.test.ts`: SIGKILL at each of the 7 recovery checkpoints leaves all the recovery rows or none. `recovery.int.test.ts`: two concurrent confirmations commit one child, prefix, ready job and audit event |
+| A dispatched-unknown step blocks recovery until acknowledged (REQ-582) | `recovery.int.test.ts` "a blocked step keeps recovery refused", and `recovery-impact.test.ts`: a send that may have landed is blocked even when the target honours the key |
+| Redis adapters pass the Postgres contract suite; benchmark at 1, 3 and 10 workers with 0 duplicates (REQ-586, REQ-587, REQ-588) | `test/harness/platform-contract.ts` runs on both adapters (`rate-limits`, `redis-rate-limits`, `redis-event-routes`). E-024: 0 duplicates in every arm, 1,500 / 4,500 / 9,549 runs on Postgres and 1,500 / 4,500 / 10,177 on Redis at 1, 3 and 10 workers, about 45,000 sends with streams; Postgres stays the default |
+| Promotion from dev to prod shows the diff, needs an approver and is audited (REQ-590, REQ-591) | `promotions.int.test.ts`: export carries names only, the target previews the changes and missing names, publishes with an approver, and refuses a credential value or a moved serving version |
+| Vendor drills and the fault suite recorded, every public claim linked to a proof entry (REQ-592, REQ-593, REQ-594) | Fault suite E-018: 8 scenarios, 8 of 8 runs each, 0 duplicates, all inside their bounds. Real-API drill E-025: Stripe 0 repeats from 10 kills on `72b2e58f`; the ignores-key stand-in 10 from 10, as it should. Vendor drill E-027 is on stand-ins only (Resend 0, Slack and GitHub 2 from 2, since they take no key); the live vendor rows wait on sandbox accounts. Each figure on the site comes from `apps/site/src/measured.json`, and `published-proof.test.ts` checks the README, landing and proof rows against it |
+| G14 docs and video (REQ-595) | The 60 s durability clip (faults, recovery, scale) recorded from `eef90bb9` by script, with #872 (run list contrast fix) and #873 (docs) |
+| Graded unchanged | As in G6: 890 pinned ids, gate:graded 0 duplicates |
+
+The int files above: 7 files, 77 passed.
+
 ## 11. Published proof gate run (REQ-484)
 
 The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.
