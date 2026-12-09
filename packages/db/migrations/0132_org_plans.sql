@@ -19,5 +19,7 @@ GRANT SELECT ON org_plans TO relay_api;
 
 ALTER TABLE org_plans ENABLE ROW LEVEL SECURITY;
 CREATE POLICY org_plans_api ON org_plans FOR SELECT TO relay_api USING (true);
-CREATE POLICY org_plans_api_workspace ON org_plans AS RESTRICTIVE FOR SELECT TO relay_api
-  USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));
+-- Restrictive for every command, so a write grant added later (REQ-780) is held to the org too.
+CREATE POLICY org_plans_api_org ON org_plans AS RESTRICTIVE FOR ALL TO relay_api
+  USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)))
+  WITH CHECK (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));
