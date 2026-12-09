@@ -74,6 +74,8 @@ export {
   createSsrfGuardedAgent,
   DestinationBlockedError,
   isBlockedAddress,
+  parseDenyEntry,
+  type DenyEntry,
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';

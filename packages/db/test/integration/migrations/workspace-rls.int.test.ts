@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  checkRlsCoverage,
   createApiKeyRepository,
   createDb,
   createPool,
@@ -11,6 +12,7 @@ import {
   DEFAULT_SCOPE,
   pendingApprovalCount,
   WORKSPACE_SETTING,
+  workspaceTables,
 } from '@relay/db';
 import { insertQueuedRun, insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
@@ -21,143 +23,11 @@ import { createTestDatabase, type TestDatabase } from '../../../../../test/harne
 const suffix = randomBytes(4).toString('hex');
 const API_LOGIN = `relay_api_rls_${suffix}`;
 const PASSWORD = randomBytes(12).toString('hex');
-const TENANT_TABLES = [
-  'workflows',
-  'runs',
-  'steps',
-  'approvals',
-  'jobs',
-  'project_grants',
-  'projects',
-  'api_keys',
-  'workspace_memberships',
-  'workspace_invites',
-  'workflow_grants',
-  'workspace_keys',
-  'secrets',
-  'trigger_idempotency_keys',
-  'audit_events',
-  'audit_seals',
-  'workflow_versions',
-  'schedules',
-  'bulk_actions',
-  'bulk_action_runs',
-  'workspace_retention',
-  'workspace_settings',
-  'workflow_ui',
-  'workflow_builder_drafts',
-  'workflow_samples',
-  // Saved workflow test cases (REQ-337).
-  'workflow_test_cases',
-  // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
-  'run_events',
-  'run_recoveries',
-  // Outbound webhooks (REQ-237).
-  'webhook_endpoints',
-  'webhook_deliveries',
-  // Connections (REQ-460).
-  'connections',
-  'connection_versions',
-  // The workers' OAuth2 token cache (REQ-466): policy only, no api grant.
-  'connection_tokens',
-  // OAuth2 consents (REQ-466 part two): the api writes them, workers refresh them.
-  'connection_grants',
-  // Integrations imported from OpenAPI specs (REQ-493).
-  'integrations',
-  'integration_versions',
-  'integration_defs',
-  'integration_operations',
-  // Integration marks (REQ-511).
-  'integration_marks',
-  // wait_event waitpoints (REQ-284).
-  'waitpoints',
-  // Approval policies and votes (REQ-287).
-  'approval_policies',
-  'approval_votes',
-  'approval_answers',
-  // Approval receipts (REQ-383).
-  'approval_receipts',
-  // Reminder and escalation notices (REQ-488 part two).
-  'approval_notices',
-  // Slack interactive approvals (REQ-461).
-  'slack_user_links',
-  'slack_link_codes',
-  // The AI cost ledger (REQ-281): workers book it, the api reads it.
-  'ai_cost_ledger',
-  // AI budgets (REQ-417): admins set them, workers read them.
-  'ai_budgets',
-  // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
-  'ai_spend_anomalies',
-  // Weekly AI spend digests (REQ-599): the api's weekly check stores them.
-  'ai_insight_digests',
-  // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
-  'ai_spend_daily',
-  'ai_spend_anomaly_days',
-  // AI step drift flags and judged days (REQ-376): the api's sweep writes both.
-  'ai_health_drifts',
-  'ai_health_drift_days',
-  'ai_health_daily',
-  'ai_health_daily_days',
-  'ai_enum_daily',
-  'ai_enum_daily_days',
-  'ai_enum_drifts',
-  // AI budget holds (REQ-417 part two): only workers hold and drop them.
-  'ai_budget_holds',
-  // Where the Teams bot is installed (REQ-462).
-  'teams_conversations',
-  // Node retry policies (REQ-584): the api writes them, workers read them.
-  'retry_policies',
-  // The prompt registry (REQ-282): the api's only.
-  'prompts',
-  'teams_user_links',
-  'teams_link_codes',
-  // Which workflows a Git repository manages (REQ-504).
-  'workflow_git_sources',
-  // Each tenant's secret bindings per workflow (REQ-384).
-  'workflow_secret_bindings',
-  // Review comments on steps (REQ-331).
-  'workflow_comments',
-  'workflow_examples',
-  'workspace_templates',
-  // Hosted-trial visitors and the runs they started (REQ-486).
-  'demo_visitors',
-  'demo_runs',
-  // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
-  'ai_run_keys',
-  // Sample capture sessions (REQ-336).
-  'sample_captures',
-  // Builder presence and its soft lock (REQ-330).
-  'builder_presence',
-  'builder_locks',
-  // Eval suites (REQ-283): only the api reads and saves them.
-  'eval_suites',
-  // Eval runs and results (REQ-283 part two): the api queues runs, workers store results.
-  'eval_runs',
-  'eval_results',
-  // Accepted security risks (REQ-602).
-  'security_acceptances',
-  // A suite's cron schedule (REQ-500): the api keeps it, workers fire it.
-  'eval_schedules',
-  // Draft reviews and their comments (REQ-591).
-  'workflow_reviews',
-  'workflow_review_comments',
-  // Knowledge bases (REQ-475): the api manages them, the worker searches.
-  'knowledge_bases',
-  'kb_documents',
-  'kb_chunks',
-  // Intake holds (REQ-385): only the api places and releases them.
-  'workflow_intake_holds',
-  // Throttle windows (REQ-266): only workers count starts in them.
-  'throttle_buckets',
-];
-/** The tenant tables the api role holds a grant on. */
-const GRANTED_TABLES = TENANT_TABLES.filter(
-  (t) =>
-    t !== 'run_events' &&
-    t !== 'connection_tokens' &&
-    t !== 'ai_budget_holds' &&
-    t !== 'throttle_buckets',
-);
+// The tenant tables come from the catalog (REQ-703), so a new one is covered here without an edit;
+// the coverage lint checks its policies and the seeding below must give it rows in both workspaces.
+let TENANT_TABLES: string[] = [];
+/** The tenant tables the api role holds a grant on; the rest are reached through functions. */
+let GRANTED_TABLES: string[] = [];
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -233,6 +103,13 @@ async function count(c: pg.PoolClient, table: string): Promise<number> {
 
 beforeAll(async () => {
   db = await createTestDatabase();
+  TENANT_TABLES = await workspaceTables(db.pool);
+  const granted = await db.pool.query<{ relname: string }>(
+    `SELECT relname FROM unnest($1::text[]) AS relname
+     WHERE has_table_privilege('relay_api', relname, 'SELECT')`,
+    [TENANT_TABLES],
+  );
+  GRANTED_TABLES = granted.rows.map((r) => r.relname);
   await db.pool.query(`CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_api`);
   apiPool = new pg.Pool({ connectionString: urlAs(API_LOGIN), max: 2 });
   apiPool.on('error', () => undefined);
@@ -747,39 +624,9 @@ afterAll(async () => {
 });
 
 describe('workspace row-level security', () => {
-  it('REQ-219: every table with a workspace_id has RLS on and a restrictive workspace policy for the api', async () => {
-    const tables = await db.pool.query<{ table_name: string }>(
-      `SELECT table_name FROM information_schema.columns col
-       JOIN pg_class c ON c.relname = col.table_name AND c.relnamespace = current_schema()::regnamespace
-       WHERE table_schema = current_schema() AND column_name = 'workspace_id'
-         AND NOT c.relispartition ORDER BY 1`,
-    );
-    // Audit partitions are reached only through their parent, whose policies apply; the api holds
-    // no privilege on a partition itself (REQ-215).
-    const parts = await db.pool.query<{ relname: string; api: boolean }>(
-      `SELECT c.relname, has_table_privilege('relay_api', c.oid, 'SELECT,INSERT,UPDATE,DELETE') AS api
-       FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
-       WHERE i.inhparent = 'audit_events'::regclass`,
-    );
-    expect(parts.rows.length).toBeGreaterThan(1);
-    for (const p of parts.rows) expect(p, p.relname).toEqual({ relname: p.relname, api: false });
-    // A new tenant table fails here until its migration adds the same policies.
-    expect(tables.rows.map((r) => r.table_name)).toEqual([...TENANT_TABLES].sort());
-    const res = await db.pool.query<{ relname: string; on: boolean; forced: boolean; n: number }>(
-      `SELECT c.relname, c.relrowsecurity AS on, c.relforcerowsecurity AS forced,
-              (SELECT count(*)::int FROM pg_policy p
-               WHERE p.polrelid = c.oid AND NOT p.polpermissive AND p.polcmd = '*'
-                 AND p.polroles = ARRAY['relay_api'::regrole::oid]
-                 AND pg_get_expr(p.polqual, p.polrelid) = $2
-                 AND pg_get_expr(p.polwithcheck, p.polrelid) = $2) AS n
-       FROM pg_class c WHERE c.relname = ANY($1) AND c.relnamespace = current_schema()::regnamespace
-       ORDER BY 1`,
-      [TENANT_TABLES, "(workspace_id = current_setting('relay.workspace_id'::text, true))"],
-    );
-    for (const row of res.rows) {
-      expect(row, row.relname).toEqual({ relname: row.relname, on: true, forced: false, n: 1 });
-    }
-    expect(res.rows).toHaveLength(TENANT_TABLES.length);
+  it('REQ-219: every table with a workspace_id passes the RLS coverage lint', async () => {
+    expect(TENANT_TABLES.length).toBeGreaterThan(80);
+    expect(await checkRlsCoverage(db.pool)).toEqual([]);
   });
 
   it('REQ-219: with no workspace set, the api sees no tenant rows and can write none', async () => {

@@ -493,6 +493,8 @@ Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `n
 - If the destination was the mock world, check that the workflow uses the same host and port as `MOCK_WORLD_URL` (or `localhost:9210` with the compose forwarder); the same server by another name, `127.0.0.1:9210` included, is checked like any other host.
 - If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
 - `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
+- `RELAY_SSRF_DENY` (REQ-764) lists host names, addresses and CIDRs the worker never calls, allowlisted or not; put the host's own public address there. The worker logs the list at start as `ssrf_deny` on the `outbound http` line.
+- With `RELAY_TENANCY=multi` the guard can't be turned off and `RELAY_SSRF_ALLOWLIST` must be empty, or the worker won't start. The mock world and forwarder passes go too, and the hosts of the worker's own service URLs (database, mock world, notify email, model base URL, SMTP, OTLP endpoint, metrics bind) plus the cloud metadata names are denied. A tenant's step to any of them fails `destination_blocked`; that is the guard working, not something to allowlist.
 
 ## AI gateway (production)
 
@@ -964,7 +966,7 @@ With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api ke
 
 - **How it counts.** Every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900) each replica rolls up today and the 7 days before it (UTC), so an api down for up to a week catches up. A day closes an hour after it ends and then never changes. A day older than that which was never counted stays uncounted; run `SELECT relay_usage_rollup('<day>');` for it by hand. A count never goes down, so retention purging runs doesn't lower usage.
 - **Check it.** `SELECT * FROM relay_usage_recount('2026-12-09');` lists each org and meter whose counter differs from its source rows. `recounted` above `stored` is usage the rollup missed, and the api logs `usage counters below their source rows` at error level when it sees one for the latest closed day. `usage rollup failed` at error level means no day is closing. `stored` above `recounted` is expected after a purge.
-- **On a large table.** Migration 0132 builds `steps_started_idx` and `ai_cost_ledger_created_idx` in its transaction. On big tables, build them first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);` and `CREATE INDEX CONCURRENTLY ai_cost_ledger_created_idx ON ai_cost_ledger (created_at);`; the migration then skips them.
+- **On a large table.** Migration 0133 builds `steps_started_idx` and `ai_cost_ledger_created_idx` in its transaction. On big tables, build them first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);` and `CREATE INDEX CONCURRENTLY ai_cost_ledger_created_idx ON ai_cost_ledger (created_at);`; the migration then skips them.
 
 ## Run retention
 
