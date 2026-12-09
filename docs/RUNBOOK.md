@@ -1954,6 +1954,10 @@ To install the saturation alert through Prometheus Operator, set `keda.prometheu
 
 **Checking the chart.** `pnpm helm:check` (Docker, python3 with PyYAML and jsonschema, network for the schemas) lints it with Helm, renders it with and without KEDA and digests, validates every object against the Kubernetes 1.30 and 1.35 schemas and KEDA's, checks the rules above, and checks that a missing secret, a bad digest, a port clash, a chart-owned variable in `env`, or a KEDA floor of 0 or ceiling below the floor refuses to render. It also checks that the migrate hook never names a ServiceAccount the release hasn't created yet (it runs on the namespace's default one, with no token). It isn't part of CI.
 
+## Multi mode
+
+`RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone waits for org export (REQ-769).
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.
@@ -1973,6 +1977,8 @@ Each successful `pnpm db:backup` and `pnpm db:pitr base` adds a row to `backup_r
 Drill on 2026-11-29 (REQ-218): a dump of a database at migration 0005 restored into a fresh cluster fails on `role "relay_api" does not exist` without the role step, and with it restores the 4 policies and 39 grants of the source exactly; running the role step twice is harmless.
 
 Drill with the scripts on 2026-11-29: a 21 KB dump of 3 runs and 12 steps took 1.3 s; `db:restore` refused without `--yes`, and with it the same counts came back and the smoke test passed (28 passed) 39.7 s after the restore started.
+
+Two-org drill on 2026-12-09 (REQ-782, `pnpm drill:two-org-restore`): two orgs with 1 and 2 runs waiting on approval, their steps, approvals, workspace keys and secrets came back from a 538 KB dump with every per-org count and row hash unchanged; `db:restore` took 5.2 s, a row written after the dump was gone, and `relay_api` saw only the named workspace (1 org, 1 workflow, 1 or 2 runs and approvals, 1 secret) and nothing with none named.
 
 Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.
 

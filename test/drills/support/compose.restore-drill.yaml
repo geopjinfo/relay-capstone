@@ -1,0 +1,20 @@
+# The two-org restore drill's own stack (REQ-782): Postgres alone, as compose.yaml runs it, so
+# scripts/db-backup.sh and scripts/db-restore.sh work on it unchanged and `up --wait` starts
+# nothing else. Its own project name and port keep it apart from a running stack.
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay
+      POSTGRES_DB: relay
+    ports: ["127.0.0.1:${RELAY_DRILL_PG_PORT:?}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  pgdata:
