@@ -83,6 +83,9 @@ BEGIN
         ELSIF cur.last_event_at IS NOT NULL AND cur.last_event_at > p_created THEN
           result := 'stale';
         ELSE
+          -- The mismatch check above takes no lock; a racing event for another org can still
+          -- claim the same customer or subscription, and the unique key then decides.
+          BEGIN
           UPDATE org_billing SET
             stripe_customer_id = p_customer_id,
             stripe_subscription_id = p_subscription_id,
@@ -97,9 +100,14 @@ BEGIN
             INSERT INTO org_plans (org_id, plan_key, limits, updated_at)
             VALUES (p_org_id, p_plan_key, p_limits, now())
             ON CONFLICT (org_id) DO UPDATE
-              SET plan_key = EXCLUDED.plan_key, limits = EXCLUDED.limits, updated_at = now();
+              SET plan_key = EXCLUDED.plan_key, limits = EXCLUDED.limits, updated_at = now()
+              -- An operator-set plan (contact, unlimited) outranks the subscription.
+              WHERE org_plans.plan_key IN ('free', 'team');
           END IF;
           result := 'applied';
+          EXCEPTION WHEN unique_violation THEN
+            result := 'mismatch';
+          END;
         END IF;
       END IF;
       UPDATE stripe_events SET outcome = result WHERE event_id = p_event_id;

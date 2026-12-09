@@ -112,6 +112,32 @@ describe('billing state (REQ-771, REQ-773)', () => {
     expect(two.rowCount).toBe(0);
   });
 
+  it('REQ-771: two orgs claiming one new customer at once end as applied and mismatch, never an error', async () => {
+    await db.pool.query(
+      `INSERT INTO organizations (id, name) VALUES ('org_r1', 'R1'), ('org_r2', 'R2')`,
+    );
+    const outcomes = await Promise.all(
+      ['org_r1', 'org_r2'].map((orgId, i) =>
+        billing.apply(
+          event({ orgId, customerId: 'cus_RACE', subscriptionId: `sub_R${String(i)}` }),
+        ),
+      ),
+    );
+    expect(outcomes.sort()).toEqual(['applied', 'mismatch']);
+  });
+
+  it('REQ-771: an operator-set plan is kept when the subscription changes or ends', async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_ent', 'Ent');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_ent', 'contact', '{}')`);
+    const ent = { orgId: 'org_ent', customerId: 'cus_ENT', subscriptionId: 'sub_ENT' };
+    expect(await billing.apply(event(ent))).toBe('applied');
+    expect(
+      await billing.apply(event({ ...ent, status: 'canceled', plan: { key: 'free', limits: {} } })),
+    ).toBe('applied');
+    const plan = await db.pool.query(`SELECT plan_key FROM org_plans WHERE org_id = 'org_ent'`);
+    expect(plan.rows).toEqual([{ plan_key: 'contact' }]);
+  });
+
   it('REQ-771: billing can set only the free or team plan, always with limits', async () => {
     await expect(
       billing.apply(event({ plan: { key: 'contact', limits: {} } })),

@@ -124,6 +124,14 @@ describe('Stripe webhook (REQ-771)', () => {
       ok: false,
       error: { code: 'invalid_request' },
     });
+    const farFuture = signed({
+      ...subEvent('customer.subscription.updated', 'active', { org_id: 'org_a' }),
+      created: 9_999_999_999_999,
+    });
+    expect(await service.handle(farFuture.raw, farFuture.headers, NOW, log)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
   });
 
   it("REQ-771: Stripe's statuses fold into active, past_due, canceled and none", () => {

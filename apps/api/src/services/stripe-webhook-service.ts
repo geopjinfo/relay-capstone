@@ -21,7 +21,8 @@ const Subscription = z.object({
 const StripeEvent = z.object({
   id: z.string().regex(/^evt_[A-Za-z0-9]{1,250}$/),
   type: z.string().min(1).max(100),
-  created: z.number().int().positive(),
+  // Bounded so a signed but absurd timestamp is a 400, not an Invalid Date.
+  created: z.number().int().positive().max(4_102_444_800),
   data: z.object({ object: z.unknown() }),
 });
 
