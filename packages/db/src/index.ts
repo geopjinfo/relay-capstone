@@ -34,6 +34,16 @@ export {
 } from './datasource/unit-of-work.js';
 export { setWorkspace, withWorkspace, WORKSPACE_SETTING } from './datasource/workspace-session.js';
 export {
+  checkRlsCoverage,
+  ORG_POLICY_EXPR,
+  RLS_EXCEPTIONS,
+  WORKSPACE_POLICY_EXPR,
+  workspaceTables,
+  type RlsException,
+  type RlsRule,
+  type RlsViolation,
+} from './datasource/rls-coverage.js';
+export {
   isDatabaseFailure,
   RepositoryError,
   sqlState,
