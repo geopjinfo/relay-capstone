@@ -409,6 +409,13 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  resolveTenancy,
+  TENANCY_ENV,
+  TENANCY_MODES,
+  type TenancyMode,
+  type TenancyResult,
+} from './tenancy.js';
+export {
   AI_BUDGET_MAX_MICROS,
   AiBudget,
   AiBudgetChange,

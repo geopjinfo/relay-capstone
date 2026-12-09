@@ -5398,3 +5398,12 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - In every tenant table, an insert carrying B's workspace or org fails with SQLSTATE 42501; where the api may insert the key column, the error names that table's row-level security policy. A bare row is tried first, since RLS is checked before NOT NULL and CHECK constraints; only where a BEFORE trigger fails on it with another error is a copy of one of B's rows inserted instead. A bare insert that succeeds fails the suite.
 - From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
+
+### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
+- `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
+
+### REQ-701 RELAY_TENANCY single or multi (v3 Must, T0)
+- `RELAY_TENANCY` is `single` (the default) or `multi`, read by the api and the worker through `resolveTenancy` in `@relay/contract`. Any other value is refused at startup, naming the variable.
+- `RELAY_PROFILE=graded` refuses `multi`, and graded's `/ops/flags` list is unchanged. Under production, `/ops/flags` and `GET /admin/features` show a `RELAY_TENANCY` row whose value is true in multi mode.
+- With `multi`, the api refuses to start when `RELAY_DEMO_TOKEN` is set or `RELAY_HOSTED_DEMO` is on, and when its database role bypasses row-level security (a superuser, a `BYPASSRLS` role or the owner of the tenant tables). The worker refuses `multi` with `RELAY_SSRF_GUARD` off or `RELAY_EMAIL_TRANSPORT=none` (D-2001).
+- Single mode behaves exactly as before: no other setting reads the mode yet.

@@ -5,6 +5,8 @@ import {
   ENVIRONMENTS,
   flagOn,
   resolveProfile,
+  resolveTenancy,
+  type TenancyMode,
   RUNTIME_SETTINGS,
   type Environment,
   type RelayProfile,
@@ -379,6 +381,8 @@ export interface ApiConfig {
   readonly profile: RelayProfile;
   /** Every registry flag this process reads, resolved for the profile (REQ-201). */
   readonly flags: readonly ResolvedFlag[];
+  /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
+  readonly tenancy: TenancyMode;
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   readonly stepCeiling: number;
@@ -594,6 +598,8 @@ export function loadApiConfig(
           RELAY_PUBLISH_REQUIRES_REVIEW: undefined,
         },
   );
+  const tenancy = profile.ok ? resolveTenancy(env, profile.profile) : null;
+  const multi = tenancy?.ok === true && tenancy.mode === 'multi';
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
       ? loadLocalKeks({
@@ -609,6 +615,15 @@ export function loadApiConfig(
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(tenancy === null || tenancy.ok ? [] : tenancy.issues),
+    // Shared bearer tokens act as ws_default, so on a multi install they would reach one tenant
+    // with no user behind them (REQ-701, D-2001).
+    ...(multi && env['RELAY_DEMO_TOKEN'] !== undefined && env['RELAY_DEMO_TOKEN'] !== ''
+      ? [{ path: 'RELAY_DEMO_TOKEN', message: 'must be unset with RELAY_TENANCY=multi' }]
+      : []),
+    ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
+      ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
+      : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
     ...(parsed.success &&
@@ -868,7 +883,11 @@ export function loadApiConfig(
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
-    flags: profile.flags,
+    flags:
+      tenancy?.ok === true && tenancy.flag !== null
+        ? [...profile.flags, tenancy.flag]
+        : profile.flags,
+    tenancy: multi ? 'multi' : 'single',
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     retry: {

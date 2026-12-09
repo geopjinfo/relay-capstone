@@ -32,7 +32,12 @@ export {
   type UnitOfWorkHooks,
   type UnitOfWorkOptions,
 } from './datasource/unit-of-work.js';
-export { setWorkspace, withWorkspace, WORKSPACE_SETTING } from './datasource/workspace-session.js';
+export {
+  roleBypassesRls,
+  setWorkspace,
+  withWorkspace,
+  WORKSPACE_SETTING,
+} from './datasource/workspace-session.js';
 export {
   checkRlsCoverage,
   ORG_POLICY_EXPR,

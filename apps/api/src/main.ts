@@ -19,6 +19,7 @@ import {
   createWorkerPresenceRepository,
   DEFAULT_SCOPE,
   pendingApprovalCount,
+  roleBypassesRls,
   type RunEvent,
   weakDatabaseCredential,
 } from '@relay/db';
@@ -172,6 +173,14 @@ if (refusals.length > 0) {
       })),
     },
     describeRefusals(refusals),
+  );
+  await pool.end();
+  process.exit(1);
+}
+// A multi-tenant api leans on the workspace policies as its second wall (REQ-701, ADR-0012).
+if (config.tenancy === 'multi' && (await roleBypassesRls(db))) {
+  logger.error(
+    'RELAY_TENANCY=multi needs a database role held by row-level security: connect the api as a member of relay_api, not a superuser, BYPASSRLS role or table owner',
   );
   await pool.end();
   process.exit(1);

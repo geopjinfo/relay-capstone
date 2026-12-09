@@ -11,6 +11,7 @@ import {
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
   pendingApprovalCount,
+  roleBypassesRls,
   WORKSPACE_SETTING,
   workspaceTables,
 } from '@relay/db';
@@ -624,6 +625,11 @@ afterAll(async () => {
 });
 
 describe('workspace row-level security', () => {
+  it('REQ-701: a relay_api login is held by the policies, the migrating owner is not', async () => {
+    expect(await roleBypassesRls(createDb(apiPool))).toBe(false);
+    expect(await roleBypassesRls(createDb(db.pool))).toBe(true);
+  });
+
   it('REQ-219: every table with a workspace_id passes the RLS coverage lint', async () => {
     expect(TENANT_TABLES.length).toBeGreaterThan(80);
     expect(await checkRlsCoverage(db.pool)).toEqual([]);
