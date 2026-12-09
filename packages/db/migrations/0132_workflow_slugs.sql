@@ -12,7 +12,7 @@ ALTER TABLE workflows ALTER COLUMN slug SET NOT NULL;
 CREATE UNIQUE INDEX workflows_workspace_slug_key ON workflows (workspace_id, slug);
 
 CREATE FUNCTION relay_workflow_slug_default() RETURNS trigger
-  LANGUAGE plpgsql AS $$
+  LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
   NEW.slug := COALESCE(NEW.slug, NEW.id);
   RETURN NEW;

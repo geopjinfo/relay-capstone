@@ -1134,10 +1134,10 @@ export function createWorkflowService(deps: {
               : { ...next, redaction: { patterns: [...fresh.patterns] } },
           );
           if (res.kind === 'duplicate')
-            return fail(
-              'workflow_changed',
-              `Workflow ${id} was created meanwhile; preview it again`,
-            );
+            // No row by that id means another workflow here holds it as a slug (multi mode).
+            return (await repos.workflows.get(id)) === null
+              ? fail('workflow_already_exists', `Workflow ${id} already exists in this workspace`)
+              : fail('workflow_changed', `Workflow ${id} was created meanwhile; preview it again`);
           await recordAudit(repos.audit, source, {
             ...target(res.workflow),
             action: 'created',

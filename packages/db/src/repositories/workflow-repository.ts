@@ -284,7 +284,8 @@ export function createWorkflowRepository(
           published_version: 1,
           workspace_id: ws,
         })
-        .onConflict((oc) => oc.column('id').doNothing())
+        // No target: a seed id that a multi-mode workflow already holds as its slug is skipped too.
+        .onConflict((oc) => oc.doNothing())
         .returning('workspace_id')
         .executeTakeFirst();
       if (row === undefined) return false;
