@@ -138,6 +138,14 @@ describe('overview (signed in, REQ-248)', () => {
     expect(paths(calls).some((p) => p.includes('/stats') || p.includes('/runs'))).toBe(false);
   });
 
+  it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    const box = await waitFor(() => tile('Runs'));
+    expect(within(box).getByText('Runs', { selector: 'dt' })).toHaveClass('label-caps');
+    expect(box.querySelector('dd')).toHaveClass('font-mono');
+  });
+
   it('REQ-248: a session lands on the overview at #/, titled and marked in the nav', async () => {
     const { calls } = renderSignedIn({ hash: '', routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();

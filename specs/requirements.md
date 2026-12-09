@@ -1737,6 +1737,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
 - Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
 - Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
+- Body text is Plex Sans 14/20. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
 
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
@@ -1744,6 +1745,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
 - The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
 - Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
+- A bare `border` class draws the `--border` hairline, never the text colour (Tailwind v4 defaults to `currentColor`), so a panel without a colour class still reads as a hairline. Links keep a 1 px underline in a 40% tint of the link colour that goes solid on hover and focus; the main nav's links carry no underline (D-1980).
 
 ### REQ-304 Icon system (v2 Must, G7a)
 - Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.

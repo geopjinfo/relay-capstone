@@ -19,7 +19,8 @@ import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
 
 // 24 by 24 CSS px at least, for WCAG 2.5.8.
 export const TARGET = 'min-h-6 min-w-6';
-const ADD = `${TARGET} rounded-control border px-2 text-xs`;
+// Quiet dashed adds, as in builder-preview: the step rows are the content, not the add buttons.
+const ADD = `${TARGET} rounded-control border border-dashed border-border-strong bg-transparent px-2 text-xs font-normal text-fg-muted hover:bg-hover hover:text-fg`;
 // Literal class names, so Tailwind finds them; deeper nesting stops indenting.
 const INDENT = ['pl-0', 'pl-4', 'pl-8', 'pl-12', 'pl-16', 'pl-20'] as const;
 const KEYS: readonly (readonly [string, string])[] = [

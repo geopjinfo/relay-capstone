@@ -104,9 +104,24 @@
     background: var(--bg);
   }
 
-  /* The app shell sets its own padding; the sign-in and token pages set theirs. */
+  /*
+   * Tailwind v4 draws a bare `border` in currentColor, so every panel without a colour class came
+   * out ink black. Brand C wants a hairline around every panel; inputs and controls that need the
+   * 3:1 edge set --border-strong themselves.
+   */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
+  }
+
+  /* Brand C is a dense instrument: 14/20 body text. Titles and labels set their own sizes. */
   body {
     margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
 
   /* Page titles are 600 at 20/28 with -1% tracking (brand C typography). */
@@ -136,10 +151,22 @@
     font-family: var(--font-mono);
   }
 
+  /*
+   * A link keeps an underline, so it never relies on hue alone (WCAG 1.4.1), but a quiet one in a
+   * tint of the link colour; it goes solid on hover and focus.
+   */
   a {
     display: inline-block;
     color: var(--link);
     text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  }
+
+  a:hover,
+  a:focus-visible {
+    text-decoration-color: currentColor;
   }
 
   /* WCAG 2.4.7 and 2.4.13: a 3 px ring, clear of the control, on every focusable thing. */
@@ -174,7 +201,13 @@
    */
   td a {
     color: var(--fg);
+    font-weight: 500;
     text-decoration-color: var(--link);
+  }
+
+  /* The side nav is a list of places, not prose: no underline, the current page says so itself. */
+  nav[aria-label='Main'] a {
+    text-decoration: none;
   }
 
   nav {
@@ -262,13 +295,38 @@
 
   th,
   td {
-    padding: 0.25rem 0.5rem;
+    padding: 0.5rem 0.75rem;
     text-align: left;
+    vertical-align: middle;
     border-bottom: 1px solid var(--border);
+  }
+
+  /* Column heads are brand C labels on a subtle band: UPPERCASE 11/16 mono at +6% tracking. */
+  thead th {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    background: var(--subtle);
+  }
+
+  /* The Simple view reads labels in sentence case (REQ-359), as label-caps does. */
+  :root[data-view='simple'] thead th {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   th {
     font-weight: 600;
+  }
+
+  tbody tr:hover {
+    background: var(--subtle);
   }
 
   pre {
@@ -279,6 +337,7 @@
     overflow: auto;
     color: var(--fg);
     background: var(--subtle);
+    border: 1px solid var(--border);
     border-radius: 2px;
   }
 
