@@ -11,5 +11,3 @@ ALTER TABLE run_events ADD COLUMN timeline integer;
 ALTER TABLE run_events
   ALTER COLUMN timeline SET DEFAULT
     (('x' || left(pg_walfile_name(pg_current_wal_lsn()), 8))::bit(32)::integer);
-ALTER TABLE run_events
-  ADD CONSTRAINT run_events_timeline_positive CHECK (timeline >= 1) NOT VALID;

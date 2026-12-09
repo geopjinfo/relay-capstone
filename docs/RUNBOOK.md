@@ -2017,7 +2017,7 @@ A dump restores to the moment it was taken. With WAL archiving you can restore t
 
 1. `git worktree add ../relay-prev <previous tag>`, then copy into it the current `scripts/db-pitr.sh`, `compose.pitr.yaml` and `.env`. Both compose files name the project `relay`, so the worktree drives the same volumes.
 2. `cd ../relay-prev && docker compose build` for the previous images.
-3. There, with the overlay: `RELAY_BACKUP_KEY_FILE=... bash scripts/db-pitr.sh restore <dir> --to '<time just before the upgrade>' --yes`. Without it there is no WAL to replay, so set `COMPOSE_FILE=compose.yaml`, use a directory holding only that base, and leave out `--to`: it restores to the base's own end. The restore starts the stack on the previous images.
+3. There, with the overlay: `RELAY_BACKUP_KEY_FILE=... bash scripts/db-pitr.sh restore <dir> --to '<time just before the upgrade>' --yes`. Without it there is no WAL to replay, so set `COMPOSE_FILE=compose.yaml`, use a directory holding only that base plus the backup directory's `wal/*.history.enc` files (so the restore picks a timeline no earlier restore used, which keeps webhook IDs unique, D-1934), and leave out `--to`: it restores to the base's own end. The restore starts the stack on the previous images.
 
 Runs started on the new release are lost.
 
