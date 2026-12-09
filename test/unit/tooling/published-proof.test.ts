@@ -230,26 +230,31 @@ describe('published proof (REQ-484)', () => {
     );
   });
 
-  it('REQ-484: every measured commit is in the history and no later than the date it claims', () => {
-    // A clone made with --depth can lack an older cited commit; say so instead of a bare git error.
-    const shallow = git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
-    const fix = shallow
-      ? 'this clone is shallow and needs full history: run `git fetch --unshallow origin`'
-      : 'fetch origin main, which holds it';
-    for (const r of proof.results) {
-      if (r.commit === null || r.date === null) continue;
-      expect(
-        gitOk(['cat-file', '-e', `${r.commit}^{commit}`]),
-        `${r.id}: ${r.commit} isn't in this clone; ${fix}`,
-      ).toBe(true);
-      const committed = git(['log', '-1', '--format=%cs', r.commit]).trim();
-      expect(committed <= r.date, `${r.id}: ${r.commit} is from ${committed}`).toBe(true);
-      expect(
-        gitOk(['merge-base', '--is-ancestor', r.commit, 'HEAD']),
-        `${r.id}: ${r.commit} is in this clone but not an ancestor of HEAD; ${fix}`,
-      ).toBe(true);
-    }
-  });
+  // Three git processes per result; under the full coverage run they took past the 5 s default.
+  it(
+    'REQ-484: every measured commit is in the history and no later than the date it claims',
+    { timeout: 30_000 },
+    () => {
+      // A clone made with --depth can lack an older cited commit; say so instead of a bare git error.
+      const shallow = git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+      const fix = shallow
+        ? 'this clone is shallow and needs full history: run `git fetch --unshallow origin`'
+        : 'fetch origin main, which holds it';
+      for (const r of proof.results) {
+        if (r.commit === null || r.date === null) continue;
+        expect(
+          gitOk(['cat-file', '-e', `${r.commit}^{commit}`]),
+          `${r.id}: ${r.commit} isn't in this clone; ${fix}`,
+        ).toBe(true);
+        const committed = git(['log', '-1', '--format=%cs', r.commit]).trim();
+        expect(committed <= r.date, `${r.id}: ${r.commit} is from ${committed}`).toBe(true);
+        expect(
+          gitOk(['merge-base', '--is-ancestor', r.commit, 'HEAD']),
+          `${r.id}: ${r.commit} is in this clone but not an ancestor of HEAD; ${fix}`,
+        ).toBe(true);
+      }
+    },
+  );
 
   it('REQ-484: each result points at the record that holds it, and that record names the commit', () => {
     for (const r of proof.results) {
