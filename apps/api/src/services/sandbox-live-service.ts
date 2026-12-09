@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { SimulateRequest } from '@relay/contract';
-import type { AuditRepository, UnitOfWork } from '@relay/db';
+import type {
+  AuditRepository,
+  SimulationShortfall,
+  SimulationSpendRepository,
+  UnitOfWork,
+} from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { LiveAnswer, LiveBridge, LiveCall } from '../sandbox-worker.js';
@@ -17,7 +22,9 @@ export const LIVE_MAX_CALLS = 10;
 export interface SandboxLiveService {
   /**
    * A simulation whose ai steps call the real model through the workspace's routes as its run
-   * key (REQ-338). Every other step stays simulated. One audit row when any call was made.
+   * key (REQ-338). Every other step stays simulated. One audit row when any call was made. With
+   * the ledger on each answered call is booked as simulation spend, and with budgets on a call is
+   * refused unsent while a budget covering it is full (part two).
    */
   simulate(
     workspaceId: string,
@@ -34,14 +41,53 @@ function own(map: Readonly<Record<string, string>> | undefined, id: string): str
 /** A gateway status that may pass on its own: retried like any transient upstream. */
 const transient = (status: number) => status === 429 || status >= 500;
 
+/** `1234567` micro-dollars as `$1.234567`, as the worker words a refused hold. */
+function usd(micros: string): string {
+  const n = BigInt(micros);
+  return `$${(n / 1_000_000n).toString()}.${(n % 1_000_000n).toString().padStart(6, '0')}`;
+}
+
+function fullMessage(s: SimulationShortfall): string {
+  const name =
+    s.scope === 'workspace'
+      ? "the workspace's monthly AI budget"
+      : s.scope === 'workflow'
+        ? `the monthly AI budget of workflow ${s.workflowId}`
+        : s.workflowId === ''
+          ? 'the AI cap on each run'
+          : `the AI cap on each run of workflow ${s.workflowId}`;
+  return `${name} is ${usd(s.limitMicros)}, and ${usd(s.spentMicros)} spent and ${usd(
+    s.heldMicros,
+  )} held by steps running now leave nothing for this simulation's next call`;
+}
+
+/** Which of Relay's own books a live simulation's calls go on (part two, D-1937). */
+export interface LiveBooks {
+  /** RELAY_COST_LEDGER: each answered call is booked as simulation spend. */
+  readonly book: boolean;
+  /** RELAY_AI_BUDGETS: a call is refused unsent while a budget covering it is full. */
+  readonly budgets: boolean;
+  readonly uow: (workspaceId: string) => UnitOfWork<{ readonly spend: SimulationSpendRepository }>;
+}
+
 export function createSandboxLiveService(deps: {
   readonly sandbox: Pick<SandboxService, 'simulate'>;
   readonly routes: Pick<AiRouteService, 'complete'>;
   readonly defaultRoute: Pick<AiDefaultRouteService, 'get'>;
   readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
+  /** Relay's own books for the calls (part two); left out, neither the ledger nor budgets apply. */
+  readonly books?: LiveBooks;
+  /** A new simulation's id on the books, `run_sim_…`; injectable so tests can name it. */
+  readonly newSimulationId?: () => string;
 }): SandboxLiveService {
+  const newId = deps.newSimulationId ?? (() => `run_sim_${randomUUID().replaceAll('-', '')}`);
+  const books = deps.books;
   return {
     async simulate(workspaceId, req, source, log) {
+      // The simulation's run id on the books: its calls share it, so a run cap covers them all.
+      const simulationId = newId();
+      const workflowId = req.definition.id;
+      let booked = 0;
       // Read at the first step without its own route, then kept: the default the builder starts
       // new steps on. A simulation whose steps all name a route never reads it.
       let fallback: Promise<Result<string | null>> | undefined;
@@ -102,6 +148,38 @@ export function createSandboxLiveService(deps: {
             unsent: true,
           };
         }
+        if (books?.budgets === true) {
+          // A read, not a hold: a call is refused only while a budget is already full, so one
+          // simulation can pass a budget by its last call at most (D-1937). A failed read sends
+          // nothing and retries like an outage, since spend that can't be checked isn't sent.
+          let full: SimulationShortfall | null;
+          try {
+            full = await books
+              .uow(workspaceId)
+              .transaction(async ({ spend }) => ({
+                ok: true as const,
+                full: await spend.fullBudget(workflowId, simulationId),
+              }))
+              .then((r) => r.full);
+          } catch (err) {
+            log.warn({ err, workspace_id: workspaceId }, 'live simulation budget read failed');
+            return {
+              kind: 'failed',
+              code: 'upstream_network',
+              transient: true,
+              message: "the workspace's AI budgets could not be read; try again",
+              unsent: true,
+            };
+          }
+          if (full !== null) {
+            return {
+              kind: 'refused',
+              code: 'ai_budget_exceeded',
+              message: fullMessage(full),
+              unsent: true,
+            };
+          }
+        }
         // Counted when sent: a call still out when the simulation ends is billed, so it is audited.
         const sent: (typeof calls)[number] = { route, state: 'out' };
         calls.push(sent);
@@ -154,6 +232,35 @@ export function createSandboxLiveService(deps: {
             message: `route ${route} answered ${answer.error.code}`,
           };
         }
+        if (books?.book === true) {
+          const callNo = calls.indexOf(sent) + 1;
+          try {
+            await books.uow(workspaceId).transaction(async ({ spend }) => {
+              if (
+                await spend.book({
+                  workflowId,
+                  simulationId,
+                  callNo,
+                  nodeId: call.nodeId,
+                  route,
+                  modelReturned: answer.model ?? route,
+                  promptTokens: answer.usage.prompt,
+                  completionTokens: answer.usage.completion,
+                })
+              ) {
+                booked += 1;
+              }
+              return { ok: true as const };
+            });
+          } catch (err) {
+            // The call is made and billed by the gateway already; the answer still goes back, and
+            // the audit row's booked count shows the gap.
+            log.error(
+              { err, workspace_id: workspaceId, simulation_id: simulationId, call_no: callNo },
+              'live simulation call unbooked',
+            );
+          }
+        }
         return {
           kind: 'answer',
           text: answer.text,
@@ -172,6 +279,8 @@ export function createSandboxLiveService(deps: {
           failed_calls: calls.filter((c) => c.state === 'failed').length,
           in_flight: calls.filter((c) => c.state === 'out').length,
           routes: [...new Set(calls.map((c) => c.route))].sort(),
+          simulation_id: simulationId,
+          ...(books?.book === true ? { booked_calls: booked } : {}),
           ...(end?.type === 'end' ? { end_status: end.status } : {}),
         };
         try {

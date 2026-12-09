@@ -496,6 +496,12 @@ export {
   type LedgerCall,
 } from './repositories/cost-ledger-repository.js';
 export {
+  createSimulationSpendRepository,
+  type SimulationCall,
+  type SimulationShortfall,
+  type SimulationSpendRepository,
+} from './repositories/simulation-spend-repository.js';
+export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,

@@ -60,10 +60,12 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
-    // The cost ledger and its prices are read only (REQ-281): workers write the ledger, the
-    // owner writes prices.
-    ai_cost_ledger: ['SELECT'],
+    // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
+    // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
+    ai_cost_ledger: ['INSERT', 'SELECT'],
     ai_prices: ['SELECT'],
+    // Read so a live simulation's budget check counts the holds of steps running now (REQ-338).
+    ai_budget_holds: ['SELECT'],
     // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).

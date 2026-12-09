@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Live simulations on Relay's books (REQ-338 part two, D-1937): with `RELAY_COST_LEDGER` on, each answered `POST /sandbox/simulate/live` call is booked in the cost ledger as a simulation row (migration 0128 adds `ai_cost_ledger.origin`, 0129 validates it), and with `RELAY_AI_BUDGETS` on a call is refused unsent with `ai_budget_exceeded` while a covering budget is full. The audit row adds `simulation_id` and `booked_calls`; the AI usage page lists simulations without a run link.
 - AI enum spread drift (REQ-376, D-1930): with `RELAY_AI_DRIFT` on, the daily drift sweep also flags a declared enum value of an `ai` step's output whose share of the day's answers jumped (at least 0.25, 0.20 above and 3 times its 7 days before). Flags are kept in `ai_enum_drifts` (migration 0126, with the `ai_enum_daily` rollup) and sent as a new `ai.enum_drift` delivery, with a one-line Slack, Teams and email summary.
 - `eval:trustdesk` reports record the reasoning effort the eval stack's worker ran with (`reasoning_effort`, read from the worker container by `eval:real`), and `eval:publish` refuses TrustDesk reports without it or with one that differs from `AI_REASONING_EFFORT`. The valid efforts are one shared list in `@relay/clients` (D-1920).
 - `RELAY_EVAL_COMPOSE_EXTRA` names a compose file outside the repo that `eval:real` adds to its eval stack, for hosts whose containers reach the model provider only through a proxy (REQ-563, D-1891).

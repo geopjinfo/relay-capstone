@@ -476,6 +476,8 @@ export interface AiCostLedgerTable {
   price_id: ColumnType<string | null, number | bigint | string | null, never>;
   /** Answered from the gateway's exact-match cache (REQ-422). */
   cache_hit: ColumnType<boolean, boolean | undefined, never>;
+  /** A worker's run call, or a live simulation's call booked by the api (REQ-338). */
+  origin: ColumnType<'run' | 'simulation', 'run' | 'simulation' | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
