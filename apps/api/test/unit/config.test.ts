@@ -414,6 +414,46 @@ describe('api config', () => {
     ).toContain('RELAY_GATEWAY_KEYS');
   });
 
+  it('REQ-653: the add-ons need their gateway, key and models, are refused under graded, and the key reads from a file', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_BYOK: 'true',
+    };
+    expect(errorFor(env).variables).toEqual([
+      'RELAY_BYOK_GATEWAY_URL',
+      'RELAY_BYOK_GATEWAY_KEY',
+      'RELAY_BYOK_MODELS',
+    ]);
+    const full = {
+      ...env,
+      RELAY_BYOK_GATEWAY_URL: 'http://prism:8080/v1/',
+      RELAY_BYOK_GATEWAY_KEY: STRONG,
+      RELAY_BYOK_MODELS:
+        'openai/gpt-4o-mini, openai/gpt-4o-mini ,openrouter/meta-llama/llama-3.1-8b',
+    };
+    expect(loadApiConfig(full).byok).toEqual({
+      gatewayUrl: 'http://prism:8080/v1',
+      gatewayKey: STRONG,
+      models: ['openai/gpt-4o-mini', 'openrouter/meta-llama/llama-3.1-8b'],
+      callsPerHour: 20,
+      concurrency: 4,
+      timeoutMs: 60_000,
+      maxTokens: 4_000,
+    });
+    expect(errorFor({ ...full, RELAY_BYOK_MODELS: 'gpt-4o-mini' }).variables).toEqual([
+      'RELAY_BYOK_MODELS',
+    ]);
+    expect(
+      errorFor({ ...full, RELAY_BYOK_GATEWAY_URL: 'http://user:pw@prism:8080/v1' }).variables,
+    ).toEqual(['RELAY_BYOK_GATEWAY_URL']);
+    expect(loadApiConfig({ ...full, RELAY_BYOK: 'false' }).byok).toBeNull();
+    expect(errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_BYOK: 'true' }).variables).toContain(
+      'RELAY_BYOK',
+    );
+  });
+
   it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
     const env = {
       ...BASE,

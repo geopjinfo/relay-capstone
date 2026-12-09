@@ -32,6 +32,7 @@ import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
+import { byokServiceFor } from '../../src/byok-provider.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
@@ -230,6 +231,8 @@ export async function startApi(
     publicUrl: config.publicUrl,
     environment: config.environment,
     demo: config.demo,
+    // As main.ts does, with RELAY_BYOK on (REQ-653).
+    ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),

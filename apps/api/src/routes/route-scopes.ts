@@ -57,6 +57,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /projects/:projectId/grants/:userId': on('members:manage'),
   'PUT /workflows/:workflowId/project': on('hierarchy:manage'),
   'POST /workflows/compile': on('workflows:write'),
+  // The add-ons on the caller's own key (REQ-653): editors, and no API key (ai:simulate is NO_KEY).
+  'GET /addons': on('ai:simulate'),
+  'POST /addons/compile': on('ai:simulate'),
+  'POST /addons/chat': on('ai:simulate'),
   'POST /workflows/validate': on('workflows:read'),
   'POST /sandbox/simulate': on('workflows:read'),
   // Calls the real model and bills the workspace: editors in the builder only (REQ-338).

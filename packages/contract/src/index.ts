@@ -773,6 +773,14 @@ export {
   type UndoSource,
 } from './undo-handler.js';
 export {
+  ADDON_PROMPT_MAX,
+  DemoAddons,
+  DemoChatRequest,
+  DemoChatResponse,
+  DemoCompileRequest,
+  DemoCompileResponse,
+  PROVIDER_KEY_HEADER,
+  PROVIDER_MODEL_HEADER,
   DEMO_RUN_LIST_MAX,
   DEMO_TOKEN_PATTERN,
   DEMO_TOKEN_PREFIX,

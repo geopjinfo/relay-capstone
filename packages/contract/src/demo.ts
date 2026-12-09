@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { JsonObject, Timestamp } from './common.js';
 import { RunStatusSchema } from './runs.js';
+import { WorkflowDefinition } from './workflows.js';
 
 /**
  * The hosted trial's open api (REQ-486, D-1454). A visitor gets a passwordless token from
@@ -44,6 +45,67 @@ export const DEMO_RUN_LIST_MAX = 50;
 
 export const DemoRunParams = z.strictObject({ runId: z.string().min(1).max(200) });
 
+/**
+ * The add-ons on the trial (REQ-653): the NL compiler and a gateway chat, each paid for by the
+ * caller's own model key, sent in `PROVIDER_KEY_HEADER` and kept by nothing on the server.
+ */
+export const PROVIDER_KEY_HEADER = 'x-relay-provider-key';
+/** `provider/model` from `GET /demo/addons`; the server's first model when left out. */
+export const PROVIDER_MODEL_HEADER = 'x-relay-provider-model';
+export const ADDON_PROMPT_MAX = 2_000;
+const AddonModel = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]{1,40}\/[A-Za-z0-9_.:/-]{1,100}$/, 'must be provider/model');
+
+export const DemoAddons = z.strictObject({
+  /** What a visitor may pick, as `provider/model`; the first is the default. */
+  models: z.array(z.string()).min(1),
+  compiler: z.boolean(),
+  gateway: z.boolean(),
+  prompt_max: z.int().positive(),
+  calls_per_hour: z.int().positive(),
+});
+
+export const DemoCompileRequest = z.strictObject({
+  description: z.string().trim().min(1).max(ADDON_PROMPT_MAX),
+  model: AddonModel,
+});
+/** A compiled draft, returned and never saved; or the compiler's refusal. */
+export const DemoCompileResponse = z.union([
+  z.strictObject({
+    definition: WorkflowDefinition,
+    explanation: z.string(),
+    warnings: z.array(z.string()),
+    questions: z.array(z.string()).optional(),
+  }),
+  z.strictObject({
+    refusal: z.strictObject({
+      reason: z.string(),
+      missing_capabilities: z.array(z.string()),
+    }),
+  }),
+]);
+
+export const DemoChatRequest = z.strictObject({
+  prompt: z.string().trim().min(1).max(ADDON_PROMPT_MAX),
+  model: AddonModel,
+});
+/** One answer through the gateway, with what the gateway said about the call. */
+export const DemoChatResponse = z.strictObject({
+  answer: z.string(),
+  provider: z.string().nullable(),
+  model: z.string(),
+  cost_usd: z.string().nullable(),
+  latency_ms: z.int().min(0),
+  prompt_tokens: z.int().min(0).nullable(),
+  completion_tokens: z.int().min(0).nullable(),
+});
+
+export type DemoAddons = z.infer<typeof DemoAddons>;
+export type DemoCompileRequest = z.infer<typeof DemoCompileRequest>;
+export type DemoCompileResponse = z.infer<typeof DemoCompileResponse>;
+export type DemoChatRequest = z.infer<typeof DemoChatRequest>;
+export type DemoChatResponse = z.infer<typeof DemoChatResponse>;
 export type DemoVisitor = z.infer<typeof DemoVisitor>;
 export type DemoWorkflow = z.infer<typeof DemoWorkflow>;
 export type DemoWorkflowList = z.infer<typeof DemoWorkflowList>;

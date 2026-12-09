@@ -75,6 +75,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   range_too_large: 422,
   compile_failed: 422,
   compile_upstream_failed: 502,
+  provider_key_required: 400,
+  model_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
   connection_secrets_required: 422,
@@ -218,6 +220,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
+  provider_key_required:
+    "Bring your own key: the call needs the caller's model key in x-relay-provider-key, and a model this server offers (REQ-653, production profile)",
+  model_upstream_failed:
+    "Bring your own key: the model provider refused the caller's key or the call failed or timed out; nothing was kept (REQ-653, production profile)",
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',

@@ -668,6 +668,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_BYOK',
+    description:
+      "The trial's add-ons on the caller's own model key: the NL compiler and a gateway chat, called through Prism-lite's byok key with the key sent per request and kept nowhere, under hourly and in-flight caps and a short model list, for signed-in editors and, with RELAY_HOSTED_DEMO, demo visitors (REQ-653); needs RELAY_BYOK_GATEWAY_URL, RELAY_BYOK_GATEWAY_KEY and RELAY_BYOK_MODELS",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -745,6 +754,7 @@ export const FLAG_NAMES = [
   'RELAY_AI_INSIGHTS_WORDING',
   'RELAY_CONCURRENCY_KEYS',
   'RELAY_THROTTLE_KEYS',
+  'RELAY_BYOK',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

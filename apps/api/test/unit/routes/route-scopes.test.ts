@@ -30,6 +30,7 @@ import {
   scopeFor,
 } from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
+import { byokServiceFor } from '../../../src/byok-provider.js';
 
 const packFile: unknown = JSON.parse(
   readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
@@ -109,6 +110,9 @@ async function platformRoutesFor(
           },
         }),
     ...(flagOn(config.flags, 'RELAY_TEMPLATES') ? { templates: templateStoreOf([]) } : {}),
+    ...(config.byok === null
+      ? {}
+      : { byok: byokServiceFor(config.byok, { pack: catalog, extension }) }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -396,6 +400,10 @@ describe('route scopes', () => {
       RELAY_SANDBOX_LIVE_AI: 'true',
       RELAY_EXAMPLES: 'true',
       RELAY_WORKSPACE_TEMPLATES: 'true',
+      RELAY_BYOK: 'true',
+      RELAY_BYOK_GATEWAY_URL: 'http://127.0.0.1:9/v1',
+      RELAY_BYOK_GATEWAY_KEY: 'b'.repeat(32),
+      RELAY_BYOK_MODELS: 'openai/gpt-4o-mini',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -1095,6 +1103,9 @@ describe('route scopes', () => {
       'POST /workflows/validate': 'workflows:read',
       'POST /sandbox/simulate': 'workflows:read',
       'POST /sandbox/simulate/live': 'no_key',
+      'GET /addons': 'no_key',
+      'POST /addons/compile': 'no_key',
+      'POST /addons/chat': 'no_key',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
       'GET /catalog/connections': 'workflows:read',
@@ -1629,6 +1640,9 @@ describe('route scopes', () => {
         'POST /ai/routes/:alias/retire',
         'POST /ai/routes/:alias/test',
         'POST /sandbox/simulate/live',
+        'GET /addons',
+        'POST /addons/compile',
+        'POST /addons/chat',
         'GET /ai/run-key',
         'POST /ai/run-key',
         'GET /ai/default-route',
