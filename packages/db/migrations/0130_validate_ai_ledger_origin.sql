@@ -1,5 +1,5 @@
 -- Up Migration
--- REQ-338 part two. Validates 0128's checks in their own transaction, under SHARE UPDATE
+-- REQ-338 part two. Validates 0129's checks in their own transaction, under SHARE UPDATE
 -- EXCLUSIVE, so workers keep booking calls through the scan.
 SET lock_timeout = '5s';
 

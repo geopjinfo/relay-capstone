@@ -12,7 +12,7 @@ import {
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // REQ-338 part two, D-1937: a live simulation's calls booked by the api, run as the api's own
-// role so the grants and policies of 0128 are what's tested.
+// role so the grants and policies of 0128 and 0129 are what's tested.
 let db: TestDatabase;
 let apiPool: pg.Pool;
 const LOGIN = `relay_api_login_${randomBytes(4).toString('hex')}`;
@@ -242,6 +242,17 @@ describe('simulation spend repository (REQ-338 part two)', () => {
       scope: 'workspace',
       spentMicros: '600',
       heldMicros: '400',
+    });
+  });
+
+  it("REQ-338: with both run caps full, the workflow's own cap is named, as the worker names it", async () => {
+    const ws = workspace();
+    await budget(ws, 'run', '', 100);
+    await budget(ws, 'run', 'wf_sim', 100);
+    await tx(ws, (r) => r.book(call({ simulationId: sim('7') })));
+    expect(await tx(ws, (r) => r.fullBudget('wf_sim', sim('7')))).toMatchObject({
+      scope: 'run',
+      workflowId: 'wf_sim',
     });
   });
 

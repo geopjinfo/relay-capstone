@@ -89,10 +89,11 @@ export function createSimulationSpendRepository(
                OR (b.scope = 'run' AND b.workflow_id IN ('', ${workflowId})))`.execute(db);
       const full = res.rows
         .filter((b) => BigInt(b.spent) + BigInt(b.held) >= BigInt(b.limit_micros))
+        // Named as the worker's hold names a shortfall: widest scope, a workflow's own cap first.
         .sort(
           (a, b) =>
             SCOPE_ORDER[a.scope] - SCOPE_ORDER[b.scope] ||
-            a.workflow_id.localeCompare(b.workflow_id),
+            Number(b.workflow_id !== '') - Number(a.workflow_id !== ''),
         )[0];
       return full === undefined
         ? null
