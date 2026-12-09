@@ -5302,3 +5302,48 @@ The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) li
 - In multi mode the hosts of `DATABASE_URL`, `DATABASE_LISTEN_URL`, `MOCK_WORLD_URL`, `NOTIFY_EMAIL_URL`, `AI_BASE_URL`, `RELAY_SMTP_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `METRICS_HOST` (unless a wildcard) and the forwarder join, each host of a multi-host database URL on its own, the deny list, with the metadata names `metadata`, `metadata.google.internal`, `metadata.goog`, `instance-data` and `instance-data.ec2.internal`, refused before any DNS lookup.
 - The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
 - A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
+
+## v3 console contracts (T2, T3, T5)
+Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
+
+### REQ-720 Public sign-up in multi mode (v3 Must, T2)
+- Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
+- `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
+- `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
+
+### REQ-721 Email verification (v3 Must, T2)
+- `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
+- A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
+
+### REQ-723 Password reset by email (v3 Must, T2)
+- `POST /auth/reset` takes an email and answers 202 every time.
+- `POST /auth/reset/confirm` takes a 43-character base64url token and a new password of 12 to 256 characters; a refused token is `token_invalid`, `token_expired` or `token_used`.
+
+### REQ-726 Account and org lifecycle (v3 Must, T2)
+- `GET /account` lists the account, its linked Google and GitHub identities, whether TOTP is on or will be required, and the orgs the user is the only owner of.
+- `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
+
+### REQ-729 Access policy: who may join (v3 Must, T2)
+- The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
+- `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased, takes punycode TLDs, and refuses schemes, wildcards, emails, single labels and a trailing dot.
+- The read adds whether env pins the policy and the SSO provider status, so the settings page can say why a field is read-only.
+
+### REQ-730 Org and workspace APIs (v3 Must, T3)
+- A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
+- `slugify` suggests a valid slug from a name, or null when the name gives none, which the create dialogs pre-fill; `localSlugProblem` answers `reserved` or `invalid` before the api is asked, and `GET /slugs/check` adds `taken`. Both are in the plain-TypeScript `@relay/contract/tenancy-rules` entry, so the console imports them by value.
+- Create and rename bodies for orgs and workspaces; a rename must change at least one field. Archiving a workspace is its own bodiless action (`POST …/archive`, `…/unarchive`). The org workspaces list carries member and run counts.
+
+### REQ-731 Console org and workspace switcher (v3 Must, T3)
+- `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
+
+### REQ-732 Invites across orgs (v3 Must, T3)
+- An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
+- `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
+
+### REQ-733 Membership management (v3 Must, T3)
+- A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
+- The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
+
+### REQ-755 Usage page (v3 Must, T5)
+- `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
+- `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.

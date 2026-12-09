@@ -123,6 +123,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   database_busy: 503,
   draining: 503,
   internal_error: 500,
+  token_invalid: 400,
+  token_expired: 400,
+  token_used: 400,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -329,4 +332,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',
   draining: 'The api is shutting down',
   internal_error: 'Anything unexpected; logged once with the request id',
+  token_invalid: 'An emailed sign-up or reset link is not one Relay sent',
+  token_expired: 'An emailed sign-up or reset link is past its expiry',
+  token_used: 'An emailed sign-up or reset link was already used',
 };
