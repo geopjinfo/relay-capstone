@@ -288,9 +288,9 @@ export const API_ENV_SCHEMA = z
     // Run retention (REQ-267, D-328); read only with RELAY_RETENTION on. Runs per purge batch
     // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
     RELAY_PURGE_BATCH: int(1, 5_000).default(500),
+    RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
     // Usage metering (REQ-751); read only with RELAY_USAGE_METERING on.
     RELAY_USAGE_ROLLUP_EVERY_SECONDS: int(60, 86_400).default(900),
-    RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
     DATABASE_PURGE_URL: z
       .url()
       .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')

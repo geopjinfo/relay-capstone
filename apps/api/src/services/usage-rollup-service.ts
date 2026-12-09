@@ -25,25 +25,29 @@ export interface UsageRollupJob {
 }
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+/** Days a pass looks back, so an api that was down up to a week still counts and closes them. */
+export const USAGE_LOOKBACK_DAYS = 7;
 const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
 
 /**
- * Rolls each org's runs, steps and AI spend into daily counters (REQ-751, D-2072): yesterday,
- * so a day closes once it has ended an hour ago, and today, so the usage page is current. Then
- * the recount check compares yesterday's counters with its source rows.
+ * Rolls each org's runs, steps and AI spend into daily counters (REQ-751, D-2072): today, so the
+ * usage page is current, and the days before it back to the lookback, so each closes once it has
+ * ended an hour ago; a closed day costs one lookup. Then the recount check compares the latest
+ * closed day's counters with its source rows, so a row still committing can't look missed.
  */
 export function createUsageRollupJob(opts: UsageRollupJobOptions): UsageRollupJob {
   const now = opts.now ?? (() => new Date());
 
   async function pass(): Promise<UsageRecountResult> {
-    const t = now();
-    const yesterday = utcDay(new Date(t.getTime() - DAY_MS));
-    await opts.usage.rollupDay(yesterday);
-    await opts.usage.rollupDay(utcDay(t));
-    const drift = await opts.usage.recountDay(yesterday);
+    const t = now().getTime();
+    for (let back = USAGE_LOOKBACK_DAYS; back >= 0; back -= 1)
+      await opts.usage.rollupDay(utcDay(new Date(t - back * DAY_MS)));
+    const closed = utcDay(new Date(t - HOUR_MS - DAY_MS));
+    const drift = await opts.usage.recountDay(closed);
     const missed: UsageDrift[] = drift.filter((d) => d.recounted > d.stored);
     if (missed.length > 0)
-      opts.log.error({ day: yesterday, drift: missed }, 'usage counters below their source rows');
+      opts.log.error({ day: closed, drift: missed }, 'usage counters below their source rows');
     return { missed: missed.length, removedAtSource: drift.length - missed.length };
   }
 
@@ -51,7 +55,8 @@ export function createUsageRollupJob(opts: UsageRollupJobOptions): UsageRollupJo
     try {
       await pass();
     } catch (err) {
-      opts.log.warn({ err }, 'usage rollup failed');
+      // Error, not warn: while this fails no day closes and the usage page goes stale.
+      opts.log.error({ err }, 'usage rollup failed');
     }
   }
 

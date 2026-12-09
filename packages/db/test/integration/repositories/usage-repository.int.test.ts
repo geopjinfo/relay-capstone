@@ -67,6 +67,23 @@ beforeAll(async () => {
   await spend('ws_b1', `${DAY}T12:00:00Z`, 1500);
   await spend('ws_b2', `${DAY}T13:00:00Z`, 500);
   await spend('ws_b2', `${DAY}T14:00:00Z`, null);
+  // A live simulation's model call is real spend (D-1937).
+  await db.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+       cost_source, created_at, origin)
+     VALUES ('ws_b1', 'wf_x', $1, 1, 1, 1, 'n1', 'm', 'm', 1, 1, 100, 'provider', $2, 'simulation')`,
+    [`run_sim_${randomBytes(16).toString('hex')}`, `${DAY}T16:00:00Z`],
+  );
+  // A recovered run's carried prefix keeps the source's start time but ran only once.
+  const source = await run('ws_b1', `${DAY}T08:00:00Z`, 0);
+  const recovered = await run('ws_b1', `${DAY}T20:00:00Z`, 0);
+  await db.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id, started_at,
+                        carried_from_run_id, carried_from_step_seq)
+     VALUES ($1, 1, 'n1', 'transform', 'succeeded', 'ws_b1', $2, $3, 1)`,
+    [recovered, `${DAY}T08:00:00Z`, source],
+  );
 });
 afterAll(async () => db.drop());
 
@@ -76,9 +93,12 @@ describe('usage metering (REQ-751)', () => {
     expect(await stored()).toMatchObject({
       'org_default:runs': 1,
       'org_default:steps': 2,
-      'org_b:runs': 2,
+      // Two plus the recovery's source and the recovered run.
+      'org_b:runs': 4,
+      // The carried step is not counted again.
       'org_b:steps': 4,
-      'org_b:ai_spend_micros': 2000,
+      // Simulation spend included, the unpriced call as zero.
+      'org_b:ai_spend_micros': 2100,
       // The day ended long ago, so its rows are final.
       'org_b:runs:closed': true,
     });
@@ -88,10 +108,16 @@ describe('usage metering (REQ-751)', () => {
   it('REQ-751: a closed day is never changed, and the recount check reports usage the rollup missed', async () => {
     await spend('ws_b1', `${DAY}T15:00:00Z`, 250);
     await usage.rollupDay(DAY);
-    expect((await stored())['org_b:ai_spend_micros']).toBe(2000);
+    expect((await stored())['org_b:ai_spend_micros']).toBe(2100);
     expect(await usage.recountDay(DAY)).toEqual([
-      { orgId: 'org_b', meter: 'ai_spend_micros', stored: 2000, recounted: 2250 },
+      { orgId: 'org_b', meter: 'ai_spend_micros', stored: 2100, recounted: 2350 },
     ]);
+    // An org with no row yet doesn't get one on a closed day either.
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_late', 'Late');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_late', 'org_late', 'Late')`);
+    await spend('ws_late', `${DAY}T18:00:00Z`, 50);
+    expect(await usage.rollupDay(DAY)).toBe(0);
+    expect(Object.keys(await stored()).some((k) => k.startsWith('org_late'))).toBe(false);
   });
 
   it('REQ-751: retention deleting counted runs never lowers usage; the check shows it as stored above recounted', async () => {
@@ -102,7 +128,32 @@ describe('usage metering (REQ-751)', () => {
     expect(drift).toContainEqual({ orgId: 'org_default', meter: 'runs', stored: 1, recounted: 0 });
   });
 
+  it('REQ-751: rows counted while a day was open close once it has ended an hour ago', async () => {
+    const past = '2026-11-20';
+    await run('ws_b1', `${past}T09:00:00Z`, 0);
+    await db.pool.query(
+      `INSERT INTO org_usage_daily (org_id, day, meter, value, closed)
+       VALUES ('org_b', $1, 'runs', 1, false), ('org_b', $1, 'steps', 3, false)`,
+      [past],
+    );
+    await usage.rollupDay(past);
+    const res = await db.pool.query<{ meter: string; value: string; closed: boolean }>(
+      `SELECT meter, value, closed FROM org_usage_daily
+        WHERE org_id = 'org_b' AND day = $1 ORDER BY meter`,
+      [past],
+    );
+    // The steps row has no source rows left to count; it keeps its value and still closes.
+    expect(res.rows).toEqual([
+      { meter: 'runs', value: '1', closed: true },
+      { meter: 'steps', value: '3', closed: true },
+    ]);
+  });
+
   it("REQ-751: today's rows stay open and grow as more usage lands", async () => {
+    // Clear of midnight, so both runs land on the same UTC day.
+    const clock = new Date();
+    if (clock.getUTCHours() === 23 && clock.getUTCMinutes() === 59)
+      await new Promise((r) => setTimeout(r, 61_000));
     const today = new Date().toISOString().slice(0, 10);
     await run('ws_b1', new Date().toISOString(), 0);
     await usage.rollupDay(today);
@@ -137,11 +188,14 @@ describe('usage metering (REQ-751)', () => {
       await client.query('ROLLBACK');
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_worker');
+      await client.query('SAVEPOINT r');
       await expect(
         client.query('SELECT relay_usage_rollup($1::date)', [DAY]),
-      ).rejects.toMatchObject({
-        code: '42501',
-      });
+      ).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK TO SAVEPOINT r');
+      await expect(
+        client.query('SELECT * FROM relay_usage_recount($1::date)', [DAY]),
+      ).rejects.toMatchObject({ code: '42501' });
     } finally {
       await client.query('ROLLBACK');
       client.release();

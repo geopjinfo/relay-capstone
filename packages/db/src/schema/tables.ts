@@ -1330,7 +1330,7 @@ interface OrgPlansTable {
 interface OrgUsageDailyTable {
   org_id: string;
   day: Date;
-  meter: string;
+  meter: 'runs' | 'steps' | 'ai_spend_micros';
   value: string;
   closed: boolean;
   counted_at: Date;

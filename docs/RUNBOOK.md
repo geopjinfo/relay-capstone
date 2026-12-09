@@ -953,9 +953,9 @@ for the lookup and the check (`step_cap`), and a sensitive send still needs a ga
 
 With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api keeps daily counters per org in `org_usage_daily`: runs, steps and AI spend in micro-dollars (REQ-751, D-2072).
 
-- **How it counts.** Every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900) each replica rolls up yesterday and today (UTC). A day closes an hour after it ends and then never changes. A count never goes down, so retention purging runs doesn't lower usage.
-- **Check it.** `SELECT * FROM relay_usage_recount('2026-12-09');` lists each org and meter whose counter differs from its source rows. `recounted` above `stored` is usage the rollup missed, and the api logs `usage counters below their source rows` at error level when it sees one for yesterday. `stored` above `recounted` is expected after a purge.
-- **On a large table.** Migration 0132 builds `steps_started_idx` in its transaction. On a big `steps` table, build it first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);`; the migration then skips it.
+- **How it counts.** Every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900) each replica rolls up today and the 7 days before it (UTC), so an api down for up to a week catches up. A day closes an hour after it ends and then never changes. A day older than that which was never counted stays uncounted; run `SELECT relay_usage_rollup('<day>');` for it by hand. A count never goes down, so retention purging runs doesn't lower usage.
+- **Check it.** `SELECT * FROM relay_usage_recount('2026-12-09');` lists each org and meter whose counter differs from its source rows. `recounted` above `stored` is usage the rollup missed, and the api logs `usage counters below their source rows` at error level when it sees one for the latest closed day. `usage rollup failed` at error level means no day is closing. `stored` above `recounted` is expected after a purge.
+- **On a large table.** Migration 0132 builds `steps_started_idx` and `ai_cost_ledger_created_idx` in its transaction. On big tables, build them first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);` and `CREATE INDEX CONCURRENTLY ai_cost_ledger_created_idx ON ai_cost_ledger (created_at);`; the migration then skips them.
 
 ## Run retention
 
