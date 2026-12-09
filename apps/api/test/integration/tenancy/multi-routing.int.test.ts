@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORKSPACE_HEADER } from '@relay/contract';
-import { createApiKeyRepository, createSessionRepository, DEFAULT_WORKSPACE_ID } from '@relay/db';
+import {
+  createApiKeyRepository,
+  createAuditRepository,
+  createSessionRepository,
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
+import { createArgon2Hasher } from '../../../src/lib/password.js';
+import { totpAt } from '../../../src/lib/totp.js';
+import { createUserAdminService } from '../../../src/services/user-admin-service.js';
+import { base32Decode } from '../../support/base32.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -96,6 +108,40 @@ describe('multi mode tenant routing (REQ-710)', () => {
     const listA = await h.app.inject({ url: '/workflows', headers: a });
     expect(listA.statusCode).toBe(200);
     expect(listA.body).not.toContain('wf_tenant_b_only');
+  });
+
+  it('REQ-710: password login works in multi mode before any workspace is named (D-2007)', async () => {
+    const password = 'correct horse battery staple';
+    const admin = createUserAdminService({
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
+      hasher: createArgon2Hasher(),
+    });
+    const email = `multi${String(++seq)}@example.com`;
+    const made = await admin.create({
+      email,
+      displayName: null,
+      password,
+      orgId: DEFAULT_ORG_ID,
+      orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner',
+    });
+    if (!made.ok) throw new Error(made.error.message);
+    const secret = base32Decode(made.value.totpSecretBase32);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: { 'x-relay-csrf': '1', 'content-type': 'application/json' },
+      payload: JSON.stringify({
+        email,
+        password,
+        code: totpAt(secret, Math.floor(Date.now() / 30_000)),
+      }),
+    });
+    expect(res.statusCode, res.body).toBe(200);
   });
 
   it('REQ-710: a session names its workspace per request; a workspace it is not a member of is a 404', async () => {

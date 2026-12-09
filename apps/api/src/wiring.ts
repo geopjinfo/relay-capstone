@@ -1748,7 +1748,10 @@ export function wireApi(w: Wiring): WiredApi {
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
-            if (!roleAllows(role, 'settings:manage') || !(await requireTotpForAdmins())) {
+            if (
+              !roleAllows(role, 'settings:manage') ||
+              !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
+            ) {
               return false;
             }
             const { enrolled } = await loginUow.transaction(async ({ users }) => ({
@@ -1773,11 +1776,16 @@ export function wireApi(w: Wiring): WiredApi {
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
+  // Login reads the session limits before any tenant is known: the install's default workspace
+  // in multi mode, the request's own otherwise (D-2007).
+  const loginPolicy = production
+    ? { lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor) }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
-    ...sessionPolicy,
+    ...loginPolicy,
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
