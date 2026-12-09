@@ -1,5 +1,6 @@
 import type {
   AuditRepository,
+  OrgPlanRepository,
   PurgeBatch,
   PurgeRepository,
   RetentionRepository,
@@ -22,6 +23,18 @@ export const RETENTION_SOURCE: AuditSource = {
 export interface RetentionRepos {
   readonly retention: RetentionRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
+  /** The org's plan (REQ-750); its retention caps the workspace's (REQ-753). */
+  readonly plans: Pick<OrgPlanRepository, 'current'>;
+}
+
+/** The shorter of two retentions, where null keeps everything (REQ-753, D-2071). */
+export function effectiveRetentionDays(
+  workspaceDays: number | null,
+  planDays: number | null,
+): number | null {
+  if (workspaceDays === null) return planDays;
+  if (planDays === null) return workspaceDays;
+  return Math.min(workspaceDays, planDays);
 }
 
 export interface RetentionSettingsView {
@@ -113,7 +126,11 @@ export const RETENTION_MAX_ROUNDS = 20;
 export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
   let stopping = false;
 
-  async function audited(days: number, b: PurgeBatch): Promise<void> {
+  async function audited(
+    days: number,
+    from: { readonly workspaceDays: number | null; readonly planDays: number | null },
+    b: PurgeBatch,
+  ): Promise<void> {
     if (b.purged === 0) return;
     opts.metrics?.runsPurged(b.purged);
     // After the purge commits: the purge role can't write the audit table, so a crash between
@@ -124,25 +141,33 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
         action: 'purge_batch',
         targetType: 'workspace',
         targetId: opts.workspaceId,
-        summary: { older_than_days: days, purged: b.purged, held: b.held },
+        summary: {
+          older_than_days: days,
+          workspace_days: from.workspaceDays,
+          plan_days: from.planDays,
+          purged: b.purged,
+          held: b.held,
+        },
       });
       return { ok: true };
     });
   }
 
   async function pass(): Promise<number> {
-    const setting = await opts.apiUow.transaction(async ({ retention }) => ({
+    const setting = await opts.apiUow.transaction(async ({ retention, plans }) => ({
       ok: true,
-      days: await retention.runRetentionDays(),
+      workspaceDays: await retention.runRetentionDays(),
+      planDays: (await plans.current())?.limits.retention_days ?? null,
     }));
-    const days = setting.days;
+    const from = { workspaceDays: setting.workspaceDays, planDays: setting.planDays };
+    const days = effectiveRetentionDays(from.workspaceDays, from.planDays);
     let total = 0;
     for (let i = 0; days !== null && i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
       const b = await opts.purgeUow.transaction(async ({ purge }) => ({
         ok: true,
         batch: await purge.purgeBatch(days, opts.batch),
       }));
-      await audited(days, b.batch);
+      await audited(days, from, b.batch);
       total += b.batch.purged;
       // A short batch means the backlog is done; a full one with nothing deleted is all held.
       if (!b.batch.full || b.batch.purged === 0) break;

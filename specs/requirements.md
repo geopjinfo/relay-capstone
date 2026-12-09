@@ -5273,3 +5273,11 @@ Decision D-2070.
 - The limits object is one Zod schema in `@relay/engine` (`planLimitsSchema`): `runs_per_month`, `steps_per_month`, `ai_spend_micros_per_month`, `members`, `workspaces`, `workflows`, `storage_bytes`, `retention_days` (1 to 3650), `running_jobs`, `queued_jobs`. Each is a non-negative integer or null; null or missing means no limit, and 0 is a real limit. Unknown keys, negatives and fractions are refused.
 - Single mode's org (`org_default`) gets the `unlimited` plan, with every limit unset, from the migration.
 - The api reads only the plan of its transaction's org and can't change any plan; the worker can't read plans. A stored limits object that doesn't parse fails the read rather than counting as unlimited.
+
+### REQ-753 Retention per org (v3 Must, T5)
+Decision D-2071.
+- The retention job reads the org plan's `retention_days` (REQ-750) with the workspace's own run retention (REQ-267) and purges at the shorter of the two; null on either side means that side keeps everything. A plan with retention purges a workspace that set none.
+- The purge stays scoped to the workspace being purged, so one org's plan never deletes another org's runs. No plan row, or an unlimited plan, leaves the workspace setting as it was.
+- Prism batches use the same effective retention.
+- Each `purge_batch` audit row records the days used and both inputs (`workspace_days`, `plan_days`).
+- The job still runs for the install's one workspace; running it for every workspace comes with the background-service scoping on the T1 path.
