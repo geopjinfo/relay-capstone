@@ -1,14 +1,17 @@
-import {
-  ADDON_PROMPT_MAX,
-  type DemoAddons,
-  type DemoChatResponse,
-  type DemoCompileResponse,
-  type ErrorBody,
-} from '@relay/contract';
+import type { DemoAddons, DemoChatResponse, DemoCompileResponse, ErrorBody } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import type { ByokModel, ByokService } from '../services/byok-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+import type { ServiceFailure } from '../services/result.js';
+
+const NO_STORE = { 'cache-control': 'no-store' } as const;
+
+/** Every answer of these routes, refusals too, is for this caller only and never cached. */
+function refused(failure: ServiceFailure): HttpResult<ErrorBody> {
+  const res = toErrorResult(failure);
+  return { ...res, headers: { ...res.headers, ...NO_STORE } };
+}
 
 /** Who is calling, as the limits count them: a visitor or a user, and an address bucket. */
 export interface AddonCaller {
@@ -42,14 +45,12 @@ export function createAddonController(service: ByokService): AddonController {
     status: number,
   ): Promise<HttpResult<T | ErrorBody>> => {
     const on = service.modelFor(caller.providerKey, caller.model);
-    if (!on.ok) return toErrorResult(on.error);
+    if (!on.ok) return refused(on.error);
     const slot = service.admit(caller.limitKeys);
-    if (!slot.ok) return toErrorResult(slot.error);
+    if (!slot.ok) return refused(slot.error);
     try {
       const res = await call(on.value);
-      return res.ok
-        ? { status, body: res.value, headers: { 'cache-control': 'no-store' } }
-        : toErrorResult(res.error);
+      return res.ok ? { status, body: res.value, headers: NO_STORE } : refused(res.error);
     } finally {
       slot.value();
     }
@@ -64,7 +65,7 @@ export function createAddonController(service: ByokService): AddonController {
           models: [...s.models],
           compiler: service.compilerOn,
           gateway: true,
-          prompt_max: ADDON_PROMPT_MAX,
+          prompt_max: service.promptMax,
           calls_per_hour: s.callsPerHour,
         },
       };
@@ -72,7 +73,7 @@ export function createAddonController(service: ByokService): AddonController {
     compile: async (caller, description, log) =>
       // Checked before a slot is taken, so a server without the compiler costs nobody a call.
       !service.compilerOn
-        ? toErrorResult({
+        ? refused({
             code: 'feature_disabled',
             message: 'The NL compiler is not offered on this server',
           })
