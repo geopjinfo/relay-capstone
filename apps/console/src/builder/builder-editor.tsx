@@ -73,6 +73,7 @@ import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { withDefinition, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
+import { useStableHandler } from '../hooks/use-stable-handler.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
 import { ImportedMarksContext } from './imported-marks.js';
 import { useImportedMarks } from '../hooks/use-integrations.js';
@@ -552,6 +553,9 @@ export function BuilderEditor(props: {
     setDialogReturn(true);
     setPalette(edge);
   };
+  // Every drawn edge reads this from context: the same function each render, so a key press in a
+  // step's settings doesn't redraw them all (D-1902).
+  const insertHere = useStableHandler(openPalette);
   const onSelectionChange = useCallback((next: readonly string[]) => {
     setSelected((prev) =>
       prev.size === next.length && next.every((id) => prev.has(id)) ? prev : new Set(next),
@@ -957,7 +961,7 @@ export function BuilderEditor(props: {
       >
         {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
       </Button>
-      <InsertContext.Provider value={openPalette}>
+      <InsertContext.Provider value={insertHere}>
         <div
           className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem]"
           onKeyDown={onKeyDown}

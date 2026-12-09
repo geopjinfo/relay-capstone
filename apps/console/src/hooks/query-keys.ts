@@ -1,4 +1,4 @@
-import type { RunStatus, WorkflowDefinition } from '@relay/contract';
+import type { RunStatus } from '@relay/contract';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -18,8 +18,11 @@ export const queryKeys = {
   /** One capture session's status (REQ-336), polled while it waits. */
   sampleCapture: (workflowId: string, captureId: string) =>
     ['sample-capture', workflowId, captureId] as const,
-  /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
-  validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
+  /**
+   * By the definition's JSON, made once per check rather than hashed from the object on every
+   * render; undo back to a checked definition still reads the cache.
+   */
+  validate: (definitionJson: string) => ['workflow-validate', definitionJson] as const,
   /** The builder draft (REQ-314) a description writes (REQ-562). */
   builderDraft: (workflowId: string) => ['builder-draft', workflowId] as const,
   workflows: () => ['workflows'] as const,

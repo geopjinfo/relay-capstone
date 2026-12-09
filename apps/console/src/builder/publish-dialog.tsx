@@ -67,7 +67,11 @@ export function PublishDialog(props: {
     | { kind: 'idle' | 'sending' }
     | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
   >({ kind: 'idle' });
-  const changes = useMemo(() => draftChanges(props.saved, definition), [props.saved, definition]);
+  // A closed dialog shows no diff, so typing in a large draft doesn't pay for one (D-1902).
+  const changes = useMemo(
+    () => (props.open ? draftChanges(props.saved, definition) : []),
+    [props.open, props.saved, definition],
+  );
   const block =
     undo?.save.kind === 'refused' ? undo.save.message : publishBlock(checks, definition);
   // Findings about an earlier edit would mislead here, so only the check of this one is listed.
