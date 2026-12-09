@@ -5274,3 +5274,11 @@ Part two (D-1601) is the panel on the Try page.
 - `RLS_EXCEPTIONS` lists each table allowed to miss a rule, with the rule and a reason. An exception that no longer matches a failing table is reported, so the list can't go stale. Today the only one is `workspaces` for the org rule, since its policy holds the api to its own row by id.
 - The check runs as a `db:int` test on the template every test database is cloned from, so every migration on the branch is checked in `ci:local` and CI. A failing table is named with what is wrong.
 - The REQ-219 suite takes its tenant tables from the same catalog query, so a new tenant table needs no list edit there; its seeding must still give the table rows in both workspaces.
+
+### REQ-704 Two-tenant fixture (v3 Must, T0)
+- `seedTwoTenants(pool, options)` in `test/harness/two-tenant.ts` seeds tenant A and tenant B in one transaction through the owner pool and returns each tenant's ids: org, workspace, user and email, API key id and token, a published workflow, a run parked on its approval gate with its pending approval, a secret, a connection with its version, and a workspace-scope AI budget.
+- Tenant B always gets its own org and workspace. Tenant A defaults to `org_default`/`ws_default`, the workspace single mode serves; `a: 'fresh'` gives A its own org too.
+- Every call makes fresh ids, so a test file can seed more than once. A and B share no id.
+- API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
+- As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
+- Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
