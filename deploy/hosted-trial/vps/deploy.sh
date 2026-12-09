@@ -6,6 +6,10 @@
 #   bash deploy/hosted-trial/vps/deploy.sh status   services and the edge's /ready
 #   bash deploy/hosted-trial/vps/deploy.sh logs     follow the trial's logs
 #   bash deploy/hosted-trial/vps/deploy.sh down     stop it; the database volume stays
+# With RELAY_VPS_ACCOUNT=true in the env file it also runs the demo account and the add-ons
+# (compose.vps-account.yaml, D-1974):
+#   bash deploy/hosted-trial/vps/deploy.sh reset-account   recreate the demo account's workspace
+#   bash deploy/hosted-trial/vps/deploy.sh install-reset   run reset-account nightly from cron
 # The secrets live in one file outside the repository, made on the first run and kept after:
 # RELAY_VPS_ENV, default ~/.config/relay-trial/env. Set RELAY_VPS_SITE_URL and RELAY_VPS_TRY_URL
 # there to also serve the landing page. Images come from GHCR (D-1845): the trial-images workflow
@@ -95,6 +99,8 @@ RELAY_VPS_DOMAIN=
 # Only for Traefik reading Docker labels: its entrypoint and certificate resolver.
 RELAY_VPS_TRAEFIK_ENTRYPOINT=websecure
 RELAY_VPS_TRAEFIK_RESOLVER=letsencrypt
+# true runs the demo account and the add-ons; the next run adds their settings here.
+RELAY_VPS_ACCOUNT=
 ENV
   )
   mv "$tmp" "$ENV_FILE"
@@ -123,12 +129,59 @@ set +a
 [[ "${RELAY_VPS_POSTGRES_PASSWORD:-}" =~ ^[A-Za-z0-9._~-]{24,}$ ]] ||
   die "RELAY_VPS_POSTGRES_PASSWORD in $ENV_FILE must be 24 or more letters, digits, '.', '_', '~' or '-'"
 
+# The demo account and the add-ons (REQ-652, REQ-653): their settings are made once, like the
+# secrets above, and kept. The models must be ones the allowlist prices.
+account_settings() {
+  local pw prism
+  command -v openssl >/dev/null || die "openssl is needed to make the demo account's secrets"
+  pw=$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 20) && prism=$(random_hex) ||
+    die "openssl couldn't make the demo account's secrets"
+  [ ${#pw} -eq 20 ] || die "openssl couldn't make the demo account's password"
+  cat <<ENV
+# The demo account, added by deploy.sh (REQ-652): the email and password the submission gives
+# graders. It signs in without a code while it stays an editor; reset-account makes it again.
+RELAY_DEMO_ACCOUNT_EMAIL=demo@trial.example
+RELAY_DEMO_ACCOUNT_PASSWORD=$pw
+# The add-ons on a visitor's own key (REQ-653): Prism-lite's byok key, the models offered as
+# provider/model, and what the gateway may call for them (prices in micro-dollars per million).
+PRISM_BYOK_KEY=$prism
+RELAY_BYOK_MODELS=openai/gpt-4.1-mini,openai/gpt-4o-mini,openrouter/openai/gpt-4.1-mini
+PRISM_BYOK_ALLOWLIST='[{"provider":"openai","baseUrl":"https://api.openai.com/v1","prices":{"gpt-4.1-mini":{"inputPerMillion":400000,"outputPerMillion":1600000,"structuredOutput":true},"gpt-4o-mini":{"inputPerMillion":150000,"outputPerMillion":600000,"structuredOutput":true}}},{"provider":"openrouter","baseUrl":"https://openrouter.ai/api/v1","routing":{"only":["openai"],"allow_fallbacks":false,"data_collection":"deny"},"prices":{"openai/gpt-4.1-mini":{"inputPerMillion":400000,"outputPerMillion":1600000,"structuredOutput":true}}}]'
+RELAY_BYOK_CALLS_PER_HOUR=20
+ENV
+}
+
+if [ "${RELAY_VPS_ACCOUNT:-}" = true ] && ! grep -q '^RELAY_DEMO_ACCOUNT_PASSWORD=' "$ENV_FILE"; then
+  settings=$(account_settings)
+  printf '%s\n' "$settings" >>"$ENV_FILE"
+  echo "Added the demo account's settings to $ENV_FILE; the password is there."
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
+account=false
+if [ "${RELAY_VPS_ACCOUNT:-}" = true ]; then
+  account=true
+  [[ "${RELAY_DEMO_ACCOUNT_EMAIL:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] ||
+    die "RELAY_DEMO_ACCOUNT_EMAIL in $ENV_FILE is not an email address"
+  [[ "${RELAY_DEMO_ACCOUNT_PASSWORD:-}" =~ ^[A-Za-z0-9._~-]{16,128}$ ]] ||
+    die "RELAY_DEMO_ACCOUNT_PASSWORD in $ENV_FILE must be 16 to 128 letters, digits, '.', '_', '~' or '-'"
+elif [ -n "${RELAY_VPS_ACCOUNT:-}" ]; then
+  die "RELAY_VPS_ACCOUNT in $ENV_FILE must be true or empty"
+fi
+
 profiles=(--profile demo)
 [ -n "${RELAY_VPS_SITE_URL:-}" ] && profiles+=(--profile site)
 
 files=(-f compose.yaml -f compose.demo.yaml -f deploy/hosted-trial/vps/compose.vps.yaml)
 # A reverse proxy in a container reaches the edge on its own network, not on the host's loopback.
 [ -n "${RELAY_VPS_PROXY_NETWORK:-}" ] && files+=(-f deploy/hosted-trial/vps/compose.vps-proxy-network.yaml)
+[ "$account" = true ] && files+=(-f deploy/hosted-trial/vps/compose.vps-account.yaml)
+
+# The images the last pulling up ran, so a later reset-account (from cron, say) starts the same.
+DEPLOYED=$(dirname "$ENV_FILE")/deployed-images
 
 compose() {
   docker compose -p "$PROJECT" "${files[@]}" "${profiles[@]}" "$@"
@@ -159,6 +212,32 @@ set_db_password() {
 
 APPS=(api worker chaos)
 [ -n "${RELAY_VPS_SITE_URL:-}" ] && APPS+=(site)
+[ "$account" = true ] && APPS+=(prism-lite)
+
+# The demo account's database, made once beside the trial's; reset-account drops and remakes it.
+create_account_db() {
+  printf '%s\n' "SELECT 'CREATE DATABASE relay_account OWNER relay' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'relay_account')\\gexec" |
+    compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay >/dev/null ||
+    die "couldn't make the demo account's database; see: deploy.sh logs"
+}
+
+# The demo account itself: an editor with a password, made by the api's own tool when absent.
+# The password goes in on stdin; the tool's one line of output (an enrolment link the demo
+# account never needs) is dropped.
+ensure_account_user() {
+  local found
+  found=$(printf '%s\n' "SELECT count(*) FROM users WHERE lower(email) = lower(:'email');" |
+    compose exec -T postgres psql -qtA -v ON_ERROR_STOP=1 -v "email=$RELAY_DEMO_ACCOUNT_EMAIL" -U relay -d relay_account) ||
+    die "couldn't read the demo account's users; see: deploy.sh logs"
+  [ "$found" = 0 ] || return 0
+  printf '%s\n' "$RELAY_DEMO_ACCOUNT_PASSWORD" |
+    compose exec -T account-api node dist/user-create.js --email "$RELAY_DEMO_ACCOUNT_EMAIL" \
+      --name "Demo account" --org-role member --role editor >/dev/null ||
+    die "couldn't make the demo account; see: deploy.sh logs"
+  echo "Made the demo account $RELAY_DEMO_ACCOUNT_EMAIL; its password is in $ENV_FILE."
+}
+
+ACCOUNT_SERVICES=(account-mock-world account-chaos account-migrate account-secrets account-api account-worker)
 
 revision() {
   docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" ||
@@ -206,6 +285,7 @@ case "${1:-}" in
       # One image at a time: builds run outside the services' caps, on a host other services share.
       COMPOSE_PARALLEL_LIMIT=1 compose build
       set_db_password
+      [ "$account" = true ] && create_account_db
       compose up -d --wait --remove-orphans
     else
       images=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
@@ -233,9 +313,38 @@ case "${1:-}" in
       done
       export RELAY_TRIAL_IMAGES=$images RELAY_TRIAL_TAG=$tag
       set_db_password
+      [ "$account" = true ] && create_account_db
       compose up -d --wait --remove-orphans --no-build
+      printf 'RELAY_TRIAL_IMAGES=%s\nRELAY_TRIAL_TAG=%s\n' "$images" "$tag" >"$DEPLOYED"
     fi
+    [ "$account" = true ] && ensure_account_user
     ready
+    ;;
+  reset-account)
+    [ "$account" = true ] || die "the demo account is off; set RELAY_VPS_ACCOUNT=true in $ENV_FILE"
+    if [ -f "$DEPLOYED" ]; then
+      # shellcheck disable=SC1090
+      . "$DEPLOYED"
+      export RELAY_TRIAL_IMAGES RELAY_TRIAL_TAG
+    fi
+    # Sessions, workflows, runs and the mock services' record all go; the trial is untouched.
+    compose stop "${ACCOUNT_SERVICES[@]}"
+    printf '%s\n' 'DROP DATABASE IF EXISTS relay_account WITH (FORCE);' |
+      compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U relay -d relay >/dev/null ||
+      die "couldn't drop the demo account's database; see: deploy.sh logs"
+    create_account_db
+    compose up -d --wait --no-build --no-deps --force-recreate "${ACCOUNT_SERVICES[@]}"
+    ensure_account_user
+    echo "Reset the demo account at $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+    ;;
+  install-reset)
+    [ "$account" = true ] || die "the demo account is off; set RELAY_VPS_ACCOUNT=true in $ENV_FILE"
+    command -v crontab >/dev/null || die "crontab is missing; run reset-account from the host's scheduler instead"
+    # 03:17 on the host's clock, logged beside the env file. Replaces an earlier line of ours.
+    line="17 3 * * * cd '$PWD' && RELAY_VPS_ENV='$ENV_FILE' bash deploy/hosted-trial/vps/deploy.sh reset-account >>'$(dirname "$ENV_FILE")/reset.log' 2>&1 # relay-trial-reset"
+    { crontab -l 2>/dev/null | grep -v '# relay-trial-reset$' || true; printf '%s\n' "$line"; } | crontab - ||
+      die "couldn't install the cron line"
+    echo "The demo account resets every night at 03:17 host time; log: $(dirname "$ENV_FILE")/reset.log"
     ;;
   status)
     compose ps
@@ -249,7 +358,7 @@ case "${1:-}" in
     compose down --remove-orphans
     ;;
   *)
-    echo "usage: bash deploy/hosted-trial/vps/deploy.sh up [--tag TAG | --build]|status|logs|down" >&2
+    echo "usage: bash deploy/hosted-trial/vps/deploy.sh up [--tag TAG | --build]|status|logs|down|reset-account|install-reset" >&2
     exit 2
     ;;
 esac

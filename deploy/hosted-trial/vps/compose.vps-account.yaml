@@ -1,0 +1,256 @@
+# The hosted trial's demo account and add-ons (REQ-652, REQ-653, D-1974). deploy.sh loads it after
+# compose.vps.yaml when the env file says RELAY_VPS_ACCOUNT=true.
+#
+# The demo account: a small Relay of its own (api, one worker, mock services and the scripted
+# model) on database relay_account in the trial's Postgres, so its workspace shares nothing with
+# the visitors'. Its worker and mock services sit on an internal network with no way out, since
+# anyone holding the shared login can build a workflow. deploy.sh reset-account recreates it.
+#
+# The add-ons: Prism-lite with only its byok key, reached by both apis, and the only service
+# here that calls the internet (the model providers on PRISM_BYOK_ALLOWLIST).
+x-account-url: &account-url postgres://relay:${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}@postgres:5432/relay_account
+x-relay-url: &relay-url postgres://relay:${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}@postgres:5432/relay
+
+x-app: &app
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+  labels:
+    traefik.enable: "false"
+
+x-byok: &byok
+  RELAY_BYOK: "true"
+  RELAY_BYOK_GATEWAY_URL: http://prism-lite:8090/v1
+  RELAY_BYOK_GATEWAY_KEY: ${PRISM_BYOK_KEY:?run deploy.sh, which sets PRISM_BYOK_KEY}
+  RELAY_BYOK_MODELS: ${RELAY_BYOK_MODELS:?run deploy.sh, which sets RELAY_BYOK_MODELS}
+  RELAY_BYOK_CALLS_PER_HOUR: ${RELAY_BYOK_CALLS_PER_HOUR:-20}
+
+services:
+  postgres:
+    networks: [default, account]
+
+  # The visitors' api gets the add-ons on /demo/addons.
+  api:
+    environment: *byok
+
+  # Prism-lite's tables in the trial database, then the byok key; nothing else is seeded.
+  prism-migrate:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-prism-lite:${RELAY_TRIAL_TAG:-local}
+    profiles: !override ["demo"]
+    restart: "no"
+    environment:
+      RELAY_PROFILE: production
+      PRISM_DATABASE_URL: *relay-url
+      PRISM_DEMO_KEY: !reset null
+      PRISM_BYOK_KEY: ${PRISM_BYOK_KEY:?run deploy.sh, which sets PRISM_BYOK_KEY}
+    depends_on: !override
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  prism-lite:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-prism-lite:${RELAY_TRIAL_TAG:-local}
+    profiles: !override ["demo"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      RELAY_PROFILE: production
+      PRISM_HOST: 0.0.0.0
+      PRISM_DATABASE_URL: *relay-url
+      PRISM_BYOK_KEY: ${PRISM_BYOK_KEY:?run deploy.sh, which sets PRISM_BYOK_KEY}
+      PRISM_BYOK_ALLOWLIST: ${PRISM_BYOK_ALLOWLIST:?run deploy.sh, which sets PRISM_BYOK_ALLOWLIST}
+      PRISM_BYOK_RPM: ${PRISM_BYOK_RPM:-30}
+      # The pack's mock providers aren't part of this deploy; nothing routes to them.
+      PRISM_ALPHA_URL: !reset null
+      PRISM_BETA_URL: !reset null
+      PRISM_UPSTREAM_API_KEY: !reset null
+      OTEL_ENABLED: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
+    ports: !reset []
+    depends_on: !override
+      prism-migrate: { condition: service_completed_successfully }
+    networks: [default, account]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  account-migrate:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
+    profiles: ["demo"]
+    command: ["node", "dist/migrate.js"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *account-url
+      RELAY_PROFILE: production
+      RELAY_SEED_DEMO: showcase
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [account]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  # The incident showcase's GITHUB_TOKEN, as in the trial.
+  account-secrets:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
+    profiles: ["demo"]
+    command: ["node", "dist/secret-put.js", "--name", "GITHUB_TOKEN", "--if-absent"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *account-url
+      NODE_ENV: production
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SECRET_VALUE: Bearer ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
+    depends_on:
+      account-migrate: { condition: service_completed_successfully }
+    networks: [account]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  # The console and the platform api for the demo account: local sign-in, where the one demo
+  # email signs in on its password alone while it stays an editor (REQ-652).
+  account-api:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      <<: *byok
+      DATABASE_URL: *account-url
+      DATABASE_PURGE_URL: *account-url
+      RELAY_PROFILE: production
+      RELAY_API_HOST: 0.0.0.0
+      RELAY_API_PORT: "8080"
+      RELAY_LOCAL_LOGIN: "true"
+      RELAY_DEMO_ACCOUNT: "true"
+      RELAY_DEMO_ACCOUNT_EMAIL: ${RELAY_DEMO_ACCOUNT_EMAIL:?run deploy.sh, which sets RELAY_DEMO_ACCOUNT_EMAIL}
+      RELAY_RECOVERY: "true"
+      RELAY_AI_INPUT_GUARD: "true"
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      HTTP_MAX_RETRIES: "2"
+      METRICS_HOST: 0.0.0.0
+    depends_on:
+      account-secrets: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+    stop_grace_period: 10s
+    networks: [account]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  # One worker: the account is for looking around, not for the crash test.
+  account-worker:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *account-url
+      RELAY_PROFILE: production
+      MOCK_WORLD_URL: http://account-mock-world:9210
+      WORKER_LOOPBACK_TARGET: account-mock-world:9210
+      NOTIFY_EMAIL_URL: http://account-chaos:9211
+      HTTP_MAX_RETRIES: "2"
+      AI_PROVIDER: mock
+      AI_BASE_URL: http://account-chaos:9212/v1
+      AI_MODEL: relay-demo-scripted
+      AI_API_KEY: mock-key
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_DEMO_SECRETS_KEK:?set RELAY_DEMO_SECRETS_KEK for the demo profile}
+      RELAY_SSRF_ALLOWLIST: mock-github:9213
+    depends_on:
+      account-migrate: { condition: service_completed_successfully }
+      account-mock-world: { condition: service_healthy }
+    stop_grace_period: 40s
+    networks: [account]
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 384M }
+
+  account-mock-world:
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+    profiles: ["demo"]
+    restart: unless-stopped
+    command: ["python3", "/pack/scripts/mock_world.py", "--port", "9210"]
+    volumes: ["./pack:/pack:ro"]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9210/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [account]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
+
+  # The account's email relay, scripted model and mock GitHub, as the trial's controller is for
+  # the trial; no visitor route reaches it.
+  account-chaos:
+    <<: *app
+    image: ${RELAY_TRIAL_IMAGES:-relay-trial}-chaos:${RELAY_TRIAL_TAG:-local}
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      RELAY_CHAOS_TOKEN: ${RELAY_CHAOS_TOKEN:?set RELAY_CHAOS_TOKEN for the demo profile}
+      DATABASE_URL: *account-url
+      MOCK_WORLD_URL: http://account-mock-world:9210
+      RELAY_DEMO_EMAIL_PORT: "9211"
+      RELAY_DEMO_EMAIL_OUTAGE_MS: "45000"
+      RELAY_DEMO_ORDER_RESET: "true"
+      RELAY_DEMO_MODEL_PORT: "9212"
+      RELAY_DEMO_GITHUB_PORT: "9213"
+      RELAY_DEMO_GITHUB_TOKEN: ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo profile}
+    depends_on:
+      postgres: { condition: service_healthy }
+      account-mock-world: { condition: service_started }
+    networks:
+      account:
+        aliases: [mock-github]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  demo-edge:
+    environment:
+      RELAY_ACCOUNT_HOST: account-api
+    volumes: !override ["./deploy/hosted-trial/vps/edge-account.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks: [default, account]
+    depends_on:
+      account-api: { condition: service_healthy }
+
+networks:
+  account:
+    internal: true

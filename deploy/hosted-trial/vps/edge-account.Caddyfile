@@ -1,0 +1,38 @@
+# The hosted trial's front door with the demo account (REQ-652, D-1974): the same edge as
+# ../edge.Caddyfile, but only the open /demo api and the chaos visitor routes reach the trial's
+# api and controller. Everything else, the console and sign-in included, goes to the demo
+# account's api, which serves a workspace of its own. One origin, so the console's
+# connect-src 'self' covers both.
+{
+	auto_https off
+	admin off
+	persist_config off
+	servers {
+		trusted_proxies static {$RELAY_EDGE_TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
+	}
+}
+
+:{$PORT:10000} {
+	handle_path /chaos/* {
+		handle /demo/* {
+			reverse_proxy {$RELAY_CHAOS_HOST}:8096 {
+				header_up X-Forwarded-For {client_ip}
+			}
+		}
+		handle {
+			respond 404
+		}
+	}
+	# Upstreams get only the visitor's address, as the trial's edge does.
+	handle /demo/* {
+		reverse_proxy {$RELAY_API_HOST}:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		reverse_proxy {$RELAY_ACCOUNT_HOST}:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+}
