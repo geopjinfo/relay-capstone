@@ -7,6 +7,10 @@
 # its own Postgres. No Docker socket: the gate stays off, so the Try page has no Kill worker.
 name: relay-trial
 
+# The trial's own Postgres password, which deploy.sh makes and sets on the database: the core
+# stack's relay:relay would stay the login for anything that broke out of a container here.
+x-database-url: &database-url postgres://relay:${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}@postgres:5432/relay
+
 x-limits: &limits
   restart: unless-stopped
   # A Traefik that reads Docker labels would otherwise route to every container here, chaos's
@@ -18,6 +22,8 @@ services:
   # Nothing of the core stack is published: the host's own services may use these ports.
   postgres:
     <<: *limits
+    environment:
+      POSTGRES_PASSWORD: ${RELAY_VPS_POSTGRES_PASSWORD:?run deploy.sh, which sets RELAY_VPS_POSTGRES_PASSWORD}
     ports: !reset []
     deploy:
       resources:
@@ -42,6 +48,8 @@ services:
   # deploy.sh points them at the GHCR images CI builds (D-1845); a local build keeps `:local`.
   migrate:
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
+    environment:
+      DATABASE_URL: *database-url
     labels:
       traefik.enable: "false"
     deploy:
@@ -50,6 +58,8 @@ services:
 
   demo-secrets:
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
+    environment:
+      DATABASE_URL: *database-url
     labels:
       traefik.enable: "false"
     deploy:
@@ -59,6 +69,9 @@ services:
   api:
     <<: *limits
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-api:${RELAY_TRIAL_TAG:-local}
+    environment:
+      DATABASE_URL: *database-url
+      DATABASE_PURGE_URL: *database-url
     ports: !reset []
     deploy:
       resources:
@@ -68,6 +81,8 @@ services:
   worker:
     <<: *limits
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-worker:${RELAY_TRIAL_TAG:-local}
+    environment:
+      DATABASE_URL: *database-url
     labels:
       relay.chaos: allowed
       traefik.enable: "false"
@@ -84,6 +99,7 @@ services:
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-chaos:${RELAY_TRIAL_TAG:-local}
     environment:
       CHAOS_GATE_TOKEN: !reset null
+      DATABASE_URL: *database-url
     # Without the gate there is nothing on the internal chaos network, so it isn't made.
     networks: !override
       default:
