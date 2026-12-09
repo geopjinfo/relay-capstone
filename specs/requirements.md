@@ -5282,3 +5282,13 @@ Part two (D-1601) is the panel on the Try page.
 - API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
 - As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
 - Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
+
+## v3 T2 sign-up primitives
+
+### REQ-721 Single-use account tokens (v3 Must, T2)
+The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) links (D-2050). The routes that send and spend them wait on tenant routing (T1).
+- A verify or reset token is 32 random bytes in base64url (43 characters, the contract's `EmailToken`); an invite token adds v2's `rly_inv_` prefix. `account_tokens` keeps its SHA-256, purpose, subject (a user or invite id), address and expiry; never the token.
+- Spending is one UPDATE, so of many requests at once exactly one wins; a spent, retired, expired or other-purpose token spends nothing, and a malformed one is refused before the database. A refusal says `token_invalid` (unknown, malformed or another purpose), `token_used` (spent or replaced) or `token_expired`.
+- Issuing a token retires the subject's live tokens of the same purpose. Expiry is 24 h to verify, 1 h to reset and 7 days for an invite.
+- A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
+- The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
