@@ -593,15 +593,24 @@
           </li>
           <li class="measured-item" id="measured-drill-stripe">
             <h3>Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key</h3>
-            <p class="measured-figure">Waiting on a Stripe sandbox key</p>
+            <p class="measured-figure">0 repeats from 10 kills</p>
             <p>The same drill against a Stripe sandbox, one customer per round</p>
             <p class="note-muted">
-              Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents
-              gave 0 repeats, which checks the drill, not Stripe.
+              Stripe test mode, one customer per round, run in a Linux container (native Windows
+              can't send a real SIGKILL). The same run's receiver that ignores the key gave 10
+              repeats from 10 kills.
             </p>
             <dl class="measured-meta">
               <dt>Date</dt>
-              <dd><span class="chip wait">Not run yet</span></dd>
+              <dd>2026-12-09</dd>
+              <dt>Commit</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/72b2e58f"
+                  aria-label="Commit 72b2e58f on GitHub"
+                  ><code>72b2e58f</code></a
+                >
+              </dd>
               <dt>Command</dt>
               <dd>
                 <code

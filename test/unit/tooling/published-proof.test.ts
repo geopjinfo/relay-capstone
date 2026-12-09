@@ -219,15 +219,17 @@ describe('published proof (REQ-484)', () => {
     ]);
   });
 
-  it('REQ-484: the Stripe count waits on a sandbox key until a complete run is recorded', () => {
+  it('REQ-484: the Stripe row carries the complete Stripe run E-025 records', () => {
     const stripe = proof.results.find((r) => r.id === 'drill-stripe');
-    expect(stripe?.status).toBe('waiting');
-    expect(stripe?.figure).toBe('Waiting on a Stripe sandbox key');
+    expect(stripe?.status).toBe('measured');
     expect(stripe?.command).toContain('STRIPE_TEST_SECRET_KEY=sk_test_...');
-    // E-025 still says it wasn't run; once it records a result, this row must carry it.
-    expect(sectionOf(read('EXPERIMENTS.md'), stripe?.source_path.split('#')[1] ?? '')).toMatch(
-      /Stripe test mode: not run yet/,
-    );
+    expect(stripe?.command).not.toContain('stand-in');
+    // The figure and commit must be the ones E-025 logged for a complete, clean run against Stripe.
+    const e025 = sectionOf(read('EXPERIMENTS.md'), stripe?.source_path.split('#')[1] ?? '');
+    expect(e025).toMatch(/complete: true`, `dirty: false`, `stripe_target: stripe`/);
+    expect(e025).toContain(`\`${stripe?.commit ?? ''}\``);
+    expect(e025).toContain('Stripe: 10 kills, 0 duplicates');
+    expect(stripe?.figure).toBe('0 repeats from 10 kills');
   });
 
   // Three git processes per result; under the full coverage run they took past the 5 s default.

@@ -548,6 +548,7 @@ Everything the brief grades, run again on `main` at [`72b2e58f`](https://github.
 | `fail_rate: 0.3` | 9 of 9 runs `succeeded`, sends took up to 3 attempts; 11 executed, 0 replays, exit 0 |
 | Step cap | `wf_runaway` `failed` 4.4 s after the trigger with 12 steps: `max_steps_exceeded`, "Run exceeded limits.max_steps (12)" |
 | Schema enforcement on the mock LLM | `pay_001` `failed` in 74 ms with `ai_output_invalid` after the repair call; both calls and their raw replies are in the `classify` step |
+| Kill -9 against real Stripe test mode (REQ-483, E-025) | Same commit, run on a separate Linux machine with direct HTTPS: 10 rounds, Stripe 0 duplicates from 10 kills; the receiver that ignores the key 10 from 10. Report `complete: true`, `dirty: false` |
 | Approve and reject | One `wf_expense_approval` run approved and `succeeded`, one rejected and `cancelled` (`approval_rejected`); a second decision on either answered 409 `approval_already_decided` |
 
 The live kill output:
