@@ -9,7 +9,7 @@ import {
 
 type Tokens = Pick<AccountTokenRepository, 'issue' | 'spend' | 'issuedSince'>;
 
-// The contract's EmailToken (D-2090).
+// The contract's EmailToken.
 const EmailTokenShape = /^[A-Za-z0-9_-]{43}$/;
 
 function fakeTokens(counts: { subject?: (s: number) => number; email?: number } = {}) {
@@ -55,7 +55,7 @@ describe('account tokens', () => {
     expect(minted.id).toMatch(/^atk_[0-9a-f-]{36}$/);
   });
 
-  it('REQ-723: reset tokens take the contract shape, invites keep rly_inv_, each with its own expiry', async () => {
+  it('REQ-721: reset tokens take the contract shape, invites keep rly_inv_, each with its own expiry', async () => {
     const { repo, issued } = fakeTokens();
     const reset = await accountTokens.issue(repo, {
       purpose: 'reset_password',

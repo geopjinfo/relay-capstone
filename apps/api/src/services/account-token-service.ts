@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AccountTokenPurpose, AccountTokenRepository, SpendOutcome } from '@relay/db';
 
 /**
- * Verify and reset tokens are the bare 43 characters the contract's EmailToken takes (D-2090);
+ * Verify and reset tokens are the bare 43 characters the contract's EmailToken takes;
  * invites keep v2's `rly_inv_`. The purpose is checked against the row, not the text.
  */
 const PREFIX: Readonly<Record<AccountTokenPurpose, string>> = {

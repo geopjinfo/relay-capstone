@@ -92,6 +92,16 @@ describe('account tokens', () => {
     expect(await tokens.spend(sha('never issued'), 'verify_email')).toEqual(INVALID);
   });
 
+  it('REQ-721: of many issues for one subject at once, only the last stays live', async () => {
+    const raws = Array.from({ length: 6 }, () => randomBytes(32).toString('base64url'));
+    await Promise.all(raws.map((raw) => issue('reset_password', 'usr_burst', raw)));
+    const live = await db.pool.query(
+      `SELECT 1 FROM account_tokens
+        WHERE purpose = 'reset_password' AND subject = 'usr_burst' AND used_at IS NULL`,
+    );
+    expect(live.rowCount).toBe(1);
+  });
+
   it('REQ-721: of many spends of one token at once, exactly one wins', async () => {
     const raw = randomBytes(32).toString('base64url');
     await issue('reset_password', 'usr_race', raw);
@@ -102,7 +112,7 @@ describe('account tokens', () => {
     expect(results.filter((r) => !r.ok)).toEqual(Array.from({ length: 7 }, () => USED));
   });
 
-  it('REQ-723: a token spends only for its own purpose', async () => {
+  it('REQ-721: a token spends only for its own purpose', async () => {
     const raw = randomBytes(32).toString('base64url');
     await issue('reset_password', 'usr_p', raw);
     expect(await tokens.spend(sha(raw), 'verify_email')).toEqual(INVALID);
@@ -117,7 +127,7 @@ describe('account tokens', () => {
     expect(await tokens.spend(sha(raw), 'verify_email')).toEqual(EXPIRED);
   });
 
-  it('REQ-723: a new token retires the older live ones for the same purpose and subject', async () => {
+  it('REQ-721: a new token retires the older live ones for the same purpose and subject', async () => {
     const first = randomBytes(32).toString('base64url');
     const second = randomBytes(32).toString('base64url');
     const other = randomBytes(32).toString('base64url');
@@ -131,7 +141,7 @@ describe('account tokens', () => {
     expect((await tokens.spend(sha(other), 'verify_email')).ok).toBe(true);
   });
 
-  it('REQ-732: retiring an invite subject kills its live link', async () => {
+  it('REQ-721: retiring an invite subject kills its live link', async () => {
     const raw = randomBytes(32).toString('base64url');
     await issue('invite', 'inv_1', raw);
     expect(await tokens.retire('invite', 'inv_1')).toBe(1);

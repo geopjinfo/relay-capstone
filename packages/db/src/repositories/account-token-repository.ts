@@ -32,14 +32,14 @@ export interface SpentAccountToken {
   readonly email: string;
 }
 
-/** Why a token didn't spend, in the contract's words (D-2090). A retired token counts as used. */
+/** Why a token didn't spend, in the contract's words (`EMAIL_TOKEN_ERRORS`). A retired token counts as used. */
 export type AccountTokenRefusal = 'token_invalid' | 'token_expired' | 'token_used';
 
 export type SpendOutcome =
   | { readonly ok: true; readonly token: SpentAccountToken }
   | { readonly ok: false; readonly reason: AccountTokenRefusal };
 
-const secs = (n: number) => sql<string>`make_interval(secs => ${n}::integer)`;
+const secs = (n: number) => sql`make_interval(secs => ${n}::integer)`;
 
 /**
  * Verify, reset and invite tokens (REQ-721, REQ-723, REQ-732, D-2050). Tokens belong to a person
@@ -72,22 +72,32 @@ export interface AccountTokenRepository {
 export function createAccountTokenRepository(db: Kysely<Database>): AccountTokenRepository {
   return {
     async issue(t) {
-      // A data-modifying CTE runs on the same snapshot as the insert, so the retire never sees
-      // the new row and can't retire it.
-      const res = await sql<{ id: string; expires_at: Date; retired: number }>`
-        WITH retired AS (
-          UPDATE account_tokens SET used_at = now()
-          WHERE purpose = ${t.purpose} AND subject = ${t.subject}
-            AND used_at IS NULL AND expires_at > now()
-          RETURNING 1
-        )
-        INSERT INTO account_tokens (id, purpose, token_sha256, subject, email, expires_at)
-        VALUES (${t.id}, ${t.purpose}, ${t.tokenSha256}, ${t.subject}, ${t.email},
-                now() + ${secs(t.ttlSeconds)})
-        RETURNING id, expires_at, (SELECT count(*) FROM retired)::int AS retired`.execute(db);
-      const row = res.rows[0];
-      if (row === undefined) throw new Error('account_tokens insert returned no row');
-      return { id: row.id, expiresAt: row.expires_at, retired: row.retired };
+      const run = async (tx: Kysely<Database>) => {
+        // Two issues for one subject at once would each miss the other's new row and leave two
+        // live links; the lock makes the second wait, and its statement's fresh snapshot then
+        // retires the first.
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`account_tokens:${t.purpose}:${t.subject}`}, 0))`.execute(
+          tx,
+        );
+        // A data-modifying CTE runs on the same snapshot as the insert, so the retire never sees
+        // the new row and can't retire it.
+        const res = await sql<{ id: string; expires_at: Date; retired: number }>`
+          WITH retired AS (
+            UPDATE account_tokens SET used_at = now()
+            WHERE purpose = ${t.purpose} AND subject = ${t.subject}
+              AND used_at IS NULL AND expires_at > now()
+            RETURNING 1
+          )
+          INSERT INTO account_tokens (id, purpose, token_sha256, subject, email, expires_at)
+          VALUES (${t.id}, ${t.purpose}, ${t.tokenSha256}, ${t.subject}, ${t.email},
+                  now() + ${secs(t.ttlSeconds)})
+          RETURNING id, expires_at, (SELECT count(*) FROM retired)::int AS retired`.execute(tx);
+        const row = res.rows[0];
+        if (row === undefined) throw new Error('account_tokens insert returned no row');
+        return { id: row.id, expiresAt: row.expires_at, retired: row.retired };
+      };
+      // Inside the caller's unit of work the lock lasts until it commits; alone, it needs its own.
+      return db.isTransaction ? run(db) : db.transaction().execute(run);
     },
 
     async spend(tokenSha256, purpose) {
@@ -133,7 +143,7 @@ export function createAccountTokenRepository(db: Kysely<Database>): AccountToken
       q =
         'subject' in by
           ? q.where('subject', '=', by.subject)
-          : q.where(sql<string>`lower(email)`, '=', by.email.toLowerCase());
+          : q.where(sql<string>`lower(email)`, '=', sql<string>`lower(${by.email})`);
       const row = await q.executeTakeFirstOrThrow();
       return Number(row.n);
     },
