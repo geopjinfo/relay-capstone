@@ -360,3 +360,64 @@ describe('approval witness paths (REQ-312)', () => {
     expect(approvalWitness(d, catalog, 'approval_already_used', 2)).toBeNull();
   });
 });
+
+function webhook(trigger: Record<string, unknown>): WorkflowDefinition {
+  const result = parseDefinition({
+    id: 'wf_hook',
+    name: 'Hook',
+    trigger: { type: 'webhook', secret: 'shh', signing_secret: 'hook_key', ...trigger },
+    entry: 'wait',
+    limits: { max_steps: 5 },
+    nodes: [{ id: 'wait', type: 'delay', params: { seconds: 1 }, next: null }],
+  });
+  if (!result.ok) throw new Error(`fixture does not parse: ${JSON.stringify(result.issues)}`);
+  return result.definition;
+}
+
+describe('lint for vendor webhook replay (REQ-469)', () => {
+  it('REQ-469: a github or intercom signed trigger without dedupe is flagged on trigger.dedupe', () => {
+    for (const scheme of ['github', 'intercom']) {
+      for (const extra of [{}, { dedupe: false }]) {
+        const findings = lintDefinition(webhook({ signature_scheme: scheme, ...extra }));
+        expect(findings, scheme).toEqual([
+          expect.objectContaining({
+            code: 'webhook_replayable',
+            path: 'trigger.dedupe',
+            nodeId: null,
+          }),
+        ]);
+        expect(findings[0]?.message).toContain(scheme);
+        expect(findings[0]?.message).toContain('dedupe');
+      }
+    }
+  });
+
+  it('REQ-469: dedupe on, a timestamped scheme, or no scheme is not flagged', () => {
+    for (const trigger of [
+      { signature_scheme: 'github', dedupe: true },
+      { signature_scheme: 'intercom', dedupe: true },
+      { signature_scheme: 'stripe' },
+      { signature_scheme: 'zendesk' },
+      { signature_scheme: 'standard_webhooks' },
+      {},
+    ]) {
+      expect(
+        lintDefinition(webhook(trigger)).map((f) => f.code),
+        JSON.stringify(trigger),
+      ).toEqual([]);
+    }
+  });
+
+  it('REQ-469: a non-webhook trigger with a github scheme is not flagged', () => {
+    expect(
+      lintDefinition(webhook({ type: 'manual', signature_scheme: 'github' })).map((f) => f.code),
+    ).toEqual([]);
+  });
+
+  it('REQ-469: publish still accepts a github trigger without dedupe', () => {
+    const published = validateDefinition(webhook({ signature_scheme: 'github' }), catalog, {
+      secrets: true,
+    });
+    expect(published).toEqual(expect.objectContaining({ ok: true }));
+  });
+});

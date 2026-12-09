@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 77e9616d85046f3f6aad20611337822bd14ea9b5d58fc148bc7b0cb0920357ad, body 16eb4c7ae96a429d217af9b28c128006106abea2e17efde8ceda9ab1bbf50fec.
+// Stamp: source b18a59a5e916dc46f3b2a6eb5edf61c33e8c4f49168c7b96b7493529edadb08f, body ffa5008d800104d366962049e8e332273dfb9fc3fed26fa4b90d9fd2645fc347.
 
 export interface paths {
   '/admin/features': {
@@ -276915,7 +276915,7 @@ export interface paths {
                 path: string;
               }[];
               lint: {
-                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node, step_cap_too_low, unprotected_send or mcp_approval_ignored */
+                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node, step_cap_too_low, unprotected_send, mcp_approval_ignored or webhook_replayable */
                 code: string;
                 /** @description The param, edge or config key the path names; null when it names a whole node */
                 field: string | null;

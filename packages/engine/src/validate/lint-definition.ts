@@ -28,7 +28,8 @@ export type LintCode =
   | 'step_cap_too_low'
   // REQ-481: added by the api, which knows what each connection declares; never from lintDefinition.
   | 'unprotected_send'
-  | 'mcp_approval_ignored';
+  | 'mcp_approval_ignored'
+  | 'webhook_replayable';
 
 export interface LintFinding {
   readonly code: LintCode;
@@ -380,9 +381,26 @@ function lintReach(def: WorkflowDefinition, out: LintFinding[]): void {
   }
 }
 
+// These vendors sign the body but no time, so a copied delivery verifies again whenever it's sent.
+const UNTIMED_SCHEMES: ReadonlySet<string> = new Set(['github', 'intercom']);
+
+function lintReplay(def: WorkflowDefinition, out: LintFinding[]): void {
+  const { trigger } = def;
+  const scheme = trigger.signature_scheme;
+  if (trigger.type !== 'webhook' || scheme === undefined || !UNTIMED_SCHEMES.has(scheme)) return;
+  if (trigger.dedupe === true) return;
+  out.push({
+    code: 'webhook_replayable',
+    path: 'trigger.dedupe',
+    nodeId: null,
+    message: `${scheme} signs no timestamp, so anyone holding a copy of one delivery can post it again and start another run; set dedupe: true (needs RELAY_TRIGGER_IDEMPOTENCY) so a repeat within 24 hours replays the first run instead`,
+  });
+}
+
 /**
  * Lints a definition that already parses; same input in every profile, same findings, in a fixed
- * order: url origins, templates, approval context, conditions, reach, the step cap and MCP approvals.
+ * order: url origins, templates, approval context, conditions, reach, the step cap, MCP approvals
+ * and webhook replay.
  */
 export function lintDefinition(
   def: WorkflowDefinition,
@@ -396,5 +414,6 @@ export function lintDefinition(
   lintConditions(def, out);
   lintReach(def, out);
   lintMcpApproval(def, out);
+  lintReplay(def, out);
   return out;
 }
