@@ -5275,3 +5275,19 @@ Part two (D-1601) is the panel on the Try page.
 - `RELAY_PROFILE=graded` refuses `multi`, and graded's `/ops/flags` list is unchanged. Under production, `/ops/flags` and `GET /admin/features` show a `RELAY_TENANCY` row whose value is true in multi mode.
 - With `multi`, the api refuses to start when `RELAY_DEMO_TOKEN` is set or `RELAY_HOSTED_DEMO` is on, and when its database role bypasses row-level security (a superuser, a `BYPASSRLS` role or the owner of the tenant tables). The worker refuses `multi` with `RELAY_SSRF_GUARD` off or `RELAY_EMAIL_TRANSPORT=none` (D-2001).
 - Single mode behaves exactly as before: no other setting reads the mode yet.
+
+## v3 T1 tenant routing
+
+### REQ-710 Tenant context resolver (v3 Must, T1)
+Part one (D-2003): the request carries its workspace.
+- The api's first root hook opens a tenant slot for every request. The platform hook fills it once the credential passes: the demo token acts as `ws_default`, an API key as its own workspace, a session as the workspace it was checked against.
+- `currentTenant()` answers the request's workspace. Outside a request or a per-workspace task, single mode answers `ws_default` as v2 did, and multi mode throws `UnscopedError` rather than guessing.
+- Concurrent requests keep their own workspace; nothing set in one request is visible in another or after it ends.
+- Part two adds sessions choosing a workspace with `X-Relay-Workspace`, checked against membership, and the org id.
+
+### REQ-711 The request's scope replaces DEFAULT_SCOPE (v3 Must, T1)
+Part one (D-2003): every repository bundle the api builds inside a unit of work takes `currentScope()` instead of `DEFAULT_SCOPE`, and every api transaction sets `relay.workspace_id` from the same source. Single-mode answers are unchanged (the whole suite and the graded gate run in single mode, REQ-702). Later parts move the scopes the composition root still fixes at boot, then a lint rule bans `DEFAULT_SCOPE` outside the composition root.
+
+### REQ-712 Scoped unit of work (v3 Must, T1)
+- `UnitOfWorkOptions.workspaceId` takes a function read at the start of each transaction, so one unit of work serves each request's own workspace; a function that throws rolls the transaction back before any statement runs.
+- In multi mode an api transaction with no tenant fails with `UnscopedError` before its first statement (D-2003).

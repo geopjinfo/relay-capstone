@@ -68,6 +68,30 @@ afterAll(async () => {
 });
 
 describe('unit of work', () => {
+  it('REQ-712: a workspace given as a function is read at the start of each transaction', async () => {
+    const { kdb } = open();
+    let next = 'ws_a';
+    const uow = createUnitOfWork(kdb, asExecutor, { workspaceId: () => next });
+    const read = () =>
+      uow.transaction(async (trx) => ({
+        ok: true,
+        ws: (
+          await sql<{ ws: string }>`SELECT current_setting('relay.workspace_id') AS ws`.execute(trx)
+        ).rows[0]?.ws,
+      }));
+    expect((await read()).ws).toBe('ws_a');
+    next = 'ws_b';
+    expect((await read()).ws).toBe('ws_b');
+    const refusing = createUnitOfWork(kdb, asExecutor, {
+      workspaceId: () => {
+        throw new Error('no tenant');
+      },
+    });
+    await expect(refusing.transaction(() => Promise.resolve({ ok: true }))).rejects.toThrow(
+      'no tenant',
+    );
+  });
+
   it('REQ-065: every transaction runs at READ COMMITTED even when the database default is stricter', async () => {
     const { kdb } = open();
     const uow = createUnitOfWork(kdb, asExecutor);

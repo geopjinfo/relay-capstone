@@ -25,6 +25,7 @@ import {
   type Resource,
 } from '../lib/permissions.js';
 import { permissionFor, type RoutePermission } from './route-scopes.js';
+import { DEFAULT_TENANT, setRequestTenant } from '../tenancy/request-tenant.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
 
@@ -128,6 +129,7 @@ export function createPlatformAuth(
     }
     if (demoToken !== null && secretEquals(given, demoToken)) {
       actors.set(req, { kind: 'demo_token' });
+      setRequestTenant(DEFAULT_TENANT);
       // Production names the credential on every later line, as a key's id is (REQ-276); the
       // events sink exists only there, so graded's log lines stay v1's.
       if (events !== null) {
@@ -190,6 +192,7 @@ export function createPlatformAuth(
       return forbidden(reply, denialMessage(verdict, route.action));
     }
     actors.set(req, actor);
+    setRequestTenant({ workspaceId: key.workspaceId });
     rechecks.set(req, async () => {
       const again = await keys.find(hash);
       if (again === null) return false;
@@ -286,6 +289,7 @@ async function sessionAuth(
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
   actors.set(req, actor);
+  setRequestTenant({ workspaceId: access.workspaceId });
   // A re-check doesn't count as use: an open stream alone doesn't keep a session alive.
   rechecks.set(req, async () => {
     const again = await sessions.find(tokenHash);

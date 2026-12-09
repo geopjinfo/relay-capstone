@@ -51,6 +51,7 @@ import {
   createLocalSecretCipher,
   embedderFor,
 } from '@relay/clients';
+import { setTenancyMode } from './tenancy/request-tenant.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -252,6 +253,8 @@ const redisFeed =
   config.redis === null || !eventStreamOn ? null : openRedisFor(config.redis.url, 'relay-api-feed');
 // Set when the wiring builds the event stream, which happens only with RELAY_EVENT_STREAM on.
 const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
+// Before anything opens a unit of work: multi refuses work that names no tenant (REQ-710).
+setTenancyMode(config.tenancy);
 const wired = wireApi({
   db,
   ...(config.embeddings === null ? {} : { embedder: embedderFor(config.embeddings) }),
