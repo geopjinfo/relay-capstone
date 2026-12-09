@@ -461,6 +461,7 @@ import { createProviderKeyService } from './services/provider-key-service.js';
 import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
+import { newWorkflowId } from './lib/workflow-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
   currentScope,
@@ -1209,6 +1210,8 @@ export function wireApi(w: Wiring): WiredApi {
   const workflows = createWorkflowService({
     uow,
     workspaceId: currentWorkspaceId,
+    // Multi mode: the server picks ids and the client's id becomes the slug (REQ-705, D-2009).
+    ...(tenancyMode() === 'multi' ? { newWorkflowId } : {}),
     guardsField: flags.profile === 'production',
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true

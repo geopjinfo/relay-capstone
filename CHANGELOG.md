@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workflow ids in multi mode (v3, REQ-705 part one, D-2009): with `RELAY_TENANCY=multi` the server picks `wf_<ulid>` ids and the id the client sent becomes a slug unique per workspace, so tenants can't squat or probe each other's workflow names. Migration 0132 adds `workflows.slug`. Single mode keeps client ids exactly.
 - Worker tenancy (v3, REQ-714 part one, D-2008): the statement that takes or fences a job's lease also sets the transaction's workspace to the job's, so everything the worker writes in that checkpoint lands in the right workspace. The worker now starts with `RELAY_TENANCY=multi`. Single mode writes the same rows; the fence costs about 0.03 ms more (E-031).
 - Multi mode holds the worker back until it scopes jobs per workspace (v3, D-2007): the worker refuses `RELAY_TENANCY=multi`, and the api's login and background loops act in the default workspace.
 - Webhooks in multi mode (v3, REQ-713 part one, D-2006): `POST /hooks/{workflowId}` and the Postmark inbound route find the workflow's workspace through an owner's function before anything else runs. Migration 0131 adds `relay_workflow_workspace` and makes the `workspace_id` default of workflows, runs, steps, approvals and jobs follow the transaction's workspace (still `ws_default` when none is set). Single mode is unchanged.

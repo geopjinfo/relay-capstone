@@ -107,8 +107,11 @@ export type PublishOutcome =
   | { readonly kind: 'changed' };
 
 export interface WorkflowRepository {
-  /** A new draft; its id is the definition's id. */
-  create(definition: WorkflowDefinition): Promise<CreateOutcome>;
+  /**
+   * A new draft; its id is the definition's id. `slug` is the name the client chose when the
+   * server picked the id (multi mode, REQ-705); a slug taken in the workspace is a duplicate.
+   */
+  create(definition: WorkflowDefinition, slug?: string): Promise<CreateOutcome>;
   /**
    * Seeds only: inserts as published, with the definition as version 1, unless the id exists, so
    * an API edit survives (D-026).
@@ -246,9 +249,9 @@ export function createWorkflowRepository(
           )
       : (eb: ExpressionBuilder<Database, 'workflows'>) => eb('project_id', '=', projectId);
   return {
-    async create(definition) {
+    async create(definition, slug) {
       // ON CONFLICT instead of catching 23505: a unique violation would abort the caller's
-      // whole transaction.
+      // whole transaction. No target, so a taken id and a taken slug both come back empty.
       const row = await db
         .insertInto('workflows')
         .values({
@@ -258,8 +261,9 @@ export function createWorkflowRepository(
           status: 'draft',
           definition: json(definition),
           workspace_id: ws,
+          ...(slug === undefined ? {} : { slug }),
         })
-        .onConflict((oc) => oc.column('id').doNothing())
+        .onConflict((oc) => oc.doNothing())
         .returning(COLUMNS)
         .executeTakeFirst();
       return row === undefined
