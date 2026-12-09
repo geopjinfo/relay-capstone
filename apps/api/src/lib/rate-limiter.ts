@@ -102,6 +102,16 @@ export function addressBucket(ip: string): string {
     .join(':')}::/64`;
 }
 
+/**
+ * The network bucket for sign-up limits (REQ-724): an IPv4 address's /24, or the same /64 as
+ * addressBucket for IPv6, since a subscriber already holds the whole /64.
+ */
+export function networkBucket(ip: string): string {
+  const address = addressBucket(ip);
+  if (isIP(address) !== 4) return address;
+  return `${address.split('.').slice(0, 3).join('.')}.0/24`;
+}
+
 /** The eight 16-bit groups of a valid IPv6 address (zone and embedded IPv4 allowed). */
 function expandIpv6(ip: string): number[] | null {
   let text = ip.split('%')[0] ?? '';

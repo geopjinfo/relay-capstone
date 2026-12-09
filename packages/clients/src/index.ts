@@ -58,6 +58,13 @@ export {
   type SmtpTransportConfig,
 } from './email/smtp-transport.js';
 export {
+  createTurnstileVerifier,
+  TURNSTILE_VERIFY_URL,
+  type TurnstileConfig,
+  type TurnstileVerdict,
+  type TurnstileVerifier,
+} from './captcha/turnstile.js';
+export {
   exchange,
   fetchText,
   type FetchTextResponse,
