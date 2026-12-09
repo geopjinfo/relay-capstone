@@ -672,6 +672,41 @@ export interface AiHealthDailyTable {
   troubled: number;
 }
 
+/** Succeeded ai steps per declared enum value of an output field, on one UTC day (D-1930). */
+export interface AiEnumDailyTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  workflow_id: string;
+  node_id: string;
+  field: string;
+  value: string;
+  count: number;
+}
+
+/** A UTC day whose enum answers the drift sweep has rolled up (D-1930). */
+export interface AiEnumDailyDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  rolled_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** An enum value whose share of one day jumped well above its week (D-1930). */
+export interface AiEnumDriftsTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  day: ColumnType<string, string, never>;
+  field: string;
+  value: string;
+  count: number;
+  total: number;
+  baseline_count: number;
+  baseline_total: number;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** A UTC day the drift sweep has rolled up (#778, D-1886). */
 export interface AiHealthDailyDaysTable {
   workspace_id: string;
@@ -1403,6 +1438,9 @@ export interface Database {
   ai_health_drift_days: AiHealthDriftDaysTable;
   ai_health_daily: AiHealthDailyTable;
   ai_health_daily_days: AiHealthDailyDaysTable;
+  ai_enum_daily: AiEnumDailyTable;
+  ai_enum_daily_days: AiEnumDailyDaysTable;
+  ai_enum_drifts: AiEnumDriftsTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
   knowledge_bases: KnowledgeBasesTable;

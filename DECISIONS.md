@@ -6092,6 +6092,41 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** G12 asked for the showcases on mock worlds, not only in the simulator. Reusing the demo's mocks means the test runs what the hosted trial runs, from one source of truth: the templates' samples.
 - **Trade-off:** the scripted model answers from the samples, so this proves the paths, the gates, the guard, the secret and the effects, not a model's judgment; the real-model evals cover that. The mock world listens on its fixed port, so this file takes the shared mock-world lock like the other world tests.
 
+## D-1930 AI enum spread drift: a declared value that suddenly takes a large share of a step's answers
+
+- **Date:** 2026-12-08
+- **Decision:** the drift sweep (REQ-376) gains a second rule, from #778. On the judged day, it flags a declared enum value of an `ai` step's top-level output field when four conditions all hold:
+  - its share of that field's declared answers is at least 0.25;
+  - that share is at least 0.20 above its share over the 7 days before;
+  - it is at least 3 times that earlier share;
+  - the day has at least 20 declared answers and the week at least 50.
+- **What counts:** a field counts only when the run's own `definition_snapshot` declares an `enum` for it. The step must have succeeded, and its scalar value must be one of the declared values. So answers from an older version with another enum, free-text fields and values over 200 characters of JSON text are left out.
+- **Storage:** migration 0126 adds `ai_enum_daily`, `ai_enum_daily_days` and `ai_enum_drifts`.
+  - `ai_enum_daily` counts answers per workflow, node, field and value, each stored as the declared value's JSON text, so `1` and `1.0` count as one.
+  - It has its own statement and mark (`ai_enum_daily_days`) under the same closed-day rule as `ai_health_daily` (D-1886). Each run's snapshot is unpacked once per day, not once per step. Days already rolled before 0126 still get their enum counts.
+  - A day not rolled yet is read live, and rows are kept for 14 days under the same restrictive delete policy.
+  - `ai_enum_drifts` holds the flags, once per workflow, node, day, field and value.
+- **Isolation:** the enum rollup and read run in their own transactions after the rate rollup. If they fail or time out, the pass logs `ai enum drift read failed` and judges rates alone. That day then gets no enum flags, but the rate rule never waits on the enum count.
+- **Recording and delivery:**
+  - Flags are recorded in the drift sweep's judging transaction, after the day's mark.
+  - They go out as a new `ai.enum_drift` delivery, gated by `RELAY_AI_DRIFT` like `ai.health_drift`. Its event id is `0-3` and the seq padded to 19 digits, the next kind digit after D-1888's.
+  - Slack, Teams and email channels get one plain line, and the console's webhook form offers the event when the flag is on.
+  - The day mark's `flags` still counts only rate flags.
+- **Why:** a classifier that starts routing a third of tickets to `refund` passes every schema check, so the rate rule never sees it. A shift in the answer mix is the other early sign of a model, prompt or input change. Requiring an absolute share, an absolute rise and a relative rise keeps small wobbles quiet. Reading the run's own snapshot means a new enum value added in a new version only counts once runs of that version answer it.
+- **Trade-off:** adding a new value to an enum and then using it heavily will flag it once. That is a real shift in the answers, and one flag per value per day is cheap to read past. The health panel doesn't show enum flags yet; that is left to the console.
+
+## D-1931 SQL sign-off for the AI enum spread rollup
+
+- **Date:** 2026-12-08
+- **Decision:** a separate cold reviewer read every statement in migration 0126 and the drift repository's `unrolledEnumDays`, `rollUpEnums`, `enumDays` and `recordEnum`. It signed them off on George's behalf in the second round.
+- **Round one** asked for four fixes, all made (D-1930):
+  - Move the enum count out of the step rollup statement, so a heavy day can't stall the rate rule.
+  - Unpack each run's snapshot once per run, not once per step.
+  - Store the declared value, so 1 and 1.0 are one row.
+  - Give the enum count its own mark, so days rolled before 0126 still get counted, and add tests for odd shapes and the 400 refusal.
+- **What the second round checked:** no input shape can make the enum statements error. Every jsonb function is type-guarded, and every CHECK has a matching filter. A second api rolling the same day waits on the mark, then adds nothing. Live and rolled reads never count a run twice. No lock on jobs, approvals or runs is taken.
+- **After the sign-off:** each unrolled day's enum rollup now fails on its own and is read live instead, from the reviewer's optional note.
+- **Known edge:** when an enum declares both 1 and 1.0, or versions spell one number differently, that number can still land in two rows.
 ## D-1845 Hosted trial images built on GitHub, pulled by the VPS
 - **Date:** 2026-12-08
 - **Decision:** a new workflow, `.github/workflows/trial-images.yml`, builds the hosted trial's api, worker and chaos images (and the site, when the `RELAY_TRIAL_SITE_URL` and `RELAY_TRIAL_TRY_URL` repository variables are set, since the page bakes them in) for linux/amd64 only, and pushes them to `ghcr.io/geopjinfo/relay-trial-*` with `GITHUB_TOKEN` and `packages: write`, tagged `sha-<commit>`. A second job, run only for main, moves `trial` to that commit only after every image is pushed, the api last. A newer push of the same ref cancels the older run (one concurrency group per ref, as every workflow here has), which can cut tagging short and leave the images' `trial` tags on two commits; so `deploy.sh` never pulls `trial` for every image. It pulls the api's `trial`, reads the commit from its revision label, and pulls every image by that commit's `sha-` tag, which exists in full before any tagging starts. It also refuses images of two commits under one tag. It runs on pushes to main whose changes touch the images' inputs or the trial's compose files, and by `workflow_dispatch`. `deploy.sh up` now resolves `trial` that way by default and checks the commit: it must be in the checkout, and no image input may have changed between it and `HEAD` (the script keeps the workflow's path list, which covers everything the Dockerfiles' `COPY . .` takes in, the notices and `.npmrc` included; a test holds the two equal). `--tag` pulls a named build without that check, `--build` keeps the old build on the host. `compose.vps.yaml` names images from `RELAY_TRIAL_IMAGES` and `RELAY_TRIAL_TAG`, defaulting to the old `relay-trial-*:local`. The packages are set public once by hand: the images carry no secret, and the VPS then needs no registry token.

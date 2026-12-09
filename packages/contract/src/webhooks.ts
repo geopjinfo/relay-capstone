@@ -5,7 +5,7 @@ import { parseTeamsBotUrl } from './teams.js';
 import type { RunStatus } from './runs.js';
 import { SpendDigestWebhookPayload } from './ai-insights.js';
 import { SpendAnomalyWebhookPayload } from './ai-spend-anomalies.js';
-import { AiDriftWebhookPayload } from './ai-health.js';
+import { AiDriftWebhookPayload, AiEnumDriftWebhookPayload } from './ai-health.js';
 import {
   isMailtoUrl,
   RunEventType,
@@ -21,6 +21,7 @@ export {
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
   AI_DRIFT_EVENT_TYPE,
+  AI_ENUM_DRIFT_EVENT_TYPE,
   SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_EVENT_TYPES,
   WebhookEventType,
@@ -215,6 +216,7 @@ export const OutboundWebhookBody = z.union([
   WebhookPayload,
   SpendAnomalyWebhookPayload,
   AiDriftWebhookPayload,
+  AiEnumDriftWebhookPayload,
   SpendDigestWebhookPayload,
   WebhookTestPayload,
 ]);

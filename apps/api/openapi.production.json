@@ -335846,7 +335846,7 @@
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -335859,6 +335859,7 @@
                         "run.cancelled",
                         "ai.spend_anomaly",
                         "ai.health_drift",
+                        "ai.enum_drift",
                         "ai.spend_digest"
                       ]
                     }
@@ -335909,6 +335910,7 @@
                           "run.cancelled",
                           "ai.spend_anomaly",
                           "ai.health_drift",
+                          "ai.enum_drift",
                           "ai.spend_digest"
                         ]
                       }
@@ -337274,6 +337276,7 @@
                                 "run.cancelled",
                                 "ai.spend_anomaly",
                                 "ai.health_drift",
+                                "ai.enum_drift",
                                 "ai.spend_digest"
                               ]
                             }
@@ -338015,6 +338018,7 @@
                           "run.cancelled",
                           "ai.spend_anomaly",
                           "ai.health_drift",
+                          "ai.enum_drift",
                           "ai.spend_digest"
                         ]
                       }
@@ -339041,7 +339045,7 @@
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -339054,6 +339058,7 @@
                         "run.cancelled",
                         "ai.spend_anomaly",
                         "ai.health_drift",
+                        "ai.enum_drift",
                         "ai.spend_digest"
                       ]
                     }
@@ -339111,6 +339116,7 @@
                           "run.cancelled",
                           "ai.spend_anomaly",
                           "ai.health_drift",
+                          "ai.enum_drift",
                           "ai.spend_digest"
                         ]
                       }
@@ -341467,6 +341473,7 @@
                           "run.cancelled",
                           "ai.spend_anomaly",
                           "ai.health_drift",
+                          "ai.enum_drift",
                           "ai.spend_digest"
                         ]
                       }

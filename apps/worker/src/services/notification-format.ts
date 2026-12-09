@@ -1,5 +1,6 @@
 import {
   AI_DRIFT_EVENT_TYPE,
+  AI_ENUM_DRIFT_EVENT_TYPE,
   SLACK_APPROVE_ACTION,
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
@@ -81,7 +82,7 @@ function digestText(data: Record<string, unknown>): string {
   return `AI spend for ${from} to ${to}: ${dollars(data.week_micros)}${change}. ${tail}`;
 }
 
-/** A share from 0 to 1 as a whole percent; anything else is unknown. */
+/** A share from 0 to 1 as a whole percent ("under 1%" for a sliver); anything else is unknown. */
 function percent(v: unknown): string {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return 'an unknown share';
   if (v > 0 && v < 0.005) return 'under 1%';
@@ -106,6 +107,38 @@ function driftText(data: Record<string, unknown>): string {
   return `AI step drift: step ${node} of workflow ${workflow} on ${day} had ${percent(data.rate)} of its ${count(data.steps)}ended steps repaired or failing the schema, against ${percent(data.baseline_rate)}${base} over the 7 days before.`;
 }
 
+/** A whole count above zero as digits, or null. */
+const positive = (v: unknown): string | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : null;
+
+/** An enum value given as JSON text, as plain id characters; anything else is unknown. */
+function enumValue(v: unknown): string {
+  if (typeof v !== 'string') return 'unknown';
+  try {
+    const parsed: unknown = JSON.parse(v);
+    if (typeof parsed === 'string') return plain(parsed) ?? 'unknown';
+    if (typeof parsed === 'number' || typeof parsed === 'boolean' || parsed === null)
+      return plain(String(parsed)) ?? 'unknown';
+  } catch {
+    // Not JSON text: say so rather than pass the text on.
+  }
+  return 'unknown';
+}
+
+/**
+ * An enum spread flag (D-1930): which step, field and value, its share of the day's declared
+ * answers against the 7 days before. Built from filtered ids and rebuilt numbers only.
+ */
+function enumDriftText(data: Record<string, unknown>): string {
+  const node = plain(data.node_id) ?? 'unknown';
+  const workflow = plain(data.workflow_id) ?? 'unknown';
+  const field = plain(data.field) ?? 'unknown';
+  const day = isDay(data.day) ? data.day : 'an unknown day';
+  const total = positive(data.total);
+  const base = positive(data.baseline_total);
+  return `AI enum drift: step ${node} of workflow ${workflow} answered ${field} = ${enumValue(data.value)} in ${percent(data.share)} of ${total ?? 'its'} declared answers on ${day}, against ${percent(data.baseline_share)}${base === null ? '' : ` of ${base}`} over the 7 days before.`;
+}
+
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {
   const body = record(payload);
@@ -115,6 +148,7 @@ export function notificationText(payload: unknown): string {
   if (body.type === 'ai.spend_anomaly') return anomalyText(data);
   if (body.type === 'ai.spend_digest') return digestText(data);
   if (body.type === AI_DRIFT_EVENT_TYPE) return driftText(data);
+  if (body.type === AI_ENUM_DRIFT_EVENT_TYPE) return enumDriftText(data);
   const run = plain(data.run_id) ?? 'unknown';
   const workflow = plain(data.workflow_id) ?? 'unknown';
   const node = plain(data.current_node_id);

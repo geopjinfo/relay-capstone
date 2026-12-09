@@ -6,6 +6,7 @@ import type {
 } from '@relay/contract';
 import {
   AI_DRIFT_EVENT_TYPE,
+  AI_ENUM_DRIFT_EVENT_TYPE,
   isMailtoUrl,
   SPEND_ANOMALY_EVENT_TYPE,
   SPEND_DIGEST_EVENT_TYPE,
@@ -80,6 +81,7 @@ export function WebhookForm({
     [SPEND_ANOMALY_EVENT_TYPE, 'RELAY_SPEND_ANOMALIES'],
     [SPEND_DIGEST_EVENT_TYPE, 'RELAY_AI_INSIGHTS'],
     [AI_DRIFT_EVENT_TYPE, 'RELAY_AI_DRIFT'],
+    [AI_ENUM_DRIFT_EVENT_TYPE, 'RELAY_AI_DRIFT'],
   ]);
   const eventChoices = WebhookEventType.options.filter((value) => {
     const flag = gated.get(value);

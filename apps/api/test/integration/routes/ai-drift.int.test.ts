@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AiDriftWebhookPayload,
+  AiEnumDriftWebhookPayload,
   AiHealth,
   OutboundWebhookBody,
   WebhookWithSecret,
 } from '@relay/contract';
+import type { AiEnumDrift } from '@relay/db';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-376 part two, D-1812: the daily ai step drift sweep, its deliveries and the health read.
@@ -75,6 +77,74 @@ async function aiRun(
   );
 }
 
+/**
+ * One run of `workflowId` created at `at` whose definition declares `enumValues` for `node`'s
+ * output field `queue`, holding one succeeded ai step per answer in `answers` (value: count).
+ */
+async function enumRun(
+  h: ApiHarness,
+  workflowId: string,
+  node: string,
+  at: Date,
+  enumValues: readonly string[],
+  answers: Readonly<Record<string, number>>,
+): Promise<void> {
+  runs += 1;
+  const id = `run_adr_${String(runs).padStart(4, '0')}`;
+  const snapshot = {
+    nodes: [
+      {
+        id: node,
+        type: 'ai',
+        params: {
+          output_schema: {
+            type: 'object',
+            properties: { queue: { type: 'string', enum: enumValues }, note: { type: 'string' } },
+          },
+        },
+      },
+    ],
+  };
+  await h.tdb.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, status, created_at, finished_at)
+     VALUES ($1, $2, $3::jsonb, 'manual', 'succeeded', $4, $4)`,
+    [id, workflowId, JSON.stringify(snapshot), at],
+  );
+  const values = Object.entries(answers).flatMap(([v, n]) => Array.from({ length: n }, () => v));
+  await h.tdb.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, attempts)
+     SELECT $1, g, $2, 'ai', 'succeeded',
+            jsonb_build_object('queue', ($3::text[])[g], 'note', 'free text ' || g),
+            '[{"kind":"ai_call","call":1}]'::jsonb
+     FROM generate_series(1, cardinality($3::text[])) g`,
+    [id, node, values],
+  );
+}
+
+/** One run with a raw definition snapshot and one succeeded ai step of `node` per output. */
+async function rawRun(
+  h: ApiHarness,
+  workflowId: string,
+  node: string,
+  at: Date,
+  snapshot: unknown,
+  outputs: readonly unknown[],
+): Promise<void> {
+  runs += 1;
+  const id = `run_adr_${String(runs).padStart(4, '0')}`;
+  await h.tdb.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, status, created_at, finished_at)
+     VALUES ($1, $2, $3::jsonb, 'manual', 'succeeded', $4, $4)`,
+    [id, workflowId, JSON.stringify(snapshot), at],
+  );
+  await h.tdb.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, attempts)
+     SELECT $1, o.n, $2, 'ai', 'succeeded', o.v, '[{"kind":"ai_call","call":1}]'::jsonb
+     FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS o(v, n)`,
+    [id, node, JSON.stringify(outputs)],
+  );
+}
+
 async function endpoint(h: ApiHarness, body: Record<string, unknown>) {
   return h.app.inject({
     method: 'POST',
@@ -98,6 +168,8 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
   let drift = '';
   let scopedElsewhere = '';
   let scopedHere = '';
+  let enumHook = '';
+  let firstEnums: readonly AiEnumDrift[] = [];
 
   beforeAll(async () => {
     const made = async (body: Record<string, unknown>) => {
@@ -121,6 +193,52 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
       event_types: ['ai.health_drift'],
       workflow_id: 'wf_support_triage',
     });
+    enumHook = await made({
+      url: 'https://hooks.example.test/enum',
+      event_types: ['ai.enum_drift'],
+    });
+    // route: refund takes 16 of 40 declared answers yesterday (0.40) against 2 of 100 (0.02).
+    // 30 answers of "legal", outside the run's enum, don't count: with them it would be 16 of 70.
+    const queues = ['billing', 'refund', 'tech'];
+    await enumRun(prod, 'wf_support_triage', 'route', yesterday, queues, {
+      refund: 16,
+      billing: 24,
+      legal: 30,
+    });
+    await enumRun(prod, 'wf_support_triage', 'route', lastWeek, queues, { refund: 2, billing: 98 });
+    // tone: angry rises from 0.15 to 0.30, only 0.15 higher: not flagged.
+    const moods = ['calm', 'angry'];
+    await enumRun(prod, 'wf_expense_approval', 'tone', yesterday, moods, { angry: 6, calm: 14 });
+    await enumRun(prod, 'wf_expense_approval', 'tone', lastWeek, moods, { angry: 15, calm: 85 });
+    // A value from a run whose enum doesn't declare it isn't counted for that run.
+    await enumRun(prod, 'wf_expense_approval', 'tone', yesterday, ['calm'], { angry: 40 });
+    // Odd shapes never stop a day's rollup; only declared scalar answers count.
+    const node = (params: unknown) => ({ nodes: [{ id: 'odd', type: 'ai', params }] });
+    const schema = (properties: unknown) => node({ output_schema: { properties } });
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, { nodes: 'not a list' }, [{ q: 'a' }]);
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, schema(['not', 'an', 'object']), [
+      { q: 'a' },
+    ]);
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, schema({ q: { enum: 'a' } }), [{ q: 'a' }]);
+    const long = 'x'.repeat(300);
+    await rawRun(
+      prod,
+      'wf_runaway',
+      'odd',
+      yesterday,
+      schema({ q: { enum: [{ a: 1 }, ['a'], long, 1.0, null, true] } }),
+      [
+        { q: { a: 1 } },
+        { q: ['a'] },
+        { q: long },
+        { q: 1 },
+        { q: 1.0 },
+        { q: null },
+        { q: true },
+        'text',
+        [1],
+      ],
+    );
     // classify: 0.30 yesterday (4 repaired, 2 schema failures, timeouts don't count) against 0.10.
     await aiRun(prod, 'wf_support_triage', 'classify', yesterday, {
       steps: 20,
@@ -170,7 +288,8 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     const sweeper = prod.aiDrift;
     if (sweeper === undefined) throw new Error('the drift sweep is not wired');
     const [a, b] = await Promise.all([sweeper.sweep(), sweeper.sweep()]);
-    const flags = [...a, ...b];
+    const flags = [...a.drifts, ...b.drifts];
+    firstEnums = [...a.enumDrifts, ...b.enumDrifts];
     expect(flags.map((f) => [f.workflowId, f.nodeId, f.steps, f.troubled]).sort()).toEqual([
       ['wf_runaway', 'old_trouble', 20, 10],
       ['wf_slow_fulfillment', 'midnight_in', 20, 20],
@@ -178,9 +297,74 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
       ['wf_support_triage', 'classify', 20, 6],
     ]);
     expect(flags.every((f) => f.day === midday(1).toISOString().slice(0, 10))).toBe(true);
-    expect(await sweeper.sweep()).toEqual([]);
+    expect(await sweeper.sweep()).toEqual({ drifts: [], enumDrifts: [] });
     const marks = await prod.tdb.pool.query(`SELECT flags FROM ai_health_drift_days`);
     expect(marks.rows).toEqual([{ flags: 4 }]);
+  });
+
+  it('REQ-376: flags an enum value whose share jumped, counting only values the run declares, once', async () => {
+    expect(
+      firstEnums.map((f) => [
+        f.workflowId,
+        f.nodeId,
+        f.field,
+        f.value,
+        f.count,
+        f.total,
+        f.baselineCount,
+        f.baselineTotal,
+      ]),
+    ).toEqual([['wf_support_triage', 'route', 'queue', '"refund"', 16, 40, 2, 100]]);
+    const rows = await prod.tdb.pool.query<{
+      endpoint_id: string;
+      event_id: string;
+      payload: unknown;
+    }>(
+      `SELECT endpoint_id, event_id, payload FROM webhook_deliveries WHERE event_type = 'ai.enum_drift'`,
+    );
+    expect(rows.rows.map((r) => r.endpoint_id)).toEqual([enumHook]);
+    const sent = rows.rows[0];
+    expect(sent?.event_id).toMatch(/^0-3\d{19}$/);
+    expect(OutboundWebhookBody.safeParse(sent?.payload).success).toBe(true);
+    expect(AiEnumDriftWebhookPayload.parse(sent?.payload).data).toMatchObject({
+      workflow_id: 'wf_support_triage',
+      node_id: 'route',
+      field: 'queue',
+      value: '"refund"',
+      share: 0.4,
+      baseline_share: 0.02,
+      count: 16,
+      total: 40,
+      baseline_count: 2,
+      baseline_total: 100,
+    });
+    // The rollup holds declared answers only, per value.
+    const rolled = await prod.tdb.pool.query<{ value: string; count: number }>(
+      `SELECT value, sum(count)::int AS count FROM ai_enum_daily
+       WHERE node_id = 'tone' AND day = (now() AT TIME ZONE 'UTC')::date - 1
+       GROUP BY value ORDER BY value`,
+    );
+    expect(rolled.rows).toEqual([
+      { value: '"angry"', count: 6 },
+      { value: '"calm"', count: 14 },
+    ]);
+  });
+
+  it('REQ-376: odd snapshot and output shapes never stop the enum rollup; only declared scalars count', async () => {
+    const rolled = await prod.tdb.pool.query<{ value: string; count: number }>(
+      `SELECT value, count FROM ai_enum_daily WHERE node_id = 'odd' ORDER BY value`,
+    );
+    // 1 and 1.0 count as the declared 1 (stored as declared); objects, arrays and the long string
+    // don't count.
+    expect(rolled.rows).toEqual([
+      { value: '1', count: 2 },
+      { value: 'null', count: 1 },
+      { value: 'true', count: 1 },
+    ]);
+    const marked = await prod.tdb.pool.query(
+      `SELECT 1 FROM ai_enum_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
+    );
+    expect(marked.rows).toHaveLength(1);
   });
 
   it('REQ-376: a day runs from 00:00:00.000 UTC up to, not including, the next midnight', async () => {
@@ -242,7 +426,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     );
   });
 
-  it('REQ-376: with RELAY_AI_DRIFT off there is no sweep, no drift and no subscribing', async () => {
+  it('REQ-376: with RELAY_AI_DRIFT off there is no sweep, no drift and no subscribing to either drift event', async () => {
     expect(off.aiDrift).toBeUndefined();
     const res = await endpoint(off, {
       url: 'https://hooks.example.test/drift',
@@ -250,6 +434,12 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     });
     expect(res.statusCode, res.body).toBe(400);
     expect(res.body).toContain('needs RELAY_AI_DRIFT');
+    const enums = await endpoint(off, {
+      url: 'https://hooks.example.test/enum',
+      event_types: ['ai.enum_drift'],
+    });
+    expect(enums.statusCode, enums.body).toBe(400);
+    expect(enums.body).toContain('ai.enum_drift needs RELAY_AI_DRIFT');
     await off.tdb.pool.query(
       `INSERT INTO ai_health_drifts (id, workspace_id, workflow_id, node_id, day, steps, troubled,
                                      baseline_steps, baseline_troubled)
@@ -294,7 +484,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     );
     const sweeper = prod.aiDrift;
     if (sweeper === undefined) throw new Error('the drift sweep is not wired');
-    const live = await sweeper.sweep();
+    const live = (await sweeper.sweep()).drifts;
     expect(live.map((f) => [f.nodeId, f.steps, f.troubled])).toEqual([['mild', 40, 23]]);
     const yesterday = `SELECT 1 FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`;
     expect((await prod.tdb.pool.query(yesterday)).rows).toEqual([]);
@@ -305,7 +495,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     );
     await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
     // Already recorded, so nothing new; the day is now rolled with the late steps in it.
-    expect(await sweeper.sweep()).toEqual([]);
+    expect(await sweeper.sweep()).toEqual({ drifts: [], enumDrifts: [] });
     expect((await prod.tdb.pool.query(yesterday)).rows).toHaveLength(1);
     const mild = await prod.tdb.pool.query(
       `SELECT steps, troubled FROM ai_health_daily

@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source a3656615ed44e5494656819e3ba8e16c561960c6ba37656a92dcf8e373cb790a, body 379d95b0e2d2e94f83f21c065c3f6216d5f8978a68d0c38df8ff10cf2e47c233.
+// Stamp: source 77e9616d85046f3f6aad20611337822bd14ea9b5d58fc148bc7b0cb0920357ad, body 16eb4c7ae96a429d217af9b28c128006106abea2e17efde8ceda9ab1bbf50fec.
 
 export interface paths {
   '/admin/features': {
@@ -191279,6 +191279,7 @@ export interface paths {
                   | 'run.cancelled'
                   | 'ai.spend_anomaly'
                   | 'ai.health_drift'
+                  | 'ai.enum_drift'
                   | 'ai.spend_digest'
                 )[];
                 failing_since: string | null;
@@ -191870,6 +191871,7 @@ export interface paths {
               | 'run.cancelled'
               | 'ai.spend_anomaly'
               | 'ai.health_drift'
+              | 'ai.enum_drift'
               | 'ai.spend_digest'
             )[];
             /**
@@ -191906,6 +191908,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -193074,6 +193077,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -194796,6 +194800,7 @@ export interface paths {
               | 'run.cancelled'
               | 'ai.spend_anomaly'
               | 'ai.health_drift'
+              | 'ai.enum_drift'
               | 'ai.spend_digest'
             )[];
             url?: string;
@@ -194826,6 +194831,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -198049,6 +198055,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;

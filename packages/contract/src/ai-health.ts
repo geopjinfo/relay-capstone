@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
-import { AI_DRIFT_EVENT_TYPE } from './webhook-events.js';
+import { AI_DRIFT_EVENT_TYPE, AI_ENUM_DRIFT_EVENT_TYPE } from './webhook-events.js';
 
 /** The newest runs one health read covers (REQ-376, D-1811); older runs in the window are left out. */
 export const AI_HEALTH_RUN_CAP = 1000;
@@ -93,9 +93,32 @@ export const AiDriftWebhookPayload = z.strictObject({
   }),
 });
 
+/** What an `ai.enum_drift` delivery sends (D-1930). */
+export const AiEnumDriftWebhookPayload = z.strictObject({
+  type: z.literal(AI_ENUM_DRIFT_EVENT_TYPE),
+  timestamp: Timestamp,
+  data: z.strictObject({
+    workspace_id: z.string(),
+    event_id: z.string(),
+    drift_id: z.string(),
+    workflow_id: z.string(),
+    node_id: z.string(),
+    day: Day,
+    field: z.string().describe('The top-level output field whose enum declares the value'),
+    value: z.string().describe('The declared value, as JSON text'),
+    share: z.number().min(0).max(1),
+    baseline_share: z.number().min(0).max(1),
+    count: z.int().positive(),
+    total: z.int().positive(),
+    baseline_count: z.int().min(0),
+    baseline_total: z.int().positive(),
+  }),
+});
+
 export type AiHealthQuery = z.infer<typeof AiHealthQuery>;
 export type AiHealthEnum = z.infer<typeof AiHealthEnum>;
 export type AiHealthNode = z.infer<typeof AiHealthNode>;
 export type AiHealth = z.infer<typeof AiHealth>;
 export type AiHealthDrift = z.infer<typeof AiHealthDrift>;
 export type AiDriftWebhookPayload = z.infer<typeof AiDriftWebhookPayload>;
+export type AiEnumDriftWebhookPayload = z.infer<typeof AiEnumDriftWebhookPayload>;
