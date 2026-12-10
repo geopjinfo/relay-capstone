@@ -873,8 +873,16 @@ const SIGN_IN_FOR_SETTINGS = 'Settings need a signed-in session.';
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'settings/$page',
+  // A provider link from the Account page comes back with one of these (REQ-722).
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { linked?: string | undefined; error?: string | undefined } => ({
+    linked: text(search['linked']),
+    error: text(search['error']),
+  }),
   component: function SettingsRoute(): JSX.Element {
     const { page } = settingsRoute.useParams();
+    const returned = settingsRoute.useSearch();
     const signedIn = useSignedIn();
     if (!isLegacySettingsPage(page)) return <NotFoundPage />;
     if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
@@ -882,7 +890,7 @@ const settingsRoute = createRoute({
       return <Navigate to="/settings/admin/$page" params={{ page }} replace />;
     return (
       <Suspense fallback={<Loading />}>
-        {page === 'account' ? <AccountPage /> : <AppearancePage />}
+        {page === 'account' ? <AccountPage returned={returned} /> : <AppearancePage />}
       </Suspense>
     );
   },
