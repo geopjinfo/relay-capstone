@@ -44,13 +44,13 @@ const subscription = z.object({
       .array(
         z.object({
           id: z.string(),
-          current_period_end: z.number().int(),
           price: recurringPrice,
         }),
       )
       .min(1),
   }),
 });
+const updated = z.object({ id: z.string(), pending_update: z.unknown().nullable().optional() });
 const preview = z.object({
   amount_due: z.number().int(),
   currency: z.string(),
@@ -65,12 +65,11 @@ export interface StripePrice {
   readonly interval: 'day' | 'week' | 'month' | 'year';
 }
 
-/** The one priced item a Relay subscription has, and when its paid period ends (Unix seconds). */
+/** The one priced item a Relay subscription has. */
 export interface StripeSubscription {
   readonly id: string;
   readonly itemId: string;
   readonly price: StripePrice;
-  readonly currentPeriodEnd: number;
 }
 
 /** Switching the subscription's item to another price, prorated as of `prorationDate`. */
@@ -125,8 +124,11 @@ export interface StripeClient {
   getPrice(priceId: string): Promise<StripePrice>;
   getSubscription(subscriptionId: string): Promise<StripeSubscription>;
   previewPriceChange(change: PriceChange): Promise<PriceChangePreview>;
-  /** Invoices the prorated difference at once, so a move to yearly is paid when it is made. */
-  changePrice(change: PriceChange, idempotencyKey: string): Promise<void>;
+  /**
+   * Invoices the prorated difference at once and applies the switch only once that is paid;
+   * `pending` when the payment didn't go through and Stripe holds the switch back.
+   */
+  changePrice(change: PriceChange, idempotencyKey: string): Promise<{ readonly pending: boolean }>;
 }
 
 // Stripe's API takes form bodies; nested keys go in brackets.
@@ -266,7 +268,6 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
         id: sub.id,
         itemId: item.id,
         price: priceOf(item.price),
-        currentPeriodEnd: item.current_period_end,
       };
     },
     async previewPriceChange(change) {
@@ -290,11 +291,18 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
       };
     },
     async changePrice(change, idempotencyKey) {
-      await post(
+      const body = await post(
         `/v1/subscriptions/${encodeURIComponent(change.subscriptionId)}`,
-        { ...changeForm(change), proration_behavior: 'always_invoice' },
+        {
+          ...changeForm(change),
+          proration_behavior: 'always_invoice',
+          // Without it a declined card would still switch the price and start dunning.
+          payment_behavior: 'pending_if_incomplete',
+        },
         idempotencyKey,
       );
+      const sub = parsed(updated, body);
+      return { pending: sub.pending_update !== undefined && sub.pending_update !== null };
     },
   };
 }

@@ -189,9 +189,7 @@ describe('Stripe client (REQ-771)', () => {
       {
         id: 'sub_1',
         items: {
-          data: [
-            { id: 'si_1', current_period_end: 1_802_000_000, price: { ...PRICE, id: 'price_m' } },
-          ],
+          data: [{ id: 'si_1', price: { ...PRICE, id: 'price_m' } }],
         },
       },
       'GET',
@@ -207,13 +205,12 @@ describe('Stripe client (REQ-771)', () => {
     expect(await stripe().getSubscription('sub_1')).toMatchObject({
       id: 'sub_1',
       itemId: 'si_1',
-      currentPeriodEnd: 1_802_000_000,
       price: { id: 'price_m' },
     });
   });
 
   it('REQ-771: a subscription with more than one item is refused, since Relay made it with one', async () => {
-    const item = { id: 'si_1', current_period_end: 1, price: PRICE };
+    const item = { id: 'si_1', price: PRICE };
     reply('/v1/subscriptions/sub_2', 200, { id: 'sub_2', items: { data: [item, item] } }, 'GET');
     await expect(stripe().getSubscription('sub_2')).rejects.toMatchObject({
       code: 'invalid_response',
@@ -226,7 +223,8 @@ describe('Stripe client (REQ-771)', () => {
       currency: 'usd',
       lines: { data: [{ amount: -1500 }, { amount: 20000 }] },
     });
-    reply('/v1/subscriptions/sub_1', 200, { id: 'sub_1' });
+    reply('/v1/subscriptions/sub_1', 200, { id: 'sub_1', pending_update: null });
+    reply('/v1/subscriptions/sub_1', 200, { id: 'sub_1', pending_update: { expires_at: 1 } });
     expect(await stripe().previewPriceChange(CHANGE)).toEqual({
       amountDue: 18500,
       currency: 'usd',
@@ -240,13 +238,16 @@ describe('Stripe client (REQ-771)', () => {
       'subscription_details[proration_date]': '1800000000',
       'subscription_details[proration_behavior]': 'always_invoice',
     });
-    await stripe().changePrice(CHANGE, 'relay-change-1');
+    expect(await stripe().changePrice(CHANGE, 'relay-change-1')).toEqual({ pending: false });
     expect(seen[1]?.headers['idempotency-key']).toBe('relay-change-1');
     expect(Object.fromEntries(seen[1]?.form ?? [])).toEqual({
       'items[0][id]': 'si_1',
       'items[0][price]': 'price_year',
       proration_date: '1800000000',
       proration_behavior: 'always_invoice',
+      payment_behavior: 'pending_if_incomplete',
     });
+    // A declined card: Stripe holds the switch back as a pending update.
+    expect(await stripe().changePrice(CHANGE, 'relay-change-2')).toEqual({ pending: true });
   });
 });

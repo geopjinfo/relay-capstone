@@ -31,7 +31,10 @@ export interface BillingGateway {
     readonly currency: string;
     readonly credit: number;
   }>;
-  changePrice(change: GatewayPriceChange, idempotencyKey: string): Promise<void>;
+  changePrice(
+    change: GatewayPriceChange,
+    idempotencyKey: string,
+  ): Promise<{ readonly pending: boolean }>;
 }
 
 export interface GatewayPrice {
@@ -133,6 +136,19 @@ export function createBillingService(deps: {
     return price;
   };
 
+  // An operator who pasted the wrong price id must not sell a monthly price as yearly.
+  async function offered(interval: BillingInterval, priceId: string, log: Logger) {
+    const price = await stripeCall(log, 'price read', () => priceOf(priceId));
+    if (price.interval !== interval) {
+      log.error(
+        { price_id: priceId, interval, stripe_interval: price.interval },
+        'billing price interval mismatch',
+      );
+      throw new Error(`the ${interval} price ${priceId} bills every ${price.interval} in Stripe`);
+    }
+    return price;
+  }
+
   const audited = (
     source: AuditSource,
     action: string,
@@ -214,7 +230,7 @@ export function createBillingService(deps: {
           // One key per org, customer and 10-minute window: a double click or a second tab
           // replays one session. Stripe also replays a stored 5xx, so the window stays short.
           idempotencyKey: `relay-checkout-${acct.orgId}-${forCustomer}-${priceId}-${String(
-            Math.floor(Date.now() / CHECKOUT_WINDOW_MS),
+            Math.floor(now() / CHECKOUT_WINDOW_MS),
           )}`,
         }),
       );
@@ -239,8 +255,8 @@ export function createBillingService(deps: {
     async prices(log) {
       const ids: [BillingInterval, string][] = [['month', deps.prices.team]];
       if (deps.prices.teamYearly !== undefined) ids.push(['year', deps.prices.teamYearly]);
-      const list = await stripeCall(log, 'price read', () =>
-        Promise.all(ids.map(async ([interval, id]) => ({ interval, price: await priceOf(id) }))),
+      const list = await Promise.all(
+        ids.map(async ([interval, id]) => ({ interval, price: await offered(interval, id, log) })),
       );
       const acct = await account();
       let current: BillingInterval | null = null;
@@ -269,7 +285,7 @@ export function createBillingService(deps: {
       if (priceId === null) return fail('invalid_request', NO_YEARLY);
       const acct = await account();
       if (acct.status === 'none' || acct.status === 'canceled') {
-        const price = await stripeCall(log, 'price read', () => priceOf(priceId));
+        const price = await offered(interval, priceId, log);
         return ok({
           mode: 'checkout',
           amount_due: price.unitAmount,
@@ -284,6 +300,7 @@ export function createBillingService(deps: {
       if (sub.price.id === priceId) {
         return fail('invalid_request', `this organization is already billed every ${interval}`);
       }
+      await offered(interval, priceId, log);
       // Stripe prorates to the second: the same time goes back with the change.
       const prorationDate = Math.floor(now() / 1000);
       const quote = await stripeCall(log, 'preview', () =>
@@ -315,16 +332,24 @@ export function createBillingService(deps: {
       const live = await liveItem(acct, log);
       if (!live.ok) return live;
       const { customerId, sub } = live.value;
-      if (sub.price.id === priceId) {
-        return fail('invalid_request', `this organization is already billed every ${interval}`);
-      }
-      await stripeCall(log, 'price change', () =>
+      // Already there: a retried click whose first try landed, so it is answered as done.
+      if (sub.price.id === priceId) return ok(null);
+      await offered(interval, priceId, log);
+      const res = await stripeCall(log, 'price change', () =>
         deps.stripe.changePrice(
           { customerId, subscriptionId: sub.id, itemId: sub.itemId, priceId, prorationDate },
-          // A retried click replays one change; a new preview is a new change.
+          // A retry of the same preview replays one change; a new preview is a new change.
           `relay-change-${acct.orgId}-${sub.id}-${priceId}-${String(prorationDate)}`,
         ),
       );
+      if (res.pending) {
+        await audited(source, 'billing_interval_change_pending', acct.orgId, planKey, { interval });
+        log.warn({ org_id: acct.orgId, interval }, 'stripe interval change waits for payment');
+        return fail(
+          'invalid_request',
+          "the payment for this change didn't go through; it applies once the invoice is paid in the billing portal",
+        );
+      }
       await audited(source, 'billing_interval_changed', acct.orgId, planKey, { interval });
       log.info({ org_id: acct.orgId, interval }, 'stripe subscription interval changed');
       return ok(null);

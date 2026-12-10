@@ -65,7 +65,7 @@ const gateway: BillingGateway = {
   previewPriceChange: () => Promise.resolve({ amountDue: 17500, currency: 'eur', credit: -1500 }),
   changePrice: (change, key) => {
     changes.push({ priceId: change.priceId, key });
-    return Promise.resolve();
+    return Promise.resolve({ pending: false });
   },
 };
 const changes: { priceId: string; key: string }[] = [];

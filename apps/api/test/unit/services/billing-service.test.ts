@@ -4,6 +4,7 @@ import type { BillingAccount } from '@relay/db';
 import {
   CHECKOUT_WINDOW_MS,
   createBillingService,
+  PRICE_CACHE_MS,
   PRORATION_MAX_AGE_SECONDS,
   type BillingGateway,
   type BillingRepositories,
@@ -31,7 +32,14 @@ const NOW_MS = 1_800_000_000_000;
 function setup(
   account: Partial<BillingAccount> = {},
   failWith?: Error,
-  opts: { yearly?: boolean; live?: GatewayPrice; now?: () => number } = {},
+  opts: {
+    yearly?: boolean;
+    live?: GatewayPrice;
+    now?: () => number;
+    pending?: boolean;
+    priceFails?: number;
+    wrongInterval?: boolean;
+  } = {},
 ) {
   const calls: { method: string; args: unknown[] }[] = [];
   const audit = fakeAudit();
@@ -59,12 +67,24 @@ function setup(
       reply('createCheckoutSession', args, { url: 'https://checkout.stripe.com/c/pay/cs_1' }),
     createPortalSession: (...args) =>
       reply('createPortalSession', args, { url: 'https://billing.stripe.com/p/session/ps_1' }),
-    getPrice: (...args) => reply('getPrice', args, args[0] === YEAR.id ? YEAR : MONTH),
+    getPrice: (...args) => {
+      if ((opts.priceFails ?? 0) > 0) {
+        opts.priceFails = (opts.priceFails ?? 0) - 1;
+        calls.push({ method: 'getPrice', args });
+        return Promise.reject(new Error('stripe 503'));
+      }
+      const price = args[0] === YEAR.id ? YEAR : MONTH;
+      return reply(
+        'getPrice',
+        args,
+        opts.wrongInterval === true ? { ...price, interval: 'month' } : price,
+      );
+    },
     getSubscription: (...args) =>
       reply('getSubscription', args, { id: 'sub_1', itemId: 'si_1', price: opts.live ?? MONTH }),
     previewPriceChange: (...args) =>
       reply('previewPriceChange', args, { amountDue: 18500, currency: 'usd', credit: -1500 }),
-    changePrice: (...args) => reply('changePrice', args, undefined),
+    changePrice: (...args) => reply('changePrice', args, { pending: opts.pending ?? false }),
   };
   const service = createBillingService({
     uow: { transaction: (fn) => fn(repos) },
@@ -100,7 +120,7 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
     try {
       const start = 3 * CHECKOUT_WINDOW_MS;
       vi.setSystemTime(start + 1_000);
-      const first = setup({ customerId: 'cus_a' });
+      const first = setup({ customerId: 'cus_a' }, undefined, { now: () => Date.now() });
       await first.service.checkout('team', log, TEST_SOURCE);
       vi.setSystemTime(start + CHECKOUT_WINDOW_MS - 1_000);
       await first.service.checkout('team', log, TEST_SOURCE);
@@ -275,6 +295,56 @@ describe('monthly or yearly billing (REQ-771 part four, D-2406)', () => {
     expect(audited).toMatchObject([
       { action: 'billing_interval_changed', summary: { plan_key: 'team', interval: 'year' } },
     ]);
+  });
+
+  it('REQ-771: a retried change whose first try landed answers done again without a second charge', async () => {
+    const at = NOW_MS / 1000 - 30;
+    const { service, calls, audited } = setup(LIVE, undefined, { live: YEAR });
+    expect(await service.change('team', 'year', at, log, TEST_SOURCE)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(calls.map((c) => c.method)).toEqual(['getSubscription']);
+    expect(audited).toEqual([]);
+  });
+
+  it('REQ-771: change refuses a past-due org before calling Stripe', async () => {
+    const { service, calls } = setup({ ...LIVE, status: 'past_due' });
+    const res = await service.change('team', 'year', NOW_MS / 1000, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error.message).toMatch(/failed invoice/);
+    expect(calls).toEqual([]);
+  });
+
+  it('REQ-771: a declined payment leaves the switch pending: refused, audited as pending, not as changed', async () => {
+    const { service, audited } = setup(LIVE, undefined, { pending: true });
+    const res = await service.change('team', 'year', NOW_MS / 1000, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error.message).toMatch(/didn't go through/);
+    expect(audited).toMatchObject([{ action: 'billing_interval_change_pending' }]);
+  });
+
+  it('REQ-771: a configured price that bills another interval in Stripe fails loudly instead of selling it', async () => {
+    const { service } = setup({}, undefined, { wrongInterval: true });
+    await expect(service.prices(log)).rejects.toThrow(/bills every month/);
+    const change = setup(LIVE, undefined, { wrongInterval: true });
+    await expect(
+      change.service.change('team', 'year', NOW_MS / 1000, log, TEST_SOURCE),
+    ).rejects.toThrow(/bills every month/);
+    expect(change.calls.some((c) => c.method === 'changePrice')).toBe(false);
+  });
+
+  it('REQ-771: prices are read again after 10 minutes, and a failed read is not kept', async () => {
+    let t = NOW_MS;
+    const { service, calls } = setup({}, undefined, { now: () => t, priceFails: 1 });
+    await expect(service.prices(log)).rejects.toThrow('stripe 503');
+    await service.prices(log);
+    const reads = () => calls.filter((c) => c.method === 'getPrice').length;
+    // The failed monthly read is asked again; the yearly one, read fine, is kept.
+    expect(reads()).toBe(3);
+    await service.prices(log);
+    expect(reads()).toBe(3);
+    t += PRICE_CACHE_MS + 1;
+    await service.prices(log);
+    expect(reads()).toBe(5);
   });
 
   it('REQ-771: a preview older than 15 minutes, or from the future, must be taken again', async () => {
