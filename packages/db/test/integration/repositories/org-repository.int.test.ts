@@ -42,6 +42,7 @@ beforeAll(async () => {
   url.username = login;
   url.password = password;
   apiPool = new pg.Pool({ connectionString: url.toString(), max: 2 });
+  apiPool.on('error', () => undefined);
   orgs = createOrgRepository(createDb(apiPool));
 });
 afterAll(async () => {
