@@ -168,6 +168,12 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /auth/methods': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
   ),
+  'GET /auth/sso/start': exempt(
+    'Sign-in redirect before any session; it names an org only by the email domain it verified (REQ-736).',
+  ),
+  'GET /auth/sso/callback': exempt(
+    'Sign-in callback before any session, bound to its flow cookie (REQ-736).',
+  ),
   'GET /auth/session': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
   ),

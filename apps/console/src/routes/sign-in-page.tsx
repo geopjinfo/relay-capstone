@@ -22,6 +22,7 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'An account with this email already exists. Sign in with your password, then link this provider from your account page.',
   identity_taken: 'That provider account is already linked to another Relay account.',
   reauth_required: 'For your safety, sign in again before linking a provider.',
+  sso_not_configured: 'No organization has single sign-on for that email domain.',
 };
 
 function providerError(code: string | null): string | null {

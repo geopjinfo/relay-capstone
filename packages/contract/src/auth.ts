@@ -78,4 +78,6 @@ export type SignInError =
   | 'totp_enrolment_required'
   | 'link_required'
   | 'identity_taken'
-  | 'reauth_required';
+  | 'reauth_required'
+  // An org's own provider (REQ-736): no org has single sign-on for the email's domain.
+  | 'sso_not_configured';

@@ -295,6 +295,8 @@ export const SUCCESS_STATUS = {
   disableTotp: 204,
   oidcStart: 302,
   oidcCallback: 302,
+  orgSsoStart: 302,
+  orgSsoCallback: 302,
   getHierarchy: 200,
   renameHierarchy: 200,
   createProject: 201,

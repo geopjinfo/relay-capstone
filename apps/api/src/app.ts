@@ -207,6 +207,7 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 // flow's state (REQ-211, REQ-466): the request line logs the path only, so neither reaches a log.
 const QUERY_NOT_LOGGED = new Set([
   '/auth/oidc/callback',
+  '/auth/sso/callback',
   '/connections/oauth/callback',
   // A provider's code and state, and an invite token carried into sign-in (REQ-722).
   '/auth/google/callback',

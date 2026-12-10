@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
+  createGuardedFetch,
   createSsrfGuardedAgent,
   exchange,
   exchangeAuthorizationCode,
@@ -94,6 +95,7 @@ import {
   createStepRepository,
   createSupportAccessLookup,
   createSupportGrantRepository,
+  createOrgSsoSignInRepository,
   createUsageRepository,
   createMeterReportRepository,
   type StripeUsageMeter,
@@ -436,6 +438,10 @@ import { createMembersService, type MembersService } from './services/members-se
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
+import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
+import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
+import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
+import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -726,6 +732,8 @@ export interface Wiring {
   };
   /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
   readonly orgSsoDns?: TxtLookup;
+  /** Builds an org's provider (REQ-736 part two); through the SSRF guard unless a test passes one. */
+  readonly orgSsoProviders?: OrgProviderFactory;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -774,6 +782,9 @@ export interface Wiring {
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
+
+// Discovery, keys and the code exchange at an org's own provider (REQ-736), each bounded.
+const ORG_SSO_TIMEOUT_MS = 10_000;
 export function bundledMigrations(): string[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith('.sql'))
@@ -3098,6 +3109,58 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
               }),
               eventsDep,
+            ),
+          ]
+        : []),
+      // Sign-in through an org's own provider (REQ-736 part two): needs the public URL for the
+      // callback the org registers at its provider.
+      ...(production &&
+      loginRoutes.length > 0 &&
+      flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+      w.totpSealer !== undefined &&
+      w.publicUrl !== undefined &&
+      w.publicUrl !== null
+        ? [
+            orgSsoLoginRoutes(
+              createOrgSsoLoginController(
+                createOrgSsoLoginService({
+                  multi: () => tenancyMode() === 'multi',
+                  lookup: guardDatabase(
+                    createOrgSsoSignInRepository(w.db),
+                    'org SSO sign-in lookup failed',
+                  ),
+                  opener: w.totpSealer,
+                  providers:
+                    w.orgSsoProviders ??
+                    createOrgProviderFactory({
+                      redirectUrl: new URL(`${w.publicUrl}/auth/sso/callback`),
+                      timeoutMs: ORG_SSO_TIMEOUT_MS,
+                      fetch: createGuardedFetch({
+                        dispatcher: createSsrfGuardedAgent({ allow: [] }),
+                        timeoutMs: ORG_SSO_TIMEOUT_MS,
+                        maxBytes: 1_000_000,
+                      }),
+                    }),
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      users: createUserRepository(ex),
+                      sso: createOrgSsoSignInRepository(ex),
+                      sessions: createSessionRepository(ex),
+                      audit: createAuditRepository(ex),
+                    }),
+                    // As login: before any tenant is known, in the install's default workspace.
+                    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+                  ),
+                  // As login's: the install's default workspace's limits (D-2007).
+                  lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+                  requireTotpForAdmins: () => runAsTenant(tenantOrDefault(), requireTotpForAdmins),
+                  newUserId: () => `usr_${randomUUID()}`,
+                  log: w.logger,
+                  inFlight: refusals,
+                }),
+                loginService,
+              ),
             ),
           ]
         : []),

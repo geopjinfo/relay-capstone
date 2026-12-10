@@ -148,7 +148,7 @@ const MAX_USER_AGENT = 256;
  * transaction. The token is returned once, for the cookie; only its hash is stored.
  */
 export async function openSession(
-  sessions: SessionRepository,
+  sessions: Pick<SessionRepository, 'create'>,
   user: SessionDetails['user'],
   method: SessionMethod,
   opts: {

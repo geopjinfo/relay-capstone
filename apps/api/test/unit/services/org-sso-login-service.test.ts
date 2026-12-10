@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import type { OrgSsoSignInRepository, UserRepository } from '@relay/db';
+import type { OidcAccount, OidcProvider } from '../../../src/lib/oidc-client.js';
+import { createOrgSsoLoginService } from '../../../src/services/org-sso-login-service.js';
+
+const FLOW = { state: 's', nonceSeed: 'n', codeVerifier: 'v', maxAgeSeconds: 60 };
+const ACCOUNT: OidcAccount = {
+  issuer: 'https://idp.acme.test',
+  subject: 'sub-1',
+  email: 'new@acme.test',
+  emailVerified: true,
+  name: 'New',
+  mfa: true,
+  hostedDomain: null,
+  groups: [],
+};
+const LIFETIMES = { idleSeconds: 600, absoluteSeconds: 3_600 };
+
+function setup(opts: {
+  multi?: boolean;
+  openFails?: boolean;
+  identityHolder?: string | null;
+  linkResult?: boolean;
+  candidate?: { hasLocalLogin: boolean };
+  join?: 'joined' | 'member' | 'manager';
+  totpPolicy?: boolean;
+}) {
+  const writes: string[] = [];
+  let committed = true;
+  const provider: OidcProvider = {
+    begin: () => Promise.resolve({ url: new URL('https://idp.acme.test/auth'), flow: FLOW }),
+    finish: () => Promise.resolve(ACCOUNT),
+  };
+  const lookup: Pick<OrgSsoSignInRepository, 'orgForDomain' | 'provider'> = {
+    orgForDomain: (d) => Promise.resolve(d === 'acme.test' ? 'org_acme' : null),
+    provider: () =>
+      Promise.resolve({
+        issuer: 'https://idp.acme.test',
+        clientId: 'relay',
+        secret: { sealed: Buffer.from('x'), kekId: 'k' },
+      }),
+  };
+  let identityLookups = 0;
+  const users: Pick<UserRepository, 'findByIdentity' | 'findByEmail' | 'hasTotp' | 'linkIdentity'> =
+    {
+      findByIdentity: () => {
+        identityLookups += 1;
+        const holder = identityLookups === 1 ? null : (opts.identityHolder ?? null);
+        return Promise.resolve(
+          holder === null
+            ? null
+            : { id: holder, email: 'h@acme.test', displayName: null, disabledAt: null },
+        );
+      },
+      findByEmail: () =>
+        Promise.resolve(
+          opts.candidate === undefined
+            ? null
+            : {
+                id: 'usr_old',
+                email: 'new@acme.test',
+                displayName: null,
+                disabledAt: null,
+                hasLocalLogin: opts.candidate.hasLocalLogin,
+              },
+        ),
+      hasTotp: () => Promise.resolve(false),
+      linkIdentity: () => {
+        writes.push('link');
+        return Promise.resolve(opts.linkResult ?? true);
+      },
+    };
+  const sso: Pick<OrgSsoSignInRepository, 'join' | 'createUser'> = {
+    join: () => {
+      writes.push('join');
+      return Promise.resolve(opts.join ?? 'joined');
+    },
+    createUser: () => {
+      writes.push('create');
+      return Promise.resolve('created');
+    },
+  };
+  const service = createOrgSsoLoginService({
+    multi: () => opts.multi ?? true,
+    lookup,
+    opener: {
+      open: () => {
+        if (opts.openFails === true) throw new Error('unknown KEK');
+        return Buffer.from('secret');
+      },
+    },
+    providers: () => provider,
+    uow: {
+      transaction: async (fn) => {
+        try {
+          return await fn({
+            users,
+            sso,
+            sessions: { create: () => Promise.reject(new Error('no session expected')) },
+            audit: { append: () => Promise.resolve() },
+          });
+        } catch (err) {
+          committed = false;
+          throw err;
+        }
+      },
+    },
+    lifetimesFor: () => Promise.resolve(LIFETIMES),
+    requireTotpForAdmins: () => Promise.resolve(opts.totpPolicy ?? false),
+    newUserId: () => 'usr_new',
+  });
+  return { service, writes, committed: () => committed };
+}
+
+describe('org SSO sign-in service (REQ-736 part two)', () => {
+  it('REQ-736: single mode and an unknown domain refuse to start', async () => {
+    expect(await setup({ multi: false }).service.start('a@acme.test')).toMatchObject({
+      ok: false,
+      reason: 'not_configured',
+    });
+    expect(await setup({}).service.start('a@else.test')).toMatchObject({
+      ok: false,
+      reason: 'not_configured',
+    });
+    expect(await setup({}).service.start('a@acme.test')).toMatchObject({
+      ok: true,
+      orgId: 'org_acme',
+    });
+  });
+
+  it('REQ-736: a secret that will not open is unavailable, not a crash', async () => {
+    expect(await setup({ openFails: true }).service.start('a@acme.test')).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+    });
+  });
+
+  it('REQ-736: a link clash right after creating a person rolls the creation back', async () => {
+    const t = setup({ linkResult: false, identityHolder: 'usr_other' });
+    const res = await t.service.finish({
+      callbackQuery: 'code=x&state=s',
+      started: { orgId: 'org_acme', flow: FLOW },
+      userAgent: null,
+    });
+    expect(res).toMatchObject({ ok: false, reason: 'no_account' });
+    expect(t.writes).toEqual(['create', 'link']);
+    expect(t.committed()).toBe(false);
+  });
+
+  const finish = (t: ReturnType<typeof setup>) =>
+    t.service.finish({
+      callbackQuery: 'code=x&state=s',
+      started: { orgId: 'org_acme', flow: FLOW },
+      userAgent: null,
+    });
+
+  it('REQ-736: a user with a local password is never linked by email', async () => {
+    const t = setup({ candidate: { hasLocalLogin: true } });
+    expect(await finish(t)).toMatchObject({ ok: false, reason: 'no_account', userId: 'usr_old' });
+    expect(t.writes).toEqual([]);
+  });
+
+  it('REQ-736: an org owner or admin without Relay TOTP is refused under the TOTP policy', async () => {
+    const t = setup({ candidate: { hasLocalLogin: false }, join: 'manager', totpPolicy: true });
+    expect(await finish(t)).toMatchObject({ ok: false, reason: 'totp_enrolment_required' });
+    expect(t.writes).toEqual(['join']);
+  });
+});
