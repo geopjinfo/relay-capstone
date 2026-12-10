@@ -10,6 +10,7 @@ import {
   type ExchangeOptions,
   type KekSealer,
   type ErrorReporter,
+  createStripeClient,
 } from '@relay/clients';
 import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
@@ -77,6 +78,13 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createOrgPlanRepository,
+  createUsageRepository,
+  createMeterReportRepository,
+  type UsageMeter,
+  createBillingAccountRepository,
+  createBillingHoldRepository,
+  createBillingRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -131,6 +139,7 @@ import {
 import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
+import { createAddonController, type AddonController } from './controllers/addon-controller.js';
 import {
   createClientErrorController,
   createHealthController,
@@ -175,6 +184,7 @@ import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
+import { addonPlatformRoutes } from './routes/addon-platform-routes.js';
 import {
   opsClientErrorRoutes,
   opsFlagsRoutes,
@@ -223,6 +233,9 @@ import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js'
 import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
 import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
+import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
+import { createStripeWebhookService } from './services/stripe-webhook-service.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
@@ -313,6 +326,7 @@ import {
   type ApprovalReminderSweeper,
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import type { ByokService } from './services/byok-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxLiveService } from './services/sandbox-live-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
@@ -373,6 +387,7 @@ import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
+import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
@@ -387,9 +402,13 @@ import { createSetupService } from './services/setup-service.js';
 import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
+import { billingRoutes } from './routes/billing-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
+import { createBillingService, type BillingGateway } from './services/billing-service.js';
+import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
+import { createMeterReporter } from './services/meter-report-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -481,6 +500,10 @@ export const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 export const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 export const AI_DRIFT_SWEEP_MS = 3_600_000;
+// A week to update a card before new runs stop (REQ-773, D-2076).
+const BILLING_GRACE_DAYS = 7;
+// Checkout and Portal sessions answer in well under a second; a hung call shouldn't hold a request.
+const STRIPE_TIMEOUT_MS = 10_000;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 export const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
@@ -537,6 +560,18 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
+  readonly billing?: {
+    readonly webhookSecrets: readonly string[];
+    /** Checkout and the Portal (REQ-771 part three); absent or null without a Stripe key. */
+    readonly checkout?: {
+      readonly secretKey: string;
+      readonly teamPriceId: string;
+      readonly returnUrl: string;
+    } | null;
+    /** Tests stand in for Stripe; otherwise the client is built from the key. */
+    readonly stripe?: BillingGateway;
+  };
   /** Email approval links' shared secret (REQ-464), from the config. */
   readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
@@ -549,6 +584,8 @@ export interface Wiring {
   };
   /** The hosted trial's limits (REQ-486), from the config; set only with RELAY_HOSTED_DEMO on. */
   readonly demo?: DemoSettings | null;
+  /** The add-ons on the caller's own key (REQ-653); main.ts builds it only with RELAY_BYOK on. */
+  readonly byok?: ByokService;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
@@ -582,6 +619,8 @@ export interface Wiring {
   readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /** The hosted trial's demo account email, lowercased (REQ-652); absent or null, none. */
+  readonly demoAccountEmail?: string | null;
   /**
    * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
    * config's, and the default (10,000) applies when absent.
@@ -758,6 +797,41 @@ export function wireLimitsSweeper(w: {
 }
 
 /**
+ * The daily usage rollup (REQ-751, D-2072): unscoped, since an org's counters span its
+ * workspaces; the database functions it calls run as owner. main.ts starts it only when
+ * `config.usageMetering` is set.
+ */
+export function wireUsageRollupJob(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly everyMs: number;
+  /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
+  readonly meters?: {
+    readonly secretKey: string;
+    readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+  };
+}): UsageRollupJob {
+  return createUsageRollupJob({
+    usage: createUsageRepository(w.db),
+    everyMs: w.everyMs,
+    log: w.logger,
+    ...(w.meters === undefined
+      ? {}
+      : {
+          reporter: createMeterReporter({
+            reports: createMeterReportRepository(w.db),
+            gateway: createStripeClient({
+              secretKey: w.meters.secretKey,
+              timeoutMs: STRIPE_TIMEOUT_MS,
+            }),
+            events: w.meters.events,
+            log: w.logger,
+          }),
+        }),
+  });
+}
+
+/**
  * The retention job (REQ-267, D-328): reads the setting and audits through the api's own scoped
  * unit of work, and deletes through the purge role's pool. main.ts starts it only when
  * `config.retention` is set, which needs the production profile and RELAY_RETENTION on.
@@ -776,7 +850,10 @@ export function wireRetentionJob(w: {
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
-      (ex) => createRepositories(ex, currentScope()),
+      (ex) => ({
+        ...createRepositories(ex, currentScope()),
+        plans: createOrgPlanRepository(ex, currentScope()),
+      }),
       apiHooks(w.logger),
     ),
     purgeUow,
@@ -1340,8 +1417,9 @@ export function wireApi(w: Wiring): WiredApi {
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const billingOn = w.billing !== undefined;
   const triggerUow =
-    secretsOn || connectionsOn
+    secretsOn || connectionsOn || billingOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1356,6 +1434,7 @@ export function wireApi(w: Wiring): WiredApi {
                   secretBindings: createWorkflowSecretBindingRepository(ex, currentScope()),
                 }
               : {}),
+            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
           }),
           hooks,
         )
@@ -1395,6 +1474,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(intakeHoldOn
       ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
       : {}),
+    ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
@@ -1793,6 +1873,18 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+      ? {}
+      : {
+          demoAccount: {
+            email: w.demoAccountEmail,
+            // Editor at most: the password-only path must never reach admin or owner powers.
+            mayUsePasswordOnly: async (userId: string) => {
+              const role = (await access.accessOf(userId))?.role;
+              return role === 'editor' || role === 'approver' || role === 'viewer';
+            },
+          },
+        }),
   });
   const loginRoutes =
     localOn || oidcOn
@@ -1800,7 +1892,13 @@ export function wireApi(w: Wiring): WiredApi {
           authRoutes(
             createAuthController(
               loginService,
-              { local: localOn, oidc: oidcOn },
+              {
+                local: localOn,
+                oidc: oidcOn,
+                ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+                  ? {}
+                  : { demo_account: { email: w.demoAccountEmail } }),
+              },
               {
                 ...eventsDep,
                 log: w.logger,
@@ -2355,6 +2453,33 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          // Stripe Checkout and Portal (REQ-771 part three): RELAY_BILLING with a Stripe key.
+          ...(w.billing?.checkout === undefined || w.billing.checkout === null
+            ? []
+            : [
+                billingRoutes(
+                  createBillingController(
+                    createBillingService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          billingAccounts: createBillingAccountRepository(ex, currentScope()),
+                          audit: createAuditRepository(ex, currentScope()),
+                        }),
+                        hooks,
+                      ),
+                      stripe:
+                        w.billing.stripe ??
+                        createStripeClient({
+                          secretKey: w.billing.checkout.secretKey,
+                          timeoutMs: STRIPE_TIMEOUT_MS,
+                        }),
+                      prices: { team: w.billing.checkout.teamPriceId },
+                      returnUrl: w.billing.checkout.returnUrl,
+                    }),
+                  ),
+                ),
+              ]),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -2490,14 +2615,34 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(billingOn
+            ? {
+                overdueSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, currentScope()) }),
+                    hooks,
+                  ).transaction(async ({ billingHolds }) => ({
+                    ok: true,
+                    since: await billingHolds.readOnlySince(BILLING_GRACE_DAYS),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
+  if (flagOn(flags.flags, 'RELAY_BYOK') && w.byok === undefined) {
+    throw new Error('RELAY_BYOK is on but the api was wired without its add-on service');
+  }
+  const addons = w.byok === undefined ? undefined : createAddonController(w.byok);
   const demo = demoRoutesFor(w, hooks, {
     on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
     recovery,
+    addons,
   });
   return {
     logger: w.logger,
@@ -2535,6 +2680,19 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      // Stripe's webhook (REQ-771): the database function owns every write it makes.
+      ...(w.billing === undefined
+        ? []
+        : [
+            billingWebhookRoutes({
+              controller: createBillingWebhookController(
+                createStripeWebhookService({
+                  billing: createBillingRepository(w.db),
+                  secrets: w.billing.webhookSecrets,
+                }),
+              ),
+            }),
+          ]),
       ...demo,
       ...(sampleCaptures === undefined
         ? []
@@ -2542,6 +2700,7 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [
             setupRoutes(
@@ -2993,6 +3152,7 @@ function demoRoutesFor(
     readonly triggers: TriggerService;
     readonly approvals: ApprovalService;
     readonly recovery: RecoveryService | null;
+    readonly addons: AddonController | undefined;
   },
 ): RouteRegistrar[] {
   if (!deps.on) return [];
@@ -3026,7 +3186,12 @@ function demoRoutesFor(
     recovery: deps.recovery,
     settings: w.demo,
   });
-  return [demoRoutes(createDemoController(service), { recovery: deps.recovery !== null })];
+  return [
+    demoRoutes(createDemoController(service), {
+      recovery: deps.recovery !== null,
+      ...(deps.addons === undefined ? {} : { addons: deps.addons }),
+    }),
+  ];
 }
 
 /**

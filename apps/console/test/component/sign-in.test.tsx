@@ -119,6 +119,30 @@ describe('console sign-in', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
+  it('REQ-652: the demo account is named on the page and signs in without the code field', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignIn({
+      'GET /auth/methods': () =>
+        json(200, { local: true, oidc: false, demo_account: { email: 'grader@example.com' } }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+      'POST /auth/login': () =>
+        json(200, { ...SESSION, user: { ...SESSION.user, email: 'grader@example.com' } }),
+    });
+    expect(await screen.findByText('grader@example.com')).toBeInTheDocument();
+    expect(screen.getByLabelText('Authenticator code')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Email'), 'Grader@Example.com');
+    expect(screen.queryByLabelText('Authenticator code')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/auth/login');
+    expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+      email: 'Grader@Example.com',
+      password: 'correct horse battery staple',
+    });
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it("REQ-211: a provider's error on the sign-in route is shown in words", async () => {
     renderSignIn(SIGNED_OUT, '#/sign-in?error=no_account');
     expect(await screen.findByRole('alert')).toHaveTextContent(

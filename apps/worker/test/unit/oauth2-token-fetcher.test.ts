@@ -5,7 +5,7 @@ import { guardedDispatcher, oauth2Refresher, oauth2TokenFetcher } from '../../sr
 
 describe('the worker token call wiring (REQ-466)', () => {
   it('REQ-466: with the SSRF guard on, a token_url on a private address is blocked before anything is sent', async () => {
-    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: [] } });
+    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: [], deny: [] } });
     try {
       const fetchToken = oauth2TokenFetcher(10_000, guard);
       await expect(
@@ -21,7 +21,7 @@ describe('the worker token call wiring (REQ-466)', () => {
   });
 
   it('REQ-466: an allow-listed loopback token_url goes through the guard to the endpoint', async () => {
-    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: ['127.0.0.1:9'] } });
+    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: ['127.0.0.1:9'], deny: [] } });
     try {
       // Port 9 (discard) has no listener: refused is a transport failure, not a block.
       await expect(
@@ -31,6 +31,23 @@ describe('the worker token call wiring (REQ-466)', () => {
           new AbortController().signal,
         ),
       ).rejects.toMatchObject({ class: 'transient' });
+    } finally {
+      await guard?.close();
+    }
+  });
+
+  it('REQ-764: the worker guard refuses a denied host even when the same host:port is allowlisted', async () => {
+    const guard = guardedDispatcher({
+      ssrf: { enabled: true, allow: ['127.0.0.1:9'], deny: ['127.0.0.1'] },
+    });
+    try {
+      await expect(
+        oauth2TokenFetcher(10_000, guard)(
+          { token_url: 'http://127.0.0.1:9/oauth/token', client_id: 'relay' },
+          'client-secret',
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ code: 'destination_blocked', class: 'permanent' });
     } finally {
       await guard?.close();
     }
@@ -54,7 +71,7 @@ describe('the worker refresh call wiring (REQ-466 part two)', () => {
     const address: AddressInfo | string | null = server.address();
     if (address === null || typeof address === 'string') throw new Error('no port');
     const host = `127.0.0.1:${String(address.port)}`;
-    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: [host] } });
+    const guard = guardedDispatcher({ ssrf: { enabled: true, allow: [host], deny: [] } });
     try {
       const refresh = oauth2Refresher(10_000, guard);
       const config = { token_url: `http://${host}/oauth/token`, client_id: 'relay' };

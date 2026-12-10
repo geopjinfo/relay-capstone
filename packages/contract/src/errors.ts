@@ -76,6 +76,8 @@ export const API_ERROR_CODES = [
   'range_too_large',
   'compile_failed',
   'compile_upstream_failed',
+  'provider_key_required',
+  'model_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -125,6 +127,10 @@ export const API_ERROR_CODES = [
   'database_busy',
   'draining',
   'internal_error',
+  // Emailed sign-up and reset links (REQ-721, REQ-723): one reason each, shown as one line.
+  'token_invalid',
+  'token_expired',
+  'token_used',
 ] as const;
 
 /**
@@ -204,6 +210,13 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
+  // Sign-up and reset are v3 production routes; graded installs have neither (REQ-721, REQ-723).
+  'token_invalid',
+  'token_expired',
+  'token_used',
+  // The add-ons on the caller's own key are production-only (REQ-653).
+  'provider_key_required',
+  'model_upstream_failed',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

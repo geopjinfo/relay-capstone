@@ -35,3 +35,6 @@ export function viewActionFor(event: KeyboardEvent): ViewAction | null {
 export function viewDuration(): number {
   return prefersReducedMotion() ? 0 : MOTION.base;
 }
+
+/** Room for the search and zoom panels above and the map below, so no card opens under them. */
+export const FIT_PADDING = { top: '72px', bottom: '48px', x: '24px' } as const;

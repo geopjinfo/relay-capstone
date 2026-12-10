@@ -75,7 +75,8 @@ describe('the built landing page (G7h)', () => {
     await page.close();
   }, 90_000);
 
-  it.each(['/', '/proof.html'])(
+  // The legal pages (REQ-784) are read by the same check.
+  it.each(['/', '/proof.html', '/terms.html', '/privacy.html', '/acceptable-use.html'])(
     'REQ-307: every sentence a visitor reads on the built %s, head tags included, passes the claims check',
     async (path) => {
       const page = await open({ js: false, reducedMotion: 'reduce', path });
