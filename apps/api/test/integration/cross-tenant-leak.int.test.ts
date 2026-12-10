@@ -8,7 +8,13 @@ import { z } from 'zod';
 import { LEAK_MATRIX, paramValue, type LeakCase } from '../leak/leak-matrix.js';
 import { methodOf, PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest } from '../leak/sample-request.js';
-import { extraIds, seedLeakExtras, type LeakTenant } from '../leak/seed-extras.js';
+import {
+  extraIds,
+  ORG_SETTING_KEY,
+  seedLeakExtras,
+  SETTING_KEY,
+  type LeakTenant,
+} from '../leak/seed-extras.js';
 import { mintSessionToken, sessionCookie } from '../../src/lib/session-token.js';
 import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
@@ -20,6 +26,7 @@ import { FULL_PRODUCTION } from '../support/full-production.js';
 // calls as its owner's session, so routes a key or the demo token can't reach are probed too.
 
 let h: ApiHarness;
+let a: LeakTenant;
 let b: LeakTenant;
 let auth: Record<string, string>;
 let authB: Record<string, string>;
@@ -70,6 +77,29 @@ beforeAll(async () => {
      DELETE FROM workspace_keys WHERE workspace_id = 'ws_default';
      COMMIT;`,
   );
+  // A's own parents for the nested probes, so B's child ids are tried under A's parent too.
+  a = await seedLeakExtras(h.tdb.pool, seeded.a, { webhook: false });
+  const hook = await h.app.inject({
+    method: 'POST',
+    url: '/webhooks',
+    headers: { ...auth, 'content-type': 'application/json' },
+    payload: JSON.stringify({ url: 'https://a.example.com/hook', event_types: ['run.succeeded'] }),
+  });
+  expect(hook.statusCode, hook.body).toBe(201);
+  a = { ...a, webhookId: z.object({ id: z.string() }).parse(JSON.parse(hook.body)).id };
+  // B's setting values go through the api, so they carry a history a rollback can name.
+  for (const [url, value] of [
+    [`/settings/runtime/${SETTING_KEY}`, b.settingValue],
+    [`/settings/org/${ORG_SETTING_KEY}`, b.orgSettingValue],
+  ] as const) {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url,
+      headers: { ...authB, 'content-type': 'application/json' },
+      payload: JSON.stringify({ version: 0, value }),
+    });
+    expect(res.statusCode, `${url} ${res.body}`).toBe(200);
+  }
 }, 60_000);
 
 afterAll(async () => {
@@ -77,36 +107,45 @@ afterAll(async () => {
   await h.close();
 });
 
-/** Every row of B's workspace, org (with its settings) and user, as text, so any change shows. */
+/**
+ * Every row of B's workspace, org and user, as text, so any change shows. Tables come from the
+ * catalog, keyed by workspace_id, else org_id, else user_id (REQ-703), so a new table is covered.
+ */
 async function snapshotB(): Promise<string> {
-  const ws = b.workspaceId;
-  // Every table keyed by workspace, from the catalog (REQ-703), so a write anywhere in B shows.
   const tables = (
-    await h.tdb.pool.query<{ relname: string }>(
-      `SELECT c.relname FROM pg_class c
-       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped
+    await h.tdb.pool.query<{ relname: string; col: string }>(
+      `SELECT c.relname,
+              (array_agg(a.attname ORDER BY array_position(ARRAY['workspace_id', 'org_id', 'user_id'], a.attname::text)))[1] AS col
+       FROM pg_class c
+       JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped
+         AND a.attname IN ('workspace_id', 'org_id', 'user_id')
        WHERE c.relnamespace = current_schema()::regnamespace
          AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+         -- B's own session is touched when B signs in for the control test, never by A.
+         AND c.relname <> 'sessions'
+       GROUP BY c.relname
        ORDER BY 1`,
     )
-  ).rows.map((r) => r.relname);
+  ).rows;
+  const keyOf: Record<string, string> = {
+    workspace_id: b.workspaceId,
+    org_id: b.orgId,
+    user_id: b.userId,
+  };
   const out: Record<string, unknown> = {};
-  for (const t of tables) {
+  for (const { relname, col } of tables) {
     const res = await h.tdb.pool.query(
-      `SELECT to_jsonb(x) AS r FROM ${t} x WHERE workspace_id = $1`,
-      [ws],
+      `SELECT to_jsonb(x) AS r FROM ${relname} x WHERE ${col} = $1`,
+      [keyOf[col]],
     );
-    out[t] = res.rows.map((r: { r: unknown }) => JSON.stringify(r.r)).sort();
+    out[relname] = res.rows.map((r: { r: unknown }) => JSON.stringify(r.r)).sort();
   }
-  const org = await h.tdb.pool.query(
+  const own = await h.tdb.pool.query(
     `SELECT (SELECT to_jsonb(o) FROM organizations o WHERE id = $1) AS org,
-            (SELECT to_jsonb(w) FROM workspaces w WHERE id = $2) AS ws,
-            (SELECT jsonb_agg(m ORDER BY user_id) FROM org_memberships m WHERE org_id = $1) AS members,
-            (SELECT to_jsonb(u) FROM users u WHERE id = $3) AS usr,
-            (SELECT jsonb_agg(s ORDER BY key) FROM org_settings s WHERE org_id = $1) AS settings`,
-    [b.orgId, ws, b.userId],
+            (SELECT to_jsonb(u) FROM users u WHERE id = $2) AS usr`,
+    [b.orgId, b.userId],
   );
-  out['org'] = org.rows[0];
+  out['own'] = own.rows[0];
   return JSON.stringify(out);
 }
 
@@ -130,10 +169,14 @@ function markersOf(t: LeakTenant): string[] {
   ];
 }
 
-function urlFor(op: string): string {
+function urlFor(op: string, parent: LeakTenant | null = null): string {
   const [, path = ''] = op.split(' ');
+  let first = true;
   return path.replace(/\{(\w+)\}/g, (_m, param: string) => {
-    const v = paramValue(path, param, b);
+    // A nested probe can name A's own parent, so only B's child id is foreign.
+    const from = first && parent !== null ? parent : b;
+    first = false;
+    const v = paramValue(path, param, from);
     if (v === undefined) throw new Error(`${op}: no tenant B value for {${param}}`);
     return encodeURIComponent(v);
   });
@@ -159,9 +202,12 @@ function merge(base: unknown, over: unknown): unknown {
   return out;
 }
 
-async function call(op: string): Promise<{ status: number; body: string; sent: string }> {
+async function call(
+  op: string,
+  parent: LeakTenant | null = null,
+): Promise<{ status: number; body: string; sent: string }> {
   const [, path = ''] = op.split(' ');
-  const url = urlFor(op);
+  const url = urlFor(op, parent);
   const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
   const c = LEAK_MATRIX[op];
   const over = c?.kind === 'exempt' || c?.kind === 'unseeded' ? undefined : c;
@@ -200,6 +246,25 @@ const byKind = (kind: LeakCase['kind']): [string, LeakCase][] =>
 // These read B's row against a second one this suite doesn't make (a second run or version).
 const NEEDS_MORE = new Set(['GET /ai/eval-runs/{id}/compare', 'GET /integrations/{name}/diff']);
 
+// Path parameters that are the same for both tenants (the fixture's step, node and version 1).
+const SHARED_PARAMS = new Set(['stepSeq', 'nodeId', 'version']);
+
+// Children named by the caller under its own workflow: under A's workflow, B's name is just a
+// name A may use for its own test case or binding, so these are upserts there, not probes.
+const NAMED_BY_CALLER =
+  /^\/workflows\/\{workflowId\}\/(test-cases\/\{name\}|secret-bindings\/\{tenant\})$/;
+
+/** Probes naming a child under a parent, where the child's id is B's own. */
+const nestedProbes = byKind('probe').filter(([op]) => {
+  const [, path = ''] = op.split(' ');
+  const params = [...path.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '');
+  return (
+    params.length > 1 &&
+    params.slice(1).some((p) => !SHARED_PARAMS.has(p)) &&
+    !NAMED_BY_CALLER.test(path)
+  );
+});
+
 const ErrorBody = z.object({ error: z.object({ code: z.string() }) });
 
 function errorCode(body: string): string | undefined {
@@ -214,7 +279,7 @@ function errorCode(body: string): string | undefined {
 }
 
 /** Calls `op` and checks its answer, its body and B's rows; the matrix says what's allowed. */
-async function check(op: string, c: LeakCase): Promise<void> {
+async function check(op: string, c: LeakCase, parent: LeakTenant | null = null): Promise<void> {
   // A 404 from a route that was never registered would pass a probe without testing anything.
   const [method = 'GET', path = ''] = op.split(' ');
   expect(
@@ -222,7 +287,7 @@ async function check(op: string, c: LeakCase): Promise<void> {
     `${op} is registered`,
   ).toBe(true);
   const before = await snapshotB();
-  const res = await call(op);
+  const res = await call(op, parent);
   const said = `${op} answered ${String(res.status)}: ${res.body.slice(0, 300)}`;
   const allowed = c.kind === 'exempt' || c.kind === 'unseeded' ? undefined : c.status;
   if (allowed !== undefined) expect(allowed, said).toContain(res.status);
@@ -281,6 +346,10 @@ describe('cross-tenant API leak suite', { shuffle: false }, () => {
   it.each(byKind('probe'))(
     "REQ-760: %s with tenant B's ids answers not found and leaks nothing",
     check,
+  );
+  it.each(nestedProbes)(
+    "REQ-760: %s with A's own parent and tenant B's child answers not found and leaks nothing",
+    (op, c) => check(op, c, a),
   );
   it.each(byKind('list'))('REQ-760: %s lists none of tenant B', check);
   it.each(byKind('write'))("REQ-760: %s leaves tenant B's rows alone", check);

@@ -30,7 +30,7 @@ export interface LeakExtras {
   readonly operationId: string;
   readonly webhookId: string;
   readonly deliveryId: string;
-  /** Values B stores under a global setting key, which A's reads of that key must never show. */
+  /** Values B stores under the global setting keys (through the api, so they have a history). */
   readonly settingValue: number;
   readonly orgSettingValue: number;
 }
@@ -81,8 +81,12 @@ const MANIFEST = '../../../../templates/wf_runaway/manifest.json';
 const hex = (bytes: number): string => randomBytes(bytes).toString('hex');
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
-/** Seeds B's extra rows through the owner pool, in one transaction, with fresh ids each call. */
-export async function seedLeakExtras(pool: pg.Pool, b: TenantSeed): Promise<LeakTenant> {
+/** Seeds a tenant's extra rows through the owner pool, in one transaction, with fresh ids each call. */
+export async function seedLeakExtras(
+  pool: pg.Pool,
+  b: TenantSeed,
+  opts: { readonly webhook?: boolean } = {},
+): Promise<LeakTenant> {
   const tag = hex(4);
   const x: Omit<LeakExtras, 'kbDocumentId'> = {
     sampleId: `smp_b${tag}`,
@@ -186,14 +190,15 @@ export async function seedLeakExtras(pool: pg.Pool, b: TenantSeed): Promise<Leak
        VALUES ($2, $1, 'workflow', $3, current_date, 'daily_spend', 2, 1, 2, 'unclear', '{}')`,
       [x.spendAnomalyId, b.workflowId],
     );
+    // Finished, since a running one would hold back the workspace's next bulk action.
     await q(
-      `INSERT INTO bulk_actions (id, workspace_id, action, filter, status, total, actor_type, channel)
-       VALUES ($2, $1, 'cancel', '{}', 'running', 1, 'system', 'system')`,
+      `INSERT INTO bulk_actions (id, workspace_id, action, filter, status, total, actor_type, channel, finished_at)
+       VALUES ($2, $1, 'cancel', '{}', 'done', 1, 'system', 'system', now())`,
       [x.bulkActionId],
     );
     await q(
       `INSERT INTO security_acceptances (id, workspace_id, code, subject, reason, accepted_by)
-       VALUES ($2, $1, 'probe_code', 'b subject', 'b reason', 'b')`,
+       VALUES ($2, $1, 'demo_token_accepted', 'b subject', 'b reason', 'b')`,
       [x.acceptanceId],
     );
     await q(
@@ -260,25 +265,19 @@ export async function seedLeakExtras(pool: pg.Pool, b: TenantSeed): Promise<Leak
        VALUES ($1, $2, '<svg xmlns="http://www.w3.org/2000/svg"/>', $3)`,
       [x.integration, sha(x.integration)],
     );
-    await q(
-      `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_version, secret_ciphertext)
-       VALUES ($2, $1, 'https://b.example.com/hook', '{run.succeeded}', 1, '\\x00')`,
-      [x.webhookId],
-    );
-    await q(
-      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
-       VALUES ($2, $1, $3, '1-0', 'run.succeeded', '{}')`,
-      [x.deliveryId, x.webhookId],
-    );
-    await q(
-      `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
-       VALUES ($1, $2, $3, 1, 'b')`,
-      [SETTING_KEY, JSON.stringify(x.settingValue)],
-    );
-    await c.query(
-      `INSERT INTO org_settings (org_id, key, value, version, changed_by) VALUES ($1, $2, $3, 1, 'b')`,
-      [b.orgId, ORG_SETTING_KEY, JSON.stringify(x.orgSettingValue)],
-    );
+    // A webhook needs the workspace's data key; a caller without a real one makes it through the api.
+    if (opts.webhook !== false) {
+      await q(
+        `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_version, secret_ciphertext)
+         VALUES ($2, $1, 'https://b.example.com/hook', '{run.succeeded}', 1, '\\x00')`,
+        [x.webhookId],
+      );
+      await q(
+        `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
+         VALUES ($2, $1, $3, '1-0', 'run.succeeded', '{}')`,
+        [x.deliveryId, x.webhookId],
+      );
+    }
     await c.query('COMMIT');
     return { ...b, ...x, kbDocumentId };
   } catch (err) {

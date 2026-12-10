@@ -66,13 +66,9 @@ describe('cross-tenant leak matrix', () => {
     }
   });
 
-  it('REQ-760: an unseeded entry names exactly the parameters the fixture lacks', () => {
-    for (const [op, c] of Object.entries(LEAK_MATRIX)) {
-      if (c.kind !== 'unseeded') continue;
-      const lacking = paramsOf(op).filter((p) => paramValue(pathOf(op), p, B) === undefined);
-      expect(lacking.length, op).toBeGreaterThan(0);
-      expect([...c.params], op).toEqual(lacking);
-    }
+  it('REQ-760: every path parameter of every probe resolves, and nothing waits on seed data', () => {
+    const unseeded = Object.entries(LEAK_MATRIX).filter(([, c]) => c.kind === 'unseeded');
+    expect(unseeded.map(([op]) => op)).toEqual([]);
   });
 
   it('REQ-760: a route with no tenant id in its path is a list or a write, not a probe', () => {
