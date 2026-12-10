@@ -141,6 +141,7 @@ describe('Run now from a saved sample', () => {
   it('REQ-251: typing while a sample is read keeps what was typed, and Start run waits for the read', async () => {
     const user = userEvent.setup();
     let release = (): void => undefined;
+    let answered = false;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -149,6 +150,7 @@ describe('Run now from a saved sample', () => {
       routes: routes(workflowFor(WF), [small], {
         [`GET /workflows/${WF}/samples/smp_2`]: async () => {
           await held;
+          answered = true;
           return json(200, { ...small, data: data['smp_2'] ?? {} } satisfies Sample);
         },
       }),
@@ -165,11 +167,36 @@ describe('Run now from a saved sample', () => {
     await user.type(box, '{{"mine": 1}');
     expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeEnabled();
     release();
-    await act(async () => {
-      await held;
+    await waitFor(() => {
+      expect(answered).toBe(true);
     });
-    await new Promise((r) => setTimeout(r, 20));
+    // Let the late answer reach the dialog: it must change nothing.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(within(dialog).getByRole('status')).toBeEmptyDOMElement();
     expect(box).toHaveValue('{"mine": 1}');
+  });
+
+  it('REQ-251: picking a sample after typing fills from it: an explicit pick wins', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [small, big]) });
+    const dialog = await openRunNow(user);
+    const box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
+    const from = within(dialog).getByRole('combobox', { name: 'Start from' });
+    await waitFor(() => {
+      expect(from).toHaveValue('smp_2');
+    });
+    await user.clear(box);
+    await user.type(box, '{{"mine": 1}');
+    await user.selectOptions(from, 'smp_1');
+    await waitFor(() => {
+      expect(JSON.parse(textOf(box))).toEqual(data['smp_1']);
+    });
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Filled from the sample "Big order".',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeEnabled();
   });
 
   it('REQ-251: typed input is never replaced on reopen', async () => {

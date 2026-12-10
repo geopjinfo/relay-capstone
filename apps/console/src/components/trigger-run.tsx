@@ -58,8 +58,8 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
     setReading(sample);
     samples.readData(sample.id).then(
       (data) => {
-        // A newer pick, or typing, wins over a read that comes back late.
-        if (wanted.current !== sample.id || typed.current) return;
+        // A newer pick, or typing (which clears `wanted`), wins over a read that comes back late.
+        if (wanted.current !== sample.id) return;
         wanted.current = null;
         setReading(null);
         setText(JSON.stringify(data, null, 2));
