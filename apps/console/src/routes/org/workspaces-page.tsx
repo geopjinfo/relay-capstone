@@ -1,5 +1,5 @@
 import type { OrgWorkspace } from '@relay/contract';
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
@@ -29,9 +29,20 @@ function RenameCell(props: {
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(props.ws.name);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  // Set when the form closes, so focus lands back on Rename instead of the page body.
+  const returnFocus = useRef(false);
+  // Waits for the save to settle: a disabled button can't take focus.
+  useEffect(() => {
+    if (!editing && returnFocus.current && !props.busy) {
+      renameButton.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [editing, props.busy]);
   if (!editing)
     return (
       <Button
+        ref={renameButton}
         variant="ghost"
         disabled={props.busy}
         onClick={() => {
@@ -48,6 +59,7 @@ function RenameCell(props: {
         event.preventDefault();
         const trimmed = name.trim();
         if (trimmed !== '' && trimmed !== props.ws.name) props.onRename(trimmed);
+        returnFocus.current = true;
         setEditing(false);
       }}
     >
@@ -105,13 +117,10 @@ export function WorkspacesPage(): JSX.Element {
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {notice !== null ? (
-          <p role="status" className="m-0">
-            {notice}
-          </p>
-        ) : (
-          <span />
-        )}
+        {/* Always mounted, so the text that arrives in it is announced. */}
+        <p role="status" className="m-0">
+          {notice}
+        </p>
         <Button
           variant="primary"
           disabled={change.isPending}

@@ -754,6 +754,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- v3 org admin pages (REQ-729, 730, 733, 755, D-2121): a refused invite keeps what was typed, an ownership transfer updates the organization menu, an Anyone policy saves even with an old domain list, domain errors sit on the field, Remove and Make owner name the member, and focus returns to Rename after a rename.
 - v3 sign-up, verify, reset and invite pages (REQ-720, 721, 723, 732, D-2120): focus moves to the new heading after each step and to the error after a failed submit, a gateway error no longer blames your connection, and accepting an invite refreshes the organization menu.
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).

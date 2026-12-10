@@ -133,7 +133,56 @@ describe('v3 sign-in and access policy (REQ-729)', () => {
     await user.type(screen.getByLabelText('Domains'), 'https://acme.io');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/isn't a domain like example.com/)).toBeInTheDocument();
+    // The problem is tied to the field, which takes focus.
+    const domains = screen.getByRole('textbox', { name: 'Domains' });
+    expect(domains).toHaveAttribute('aria-invalid', 'true');
+    expect(domains).toHaveAccessibleDescription(/isn't a domain like example.com/);
+    expect(domains).toHaveFocus();
     expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('REQ-729: a hidden domain list never blocks another mode, and Saved clears on the next edit', async () => {
+    const user = userEvent.setup();
+    const view = open('access', {
+      'GET /settings/access': () => json(200, POLICY),
+      'PUT /settings/access': () => json(200, { ...POLICY, mode: 'anyone' }),
+      'GET /audit': () => json(200, { items: [], next_cursor: null }),
+    });
+    await user.click(await screen.findByRole('radio', { name: /Allowed email domains/ }));
+    await user.type(screen.getByLabelText('Domains'), 'not a domain');
+    await user.click(screen.getByRole('radio', { name: /^Anyone/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(body(view.calls, 'PUT')).toEqual({
+      mode: 'anyone',
+      domains: [],
+      default_role: 'viewer',
+    });
+    await user.selectOptions(screen.getByLabelText('Role for people who join this way'), 'editor');
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
+  it('REQ-729: saving the policy refreshes the audit log', async () => {
+    const user = userEvent.setup();
+    const view = open('access', {
+      'GET /settings/access': () => json(200, POLICY),
+      'PUT /settings/access': () => json(200, { ...POLICY, mode: 'anyone' }),
+    });
+    view.queryClient.setQueryData(['audit', 'list', ''], { items: [] });
+    await user.click(await screen.findByRole('radio', { name: /^Anyone/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(view.queryClient.getQueryState(['audit', 'list', ''])?.isInvalidated).toBe(true);
+  });
+
+  it('REQ-729: a graded install says the policy is a production setting', async () => {
+    renderSignedIn({
+      hash: '#/settings/admin/access',
+      routes: { 'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }) },
+    });
+    expect(
+      await screen.findByText('Sign-in and access settings are available in production.'),
+    ).toBeInTheDocument();
   });
 
   it('REQ-729: a policy set from env is read-only, and an older api says people join by invite', async () => {
