@@ -1,36 +1,49 @@
 import type { JSX } from 'react';
 
+/** Each metric keeps its own hue, as in the app preview (D-2285). */
+const TONE = {
+  ink: 'text-fg',
+  success: 'text-success-solid',
+  danger: 'text-danger-solid',
+  waiting: 'text-status-waiting-approval-dot',
+  accent: 'text-accent',
+} as const;
+
 /**
- * A KPI tile's trend line, as in the app preview (D-2283): the range's per-bucket counts as one
- * 2 px stroke under the number. Decorative, since the chart and its table carry the same
- * numbers, so it is hidden from screen readers. Fewer than two points draw nothing.
+ * A KPI tile's trend, as in the app preview (D-2283, D-2285): the range's per-bucket values as
+ * a stepped 1.5 px line over an 8% wash, scaled between the range's low and high. Decorative,
+ * since the chart and its table carry the same numbers, so it is hidden from screen readers.
+ * Fewer than two points draw nothing.
  */
 export function Spark(props: {
   values: readonly number[];
-  tone?: 'muted' | 'danger';
+  tone?: keyof typeof TONE;
 }): JSX.Element | null {
   const { values } = props;
   if (values.length < 2) return null;
-  const max = Math.max(1, ...values);
-  const step = 100 / (values.length - 1);
-  // A 100 x 28 box stretched to the tile; the 2 px inset keeps the stroke off the edges.
-  const points = values
-    .map((v, i) => `${(i * step).toFixed(2)},${(26 - (v / max) * 24).toFixed(2)}`)
-    .join(' ');
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const y = (v: number): string => (26 - ((v - min) / (max - min || 1)) * 22).toFixed(1);
+  const n = values.length;
+  let line = `M0 ${y(values[0] ?? 0)}`;
+  values.forEach((v, i) => {
+    if (i > 0) line += `V${y(v)}`;
+    line += `H${(((i + 1) / n) * 100).toFixed(1)}`;
+  });
   return (
     <svg
       data-spark=""
       aria-hidden="true"
       viewBox="0 0 100 28"
       preserveAspectRatio="none"
-      className={`mt-1 block h-7 w-full ${props.tone === 'danger' ? 'text-danger-text' : 'text-fg-muted'}`}
+      className={`mt-1 block h-7 w-full ${TONE[props.tone ?? 'ink']}`}
     >
-      <polyline
-        points={points}
+      <path d={`${line}V28H0Z`} fill="currentColor" opacity={0.08} />
+      <path
+        d={line}
         fill="none"
         stroke="currentColor"
-        strokeWidth={2}
-        strokeLinejoin="round"
+        strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
       />
     </svg>

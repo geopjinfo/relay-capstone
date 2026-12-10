@@ -19,11 +19,13 @@ import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
-import { StatusChip } from '../components/status-chip.js';
+import { STATUS_ICONS, StatusChip } from '../components/status-chip.js';
+import { CircleDot, ICON } from '../components/icons.js';
 import {
   useAcknowledgeRun,
   useAttentionRuns,
   useOverviewStats,
+  usePreviousStats,
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
@@ -74,6 +76,8 @@ function Tile(props: {
   detail?: ReactNode;
   /** The range's trend under the number. */
   spark?: ReactNode;
+  /** The change against the window before (D-2285). */
+  change?: ReactNode;
 }): JSX.Element {
   const { value } = props;
   const { stamp, since } = props.clock;
@@ -99,9 +103,96 @@ function Tile(props: {
         {props.children}
       </dd>
       {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
+      {props.change !== undefined && props.change !== null && (
+        <dd className="m-0 truncate font-mono text-xs text-fg-muted">{props.change}</dd>
+      )}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
       {props.spark !== undefined && <dd className="m-0">{props.spark}</dd>}
     </div>
+  );
+}
+
+/** Each bucket's share of ended runs that succeeded; a bucket with none keeps the last share. */
+function successRates(columns: readonly Column[]): number[] {
+  let last = 1;
+  return columns.map((c) => {
+    const ended = c.by_status.succeeded + c.by_status.failed + c.by_status.cancelled;
+    if (ended > 0) last = c.by_status.succeeded / ended;
+    return last;
+  });
+}
+
+/** Percent change; null when there was nothing before to compare with. */
+function percentChange(now: number, before: number): number | null {
+  return before === 0 ? null : ((now - before) / before) * 100;
+}
+
+const CHANGE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+
+/**
+ * A tile's change against the window before (D-2285): an arrow and the size, green when it
+ * moved the good way and red when it moved the bad way, then what it is compared with. The
+ * arrow is hidden from screen readers, who hear "up" or "down" instead; colour is never the
+ * only cue, since the arrow and the words carry the direction too.
+ */
+function Change(props: {
+  delta: number | null;
+  unit: string;
+  good: 'up' | 'down';
+  versus: string;
+}): JSX.Element | null {
+  const { delta } = props;
+  if (delta === null) return null;
+  const size = `${CHANGE.format(Math.abs(delta))}${props.unit}`;
+  if (CHANGE.format(Math.abs(delta)) === '0') return <>no change {props.versus}</>;
+  const up = delta > 0;
+  const good = up === (props.good === 'up');
+  return (
+    <>
+      <span
+        data-change={good ? 'good' : 'bad'}
+        className={good ? 'text-success-text' : 'text-danger-text'}
+      >
+        <span aria-hidden="true">{up ? '▲' : '▼'} </span>
+        <span className="visually-hidden">{up ? 'up ' : 'down '}</span>
+        {size}
+      </span>{' '}
+      {props.versus}
+    </>
+  );
+}
+
+/**
+ * The page's headline, as in the app preview (D-2285): what waits on people and what failed,
+ * in one sentence, with the counts in the status colours. A plain paragraph under the h1, so
+ * the page keeps its "Overview" heading.
+ */
+function Lead(props: { stats: Stats; range: OverviewRange }): JSX.Element {
+  const waiting = props.stats.approvals_pending;
+  const failed = props.stats.runs.by_status.failed;
+  return (
+    <p data-lead="" className="m-0 -mt-2 text-lg font-semibold text-pretty">
+      {waiting === 0 ? (
+        'No approval waits for a decision. '
+      ) : (
+        <>
+          <span className="text-status-waiting-approval-fg">
+            {COUNT.format(waiting)} {waiting === 1 ? 'approval waits' : 'approvals wait'}
+          </span>{' '}
+          for a decision.{' '}
+        </>
+      )}
+      {failed === 0 ? (
+        `No run failed in the last ${OVERVIEW_RANGES[props.range].label}.`
+      ) : (
+        <>
+          <span className="text-danger-text">
+            {COUNT.format(failed)} {failed === 1 ? 'run' : 'runs'} failed
+          </span>{' '}
+          in the last {OVERVIEW_RANGES[props.range].label}.
+        </>
+      )}
+    </p>
   );
 }
 
@@ -125,14 +216,20 @@ function Tiles(props: {
   stats: Stats | undefined;
   /** The chart's columns, for the tiles' trend lines; empty while unknown. */
   columns: readonly Column[];
+  /** The same numbers for the window before, when known. */
+  previous: Stats | null;
   range: OverviewRange;
   clock: Clock;
   /** The visit's first numbers count up once (ADR-0013); a later range just shows them. */
   countUp: boolean;
 }): JSX.Element {
-  const { stats, range, clock, countUp, columns } = props;
+  const { stats, range, clock, countUp, columns, previous } = props;
   const totals = columns.map((c) => c.total);
   const failures = columns.map((c) => c.by_status.failed);
+  const rates = successRates(columns);
+  // Short, so the line fits a tile on one row, as in the preview: "vs prior 24h".
+  const versus = `vs prior ${range}`;
+  const before = stats === undefined ? null : previous;
   const count = (n: number): JSX.Element => (
     <CountUp value={n} format={(v) => COUNT.format(v)} run={countUp} />
   );
@@ -144,6 +241,17 @@ function Tiles(props: {
         value={stats === undefined ? null : String(stats.runs.total)}
         clock={clock}
         spark={<Spark values={totals} />}
+        change={
+          before !== null &&
+          stats !== undefined && (
+            <Change
+              delta={percentChange(stats.runs.total, before.runs.total)}
+              unit="%"
+              good="up"
+              versus={versus}
+            />
+          )
+        }
       >
         {stats === undefined ? (
           <Unknown />
@@ -159,6 +267,19 @@ function Tiles(props: {
         value={stats === undefined ? null : String(stats.success_rate)}
         clock={clock}
         detail="Of runs that ended"
+        spark={<Spark values={rates} tone="success" />}
+        change={
+          before !== null &&
+          stats?.success_rate != null &&
+          before.success_rate !== null && (
+            <Change
+              delta={(stats.success_rate - before.success_rate) * 100}
+              unit=" pt"
+              good="up"
+              versus={versus}
+            />
+          )
+        }
       >
         {stats === undefined ? <Unknown /> : formatRate(stats.success_rate)}
       </Tile>
@@ -167,6 +288,17 @@ function Tiles(props: {
         value={failed === undefined ? null : String(failed)}
         clock={clock}
         spark={<Spark values={failures} tone="danger" />}
+        change={
+          before !== null &&
+          failed !== undefined && (
+            <Change
+              delta={percentChange(failed, before.runs.by_status.failed)}
+              unit="%"
+              good="down"
+              versus={versus}
+            />
+          )
+        }
       >
         {failed === undefined ? (
           <Unknown />
@@ -249,35 +381,86 @@ function RangePicker(props: { range: OverviewRange }): JSX.Element {
   );
 }
 
+/** A list row's icon square in its status colours (D-2285); literal classes for Tailwind. */
+const ICON_TONE: Readonly<Record<string, string>> = {
+  queued: 'bg-status-queued-bg text-status-queued-fg',
+  running: 'bg-status-running-bg text-status-running-fg',
+  waiting_approval: 'bg-status-waiting-approval-bg text-status-waiting-approval-fg',
+  succeeded: 'bg-status-succeeded-bg text-status-succeeded-fg',
+  failed: 'bg-status-failed-bg text-status-failed-fg',
+  cancelled: 'bg-status-cancelled-bg text-status-cancelled-fg',
+};
+
+/**
+ * One row of a panel list, laid out like the app preview's (D-2285): a status-coloured icon
+ * square, the title over a muted line, and the status chip (and any action) at the far end.
+ * The icon repeats the chip, so it is hidden from screen readers.
+ */
+function ListRow(props: {
+  status: string;
+  title: ReactNode;
+  sub: ReactNode;
+  action?: ReactNode;
+}): JSX.Element {
+  const Icon = STATUS_ICONS[props.status] ?? CircleDot;
+  return (
+    <li
+      data-row=""
+      className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 ${PANEL_ROW}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`row-span-2 grid size-7 place-items-center rounded-control ${ICON_TONE[props.status] ?? ICON_TONE.queued ?? ''}`}
+      >
+        <Icon {...ICON} size={16} />
+      </span>
+      <span className="min-w-0 font-medium">{props.title}</span>
+      <span className="justify-self-end">
+        <StatusChip status={props.status} labelled />
+      </span>
+      <span className="col-start-2 min-w-0 text-xs text-fg-muted">{props.sub}</span>
+      {props.action !== undefined && <span className="justify-self-end">{props.action}</span>}
+    </li>
+  );
+}
+
 function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   const { approval, now } = props;
   return (
-    <li className={`flex flex-wrap items-baseline gap-x-2 ${PANEL_ROW}`}>
-      <StatusChip status="waiting_approval" labelled />
-      <a href={approvalHref(approval.id)}>
-        {approval.message === '' ? approval.id : approval.message}
-      </a>
-      <span className="text-sm text-fg-muted">
-        {approval.workflow_id}, waiting since <RelativeTime value={approval.created_at} now={now} />
-      </span>
-    </li>
+    <ListRow
+      status="waiting_approval"
+      title={
+        <a href={approvalHref(approval.id)}>
+          {approval.message === '' ? approval.id : approval.message}
+        </a>
+      }
+      sub={
+        <>
+          {approval.workflow_id}, waiting since{' '}
+          <RelativeTime value={approval.created_at} now={now} />
+        </>
+      }
+    />
   );
 }
 
 function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }): JSX.Element {
   const { run, now } = props;
   return (
-    <li className={`flex flex-wrap items-baseline gap-x-2 ${PANEL_ROW}`}>
-      <StatusChip status={run.status} labelled />
-      <a href={hrefFor({ name: 'run', runId: run.run_id })}>{run.workflow_name}</a>
-      <span className="font-mono text-xs text-fg-muted">{run.run_id}</span>
-      <span className="text-sm text-fg-muted">
-        {run.error?.message ?? null}
-        {run.error !== null && ', '}
-        <RelativeTime value={run.created_at} now={now} />
-      </span>
-      {props.children}
-    </li>
+    <ListRow
+      status={run.status}
+      title={<a href={hrefFor({ name: 'run', runId: run.run_id })}>{run.workflow_name}</a>}
+      sub={
+        <>
+          <span className="font-mono">{run.run_id}</span>
+          {' · '}
+          {run.error?.message ?? null}
+          {run.error !== null && ', '}
+          <RelativeTime value={run.created_at} now={now} />
+        </>
+      }
+      action={props.children}
+    />
   );
 }
 
@@ -468,6 +651,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const { range } = props;
   const { bucket, label } = OVERVIEW_RANGES[range];
   const stats = useOverviewStats(range);
+  const previous = usePreviousStats(range);
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError ? stats.data : undefined;
   const chartLabel = `Runs created in the last ${label}, per ${bucket}`;
@@ -512,6 +696,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         eyebrow={`Last ${OVERVIEW_RANGES[range].label}`}
         actions={<RangePicker range={range} />}
       />
+      {known !== undefined && <Lead stats={known.stats} range={range} />}
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {stats.isError
@@ -525,6 +710,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
         countUp={entrance?.range === range && entrance.kind === 'grow'}
         columns={columns}
+        previous={previous.data ?? null}
       />
       {/* The chart and what needs attention side by side on a wide screen (D-2164): the list
           says which runs the chart's failures are. */}
