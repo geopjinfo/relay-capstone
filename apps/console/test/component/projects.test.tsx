@@ -274,6 +274,10 @@ describe('REQ-451: the workflows list by project', () => {
       expect(screen.queryByText('wf_support_triage')).toBeNull();
     });
     expect(screen.getByText('wf_expense_approval')).toBeInTheDocument();
+    // In a project the eyebrow names it, then counts what the list holds (D-2354).
+    expect(document.querySelector('[data-eyebrow]')).toHaveTextContent(
+      /^Project · a · 1 workflow · \d+ published$/,
+    );
     await user.click(screen.getByRole('link', { name: 'Include nested projects' }));
     expect(await screen.findByText('wf_support_triage')).toBeInTheDocument();
     expect(calls.map((c) => c.path)).toContain(

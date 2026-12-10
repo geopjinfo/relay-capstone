@@ -109,6 +109,21 @@ describe('workflow detail layout (REQ-302)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-302: the graph and the nodes sit in titled panels, the description under the graph', async () => {
+    renderSignedIn({ hash: `#/workflows/${WF}`, routes });
+    const graph = await screen.findByRole('heading', { level: 2, name: 'Graph' });
+    const graphPanel = graph.closest('[data-panel]');
+    if (!(graphPanel instanceof HTMLElement)) throw new Error('no graph panel');
+    expect(within(graphPanel).getByRole('link', { name: 'Open in builder' })).toHaveAttribute(
+      'href',
+      hrefFor({ name: 'builder', workflowId: WF }),
+    );
+    expect(workflowFor(WF).description).not.toBeNull();
+    expect(graphPanel).toHaveTextContent(workflowFor(WF).description ?? '');
+    const nodes = screen.getByRole('heading', { level: 2, name: 'Nodes' });
+    expect(nodes.closest('[data-panel]')).not.toBeNull();
+  });
+
   it('REQ-302: a token tab keeps v1’s page, with no header or fact strip', async () => {
     renderConsole({ hash: `#/workflows/${WF}`, routes });
     const title = await screen.findByRole('heading', { level: 1, name: 'Support ticket triage' });
