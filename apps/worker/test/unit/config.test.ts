@@ -1405,6 +1405,14 @@ describe('org egress exception (REQ-719 part two)', () => {
     expect(c.orgEgress).toEqual({
       orgId: 'org_trial',
       allow: ['fd00::5:443', 'mock-github:9213', 'mock-world:9210'],
+      // The services the exception refuses by address, the metrics listener on its own port.
+      services: [
+        '127.0.0.1:80',
+        '127.0.0.1:9464',
+        'localhost:5432',
+        'localhost:9001',
+        'mail.example.com:465',
+      ],
     });
     // The rest of the guard is as multi mode has it: no allowlist, the service hosts denied.
     expect(c.ssrf.allow).toEqual([]);
@@ -1487,6 +1495,8 @@ describe('org egress exception (REQ-719 part two)', () => {
       '203.0.113.9',
       'self.example',
       '10.8.1.2',
+      // NAT64 for 10.8.1.2: the guard unwraps it, so start does too.
+      '[64:ff9b::a08:102]',
     ]) {
       const err = errorFor({ ...stack, [VAR]: `org_trial=mock-world:9210,${host}:80` });
       expect(err.variables, host).toEqual([VAR]);
@@ -1496,6 +1506,19 @@ describe('org egress exception (REQ-719 part two)', () => {
     }
     expect(
       loadWorkerConfig({ ...stack, [VAR]: 'org_trial=mock-world:9210,chaos:9211' }).orgEgress,
-    ).toEqual({ orgId: 'org_trial', allow: ['chaos:9211', 'mock-world:9210'] });
+    ).toEqual({
+      orgId: 'org_trial',
+      allow: ['chaos:9211', 'mock-world:9210'],
+      services: [
+        '198.51.7.4:80',
+        '198.51.7.4:9464',
+        'forwarder:9210',
+        'jaeger:4318',
+        'mail.example.com:465',
+        'mock-llm:9001',
+        'pg-direct:5432',
+        'postgres:5432',
+      ],
+    });
   });
 });

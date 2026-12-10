@@ -229,7 +229,11 @@ describe("REQ-719 part two: the demo org reaches the stack's mock world, and no 
     expect(worker['RELAY_SSRF_ALLOWLIST']).toBe('');
     const loaded = loadWorkerConfig(strings(worker));
     expect(loaded.tenancy).toBe('multi');
-    expect(loaded.orgEgress).toEqual({ orgId: 'org_trial', allow: ['mock-world:9210'] });
+    expect(loaded.orgEgress).toMatchObject({ orgId: 'org_trial', allow: ['mock-world:9210'] });
+    // The database and model gateway stay out of reach by address too.
+    expect(loaded.orgEgress?.services).toEqual(
+      expect.arrayContaining(['postgres:5432', 'mock-llm:9001']),
+    );
     // Every other org keeps REQ-764's deny list, mock world included.
     expect(loaded.ssrf.deny).toContain('mock-world');
   });

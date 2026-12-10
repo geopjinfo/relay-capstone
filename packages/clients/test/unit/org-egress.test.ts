@@ -54,10 +54,11 @@ afterEach(async () => {
 function client(
   allow: readonly string[],
   guard: Partial<SsrfGuardOptions> = {},
+  services: readonly string[] = [],
 ): HttpSideEffectClient {
   dispatcher = createOrgEgressDispatcher({
     guard: { allow: [], ...guard },
-    exception: { orgId: 'org_trial', allow },
+    exception: { orgId: 'org_trial', allow, services },
     orgOf: () => current,
   });
   return new HttpSideEffectClient({ timeoutMs: 2_000, maxResponseBytes: 1024, dispatcher });
@@ -168,6 +169,36 @@ describe('org egress exception', () => {
       code: 'destination_blocked',
     });
     expect(hits).toBe(0);
+  });
+
+  it('REQ-719: a listed alias or address that is a protected service is refused; the mock still answers', async () => {
+    current = 'org_trial';
+    const p = String(port);
+    // postgres is the stack's database, here on the test server's address and port; db-alias
+    // and the literal both land on it.
+    const byName = (where: Record<string, string>) => (host: string) =>
+      Promise.resolve([{ address: where[host] ?? '203.0.113.9', family: 4 }]);
+    const onDb = client(
+      [`db-alias:${p}`, `127.0.0.1:${p}`],
+      {
+        resolve: byName({ postgres: '127.0.0.1', 'db-alias': '127.0.0.1' }),
+      },
+      [`postgres:${p}`],
+    );
+    for (const url of [`http://db-alias:${p}/x`, `http://127.0.0.1:${p}/x`]) {
+      expect(await refusal(onDb, url), url).toMatchObject({ code: 'destination_blocked' });
+    }
+    await closeDispatcher();
+    // The database elsewhere: the listed mock world is reached as before.
+    const apart = client(
+      [`mock-world:${p}`],
+      {
+        resolve: byName({ postgres: '10.0.0.5', 'mock-world': '127.0.0.1' }),
+      },
+      [`postgres:${p}`],
+    );
+    expect((await call(apart, `http://mock-world:${p}/x`)).status).toBe(200);
+    expect(hits).toBe(1);
   });
 
   it('REQ-719: the listed org still gets the normal guard for every destination it does not list', async () => {

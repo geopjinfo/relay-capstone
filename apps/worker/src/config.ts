@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { hostname } from 'node:os';
 import {
+  embeddedV4Address,
   isMetadataAddress,
   parseDenyEntry,
   REASONING_EFFORTS,
@@ -576,7 +577,12 @@ export interface WorkerConfig {
    * REQ-719 part two: the one org whose runs reach `allow` (host:port keys, as the guard spells
    * them) past the multi-mode guard. Null unless RELAY_ORG_EGRESS_ALLOW is set in multi mode.
    */
-  readonly orgEgress: { readonly orgId: string; readonly allow: readonly string[] } | null;
+  readonly orgEgress: {
+    readonly orgId: string;
+    readonly allow: readonly string[];
+    /** The deployment's services as host:port; the exception refuses what they resolve to. */
+    readonly services: readonly string[];
+  } | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** RELAY_EMAIL_APPROVALS (REQ-464): signs Approve and Reject links into approval emails. */
@@ -1029,6 +1035,7 @@ export function loadWorkerConfig(
         ? {
             orgId: e.RELAY_ORG_EGRESS_ALLOW.orgId,
             allow: hostPortKeys(e.RELAY_ORG_EGRESS_ALLOW.entries),
+            services: serviceKeys(e),
           }
         : null,
     secrets: keks?.ok === true ? keks.keks : null,
@@ -1157,6 +1164,42 @@ function protectedServiceUrls(e: WorkerEnv): readonly (string | undefined)[] {
   ];
 }
 
+// Ports a service URL leaves out, by scheme; a scheme not here keeps only an explicit port.
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  'postgres:': '5432',
+  'postgresql:': '5432',
+  'http:': '80',
+  'https:': '443',
+  'smtp:': '25',
+  'smtps:': '465',
+  'grpc:': '4317',
+};
+
+/** The protected services as `host:port`, for the exception to refuse by address (REQ-719). */
+function serviceKeys(e: WorkerEnv): readonly string[] {
+  const keys = new Set<string>();
+  for (const raw of protectedServiceUrls(e)) {
+    if (raw === undefined) continue;
+    let u: URL;
+    try {
+      u = new URL(raw);
+    } catch {
+      // The schema checked these URLs; a value it let through unparsed has no address to guard.
+      continue;
+    }
+    const port = u.port === '' ? DEFAULT_PORTS[u.protocol] : u.port;
+    const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    // A wildcard bind isn't an address anything connects to.
+    if (port !== undefined && host !== '' && host !== '0.0.0.0' && host !== '::')
+      keys.add(`${host}:${port}`);
+  }
+  // The worker's own metrics listener, on its real port (the URL above carries none).
+  const metrics = e.METRICS_HOST.toLowerCase();
+  if (metrics !== '0.0.0.0' && metrics !== '::')
+    keys.add(`${metrics}:${String(e.WORKER_METRICS_PORT)}`);
+  return [...keys].sort();
+}
+
 /** host:port entries in the guard's key spelling, as the allowlist builds them; sorted, unique. */
 function hostPortKeys(entries: readonly string[]): readonly string[] {
   const keys = entries.map((entry) => {
@@ -1191,7 +1234,12 @@ function orgEgressIssues(
     const host = key.slice(0, key.lastIndexOf(':')).replace(/\.$/, '');
     const family = isIP(host);
     if (family === 0) return names.has(host);
-    return isMetadataAddress(host) || nets.check(host, family === 4 ? 'ipv4' : 'ipv6');
+    if (isMetadataAddress(host)) return true;
+    // Match the guard: a mapped or NAT64 address is checked as the IPv4 address it carries.
+    const v4 = embeddedV4Address(host);
+    return v4 !== undefined
+      ? nets.check(v4, 'ipv4')
+      : nets.check(host, family === 4 ? 'ipv4' : 'ipv6');
   };
   return hostPortKeys(allow.entries).some(isProtected)
     ? [{ path, message: 'must not name a host the SSRF guard protects (REQ-764)' }]

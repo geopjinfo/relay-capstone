@@ -94,6 +94,7 @@ export {
   createOrgEgressDispatcher,
   createSsrfGuardedAgent,
   DestinationBlockedError,
+  embeddedV4Address,
   isBlockedAddress,
   isMetadataAddress,
   parseDenyEntry,
