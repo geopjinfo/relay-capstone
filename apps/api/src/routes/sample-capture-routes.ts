@@ -9,14 +9,17 @@ import {
   SampleCaptureParams,
   WorkflowParams,
 } from '@relay/contract';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRegistrar } from '../app.js';
 import type { SampleCaptureController } from '../controllers/sample-capture-controller.js';
+import { errorBody } from '../controllers/http-result.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { auditSourceFor } from './audit-source.js';
 import { SAMPLE_BODY_BYTES } from './body-limits.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
 import { sendResult } from './send-result.js';
+import { setRequestTenant } from '../tenancy/request-tenant.js';
 
 const reads = {
   400: ErrorBody,
@@ -74,10 +77,34 @@ export function sampleCaptureRoutes(controller: SampleCaptureController): RouteR
  */
 export function captureRoutes(
   controller: SampleCaptureController,
-  opts: { readonly limiter: RateLimiter | null; readonly events?: SecurityEventSink },
+  opts: {
+    readonly limiter: RateLimiter | null;
+    readonly events?: SecurityEventSink;
+    /** Multi mode (REQ-713): the workspace a token belongs to, set before the limiter reads it. */
+    readonly tenantOf?: (token: string) => Promise<string | null>;
+  },
 ): RouteRegistrar {
   const limited = opts.limiter === null ? {} : { 429: ErrorBody };
-  const onRequest = opts.limiter === null ? [] : [hookRateLimit(opts.limiter, opts.events)];
+  const { tenantOf } = opts;
+  const resolveTenant = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    if (tenantOf === undefined) return;
+    const token: unknown =
+      typeof req.params === 'object' && req.params !== null
+        ? Reflect.get(req.params, 'token')
+        : undefined;
+    const workspaceId = typeof token === 'string' ? await tenantOf(token) : null;
+    if (workspaceId === null) {
+      void reply.header('cache-control', 'no-store');
+      await reply.code(404).send(errorBody({ code: 'not_found', message: 'Unknown capture' }));
+      return;
+    }
+    setRequestTenant({ workspaceId });
+  };
+  // The limit comes first, so probing unknown tokens counts against the address (REQ-766).
+  const onRequest = [
+    ...(opts.limiter === null ? [] : [hookRateLimit(opts.limiter, opts.events)]),
+    ...(tenantOf === undefined ? [] : [resolveTenant]),
+  ];
   return (app) => {
     app.post(
       '/capture/:token',

@@ -2,6 +2,7 @@ import type { Lease } from '@relay/engine';
 import { LeaseLostError } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import type { ExclusiveOptions } from '../services/run-handler.js';
+import { UnscopedWorkerError } from '../tenancy/worker-scope.js';
 
 export interface Heartbeat {
   /**
@@ -49,6 +50,11 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
           stopped = true;
           clearInterval(timer);
           deps.onLost(err);
+          return;
+        }
+        if (err instanceof UnscopedWorkerError) {
+          // A bug, not a blip: retrying can't fix it, so say so loudly every beat.
+          deps.log.error({ err }, 'heartbeat ran with no workspace scope');
           return;
         }
         // A database blip: keep trying. If it lasts, the lease lapses and the next leased

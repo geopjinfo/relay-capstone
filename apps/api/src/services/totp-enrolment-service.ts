@@ -37,6 +37,11 @@ export interface TotpEnrolmentService {
   begin(user: AccountUser, password: string): Promise<Result<TotpSetup>>;
   confirm(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
   disable(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
+  /**
+   * Checks a current code from the person's app, under the same throttle, for a step that needs
+   * one such as deleting the account. The step isn't marked used: the caller's change is final.
+   */
+  proveCode(user: AccountUser, code: string): Promise<Result<null>>;
   /** Deletes set-ups that lapsed over an hour ago, a batch at a time; how many went. */
   sweep(): Promise<number>;
 }
@@ -201,6 +206,26 @@ export function createTotpEnrolmentService(deps: {
         count: await totp.sweep(SWEEP_BATCH),
       }));
       return count;
+    },
+
+    async proveCode(user, code) {
+      const admitted = await admit(user.id);
+      if (!admitted.ok) return admitted;
+      const { state } = await deps.uow.transaction(async ({ totp }) => ({
+        ok: true,
+        state: await totp.state(user.id),
+      }));
+      const stored = state?.totp ?? null;
+      if (state === null || stored === null) return wrongCode(user.id);
+      const secret = open(user.id, stored);
+      if (secret === null) return unavailable();
+      const step = verifyTotp(secret, code, now());
+      if (step === null || step <= state.lastStep) return wrongCode(user.id);
+      await deps.uow.transaction(async ({ throttle }) => {
+        await throttle.recordSuccess(throttleKey(user.id));
+        return { ok: true };
+      });
+      return ok(null);
     },
 
     async disable(user, code, trail = NO_TRAIL) {

@@ -10,7 +10,7 @@ import {
 import { stringifySearch } from '../app/search.js';
 import { useView } from '../app/view.js';
 import { ApprovalDetail } from '../components/approval-detail.js';
-import { Button } from '../components/button.js';
+import { Button, buttonClass } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ConceptHelp } from '../components/concept-help.js';
@@ -23,9 +23,12 @@ import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
 import { useApproval, useApprovalInbox, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
+import type { Decision } from '../api/endpoints.js';
 import { outcomeText } from './approvals-page.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
+import { CircleCheck, CircleX, ICON } from '../components/icons.js';
+import { animate } from '../motion/animate.js';
 
 export const pageHref = (filter: ApprovalFilter): string =>
   `#/approvals${stringifySearch({ ...approvalFilterSearch(filter) })}`;
@@ -79,6 +82,41 @@ function ApprovalRow(props: {
   );
 }
 
+/**
+ * The detail pane before anything is open. It fills the pane, so a wide screen doesn't end in a
+ * void, and on Pending it offers the oldest approval, the one that has waited longest. It never
+ * opens one by itself: that would move focus off the page heading on arrival.
+ */
+function PickPrompt(props: {
+  oldest: Approval | null;
+  count: number;
+  more: boolean;
+  href: (id: string) => string;
+  now: number;
+}): JSX.Element {
+  const { oldest } = props;
+  return (
+    <div
+      data-approval-prompt=""
+      className="grid min-h-48 content-center justify-items-start gap-3 rounded-control border border-dashed border-border-strong p-6 max-md:min-h-0 max-md:p-3"
+    >
+      <p className="m-0 text-sm text-fg-muted">Pick an approval to see its message and context.</p>
+      {oldest !== null && (
+        <>
+          <p className="m-0 text-sm">
+            {props.count}
+            {props.more ? '+' : ''} waiting. The oldest came in{' '}
+            <RelativeTime value={oldest.created_at} now={props.now} />.
+          </p>
+          <a href={props.href(oldest.id)} className={buttonClass('secondary')} data-open-oldest="">
+            Open the oldest
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** A confirm request, with the approval to open once it's sent. */
 interface InboxRequest extends DecisionRequest {
   next: Approval | null;
@@ -91,6 +129,8 @@ function InboxPanes(props: {
   /** Approvals sent and not yet answered, or decided here: kept out of the list. */
   sending: ReadonlySet<string>;
   onDecide: (request: InboxRequest) => void;
+  /** The approval opened by the last decision, which slides in once. */
+  enterId: string | null;
 }): JSX.Element {
   const { filter, onChange, sending } = props;
   const inbox = useApprovalInbox(approvalListStatus(filter));
@@ -112,6 +152,25 @@ function InboxPanes(props: {
   const fresh = listed ?? lookup.data ?? null;
   if (fresh !== null && fresh !== kept) setKept(fresh);
   const selected = fresh ?? (kept !== null && kept.id === filter.approval ? kept : null);
+
+  // After a decision the next approval slides in, once; opening or switching rows stays still.
+  const enter = useRef<HTMLDivElement>(null);
+  const entered = useRef<string | null>(null);
+  const selectedId = selected?.id ?? null;
+  const { enterId } = props;
+  useEffect(() => {
+    if (enterId === null || selectedId !== enterId || entered.current === enterId) return;
+    entered.current = enterId;
+    if (enter.current === null) return;
+    const motion = animate(
+      enter.current,
+      { opacity: [0, 1], transform: ['translateX(12px)', 'translateX(0)'] },
+      { speed: 'base' },
+    );
+    return () => {
+      motion.stop();
+    };
+  }, [enterId, selectedId]);
 
   const caption =
     filter.tab === 'pending'
@@ -190,7 +249,7 @@ function InboxPanes(props: {
           </Button>
         )}
       </div>
-      <div className="min-w-0">
+      <div ref={enter} data-approval-enter="" className="min-w-0">
         {selected !== null ? (
           <ApprovalDetail
             approval={selected}
@@ -207,9 +266,13 @@ function InboxPanes(props: {
           <Loading />
         ) : (
           rows.length > 0 && (
-            <p className="m-0 text-sm text-fg-muted">
-              Pick an approval to see its message and context.
-            </p>
+            <PickPrompt
+              oldest={filter.tab === 'pending' ? (rows[0] ?? null) : null}
+              count={rows.length}
+              more={inbox.hasMore}
+              href={(id) => pageHref({ ...filter, approval: id })}
+              now={inbox.updatedAt}
+            />
           )
         )}
       </div>
@@ -234,6 +297,7 @@ export function ApprovalsInbox(props: {
   const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
   const [confirming, setConfirming] = useState<InboxRequest | null>(null);
   const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
+  const [enterId, setEnterId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const ownDecisions = useRef(new Set<string>());
@@ -283,6 +347,7 @@ export function ApprovalsInbox(props: {
     setConfirming(null);
     const next = request.next;
     focusHeading.current = next === null;
+    setEnterId(next?.id ?? null);
     setSending((ids) => new Set([...ids, request.approval.id]));
     onChange({ ...filter, approval: next?.id ?? null });
     decide.mutate({
@@ -307,7 +372,10 @@ export function ApprovalsInbox(props: {
         help={<ConceptHelp term="Approval" />}
       />
       <ContextualHint screen="approvals" heading={() => heading.current} />
-      <p role="status" className="m-0 mb-2 text-sm">
+      <p role="status" className="m-0 mb-2 flex items-center gap-1.5 text-sm">
+        {outcome?.kind === 'decided' && (
+          <Stamp key={outcome.approvalId} decision={outcome.decision} />
+        )}
         {message}
       </p>
       {outcome?.kind === 'failed' && <ErrorBanner error={outcome.error} />}
@@ -329,6 +397,7 @@ export function ApprovalsInbox(props: {
         onChange={onChange}
         sending={sending}
         onDecide={setConfirming}
+        enterId={enterId}
       />
       <DecisionDialog
         request={confirming}
@@ -338,5 +407,32 @@ export function ApprovalsInbox(props: {
         onConfirm={confirm}
       />
     </section>
+  );
+}
+
+/** The mark a decision leaves: it lands with a quick scale, or simply shows when motion is cut. */
+function Stamp(props: { decision: Decision }): JSX.Element {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (mark.current === null) return;
+    const motion = animate(
+      mark.current,
+      { opacity: [0, 1], transform: ['scale(1.6)', 'scale(1)'] },
+      { speed: 'fast' },
+    );
+    return () => {
+      motion.stop();
+    };
+  }, []);
+  const Icon = props.decision === 'reject' ? CircleX : CircleCheck;
+  return (
+    <span
+      ref={mark}
+      data-stamp=""
+      aria-hidden="true"
+      className={`inline-flex shrink-0 ${props.decision === 'reject' ? 'text-danger-text' : 'text-success-text'}`}
+    >
+      <Icon {...ICON} />
+    </span>
   );
 }

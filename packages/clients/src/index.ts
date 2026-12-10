@@ -85,6 +85,11 @@ export {
   type HttpSideEffectClientConfig,
 } from './http/side-effect-client.js';
 export {
+  createGuardedFetch,
+  GuardedFetchError,
+  type GuardedFetchInit,
+} from './http/guarded-fetch.js';
+export {
   allowKey,
   createSsrfGuardedAgent,
   DestinationBlockedError,
@@ -123,7 +128,10 @@ export {
   type KekConfigResult,
   type KekSource,
   loadLocalKeks,
+  loadOrgKeks,
   type LocalKeks,
+  type OrgKekConfigResult,
+  type OrgKeks,
 } from './secrets/kek-config.js';
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
 export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';

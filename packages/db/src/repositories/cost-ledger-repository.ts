@@ -18,6 +18,8 @@ export interface LedgerCall {
   readonly providerCostMicros: bigint | null;
   /** The gateway answered from its exact-match cache (`x-prism-cache: hit`, REQ-422). */
   readonly cacheHit?: boolean;
+  /** A multi-mode tenant call on the operator's model key (REQ-754); metered apart per org. */
+  readonly operatorKey?: boolean;
 }
 
 export interface CostLedgerRepository {
@@ -46,6 +48,7 @@ export function createCostLedgerRepository(db: Kysely<Database>): CostLedgerRepo
           // A string: JSON numbers lose digits past 2^53, and bigint has none to lose.
           provider_micros: c.providerCostMicros === null ? null : c.providerCostMicros.toString(),
           cache_hit: c.cacheHit === true,
+          operator_key: c.operatorKey === true,
         })),
       );
       // The price in force now for the model that answered, else the one asked for. Rounded up,
@@ -53,7 +56,7 @@ export function createCostLedgerRepository(db: Kysely<Database>): CostLedgerRepo
       const res = await sql`
         INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
           node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
-          cost_source, price_id, cache_hit)
+          cost_source, price_id, cache_hit, operator_key)
         SELECT r.workspace_id, r.workflow_id, r.id, c.step_seq, c.attempt, c.call_no, c.node_id,
           c.model_requested, c.model_returned, c.prompt_tokens, c.completion_tokens,
           CASE
@@ -69,12 +72,12 @@ export function createCostLedgerRepository(db: Kysely<Database>): CostLedgerRepo
             ELSE 'unpriced'
           END,
           CASE WHEN c.provider_micros IS NULL THEN p.id END,
-          c.cache_hit
+          c.cache_hit, c.operator_key
         FROM runs r
         CROSS JOIN jsonb_to_recordset(${rows}::jsonb) AS c(step_seq integer, attempt integer,
           call_no integer, node_id text, model_requested text, model_returned text,
           prompt_tokens integer, completion_tokens integer, provider_micros bigint,
-          cache_hit boolean)
+          cache_hit boolean, operator_key boolean)
         LEFT JOIN LATERAL (
           SELECT ap.id, ap.input_per_million_micros, ap.output_per_million_micros
           FROM ai_prices ap

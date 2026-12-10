@@ -51,6 +51,10 @@ export {
   AuditExportQuery,
   AuditVerifyQuery,
   AuditVerifyResult,
+  OrgAuditEvent,
+  OrgAuditEventList,
+  OrgAuditEventListQuery,
+  OrgAuditExportQuery,
 } from './audit.js';
 export {
   PutSecretRequest,
@@ -955,6 +959,7 @@ export {
   OrgInviteCreate,
   OrgMember,
   OrgMemberUpdate,
+  OrgMemberParams,
   OrgMembers,
   OrgRole,
   OrgUpdate,
@@ -964,6 +969,7 @@ export {
   OwnershipTransfer,
   Slug,
   SlugCheck,
+  SlugCheckQuery,
   SwitcherOrg,
   SwitcherWorkspace,
   USAGE_METRICS,
@@ -974,6 +980,25 @@ export {
   WorkspaceId,
   WorkspaceUpdate,
 } from './orgs.js';
+export {
+  DOMAIN_CHALLENGE_PREFIX,
+  DOMAIN_CHALLENGE_VALUE_PREFIX,
+  OrgDomain,
+  OrgDomainCreate,
+  OrgDomainParams,
+  OrgSsoStartQuery,
+  OrgOidcWrite,
+  OrgSamlIdp,
+  OrgSamlServiceProvider,
+  OrgSamlWrite,
+  OrgSso,
+  OrgSsoEnforce,
+  OrgSsoWrite,
+  SSO_JOIN_ROLES,
+  SsoJoinRole,
+  SSO_MFA,
+  SsoMfa,
+} from './org-sso.js';
 export {
   EMAIL_TOKEN_ERRORS,
   EMAIL_TOKEN_PATTERN,
@@ -994,3 +1019,28 @@ export {
   BillingState,
   BillingWebhookAck,
 } from './billing.js';
+export {
+  OperatorActiveGrant,
+  OperatorLimitsOverride,
+  OperatorLimitsRequest,
+  OperatorOverride,
+  OperatorRequestLimitsOverride,
+  OperatorOrg,
+  OperatorOrgDetail,
+  OperatorOrgList,
+  OperatorOrgListQuery,
+  OperatorOrgParams,
+  OperatorSuspendRequest,
+  SUPPORT_GRANT_SCOPE,
+} from './operator.js';
+export {
+  SUPPORT_GRANT_MAX_HOURS,
+  SupportGrant,
+  SupportGrantList,
+  SupportGrantParams,
+  SupportGrantRequest,
+  SupportRunDetail,
+  SupportRunList,
+  SupportRunParams,
+  SupportWorkflowList,
+} from './support-access.js';

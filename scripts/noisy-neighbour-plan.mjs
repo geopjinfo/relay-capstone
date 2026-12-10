@@ -47,6 +47,22 @@ export function drillOptions(values) {
   const workspaces = values.workspaces ?? 'own';
   if (workspaces !== 'default' && workspaces !== 'own')
     throw new Error('--workspaces must be default or own');
+  const claim = values.claim ?? 'default';
+  if (claim !== 'default' && claim !== 'fair') throw new Error('--claim must be default or fair');
+  if (values['org-cap'] !== undefined && claim !== 'fair')
+    throw new Error('--org-cap needs --claim fair');
+  // Both tenants in ws_default are one org, so the fair claim would have nothing to share (REQ-742).
+  if (claim === 'fair' && workspaces !== 'own')
+    throw new Error('--claim fair needs --workspaces own');
+  // The fair claim is forced off under graded, so its run and the baseline it is read against
+  // both take --profile production.
+  const profile = values.profile ?? 'graded';
+  if (profile !== 'graded' && profile !== 'production')
+    throw new Error('--profile must be graded or production');
+  if (claim === 'fair' && profile !== 'production')
+    throw new Error('--claim fair needs --profile production');
+  const orgCap =
+    values['org-cap'] === undefined ? null : integer('org-cap', values['org-cap'], 1, 1_000_000);
   return {
     runs: integer('runs', values.runs ?? '10000', 1, 1_000_000),
     workers,
@@ -54,6 +70,21 @@ export function drillOptions(values) {
     batchSize: integer('batch', values.batch ?? '1000', 1, 50_000),
     timeoutMs: integer('timeout-ms', values['timeout-ms'] ?? '1800000', 1_000, 7_200_000),
     ownWorkspaces: workspaces === 'own',
+    profile,
+    // kill -9 of one worker a third of the way into each flood, then the duplication check.
+    kill: values.kill === true,
+    fairClaim: claim === 'fair' ? { orgCap } : null,
+  };
+}
+
+/** The worker env for the drill's profile and claim: graded and the shipped claim need none (REQ-742). */
+export function workerClaimEnv({ profile, fairClaim }) {
+  const base = profile === 'production' ? { RELAY_PROFILE: 'production' } : {};
+  if (fairClaim === null) return base;
+  return {
+    ...base,
+    RELAY_FAIR_CLAIM: 'true',
+    ...(fairClaim.orgCap === null ? {} : { RELAY_FAIR_ORG_CAP: String(fairClaim.orgCap) }),
   };
 }
 

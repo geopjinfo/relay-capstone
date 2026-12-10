@@ -17,7 +17,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { context, type Span } from '@opentelemetry/api';
 import { flagOn, type ErrorDetail } from '@relay/contract';
-import { DatabaseFailureError } from '@relay/engine';
+import { DatabaseFailureError, SecretsUnavailableError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
 import { CONSOLE_CSP, CONSOLE_CSP_STRICT, registerConsole } from './console.js';
 import { registerDocs } from './docs.js';
@@ -64,7 +64,7 @@ export interface ApiDeps {
   readonly consoleDir?: string;
   /** The API key store; required when `RELAY_API_KEYS` is on, ignored when it is off (REQ-212). */
   readonly apiKeys?: ApiKeyVerifier;
-  /** The session store; required when `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` is on, ignored otherwise (REQ-211). */
+  /** The session store; required when `RELAY_LOCAL_LOGIN`, `RELAY_OIDC_LOGIN` or `RELAY_SAML_LOGIN` is on, ignored otherwise (REQ-211). */
   readonly sessions?: SessionVerifier;
   /** Roles and grants for sessions (REQ-213); needed whenever `sessions` is. */
   readonly access?: AccessResolver;
@@ -72,6 +72,8 @@ export interface ApiDeps {
   readonly securityEvents?: SecurityEventSink;
   /** Per-key limits on platform routes; wired only with RELAY_RATE_LIMITS on (REQ-260). */
   readonly rateLimiter?: RateLimiter;
+  /** The request workspace's org, for the org bucket in multi mode (REQ-756). */
+  readonly orgOf?: () => Promise<string | null>;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -194,6 +196,15 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
     req.log.error({ err }, 'database unavailable');
     return send(reply, { code: 'database_unavailable', message: 'The database is unavailable' });
   }
+  // A service that reads the workspace key without its own catch (a shredded org's connection
+  // check, REQ-763) still answers like a missing key service, not as an unknown fault.
+  if (err instanceof SecretsUnavailableError) {
+    req.log.error({ err }, 'workspace key unavailable');
+    return send(reply, {
+      code: 'secrets_unavailable',
+      message: 'Secrets are unavailable right now. Try again later.',
+    });
+  }
   const client = clientFailure(err, req);
   if (client !== null) return send(reply, client);
   // Logged once, here; the body never carries the message or stack (CODING_STANDARDS §6).
@@ -205,6 +216,7 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 // flow's state (REQ-211, REQ-466): the request line logs the path only, so neither reaches a log.
 const QUERY_NOT_LOGGED = new Set([
   '/auth/oidc/callback',
+  '/auth/sso/callback',
   '/connections/oauth/callback',
   // A provider's code and state, and an invite token carried into sign-in (REQ-722).
   '/auth/google/callback',
@@ -388,9 +400,11 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   if (keysOn && deps.apiKeys === undefined) {
     throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
   }
-  // Either way of signing in makes sessions; the cookie is read only then (REQ-211).
+  // Every way of signing in makes sessions; the cookie is read only then (REQ-211, REQ-737).
   const sessionsOn =
-    flagOn(config.flags, 'RELAY_LOCAL_LOGIN') || flagOn(config.flags, 'RELAY_OIDC_LOGIN');
+    flagOn(config.flags, 'RELAY_LOCAL_LOGIN') ||
+    flagOn(config.flags, 'RELAY_OIDC_LOGIN') ||
+    flagOn(config.flags, 'RELAY_SAML_LOGIN');
   if (sessionsOn && deps.sessions === undefined) {
     throw new Error('sign-in is on but the api was built without a session store');
   }
@@ -403,6 +417,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     access: sessionsOn ? (deps.access ?? null) : null,
     events: deps.securityEvents ?? null,
     rateLimiter: deps.rateLimiter ?? null,
+    orgOf: deps.orgOf ?? null,
     routePermissions: createMemoryCache(),
   });
   // In production /docs takes the same credentials as a platform route (REQ-269).

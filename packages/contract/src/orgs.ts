@@ -66,9 +66,26 @@ export const OrgUpdate = z
   .strictObject({ name: Name.optional(), slug: Slug.optional() })
   .refine(atLeastOne, EMPTY);
 export const WorkspaceUpdate = OrgUpdate;
+export type WorkspaceUpdate = OrgUpdate;
 export type OrgCreate = z.infer<typeof OrgCreate>;
 export type WorkspaceCreate = z.infer<typeof WorkspaceCreate>;
 export type OrgUpdate = z.infer<typeof OrgUpdate>;
+
+/**
+ * The query of `GET /slugs/check`. `slug` is loose on purpose: a malformed one is answered as
+ * `invalid`, not refused, so the dialog can show why. A workspace slug needs its org's slug.
+ */
+export const SlugCheckQuery = z
+  .strictObject({
+    kind: z.enum(['org', 'workspace']),
+    slug: z.string().max(100),
+    org: z.string().max(100).optional(),
+  })
+  .refine((q) => q.kind === 'org' || q.org !== undefined, {
+    error: 'a workspace slug is checked within an org',
+    path: ['org'],
+  });
+export type SlugCheckQuery = z.infer<typeof SlugCheckQuery>;
 
 /** `GET /slugs/check?kind=org|workspace&slug=…[&org=…]`: live availability in the create dialogs. */
 export const SlugCheck = z.strictObject({
@@ -89,6 +106,7 @@ export const OrgWorkspace = z.strictObject({
 });
 /** `GET /orgs/{slug}/workspaces` (REQ-730). */
 export const OrgWorkspaces = z.strictObject({ workspaces: z.array(OrgWorkspace) });
+export type OrgWorkspaces = z.infer<typeof OrgWorkspaces>;
 export type OrgWorkspace = z.infer<typeof OrgWorkspace>;
 
 export const WorkspaceGrant = z.strictObject({ workspace_id: WorkspaceId, role: WorkspaceRole });
@@ -156,8 +174,12 @@ export type OrgMembers = z.infer<typeof OrgMembers>;
 export const OrgMemberUpdate = z
   .strictObject({ org_role: GrantableOrgRole.optional(), workspaces: Grants.optional() })
   .refine(atLeastOne, EMPTY);
+export type OrgMemberUpdate = z.infer<typeof OrgMemberUpdate>;
 /** `POST /orgs/{slug}/transfer` (REQ-733): the new owner must already be a member. */
 export const OwnershipTransfer = z.strictObject({ user_id: UserId });
+export type OwnershipTransfer = z.infer<typeof OwnershipTransfer>;
+/** The member a member route names (REQ-733). */
+export const OrgMemberParams = z.strictObject({ slug: z.string().min(1).max(100), userId: UserId });
 
 export const USAGE_METRICS = [
   'runs',

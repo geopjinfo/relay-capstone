@@ -30,6 +30,11 @@ export interface LeakExtras {
   readonly operationId: string;
   readonly webhookId: string;
   readonly deliveryId: string;
+  /** B's org and workspace addresses, which the org routes name (REQ-730). */
+  readonly orgSlug: string;
+  readonly workspaceSlug: string;
+  /** A domain B's org has proved, with B's own SSO provider (REQ-736). */
+  readonly ssoDomain: string;
   /** Values B stores under the global setting keys (through the api, so they have a history). */
   readonly settingValue: number;
   readonly orgSettingValue: number;
@@ -66,6 +71,9 @@ const ID_KEYS: readonly IdKey[] = [
   'operationId',
   'webhookId',
   'deliveryId',
+  'orgSlug',
+  'workspaceSlug',
+  'ssoDomain',
 ];
 
 /** The ids and names of B's extra rows, without the fixture's. */
@@ -98,6 +106,9 @@ export async function seedLeakExtras(
     evalRunId: `evr_${randomUUID()}`,
     spendAnomalyId: `san_${hex(16)}`,
     bulkActionId: `bulk_b${tag}`,
+    orgSlug: `b-org-${tag}`,
+    workspaceSlug: `b-ws-${tag}`,
+    ssoDomain: `b-${tag}.example`,
     acceptanceId: `acc_b${tag}`,
     workspaceTemplateId: `b-template-${tag}`,
     projectId: `prj_b${tag}`,
@@ -278,6 +289,21 @@ export async function seedLeakExtras(
         [x.deliveryId, x.webhookId],
       );
     }
+    await c.query('UPDATE organizations SET slug = $1 WHERE id = $2', [x.orgSlug, b.orgId]);
+    await c.query(
+      `INSERT INTO org_domains (org_id, domain, challenge, verified_at) VALUES ($1, $2, $3, now())`,
+      [b.orgId, x.ssoDomain, randomBytes(24).toString('base64url')],
+    );
+    await c.query(
+      `INSERT INTO org_sso (org_id, issuer, client_id, client_secret_sealed, client_secret_kek)
+       VALUES ($1, 'https://idp.b.example', 'b-client', $2, 'kek_leak')
+       ON CONFLICT (org_id) DO NOTHING`,
+      [b.orgId, randomBytes(48)],
+    );
+    await c.query('UPDATE workspaces SET slug = $1 WHERE id = $2', [
+      x.workspaceSlug,
+      b.workspaceId,
+    ]);
     await c.query('COMMIT');
     return { ...b, ...x, kbDocumentId };
   } catch (err) {

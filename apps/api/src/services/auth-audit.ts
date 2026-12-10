@@ -19,7 +19,7 @@ export function authSource(trail: AuthTrail, userId: string | null): AuditSource
 /** What a refused sign-in leaves in the audit log (REQ-215, D-303). */
 export interface AuthRefusal {
   readonly outcome: 'failure' | 'denied';
-  readonly method: 'local' | 'oidc';
+  readonly method: 'local' | 'oidc' | 'saml';
   readonly reason: string;
   /** The first 16 hex of the email's SHA-256; never the email. */
   readonly accountRef?: string;

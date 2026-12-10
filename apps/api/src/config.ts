@@ -14,9 +14,15 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
+import { DEFAULT_SAML_MFA_CONTEXTS, samlCerts, type SamlSettings } from './lib/saml-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
-import type { RateLimitPolicy } from './lib/rate-limiter.js';
+import {
+  DEFAULT_ORG_RATE_LIMIT,
+  DEFAULT_SESSION_RATE_LIMIT,
+  type RateLimitPolicy,
+} from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   EMBEDDINGS_ENV_SHAPE,
@@ -54,6 +60,8 @@ function isAddressOrRange(entry: string): boolean {
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+// A SAML attribute name: a URI or a plain name, nothing that could hide markup.
+const samlAttribute = z.string().regex(/^[A-Za-z0-9_:./#-]{1,256}$/);
 /** An Entra (Azure AD) id: an app registration or a tenant, either case. */
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -160,6 +168,11 @@ export const API_ENV_SCHEMA = z
       .number()
       .pipe(RUNTIME_SETTINGS.api_key.schema)
       .default(RUNTIME_SETTINGS.api_key.default),
+    // Each signed-in user's requests in multi mode (REQ-787, D-2111); not a runtime setting, so a
+    // tenant admin can't raise the limit that protects the other tenants.
+    RELAY_RATE_SESSION: int(1, 1_000_000).default(DEFAULT_SESSION_RATE_LIMIT),
+    // Each org's platform requests in multi mode when its plan sets none (REQ-756, D-2189).
+    RELAY_RATE_ORG: int(1, 1_000_000).default(DEFAULT_ORG_RATE_LIMIT),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -172,6 +185,13 @@ export const API_ENV_SCHEMA = z
     RELAY_GOOGLE_CLIENT_SECRET: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_ID: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_SECRET: z.string().min(1).max(255).optional(),
+    // Public sign-up (REQ-720, REQ-724, D-2200): production, multi mode. `invite_only` takes only
+    // sign-ups that carry an org invite. The Turnstile pair turns the bot check on.
+    RELAY_SIGNUP: z.enum(['open', 'invite_only']).default('open'),
+    RELAY_TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    RELAY_TURNSTILE_SECRET: z.string().min(1).max(255).optional(),
+    // Let sign-ups through while Cloudflare can't be reached, rather than pause them.
+    RELAY_TURNSTILE_FAIL_OPEN: bool.default(false),
     // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
@@ -191,6 +211,30 @@ export const API_ENV_SCHEMA = z
       .string()
       .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
       .default('groups'),
+    // Platform operators (REQ-780, D-2180): comma-separated user ids, multi mode only.
+    RELAY_OPERATOR_USER_IDS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .regex(
+          /^usr_[A-Za-z0-9_-]{1,64}(,usr_[A-Za-z0-9_-]{1,64}){0,19}$/,
+          'must be 1 to 20 comma-separated user ids (usr_...)',
+        )
+        .optional(),
+    ),
+    // SAML sign-in (REQ-737, D-2218); required and used only with RELAY_SAML_LOGIN on.
+    RELAY_SAML_ENTRY_POINT: z.url().optional(),
+    RELAY_SAML_IDP_ISSUER: z.string().min(1).max(1_024).optional(),
+    // The IdP's signing certificate(s), PEM; two during a rollover.
+    RELAY_SAML_IDP_CERT: z.string().min(1).max(65_536).optional(),
+    // Relay's entity id at the IdP; default <RELAY_PUBLIC_URL>/auth/saml/metadata.
+    RELAY_SAML_SP_ENTITY_ID: z.string().min(1).max(1_024).optional(),
+    // `context`: the assertion's AuthnContextClassRef must be one of RELAY_SAML_MFA_CONTEXTS;
+    // `idp`: the operator states the IdP enforces MFA for every Relay user.
+    RELAY_SAML_MFA: z.enum(['context', 'idp']).default('context'),
+    RELAY_SAML_MFA_CONTEXTS: z.string().min(1).max(4_096).optional(),
+    RELAY_SAML_EMAIL_ATTRIBUTE: samlAttribute.optional(),
+    RELAY_SAML_NAME_ATTRIBUTE: samlAttribute.optional(),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
@@ -217,6 +261,15 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // The terms and privacy version sign-up asks people to accept (REQ-720, REQ-727, D-2056); bump it when
+    // either page changes, and everyone is asked again at their next sign-in.
+    RELAY_TERMS_VERSION: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/,
+        'must be letters, digits, dot, dash or underscore',
+      )
+      .default(DEFAULT_TERMS_VERSION),
     // Which environment this deployment is, for promotions between deployments (REQ-590).
     RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
@@ -301,6 +354,7 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    RELAY_SECRETS_ORG_KEKS_FILE: z.string().min(1).optional(),
     // What System health shows as the instance version (REQ-433): an image tag or commit, set at deploy.
     RELAY_VERSION: z
       .string()
@@ -453,6 +507,8 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
   readonly tenancy: TenancyMode;
+  /** RELAY_OPERATOR_USER_IDS (REQ-780): the platform operators; empty means no operator routes. */
+  readonly operatorUserIds: readonly string[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   /** DATABASE_HOLD_CAP_MS (REQ-746): the longest a request's transaction may hold a connection; null is off. */
@@ -503,6 +559,8 @@ export interface ApiConfig {
   };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
+  /** Set only when RELAY_SAML_LOGIN is on (REQ-737). */
+  readonly saml: SamlSettings | null;
   /**
    * Sign in with Google or GitHub (REQ-722): each set only when its id and secret are, under the
    * production profile with RELAY_PUBLIC_URL. Secrets are never logged.
@@ -516,6 +574,17 @@ export interface ApiConfig {
    * query or fragment; OAuth2 consent sends people back to it (REQ-466 part two).
    */
   readonly publicUrl: string | null;
+  /** RELAY_TERMS_VERSION (REQ-727). */
+  readonly termsVersion: string;
+  /** Public sign-up (REQ-720, REQ-724). The Turnstile secret is never logged. */
+  readonly signup: {
+    readonly mode: 'open' | 'invite_only';
+    readonly turnstile: {
+      readonly siteKey: string;
+      readonly secret: string;
+      readonly failOpen: boolean;
+    } | null;
+  };
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
@@ -676,6 +745,7 @@ export const API_SECRET_FILES = [
   'RELAY_OIDC_CLIENT_SECRET',
   'RELAY_GOOGLE_CLIENT_SECRET',
   'RELAY_GITHUB_CLIENT_SECRET',
+  'RELAY_TURNSTILE_SECRET',
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
@@ -715,6 +785,7 @@ export function loadApiConfig(
           kek: parsed.data.RELAY_SECRETS_KEK,
           kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+          orgKeksFile: parsed.data.RELAY_SECRETS_ORG_KEKS_FILE,
         })
       : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
@@ -733,6 +804,16 @@ export function loadApiConfig(
     ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
       : []),
+    // Per-org SSO seals client secrets under the secrets KEK (REQ-736).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_ORG_SSO') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_ORG_SSO', message: 'needs RELAY_SECRETS=true and a secrets KEK' }]
+      : []),
+    // A single-mode install has one org and its owner; an operator above it has nothing to run.
+    ...(!multi && (env['RELAY_OPERATOR_USER_IDS'] ?? '').trim() !== ''
+      ? [{ path: 'RELAY_OPERATOR_USER_IDS', message: 'needs RELAY_TENANCY=multi' }]
+      : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
     ...(parsed.success &&
@@ -748,13 +829,12 @@ export function loadApiConfig(
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_DEMO_TOKEN_DISABLED') &&
     !flagOn(profile.flags, 'RELAY_API_KEYS') &&
-    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
-    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+    !signInOn(profile.flags)
       ? [
           {
             path: 'RELAY_DEMO_TOKEN_DISABLED',
             message:
-              'needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN on, or nothing could sign in',
+              'needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN, RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN on, or nothing could sign in',
           },
         ]
       : []),
@@ -822,6 +902,9 @@ export function loadApiConfig(
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
       ? oidcIssues(parsed.data)
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SAML_LOGIN')
+      ? samlIssues(parsed.data)
       : []),
     ...(keks !== null && !keks.ok ? keks.issues : []),
     // Signing secrets are sealed under the secrets store's workspace key (REQ-237).
@@ -907,6 +990,20 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && profile.profile === 'production'
       ? signInProviderIssues(parsed.data, profile.flags)
       : []),
+    // Half a Turnstile pair would show a widget nothing checks, or check tokens nobody sends.
+    ...(parsed.success &&
+    (parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined) !==
+      (parsed.data.RELAY_TURNSTILE_SECRET === undefined)
+      ? [
+          {
+            path:
+              parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined
+                ? 'RELAY_TURNSTILE_SITE_KEY'
+                : 'RELAY_TURNSTILE_SECRET',
+            message: 'set RELAY_TURNSTILE_SITE_KEY and RELAY_TURNSTILE_SECRET together',
+          },
+        ]
+      : []),
     ...(parsed.success &&
     profile.ok &&
     flagOn(profile.flags, 'RELAY_BILLING') &&
@@ -965,12 +1062,11 @@ export function loadApiConfig(
       : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
-    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
-    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+    !signInOn(profile.flags)
       ? [
           {
             path: 'RELAY_PROVIDER_CONNECTIONS',
-            message: 'needs RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN',
+            message: 'needs RELAY_LOCAL_LOGIN, RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN',
           },
         ]
       : []),
@@ -1030,6 +1126,7 @@ export function loadApiConfig(
         ? [...profile.flags, tenancy.flag]
         : profile.flags,
     tenancy: multi ? 'multi' : 'single',
+    operatorUserIds: multi ? [...new Set(e.RELAY_OPERATOR_USER_IDS?.split(',') ?? [])] : [],
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     retry: {
@@ -1089,6 +1186,8 @@ export function loadApiConfig(
             hook_ip: e.RELAY_RATE_HOOK_IP,
             hook_workflow: e.RELAY_RATE_HOOK_WORKFLOW,
             api_key: e.RELAY_RATE_API_KEY,
+            session: e.RELAY_RATE_SESSION,
+            org: e.RELAY_RATE_ORG,
           },
         }
       : null,
@@ -1135,7 +1234,20 @@ export function loadApiConfig(
     },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     signInProviders: signInProvidersOf(e, profile.profile === 'production'),
+    saml: flagOn(profile.flags, 'RELAY_SAML_LOGIN') ? samlSettings(e) : null,
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
+    termsVersion: e.RELAY_TERMS_VERSION,
+    signup: {
+      mode: e.RELAY_SIGNUP,
+      turnstile:
+        e.RELAY_TURNSTILE_SITE_KEY !== undefined && e.RELAY_TURNSTILE_SECRET !== undefined
+          ? {
+              siteKey: e.RELAY_TURNSTILE_SITE_KEY,
+              secret: e.RELAY_TURNSTILE_SECRET,
+              failOpen: e.RELAY_TURNSTILE_FAIL_OPEN,
+            }
+          : null,
+    },
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
@@ -1307,6 +1419,95 @@ const OIDC_VARIABLES = [
   'RELAY_OIDC_REDIRECT_URL',
 ] as const;
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
+
+/** Whether any way of signing in to a session is on: a password, OIDC or SAML (REQ-211, REQ-737). */
+export function signInOn(flags: Parameters<typeof flagOn>[0]): boolean {
+  return (
+    flagOn(flags, 'RELAY_LOCAL_LOGIN') ||
+    flagOn(flags, 'RELAY_OIDC_LOGIN') ||
+    flagOn(flags, 'RELAY_SAML_LOGIN')
+  );
+}
+export const SAML_ACS_PATH = '/auth/saml/acs';
+export const SAML_METADATA_PATH = '/auth/saml/metadata';
+const SAML_VARIABLES = [
+  'RELAY_SAML_ENTRY_POINT',
+  'RELAY_SAML_IDP_ISSUER',
+  'RELAY_SAML_IDP_CERT',
+  'RELAY_PUBLIC_URL',
+] as const;
+function samlIssues(e: ApiEnv): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = SAML_VARIABLES.filter(
+    (name) => e[name] === undefined,
+  ).map((name) => ({
+    path: name,
+    message: 'is required when RELAY_SAML_LOGIN=true',
+  }));
+  if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
+    issues.push(PUBLIC_URL_ISSUE);
+  }
+  if (e.RELAY_SAML_ENTRY_POINT !== undefined) {
+    const entry = new URL(e.RELAY_SAML_ENTRY_POINT);
+    if (!secureOrLoopback(entry) || entry.hash !== '') {
+      issues.push({
+        path: 'RELAY_SAML_ENTRY_POINT',
+        message: 'must be an https URL (http only on localhost), with no fragment',
+      });
+    }
+  }
+  if (e.RELAY_SAML_IDP_CERT !== undefined) {
+    const certs = samlCerts(e.RELAY_SAML_IDP_CERT);
+    if (certs.length === 0 || certs.length > 4) {
+      issues.push({
+        path: 'RELAY_SAML_IDP_CERT',
+        message: 'must hold one to four PEM certificates (or public keys) that parse',
+      });
+    }
+  }
+  if (e.RELAY_SAML_MFA === 'context' && samlContexts(e).length === 0) {
+    issues.push({
+      path: 'RELAY_SAML_MFA_CONTEXTS',
+      message: 'must list at least one AuthnContextClassRef when RELAY_SAML_MFA=context',
+    });
+  }
+  return issues;
+}
+
+function samlContexts(e: ApiEnv): readonly string[] {
+  if (e.RELAY_SAML_MFA_CONTEXTS === undefined) return DEFAULT_SAML_MFA_CONTEXTS;
+  return e.RELAY_SAML_MFA_CONTEXTS.split(',')
+    .map((c) => c.trim())
+    .filter((c) => c !== '');
+}
+
+function samlSettings(e: ApiEnv): SamlSettings {
+  // samlIssues has refused a config without these, so they are present here.
+  const publicUrl = publicUrlOf(e.RELAY_PUBLIC_URL);
+  const { RELAY_SAML_ENTRY_POINT, RELAY_SAML_IDP_ISSUER, RELAY_SAML_IDP_CERT } = e;
+  if (
+    publicUrl === null ||
+    RELAY_SAML_ENTRY_POINT === undefined ||
+    RELAY_SAML_IDP_ISSUER === undefined ||
+    RELAY_SAML_IDP_CERT === undefined
+  ) {
+    throw new ConfigError([...SAML_VARIABLES], 'invalid api config: SAML settings missing');
+  }
+  return {
+    entryPoint: new URL(RELAY_SAML_ENTRY_POINT),
+    idpIssuer: RELAY_SAML_IDP_ISSUER,
+    idpCerts: samlCerts(RELAY_SAML_IDP_CERT),
+    spEntityId: e.RELAY_SAML_SP_ENTITY_ID ?? `${publicUrl}${SAML_METADATA_PATH}`,
+    acsUrl: new URL(`${publicUrl}${SAML_ACS_PATH}`),
+    mfa: e.RELAY_SAML_MFA,
+    mfaContexts: samlContexts(e),
+    ...(e.RELAY_SAML_EMAIL_ATTRIBUTE === undefined
+      ? {}
+      : { emailAttribute: e.RELAY_SAML_EMAIL_ATTRIBUTE }),
+    ...(e.RELAY_SAML_NAME_ATTRIBUTE === undefined
+      ? {}
+      : { nameAttribute: e.RELAY_SAML_NAME_ATTRIBUTE }),
+  };
+}
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export interface ProviderClientSettings {
@@ -1468,10 +1669,10 @@ function emailApprovalIssues(
       message: 'is required when RELAY_EMAIL_APPROVALS=true',
     });
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_EMAIL_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   return issues;
@@ -1493,10 +1694,10 @@ function slackIssues(
   if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
     issues.push(PUBLIC_URL_ISSUE);
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_SLACK_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   if (!flagOn(flags, 'RELAY_WEBHOOKS')) {
@@ -1528,10 +1729,10 @@ function teamsIssues(
   if (!slackOn && e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
     issues.push(PUBLIC_URL_ISSUE);
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_TEAMS_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   if (!flagOn(flags, 'RELAY_WEBHOOKS')) {
@@ -1719,6 +1920,7 @@ export function secretsToolKeksFromProcess(): KekConfigResult {
     kek: process.env['RELAY_SECRETS_KEK'],
     kekFile: process.env['RELAY_SECRETS_KEK_FILE'],
     previous: process.env['RELAY_SECRETS_KEK_PREVIOUS'],
+    orgKeksFile: process.env['RELAY_SECRETS_ORG_KEKS_FILE'],
   });
 }
 

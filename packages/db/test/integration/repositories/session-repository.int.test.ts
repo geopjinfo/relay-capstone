@@ -155,7 +155,7 @@ describe('users and credentials', () => {
     const found = await users.findLoginCandidate('sealed@example.com');
     expect(found?.totp).toEqual(sealed);
     // Both forms, a sealed value without its KEK, or one of the wrong size are refused. Neither
-    // is allowed since 0146: a multi-mode account may have TOTP off (REQ-725, D-2130).
+    // is allowed since 0145: a multi-mode account may have TOTP off (REQ-725, D-2130).
     for (const set of [
       `totp_secret = '\\x${'00'.repeat(20)}'`,
       'totp_kek_id = NULL',

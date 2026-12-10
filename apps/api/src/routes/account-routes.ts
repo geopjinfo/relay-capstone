@@ -1,5 +1,6 @@
 import {
   Account,
+  AccountDelete,
   AccountUpdate,
   ErrorBody,
   NoBody,
@@ -111,6 +112,22 @@ export function accountRoutes(
                 currentPassword: req.body.current_password,
                 newPassword: req.body.new_password,
               },
+              authTrailFor(req),
+            ),
+          ),
+      );
+      app.delete(
+        '/account',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: { tags: ['account'], body: AccountDelete, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.deleteAccount(
+              sessionTokenFrom(req.headers.cookie),
+              { email: req.body.confirm_email, code: req.body.code },
               authTrailFor(req),
             ),
           ),

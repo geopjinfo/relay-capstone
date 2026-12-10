@@ -265,6 +265,8 @@ describe('overview motion (REQ-357)', () => {
       // Wait for every tile's number, not just the chart, before comparing.
       await waitFor(() => {
         expect(tile('Approvals waiting')).toHaveTextContent(/\d/);
+        // The first numbers count up once with motion on; compare them once they settle.
+        expect(document.querySelector('[data-counting]')).toBeNull();
       });
       const words = [
         ...[...list.querySelectorAll('li')].map((li) => li.textContent),
@@ -281,5 +283,66 @@ describe('overview motion (REQ-357)', () => {
       return words;
     };
     expect(await read('reduced')).toEqual(await read('full'));
+  });
+});
+
+describe('overview count-up (REQ-357, ADR-0013)', () => {
+  const frames: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    frames.length = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const runFrame = (at: number): void => {
+    const pending = frames.splice(0);
+    act(() => {
+      for (const cb of pending) cb(at);
+    });
+  };
+  const counting = (label: string): Element | null => tile(label).querySelector('[data-counting]');
+
+  it('REQ-357: the first numbers of a visit count up once, read whole by assistive tech, and a poll just replaces them', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'full');
+    let n = 0;
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () => {
+          n += 1;
+          return json(200, stats(n === 1 ? 500 : 600));
+        },
+      }),
+    });
+    await screen.findByRole('list', { name: CHART_24H });
+    // Counting starts at zero; the full value is there for a screen reader all along.
+    expect(counting('Runs')).toHaveTextContent('0');
+    expect(counting('Runs')).toHaveAttribute('aria-hidden', 'true');
+    expect(tile('Runs').querySelector('.visually-hidden')).toHaveTextContent('500');
+    runFrame(0);
+    runFrame(210);
+    const midway = Number(counting('Runs')?.textContent);
+    expect(midway).toBeGreaterThan(250);
+    expect(midway).toBeLessThan(500);
+    runFrame(420);
+    expect(counting('Runs')).toBeNull();
+    expect(tile('Runs')).toHaveTextContent(/^Runs500 runs, open the list$/);
+    poll();
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('600');
+    });
+    expect(counting('Runs')).toBeNull();
+  });
+
+  it('REQ-348: with Motion set to Reduced the numbers show at once', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'reduced');
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({ [`GET ${STATS_24H}`]: () => json(200, stats(500)) }),
+    });
+    await screen.findByRole('list', { name: CHART_24H });
+    expect(counting('Runs')).toBeNull();
+    expect(tile('Runs')).toHaveTextContent(/^Runs500 runs, open the list$/);
   });
 });

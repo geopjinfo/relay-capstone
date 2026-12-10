@@ -59,6 +59,9 @@ export const API_ERROR_CODES = [
   'comment_limit_reached',
   'test_case_limit_reached',
   'template_exists',
+  'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -78,6 +81,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'provider_key_required',
   'model_upstream_failed',
+  'ai_key_required',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -121,6 +125,10 @@ export const API_ERROR_CODES = [
   'environment_not_set',
   'promotion_refused',
   'approval_context_mismatch',
+  // A plan limit of the caller's org is used up (REQ-752).
+  'plan_limit_reached',
+  // The caller's org already has its plan's queued runs waiting (REQ-743).
+  'org_queue_full',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -141,6 +149,15 @@ export const API_ERROR_CODES = [
   'totp_enrolment_required',
   // Unlinking a provider that is the account's only way to sign in (REQ-722).
   'last_sign_in_method',
+  // Deleting an account while it is the only owner of an org (REQ-726).
+  'sole_org_owner',
+  // Sign-up (REQ-720, REQ-724, REQ-727): a throwaway address or failed bot check, the bot check
+  // service down, and terms that changed while the form was open.
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  // Local sign-in with the right password before the verify link was spent (REQ-721).
+  'email_unverified',
 ] as const;
 
 /**
@@ -217,6 +234,9 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'approval_context_mismatch',
   // Workspace templates are production-only (REQ-345), so graded routes never send these.
   'template_exists',
+  'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -232,9 +252,19 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'password_incorrect',
   'totp_enrolment_required',
   'last_sign_in_method',
+  'sole_org_owner',
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  'email_unverified',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',
+  // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
+  'plan_limit_reached',
+  'org_queue_full',
+  // Only multi mode refuses the operator's key (REQ-754), and graded installs are single mode.
+  'ai_key_required',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -1,7 +1,8 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
-import type { ClaimContended, ClaimOutcome, UnitOfWork } from '@relay/db';
+import type { ClaimContended, ClaimOutcome, JobRepository, UnitOfWork } from '@relay/db';
 import { createLeaseService, type LeaseRepositories } from '../../../src/services/lease-service.js';
+import { ALL_WORKSPACES, workerScope } from '../../../src/tenancy/worker-scope.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -11,6 +12,7 @@ const claimed = (runId: string): ClaimOutcome => ({
   reclaimCount: 0,
   lastError: null,
   waitedMs: 0,
+  workspaceId: 'ws_default',
 });
 
 const CONTENDED: ClaimContended = { kind: 'contended' };
@@ -18,11 +20,16 @@ const CONTENDED: ClaimContended = { kind: 'contended' };
 function fakeUow(answers: (ClaimOutcome | ClaimContended | null)[]) {
   const claimKeyed = vi.fn(() => Promise.resolve(answers.shift() ?? null));
   const claimNext = vi.fn(() => Promise.resolve(null));
+  const claimFair = vi.fn<JobRepository['claimFair']>(() => {
+    const next = answers.shift() ?? null;
+    return Promise.resolve(next?.kind === 'claimed' ? next : null);
+  });
   const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
   const repos: LeaseRepositories = {
     jobs: {
       claimKeyed,
       claimNext,
+      claimFair,
       claimBatch: unused,
       heartbeat: unused,
       release: unused,
@@ -35,7 +42,7 @@ function fakeUow(answers: (ClaimOutcome | ClaimContended | null)[]) {
     waitpoints: { closeOpen: unused },
   };
   const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
-  return { uow, claimKeyed, claimNext };
+  return { uow, claimKeyed, claimNext, claimFair };
 }
 
 const keyed = { owner: 'w1', leaseMs: 10_000, heartbeatMs: 2_500, maxReclaims: 5 };
@@ -81,5 +88,127 @@ describe('lease service with concurrency keys', () => {
     expect(await leases.claim()).toBeNull();
     expect(claimNext).toHaveBeenCalledTimes(1);
     expect(claimKeyed).not.toHaveBeenCalled();
+  });
+});
+
+describe('lease service with the fair claim', () => {
+  it('REQ-742: the worker claims with claimFair, passing its org cap, and never with claimNext', async () => {
+    const { uow, claimFair, claimNext, claimKeyed } = fakeUow([claimed('run_f')]);
+    const leases = createLeaseService(uow, { ...keyed, fairClaim: { orgCap: 3 } }, { log: silent });
+    expect(await leases.claim()).toMatchObject({ runId: 'run_f' });
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 3, []);
+    expect(claimNext).not.toHaveBeenCalled();
+    expect(claimKeyed).not.toHaveBeenCalled();
+  });
+
+  it('REQ-742: a batch on the fair claim takes one job per transaction until none is due', async () => {
+    const { uow, claimFair } = fakeUow([claimed('a'), claimed('b'), null]);
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, fairClaim: { orgCap: null } },
+      { log: silent },
+    );
+    expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['a', 'b']);
+    expect(claimFair).toHaveBeenCalledTimes(3);
+  });
+
+  it('REQ-742: without the flag the worker sends claimNext and never claimFair', async () => {
+    const { uow, claimFair, claimNext } = fakeUow([]);
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect(await leases.claim()).toBeNull();
+    expect(claimNext).toHaveBeenCalledTimes(1);
+    expect(claimFair).not.toHaveBeenCalled();
+  });
+});
+
+describe('lease service workspace scope', () => {
+  it("REQ-714: a claim runs across workspaces and hands back the run's workspace with the lease", async () => {
+    const { uow, claimFair } = fakeUow([{ ...claimed('run_b'), workspaceId: 'ws_b' }]);
+    const scopes: string[] = [];
+    claimFair.mockImplementationOnce(() => {
+      scopes.push(workerScope());
+      return Promise.resolve({ ...claimed('run_b'), workspaceId: 'ws_b' });
+    });
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, fairClaim: { orgCap: null } },
+      { log: silent },
+    );
+    expect(await leases.claim()).toMatchObject({ runId: 'run_b', workspaceId: 'ws_b' });
+    expect(scopes).toEqual([ALL_WORKSPACES]);
+  });
+
+  it('REQ-714, REQ-058: a batch ends each capped run in its own transaction in its workspace, and a failed end skips only that run', async () => {
+    const capped = (runId: string, workspaceId: string): ClaimOutcome => ({
+      ...claimed(runId),
+      reclaimCount: 6,
+      workspaceId,
+    });
+    const scopes: string[] = [];
+    const scoped = <T>(value: T): Promise<T> => {
+      scopes.push(workerScope());
+      return Promise.resolve(value);
+    };
+    const advance = vi.fn((lease: { runId: string }) =>
+      lease.runId === 'run_b' ? Promise.reject(new Error('lease lost')) : scoped(undefined),
+    );
+    const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
+    const repos: LeaseRepositories = {
+      jobs: {
+        claimKeyed: unused,
+        claimNext: unused,
+        claimFair: unused,
+        claimBatch: () =>
+          scoped([capped('run_a', 'ws_a'), capped('run_b', 'ws_b'), claimed('run_live')]),
+        heartbeat: unused,
+        release: unused,
+        fence: () => scoped(undefined),
+        finish: () => scoped(undefined),
+        releaseAfterError: unused,
+      },
+      runs: { advance, load: unused },
+      steps: { closeOpen: () => scoped(0), findOpen: unused },
+      waitpoints: { closeOpen: () => scoped(0) },
+    };
+    const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect((await leases.claimMany(3)).map((l) => l.runId)).toEqual(['run_live']);
+    // The claim across workspaces; run_a's fence and end in ws_a; run_b's in ws_b until it failed.
+    expect(scopes).toEqual([
+      ALL_WORKSPACES,
+      ...Array<string>(5).fill('ws_a'),
+      ...Array<string>(3).fill('ws_b'),
+    ]);
+    expect(advance).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('lease service with suspended orgs', () => {
+  it('REQ-780: in multi mode every claim statement is asked to pass over suspended orgs', async () => {
+    const { uow, claimFair, claimNext, claimKeyed } = fakeUow([]);
+    const filter = { skipSuspendedOrgs: true };
+    const multi = { ...keyed, skipSuspendedOrgs: true };
+    await createLeaseService(uow, multi, { log: silent }).claim();
+    expect(claimNext).toHaveBeenCalledWith('w1', 10_000, [], filter);
+    await createLeaseService(uow, { ...multi, concurrencyKeys: true }, { log: silent }).claim();
+    expect(claimKeyed).toHaveBeenCalledWith('w1', 10_000, [], filter);
+    await createLeaseService(uow, { ...multi, fairClaim: { orgCap: 2 } }, { log: silent }).claim();
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 2, [], filter);
+    const claimBatch = vi.fn<JobRepository['claimBatch']>(() => Promise.resolve([]));
+    await createLeaseService(
+      {
+        transaction: (fn) =>
+          uow.transaction((repos) => fn({ ...repos, jobs: { ...repos.jobs, claimBatch } })),
+      },
+      multi,
+      { log: silent },
+    ).claimMany(4);
+    expect(claimBatch).toHaveBeenCalledWith('w1', 10_000, 4, [], filter);
+  });
+
+  it('REQ-780: in single mode the claim calls are the ones before suspension, with no filter', async () => {
+    const { uow, claimNext } = fakeUow([]);
+    await createLeaseService(uow, keyed, { log: silent }).claim();
+    expect(claimNext.mock.calls).toEqual([['w1', 10_000, []]]);
   });
 });

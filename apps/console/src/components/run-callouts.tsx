@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import type { Run, Step } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
 import { useView, type View } from '../app/view.js';
@@ -8,9 +8,44 @@ import { explainRunError, stepCapPlain } from '../copy/errors.js';
 import { Button } from './button.js';
 import { DecisionDialog, type DecisionRequest } from './decision-dialog.js';
 import { ErrorBanner } from './error-banner.js';
+import { CircleX, Hand, Hourglass, ICON, RotateCw, type LucideIcon } from './icons.js';
 import { RelativeTime } from './relative-time.js';
 
-const NOTE = 'grid gap-2 rounded-control border p-3 text-sm';
+type Tone = 'danger' | 'warning' | 'neutral';
+
+// Tinted, with a 2 px rule on the leading edge, as in the app preview (D-2162): the tone
+// colours the rule and the tint, the other edges keep the hairline.
+const TONE: Record<Tone, string> = {
+  danger: 'border-l-danger-solid bg-danger-subtle',
+  warning: 'border-l-warning-solid bg-warning-subtle',
+  neutral: 'border-l-border-strong bg-subtle',
+};
+
+const ICON_TONE: Record<Tone, string> = {
+  danger: 'text-danger-text',
+  warning: 'text-warning-text',
+  neutral: 'text-fg-muted',
+};
+
+function Note(props: {
+  label: string;
+  tone: Tone;
+  icon: LucideIcon;
+  children: ReactNode;
+}): JSX.Element {
+  const Icon = props.icon;
+  return (
+    <div
+      role="note"
+      aria-label={props.label}
+      data-callout={props.tone}
+      className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-control border border-border border-l-2 px-3.5 py-3 text-sm ${TONE[props.tone]}`}
+    >
+      <Icon {...ICON} size={16} className={`mt-0.5 ${ICON_TONE[props.tone]}`} />
+      <div className="grid min-w-0 gap-2">{props.children}</div>
+    </div>
+  );
+}
 
 function outcomeText(outcome: DecisionOutcome, view: View): string | null {
   switch (outcome.kind) {
@@ -43,11 +78,7 @@ function ApprovalCallout(props: {
   };
   const decided = outcome !== null && outcome.kind !== 'failed';
   return (
-    <div
-      role="note"
-      aria-label="Waiting for approval"
-      className={`${NOTE} border-warning-solid bg-warning-subtle`}
-    >
+    <Note label="Waiting for approval" tone="warning" icon={Hand}>
       <p className="m-0">
         Waiting for approval at gate <span className="font-mono">{props.step.node_id}</span> (step{' '}
         {props.step.step_seq}).
@@ -92,7 +123,7 @@ function ApprovalCallout(props: {
           });
         }}
       />
-    </div>
+    </Note>
   );
 }
 
@@ -156,29 +187,25 @@ function Callout(props: {
   const retry = steps.find((s) => s.status === 'retry_wait');
   if (retry !== undefined) {
     return (
-      <div
-        role="note"
-        aria-label="Retrying"
-        className={`${NOTE} border-warning-solid bg-warning-subtle`}
-      >
+      <Note label="Retrying" tone="warning" icon={RotateCw}>
         <p className="m-0">
           Step <a href={props.stepHref(retry.step_seq)}>{retry.step_seq}</a> (
           <span className="font-mono">{retry.node_id}</span>) failed attempt {retry.attempt} and
           retries <RelativeTime value={retry.next_attempt_at} now={props.now} empty="soon" />.
         </p>
-      </div>
+      </Note>
     );
   }
   const delay = steps.find((s) => s.status === 'waiting' && s.resume_at !== null);
   if (delay !== undefined) {
     return (
-      <div role="note" aria-label="Waiting" className={`${NOTE} border-border bg-subtle`}>
+      <Note label="Waiting" tone="neutral" icon={Hourglass}>
         <p className="m-0">
           Step <a href={props.stepHref(delay.step_seq)}>{delay.step_seq}</a> (
           <span className="font-mono">{delay.node_id}</span>) waits until{' '}
           <RelativeTime value={delay.resume_at} now={props.now} />.
         </p>
-      </div>
+      </Note>
     );
   }
   return null;
@@ -209,11 +236,7 @@ function RunErrorHero(props: {
     action = <a href={`#/workflows/${encodeURIComponent(props.run.workflow_id)}`}>Open workflow</a>;
   }
   return (
-    <div
-      role="note"
-      aria-label="Run error"
-      className={`${NOTE} border-danger-solid bg-danger-subtle`}
-    >
+    <Note label="Run error" tone="danger" icon={CircleX}>
       <h2 className="m-0 text-base">{entry.title}</h2>
       {error.code === 'max_steps_exceeded' && (
         <p className="m-0">{stepCapPlain(props.run.max_steps)}</p>
@@ -227,6 +250,6 @@ function RunErrorHero(props: {
           <span className="font-mono">{error.code}</span>: {error.message}
         </p>
       </details>
-    </div>
+    </Note>
   );
 }

@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
   <title>A run drawn as steps on a timeline</title>
   <g id="ink" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
-    <path d="M8 84 H152 M8 81 V87 M44 81 V87 M80 81 V87 M116 81 V87 M152 81 V87"/>
-    <rect x="8" y="12" width="36" height="8"/>
-    <rect x="44" y="28" width="36" height="8"/>
-    <rect x="80" y="44" width="36" height="8"/>
+    <path pathLength="1" d="M8 84 H152 M8 81 V87 M44 81 V87 M80 81 V87 M116 81 V87 M152 81 V87"/>
+    <rect pathLength="1" x="8" y="12" width="36" height="8"/>
+    <rect pathLength="1" x="44" y="28" width="36" height="8"/>
+    <rect pathLength="1" x="80" y="44" width="36" height="8"/>
   </g>
   <g id="accent" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
-    <rect x="116" y="60" width="36" height="8"/>
-    <path d="M44 16 H48 M80 32 H84 M116 48 H120"/>
+    <rect pathLength="1" x="116" y="60" width="36" height="8"/>
+    <path pathLength="1" d="M44 16 H48 M80 32 H84 M116 48 H120"/>
   </g>
 </svg>

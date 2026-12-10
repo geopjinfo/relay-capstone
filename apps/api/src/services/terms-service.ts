@@ -10,6 +10,9 @@ export type TermsStatus =
       readonly accepted: string | null;
     };
 
+/** The version sign-up asks for when RELAY_TERMS_VERSION is unset (REQ-727). */
+export const DEFAULT_TERMS_VERSION = '2026-12-01';
+
 // The table's check (0134): a malformed RELAY_TERMS_VERSION should fail here, by name, not as a 500.
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const assertVersion = (v: string): void => {

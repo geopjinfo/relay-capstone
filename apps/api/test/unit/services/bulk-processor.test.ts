@@ -12,7 +12,7 @@ import type { TriggerService } from '../../../src/services/trigger-service.js';
 
 const unused = (): Promise<never> => Promise.reject(new Error('not used by the processor'));
 
-type Behaviour = 'ok' | 'changed' | 'throw' | 'refused' | 'full';
+type Behaviour = 'ok' | 'changed' | 'throw' | 'refused' | 'full' | 'orgFull' | 'plan';
 
 /** Pending items in memory; `behaviour` says what each run's re-run does. */
 function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
@@ -83,6 +83,8 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
       if (b === 'changed') return Promise.resolve(fail('workflow_changed', 'moved'));
       if (b === 'full') return Promise.resolve(fail('queue_full', 'backlog'));
       if (b === 'refused') return Promise.resolve(fail('secret_missing', 'no secret'));
+      if (b === 'orgFull') return Promise.resolve(fail('org_queue_full', 'org backlog'));
+      if (b === 'plan') return Promise.resolve(fail('plan_limit_reached', 'no runs left'));
       return Promise.resolve(ok({ runId: `new_${runId}`, rerunOf: runId, workflowVersion: 1 }));
     },
   };
@@ -147,12 +149,30 @@ describe('bulk processor (REQ-232)', () => {
     expect(finished.size).toBe(0);
   });
 
+  it('REQ-743: a re-run refused by org queue admission is held back and tried again', async () => {
+    const { processor, finished, metrics, release } = setup({ busy: 'orgFull' }, 10);
+    expect(await processor.tick()).toBe(1);
+    expect(finished.size).toBe(0);
+    expect(metrics).toEqual(['rerun:retry']);
+    release();
+    expect(await processor.tick()).toBe(1);
+    expect(finished.size).toBe(0);
+  });
+
   it('REQ-232: a refused run is failed with its code at once, and the next run still goes', async () => {
     const { processor, finished, metrics } = setup({ refused: 'refused', fine: 'ok' });
     expect(await processor.tick()).toBe(2);
     expect(finished.get('refused')).toEqual({ outcome: 'failed', code: 'secret_missing' });
     expect(finished.get('fine')).toMatchObject({ outcome: 'done' });
     expect(metrics.sort()).toEqual(['rerun:done', 'rerun:failed']);
+  });
+
+  it('REQ-752: a re-run past the plan is failed with plan_limit_reached at once, not retried', async () => {
+    const { processor, finished, metrics, delays } = setup({ over: 'plan' });
+    expect(await processor.tick()).toBe(1);
+    expect(finished.get('over')).toEqual({ outcome: 'failed', code: 'plan_limit_reached' });
+    expect(delays).toEqual([]);
+    expect(metrics).toEqual(['rerun:failed']);
   });
 
   it('REQ-232: start and stop leave no timer behind', async () => {

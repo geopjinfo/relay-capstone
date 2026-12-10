@@ -30,6 +30,16 @@ export interface OpenAiEmbedderConfig {
 const answerSchema = z.object({
   data: z.array(z.object({ index: z.number().int().min(0), embedding: z.array(z.number()) })),
 });
+const usageSchema = z.object({
+  usage: z.object({ prompt_tokens: z.number().int().min(0).max(2_147_483_647) }),
+});
+
+/** The tokens a request was charged; a provider that doesn't say is counted at 4 characters a token. */
+function promptTokensOf(body: unknown, texts: readonly string[]): number {
+  const parsed = usageSchema.safeParse(body);
+  if (parsed.success) return parsed.data.usage.prompt_tokens;
+  return Math.ceil(texts.reduce((n, t) => n + t.length, 0) / 4);
+}
 const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 
 const message = (body: unknown): string => {
@@ -41,7 +51,11 @@ const message = (body: unknown): string => {
 export function createOpenAiEmbedder(config: OpenAiEmbedderConfig): Embedder {
   const url = `${config.baseUrl.replace(/\/+$/, '')}/embeddings`;
 
-  async function batch(texts: readonly string[], signal: AbortSignal): Promise<number[][]> {
+  async function batch(
+    texts: readonly string[],
+    signal: AbortSignal,
+    onUsage: ((promptTokens: number) => void) | undefined,
+  ): Promise<number[][]> {
     const res = await exchange(
       {
         method: 'POST',
@@ -68,13 +82,19 @@ export function createOpenAiEmbedder(config: OpenAiEmbedderConfig): Embedder {
         `embeddings provider answered ${String(res.status)}${message(res.body)}`,
         { status: res.status },
       );
-    if (res.tooLarge)
+    if (res.tooLarge) {
+      // A 2xx was charged, but its body is dropped unread, so its usage is counted as a silent
+      // provider's is (REQ-754).
+      onUsage?.(promptTokensOf(null, texts));
       throw new UpstreamError(
         'response_too_large',
         'permanent',
         `embeddings reply is over ${String(config.maxResponseBytes)} bytes`,
         { status: res.status },
       );
+    }
+    // An answer is charged whether or not its vectors are usable.
+    onUsage?.(promptTokensOf(res.body, texts));
     const parsed = answerSchema.safeParse(res.body);
     const vectors: (number[] | undefined)[] = new Array<number[] | undefined>(texts.length);
     if (parsed.success)
@@ -95,10 +115,10 @@ export function createOpenAiEmbedder(config: OpenAiEmbedderConfig): Embedder {
 
   return {
     model: config.model,
-    async embed(texts, signal) {
+    async embed(texts, signal, onUsage) {
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += EMBED_BATCH)
-        out.push(...(await batch(texts.slice(i, i + EMBED_BATCH), signal)));
+        out.push(...(await batch(texts.slice(i, i + EMBED_BATCH), signal, onUsage)));
       return out;
     },
   };

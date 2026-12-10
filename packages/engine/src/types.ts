@@ -40,6 +40,7 @@ export type StepErrorCode =
   | 'connection_consent_required'
   | 'ai_input_flagged'
   | 'ai_run_key_missing'
+  | 'ai_key_required'
   | 'invalid_email'
   | 'recipient_not_allowed'
   | 'email_unavailable'
@@ -47,7 +48,10 @@ export type StepErrorCode =
   | 'operation_unavailable'
   | 'invalid_params'
   | 'output_mismatch'
-  | 'knowledge_base_unavailable';
+  | 'knowledge_base_unavailable'
+  | 'not_in_plan'
+  | 'plan_limit_reached'
+  | 'plan_limit_unreadable';
 
 export interface StepError {
   readonly code: StepErrorCode;

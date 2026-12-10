@@ -233,6 +233,28 @@ describe('REQ-423: gateway keys in Admin > AI', () => {
     expect(button).toBeEnabled();
   });
 
+  it('REQ-423: a failed revoke returns focus even when the next frame beats the re-render', async () => {
+    // A loaded machine can paint before React commits the render that re-enables the button;
+    // a frame callback run at once stands in for that (issue #996).
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        callback(performance.now());
+        return 0;
+      });
+    try {
+      const user = userEvent.setup();
+      open({ [`POST ${REVOKE}`]: () => apiError(500, 'internal', 'Internal error') });
+      const button = await revokeBilling(user);
+      expect(await screen.findByText(/Could not revoke Billing app\./)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(button).toHaveFocus();
+      });
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it('REQ-423: Done moves focus to the mint form', async () => {
     const user = userEvent.setup();
     open({ 'POST /ai/gateway-keys': mintAnswer });

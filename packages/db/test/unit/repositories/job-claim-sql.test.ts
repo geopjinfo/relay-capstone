@@ -69,3 +69,48 @@ it('REQ-264: the keyed claim takes the key lock with the transaction-scoped try 
   const advisory = [...source.matchAll(/pg_\w*advisory\w*/g)].map((m) => m[0]);
   expect(new Set(advisory)).toEqual(new Set(['pg_try_advisory_xact_lock']));
 });
+
+// REQ-780 part two (D-2265): single mode passes no claim filter, and all four claims then send
+// the statements they sent before suspension stopped the claim. Pinned from main before the change.
+const SINGLE_MODE_PINNED = {
+  ...PINNED,
+  claimKeyed: '3183422fdf3c82780a7439e9529bd7925df81c3ff81acf6e9955214f5ce9a50e',
+  claimFair: '3e841a20649e346208d11ec8446ab22195443891c50a4f5e9ec227b909a48a41',
+};
+
+it('REQ-780: single mode sends every claim statement byte for byte as before suspension', async () => {
+  const [next] = await statementsOf((repo) => repo.claimNext('w1', 20_000, ['priority_credit']));
+  const [batch] = await statementsOf((repo) => repo.claimBatch('w1', 20_000, 4, []));
+  const [keyed] = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, ['throttle_keys']));
+  const [fair] = await statementsOf((repo) => repo.claimFair('w1', 20_000, null, []));
+  const off = { skipSuspendedOrgs: false };
+  const [fairOff] = await statementsOf((repo) => repo.claimFair('w1', 20_000, null, [], off));
+  expect(fairOff).toBe(fair);
+  for (const statement of [next, batch, keyed, fair]) {
+    expect(statement).not.toMatch(/suspend/);
+  }
+  expect({
+    claimNext: sha256(next ?? ''),
+    claimBatch: sha256(batch ?? ''),
+    claimKeyed: sha256(keyed ?? ''),
+    claimFair: sha256(fair ?? ''),
+  }).toEqual(SINGLE_MODE_PINNED);
+});
+
+it('REQ-780: multi mode adds the suspended-org filter to every claim, on the fair claim once per org', async () => {
+  const on = { skipSuspendedOrgs: true };
+  const [next] = await statementsOf((repo) => repo.claimNext('w1', 20_000, [], on));
+  const [batch] = await statementsOf((repo) => repo.claimBatch('w1', 20_000, 4, [], on));
+  const [keyed] = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, [], on));
+  const [fair] = await statementsOf((repo) => repo.claimFair('w1', 20_000, null, [], on));
+  // The expired probe and the ready probe each skip suspended orgs.
+  for (const statement of [next, batch, keyed]) {
+    expect(
+      statement?.match(/j\.org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)/g),
+    ).toHaveLength(2);
+  }
+  // The fair claim drops a suspended org from its org list, so its lateral probe never runs.
+  expect(fair?.match(/relay_suspended_org_ids/g)).toHaveLength(2);
+  expect(fair).toMatch(/o\.org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)/);
+  expect(fair).toMatch(/FOR UPDATE OF j SKIP LOCKED[\s\S]*FOR UPDATE OF j SKIP LOCKED/);
+});

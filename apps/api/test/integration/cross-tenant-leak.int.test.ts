@@ -1,13 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WORKSPACE_HEADER } from '@relay/contract';
-import { createSessionRepository } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { seedTwoTenants } from '../../../../test/harness/two-tenant.js';
 import { z } from 'zod';
 import { LEAK_MATRIX, paramValue, type LeakCase } from '../leak/leak-matrix.js';
 import { methodOf, PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest } from '../leak/sample-request.js';
+import { sessionFor } from '../leak/session.js';
 import {
   extraIds,
   ORG_SETTING_KEY,
@@ -15,7 +13,6 @@ import {
   SETTING_KEY,
   type LeakTenant,
 } from '../leak/seed-extras.js';
-import { mintSessionToken, sessionCookie } from '../../src/lib/session-token.js';
 import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
 import { FULL_PRODUCTION } from '../support/full-production.js';
@@ -30,22 +27,6 @@ let a: LeakTenant;
 let b: LeakTenant;
 let auth: Record<string, string>;
 let authB: Record<string, string>;
-
-/** A signed-in session for `userId`, naming `workspaceId` on every request (REQ-710). */
-async function sessionFor(userId: string, workspaceId: string): Promise<Record<string, string>> {
-  const minted = mintSessionToken();
-  await createSessionRepository(h.db).create({
-    id: `ses_${randomUUID()}`,
-    tokenSha256: minted.tokenSha256,
-    userId,
-    method: 'local',
-    expiresAt: new Date(Date.now() + 3_600_000),
-    userAgent: null,
-  });
-  const [cookie] = sessionCookie(minted.token, 3600).split(';');
-  if (cookie === undefined) throw new Error('missing session cookie');
-  return { cookie, 'x-relay-csrf': '1', [WORKSPACE_HEADER]: workspaceId };
-}
 
 beforeAll(async () => {
   setTenancyMode('multi');
@@ -65,8 +46,8 @@ beforeAll(async () => {
   });
   const seeded = await seedTwoTenants(h.tdb.pool);
   b = await seedLeakExtras(h.tdb.pool, seeded.b);
-  auth = await sessionFor(seeded.a.userId, seeded.a.workspaceId);
-  authB = await sessionFor(seeded.b.userId, seeded.b.workspaceId);
+  auth = await sessionFor(h.db, seeded.a.userId, seeded.a.workspaceId);
+  authB = await sessionFor(h.db, seeded.b.userId, seeded.b.workspaceId);
   // The fixture's placeholder data key would stop A's own secret store from opening, so the
   // secret routes would answer 503 before reaching B's name. A gets a real key on first use.
   await h.tdb.pool.query(
@@ -299,6 +280,107 @@ async function check(op: string, c: LeakCase, parent: LeakTenant | null = null):
   expect(await snapshotB(), op).toBe(before);
 }
 
+/** The same id in the same format, changed in its last six letters or digits, so no row has it. */
+function unknownLike(id: string): string {
+  const chars = Array.from(id);
+  let left = 6;
+  for (let i = chars.length - 1; i >= 0 && left > 0; i--) {
+    const ch = chars[i] ?? '';
+    if (/[0-9]/.test(ch)) chars[i] = String((Number(ch) + 3) % 10);
+    else if (/[a-f]/.test(ch)) chars[i] = 'abcdef'[('abcdef'.indexOf(ch) + 3) % 6] ?? ch;
+    else if (/[g-z]/.test(ch))
+      chars[i] = ch === 'z' ? 'g' : String.fromCharCode(ch.charCodeAt(0) + 1);
+    else continue;
+    left--;
+  }
+  return chars.join('');
+}
+
+/** Calls a GET probe with every id of `t`'s in its path changed to one no tenant holds. */
+async function callUnknown(
+  op: string,
+  t: LeakTenant = b,
+): Promise<{ status: number; body: string; swaps: [string, string][] }> {
+  const [, path = ''] = op.split(' ');
+  const swaps: [string, string][] = [];
+  const url = path.replace(/\{(\w+)\}/g, (_m, param: string) => {
+    const v = paramValue(path, param, t) ?? '';
+    if (SHARED_PARAMS.has(param)) return encodeURIComponent(v);
+    const other = unknownLike(v);
+    if (other === v) throw new Error(`${op}: {${param}} ${v} has nothing to change`);
+    swaps.push([other, v]);
+    return encodeURIComponent(other);
+  });
+  const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
+  const res = await h.app.inject({
+    url,
+    query: sampled.query,
+    headers: { ...sampled.headers, ...auth },
+  });
+  return { status: res.statusCode, body: res.body, swaps };
+}
+
+/** Whether an unknown id's answer, with the id put back, is the answer to the real one. */
+function sameAnswer(
+  seen: { status: number; body: string },
+  unknown: { status: number; body: string; swaps: [string, string][] },
+): boolean {
+  let body = unknown.body;
+  for (const [other, real] of unknown.swaps) body = body.replaceAll(other, real);
+  return unknown.status === seen.status && body === seen.body;
+}
+
+/** List filters that take an id or name, set to tenant B's. */
+const FILTERS: Record<string, (t: LeakTenant) => string> = {
+  workflowId: (t) => t.workflowId,
+  workflow_id: (t) => t.workflowId,
+  runId: (t) => t.runId,
+  run_id: (t) => t.runId,
+  idPrefix: (t) => t.runId.slice(0, 12),
+  actorId: (t) => t.userId,
+  targetId: (t) => t.workflowId,
+  decider: (t) => t.userEmail,
+  project_id: (t) => t.projectId,
+};
+
+const OpParams = z.looseObject({
+  parameters: z.array(z.looseObject({ in: z.string(), name: z.string() })).optional(),
+});
+
+/** Each GET list, once per filter it takes that can name B's rows. */
+const filteredLists = cases.flatMap(([op, c]) => {
+  if (c.kind !== 'list' || !op.startsWith('GET ')) return [];
+  const spec = OpParams.parse(PRODUCTION_OPERATIONS.get(op));
+  const params = (spec.parameters ?? []).flatMap((p) =>
+    p.in === 'query' && p.name in FILTERS ? [p.name] : [],
+  );
+  return params.map((p): [string, string] => [op, p]);
+});
+
+const gets = (kind: LeakCase['kind']): [string, LeakCase][] =>
+  byKind(kind).filter(([op]) => op.startsWith('GET '));
+
+// REQ-762 part two: what an answer says beyond its rows. Before REQ-760's writes, so no name of B's
+// is yet A's own row too.
+describe('side-channel suite, API answers', { shuffle: false }, () => {
+  it.each(gets('probe'))(
+    "REQ-762: %s answers B's id exactly as it answers an id no one holds",
+    async (op) => {
+      const seen = await call(op);
+      const unknown = await callUnknown(op);
+      expect(sameAnswer(seen, unknown), `${op}: ${seen.body.slice(0, 200)}`).toBe(true);
+    },
+  );
+
+  it('REQ-762: the error check catches an answer that differs for an id that exists', async () => {
+    // A's own run is found and a changed id isn't, so the check must tell them apart.
+    const own = await h.app.inject({ url: `/runs/${encodeURIComponent(a.runId)}`, headers: auth });
+    const unknown = await callUnknown('GET /runs/{runId}', a);
+    expect(own.statusCode).toBe(200);
+    expect(sameAnswer({ status: own.statusCode, body: own.body }, unknown)).toBe(false);
+  });
+});
+
 // In order: upserts must come last, since each leaves A holding a row under one of B's names.
 describe('cross-tenant API leak suite', { shuffle: false }, () => {
   it('REQ-760: the fixture gave tenant B rows of every kind before any call', async () => {
@@ -357,4 +439,51 @@ describe('cross-tenant API leak suite', { shuffle: false }, () => {
     "REQ-760: %s under tenant B's name makes A's own row and leaves B's alone",
     check,
   );
+});
+
+// After REQ-760: a filtered read is audited with its filter, so it would put B's ids in A's log.
+describe('side-channel suite, filters and caches', { shuffle: false }, () => {
+  it.each(filteredLists)("REQ-762: %s filtered by B's %s lists none of B", async (op, param) => {
+    const [, path = ''] = op.split(' ');
+    const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
+    const value = FILTERS[param]?.(b) ?? '';
+    const res = await h.app.inject({
+      url: path,
+      query: { ...sampled.query, [param]: value },
+      headers: { ...sampled.headers, ...auth },
+    });
+    const said = `${op}?${param} answered ${String(res.statusCode)}: ${res.body.slice(0, 300)}`;
+    // A filter value the route won't take is refused before any read, which leaks nothing.
+    expect([200, 400], said).toContain(res.statusCode);
+    expect(leakedMarkers(res.body, value), said).toEqual([]);
+  });
+
+  it("REQ-762: after A fills the api's caches through every list, B's lists show none of A", async () => {
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [op] of gets('list')) {
+        const [, path = ''] = op.split(' ');
+        const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
+        await h.app.inject({
+          url: path,
+          query: sampled.query,
+          headers: { ...sampled.headers, ...auth },
+        });
+      }
+    }
+    // Only A's own: both tenants' setting values are the seed's same constants.
+    const bMarkers = new Set(markersOf(b));
+    const aMarkers = markersOf(a).filter((m) => !bMarkers.has(m));
+    const found: string[] = [];
+    for (const [op] of gets('list')) {
+      const [, path = ''] = op.split(' ');
+      const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
+      const res = await h.app.inject({
+        url: path,
+        query: sampled.query,
+        headers: { ...sampled.headers, ...authB },
+      });
+      for (const m of aMarkers) if (res.body.includes(m)) found.push(`${op}: ${m}`);
+    }
+    expect(found).toEqual([]);
+  });
 });

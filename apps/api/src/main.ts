@@ -32,6 +32,7 @@ import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
+import { operatorKeySpendFor } from './services/operator-ai-key.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
@@ -52,11 +53,18 @@ import {
   createErrorReporter,
   createLocalKekSealer,
   createLocalSecretCipher,
+  createTurnstileVerifier,
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
-import { perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
+import { loopWorkspaces, perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
 import { perWorkspace } from './tenancy/per-workspace.js';
+import {
+  deferOrgCheck,
+  isConnectionError,
+  type OrgCheckOutcome,
+  singleModeOrgsRefusal,
+} from './tenancy/single-mode-orgs.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -192,6 +200,42 @@ if (config.tenancy === 'multi' && (await roleBypassesRls(db))) {
   await pool.end();
   process.exit(1);
 }
+// Single mode serves org_default alone, so a second org means the install has gone multi (REQ-783).
+const checkOrgs = () => singleModeOrgsRefusal(config.tenancy, createTenantLookupRepository(db));
+const stopOnOrgCheck = async (outcome: OrgCheckOutcome): Promise<void> => {
+  if ('refusal' in outcome) {
+    if (outcome.refusal === null) return;
+    logger.error(outcome.refusal);
+  } else {
+    // 42883: relay_org_count() doesn't exist yet; 42501: this login may not run it.
+    const { err } = outcome;
+    const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+    logger.error(
+      { err },
+      code === '42883'
+        ? 'org check needs relay_org_count(): run migrations first'
+        : code === '42501'
+          ? 'org check was denied relay_org_count(): a permission problem, connect the api as a member of relay_api'
+          : 'org check failed',
+    );
+  }
+  await pool.end();
+  await errors?.flush(2_000);
+  process.exit(1);
+};
+const firstOrgCheck = await checkOrgs().then(
+  (refusal): OrgCheckOutcome => ({ refusal }),
+  (err: unknown): OrgCheckOutcome => ({ err }),
+);
+if ('err' in firstOrgCheck && isConnectionError(firstOrgCheck.err)) {
+  logger.warn(
+    { err: firstOrgCheck.err },
+    'org check could not reach the database; it runs again every 5 s until the database answers',
+  );
+  deferOrgCheck(checkOrgs, (outcome) => void stopOnOrgCheck(outcome));
+} else {
+  await stopOnOrgCheck(firstOrgCheck);
+}
 // Knowledge bases (REQ-475) need migration 0105's tables, which it skips without pgvector.
 if (
   config.embeddings !== null &&
@@ -273,6 +317,7 @@ const redisFeed =
 const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
 // Before anything opens a unit of work: multi refuses work that names no tenant (REQ-710).
 setTenancyMode(config.tenancy);
+const operatorKeySpend = operatorKeySpendFor(config);
 const wired = wireApi({
   db,
   ...(config.embeddings === null ? {} : { embedder: embedderFor(config.embeddings) }),
@@ -334,6 +379,7 @@ const wired = wireApi({
       ? []
       : [githubClient(config.signInProviders.github)]),
   ],
+  ...(config.saml === null ? {} : { saml: config.saml }),
   ...(config.oidc === null
     ? {}
     : {
@@ -352,6 +398,7 @@ const wired = wireApi({
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
+  operatorUserIds: config.operatorUserIds,
   demo: config.demo,
   ...(config.teams === null
     ? {}
@@ -363,11 +410,30 @@ const wired = wireApi({
         },
       }),
   publicUrl: config.publicUrl,
+  termsVersion: config.termsVersion,
+  signup: {
+    mode: config.signup.mode,
+    captcha:
+      config.signup.turnstile === null
+        ? null
+        : {
+            siteKey: config.signup.turnstile.siteKey,
+            verify: createTurnstileVerifier({
+              secret: config.signup.turnstile.secret,
+              timeoutMs: 5_000,
+            }),
+            failOpen: config.signup.turnstile.failOpen,
+          },
+  },
   environment: config.environment,
   ...(config.secrets === null
     ? {}
     : {
-        secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        secretCipher: createLocalSecretCipher(
+          config.secrets.current,
+          config.secrets.previous,
+          config.secrets.orgs,
+        ),
         totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null, omitNodeTypes),
@@ -377,6 +443,8 @@ const wired = wireApi({
     : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
+  // REQ-754: multi mode's own model calls on the operator's keys go through the org plan's grant.
+  ...(operatorKeySpend === null ? {} : { operatorKeySpend }),
   ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
 });
 const app = buildApi(config, {
@@ -460,6 +528,11 @@ const usageRollup =
         everyMs: config.usageMetering.everyMs,
         ...(config.usageMetering.meters === null ? {} : { meters: config.usageMetering.meters }),
       });
+// Plan run limits (REQ-752, D-2183) read the rollup's counters for closed days; without it each
+// check counts the org's whole month live, which is exact but grows with the month's runs.
+if (config.tenancy === 'multi' && config.usageMetering === null) {
+  logger.warn('RELAY_USAGE_METERING is off: plan runs per month are counted live over the month');
+}
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);
@@ -551,7 +624,11 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     // Each loop visits every workspace in turn as its tenant (REQ-715, D-2012).
     const workspaces = createTenantLookupRepository(db);
     const visit = (l: LoopSpec) =>
-      perWorkspace({ ...l, workspaces: () => workspaces.workspaceIds(), log: logger });
+      perWorkspace({
+        ...l,
+        workspaces: loopWorkspaces(l, workspaces),
+        log: logger,
+      });
     if (wired.scheduler !== undefined) {
       const { scheduler } = wired;
       await visit({

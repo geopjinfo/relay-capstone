@@ -27,7 +27,7 @@ describe('graph view fallback', () => {
     });
     expect(
       await screen.findByText(
-        "The graph couldn't be drawn. The nodes table above lists every node.",
+        "The graph couldn't be drawn. The nodes table below lists every node.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Nodes' })).toBeVisible();

@@ -1,5 +1,5 @@
-import type { Account } from '@relay/contract';
-import { useId, useState, type JSX } from 'react';
+import type { Account, TotpEnrolment } from '@relay/contract';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { QrCode } from '../components/qr-code.js';
@@ -82,24 +82,59 @@ function TurnOff(): JSX.Element {
 }
 
 function TurnOn(): JSX.Element {
-  const { begin, confirm } = useTotp();
+  const { begin, confirm, refresh } = useTotp();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  // The secret lives here only: no query or mutation cache holds it (REQ-725).
+  const [enrolment, setEnrolment] = useState<TotpEnrolment | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<unknown>(null);
+  const [lapsed, setLapsed] = useState(false);
   const steps = useId();
-  const enrolment = begin.data;
+  const stepsLead = useRef<HTMLParagraphElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const shown = useRef<boolean | null>(null);
+  // Focus follows the step: to the instructions when the key appears, back to the password
+  // when set-up is cancelled or lapses, so nobody is left on a button that is gone.
+  useEffect(() => {
+    const now = enrolment !== null;
+    if (shown.current !== null && shown.current !== now) {
+      (now ? stepsLead.current : passwordField.current)?.focus();
+    }
+    shown.current = now;
+  }, [enrolment]);
 
-  if (enrolment === undefined) {
+  const startAgain = (): void => {
+    setEnrolment(null);
+    setLapsed(false);
+    setCode('');
+    confirm.reset();
+  };
+
+  if (enrolment === null) {
     return (
       <form
         aria-label="Set up two-step"
         className="grid gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (password !== '' && !begin.isPending)
-            begin.mutate(password, {
-              onSuccess: () => {
-                setPassword('');
-              },
+          if (password === '' || starting) return;
+          setStarting(true);
+          setStartError(null);
+          begin(password)
+            .then((made) => {
+              setPassword('');
+              setEnrolment(made);
+            })
+            .catch((error: unknown) => {
+              setStartError(error);
+              // Turned on in another tab: re-read, and the card shows Turn off instead.
+              if (error instanceof ApiError && error.code === 'totp_already_enabled') {
+                void refresh();
+              }
+            })
+            .finally(() => {
+              setStarting(false);
             });
         }}
       >
@@ -109,6 +144,7 @@ function TurnOn(): JSX.Element {
         <label className={SETTINGS_LABEL}>
           Current password
           <input
+            ref={passwordField}
             type="password"
             className={SETTINGS_INPUT}
             autoComplete="current-password"
@@ -119,11 +155,11 @@ function TurnOn(): JSX.Element {
           />
         </label>
         <div>
-          <Button type="submit" variant="primary" disabled={password === '' || begin.isPending}>
-            {begin.isPending ? 'Starting...' : 'Set up two-step'}
+          <Button type="submit" variant="primary" disabled={password === '' || starting}>
+            {starting ? 'Starting...' : 'Set up two-step'}
           </Button>
         </div>
-        {begin.error !== null && <p role="alert">{why(begin.error)}</p>}
+        {startError !== null && <p role="alert">{why(startError)}</p>}
       </form>
     );
   }
@@ -135,15 +171,23 @@ function TurnOn(): JSX.Element {
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (CODE.test(digits(code)) && !confirm.isPending)
-          confirm.mutate(digits(code), {
-            onSuccess: () => {
-              // The secret is no longer needed on screen once the app has it.
-              begin.reset();
-            },
-          });
+        if (!CODE.test(digits(code)) || confirm.isPending) return;
+        // A lapsed set-up refuses every code, so say so instead of sending one.
+        if (Date.now() >= Date.parse(enrolment.expires_at)) {
+          setLapsed(true);
+          return;
+        }
+        confirm.mutate(digits(code), {
+          onError: () => {
+            // A code is good once; the next try needs the next one.
+            setCode('');
+          },
+        });
       }}
     >
+      <p ref={stepsLead} tabIndex={-1} className="m-0 font-semibold outline-none">
+        Finish setting up two-step
+      </p>
       <ol id={steps} className="m-0 grid gap-1 pl-4">
         <li>
           Scan the code with your authenticator app. On this device,{' '}
@@ -164,22 +208,19 @@ function TurnOn(): JSX.Element {
         <Button
           type="submit"
           variant="primary"
-          disabled={!CODE.test(digits(code)) || confirm.isPending}
+          disabled={!CODE.test(digits(code)) || confirm.isPending || lapsed}
         >
           {confirm.isPending ? 'Checking...' : 'Turn on two-step'}
         </Button>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            begin.reset();
-            confirm.reset();
-            setCode('');
-          }}
-        >
-          Cancel
+        <Button variant="ghost" onClick={startAgain}>
+          {lapsed ? 'Start again' : 'Cancel'}
         </Button>
       </div>
-      {confirm.error !== null && <p role="alert">{why(confirm.error)}</p>}
+      {lapsed ? (
+        <p role="alert">This set-up has expired. Start again with your password for a new key.</p>
+      ) : (
+        confirm.error !== null && <p role="alert">{why(confirm.error)}</p>
+      )}
     </form>
   );
 }
@@ -187,9 +228,16 @@ function TurnOn(): JSX.Element {
 /** Account > Two-step (REQ-725): set up an authenticator app, or turn it off with a code. */
 export function TwoStepCard({ account }: { account: Account }): JSX.Element {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const was = useRef(account.totp_enabled);
+  // Turning it on or off swaps the card's form, so focus moves to the card's heading.
+  useEffect(() => {
+    if (was.current !== account.totp_enabled) heading.current?.focus();
+    was.current = account.totp_enabled;
+  }, [account.totp_enabled]);
   return (
     <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
+      <h2 id={`${id}-h`} ref={heading} tabIndex={-1} className="m-0 text-base outline-none">
         Two-step sign-in
       </h2>
       {account.totp_enabled && account.totp_required ? (
@@ -204,7 +252,7 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
         <>
           {account.totp_required && (
             <p className="m-0 font-semibold">
-              Required: turn this on before working in an organization you share with others.
+              Required: this install, or an organization you share with others, asks for it.
             </p>
           )}
           <TurnOn />

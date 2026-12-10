@@ -7084,7 +7084,7 @@ packages/db/test/integration/repositories/session-repository.int.test.ts > sessi
 packages/db/test/integration/repositories/session-repository.int.test.ts > users and credentials > REQ-211: a TOTP step is accepted once, and never an older one
 packages/db/test/integration/repositories/session-repository.int.test.ts > users and credentials > REQ-211: a local user is found by email in any case, with credentials and membership
 packages/db/test/integration/repositories/session-repository.int.test.ts > users and credentials > REQ-211: the table refuses a non-argon2id hash and a TOTP secret of the wrong size
-packages/db/test/integration/repositories/session-repository.int.test.ts > users and credentials > REQ-276: a TOTP secret is stored raw or sealed, never both or neither, and only the owner can change its form
+packages/db/test/integration/repositories/session-repository.int.test.ts > users and credentials > REQ-276: a TOTP secret is stored raw or sealed, never both, and only the owner can change its form
 packages/db/test/integration/repositories/simulation-spend-repository.int.test.ts > simulation spend repository (REQ-338 part two) > REQ-338: a full workspace, workflow or run-cap budget is named, widest first, counting live holds
 packages/db/test/integration/repositories/simulation-spend-repository.int.test.ts > simulation spend repository (REQ-338 part two) > REQ-338: another workspace's spend and holds never fill this one's budgets
 packages/db/test/integration/repositories/simulation-spend-repository.int.test.ts > simulation spend repository (REQ-338 part two) > REQ-338: no writer can put a run row under a simulation id or a simulation row under a run id
