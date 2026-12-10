@@ -4,20 +4,34 @@ import { format, resolveConfig } from 'prettier';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ROUTE_PERMISSIONS } from '../../src/routes/route-scopes.js';
+import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
-import { FULL_PRODUCTION } from '../support/full-production.js';
+import { FULL_PRODUCTION, FULL_PRODUCTION_MULTI } from '../support/full-production.js';
+import { withMultiOnlyRoutes } from '../support/production-document.js';
 
 // The production profile's document (REQ-228): the graded one stays openapi.json (REQ-085), and
 // this one is what @relay/sdk generates its types from. `pnpm openapi:update` rewrites both.
 const SNAPSHOT = new URL('../../openapi.production.json', import.meta.url);
 
 let h: ApiHarness;
+let merged: ReturnType<typeof withMultiOnlyRoutes>;
 let generatedText: string;
 // Building and formatting the full document is the slow part, so it runs once, in the hook.
 beforeAll(async () => {
+  // The multi-mode api first and closed before the single one starts: the mode is process-wide.
+  setTenancyMode('multi');
+  let multiDoc: unknown;
+  try {
+    const multi = await startApi({ env: FULL_PRODUCTION_MULTI });
+    multiDoc = structuredClone(multi.app.swagger());
+    await multi.close();
+  } finally {
+    setTenancyMode('single');
+  }
   h = await startApi({ env: FULL_PRODUCTION });
-  generatedText = await openApiText();
-}, 60_000);
+  merged = withMultiOnlyRoutes(h.app.swagger(), multiDoc);
+  generatedText = await openApiText(merged.doc);
+}, 120_000);
 afterAll(async () => {
   await h.close();
 });
@@ -28,10 +42,14 @@ const Operation = z.object({
 const Doc = z.object({
   paths: z.record(z.string(), z.record(z.string(), z.unknown())),
 });
+const Secured = z.object({
+  security: z.array(z.record(z.string(), z.array(z.string()))),
+  responses: z.record(z.string(), z.unknown()),
+});
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
 
-async function openApiText(): Promise<string> {
-  const doc = JSON.stringify(h.app.swagger());
+async function openApiText(document: unknown): Promise<string> {
+  const doc = JSON.stringify(document);
   const options = await resolveConfig(fileURLToPath(SNAPSHOT), { editorconfig: true });
   if (options === null) throw new Error('no Prettier config found for openapi.production.json');
   return format(doc, { ...options, parser: 'json' });
@@ -65,6 +83,44 @@ describe('production OpenAPI', () => {
     expect(generated, 'routes changed: run pnpm openapi:update and commit it').toBe(
       readFileSync(SNAPSHOT, 'utf8'),
     );
+  });
+
+  it('REQ-780: documents the multi-only operator and support-access routes with session security and their errors, which a single-mode api still leaves unregistered', () => {
+    const doc = Doc.parse(JSON.parse(generatedText));
+    const multiOnly = Object.entries(doc.paths).flatMap(([path, item]) =>
+      path.startsWith('/operator/') || path.startsWith('/support-access')
+        ? Object.keys(item).map((m) => `${m} ${path}`)
+        : [],
+    );
+    expect(multiOnly.sort()).toEqual([
+      'get /operator/orgs',
+      'get /operator/orgs/{orgId}',
+      'get /operator/orgs/{orgId}/support/grants',
+      'get /operator/orgs/{orgId}/support/runs',
+      'get /operator/orgs/{orgId}/support/workflows',
+      'get /operator/orgs/{orgId}/support/workspaces/{workspaceId}/runs/{runId}',
+      'get /support-access',
+      'post /operator/orgs/{orgId}/suspend',
+      'post /operator/orgs/{orgId}/unsuspend',
+      'post /support-access',
+      'post /support-access/{grantId}/revoke',
+      'put /operator/orgs/{orgId}/limits',
+    ]);
+    for (const op of multiOnly) {
+      const [method = '', path = ''] = op.split(' ');
+      const { security, responses } = Secured.parse(doc.paths[path]?.[method]);
+      expect(security, op).toEqual([{ session: [] }]);
+      expect(Object.keys(responses), op).toEqual(
+        expect.arrayContaining(['401', '403', '404', '429']),
+      );
+      expect(JSON.stringify(responses['404']), op).toContain('not_found');
+      const url = path.replace(/\{(\w+)\}/g, ':$1');
+      expect(h.app.hasRoute({ method: method.toUpperCase(), url }), op).toBe(false);
+    }
+  });
+
+  it('REQ-780: a multi-mode api documents every operation the two modes share exactly as single mode does', () => {
+    expect(merged.differing).toEqual([]);
   });
 
   it('REQ-228: every $ref in the document resolves, so a generator can read it', () => {

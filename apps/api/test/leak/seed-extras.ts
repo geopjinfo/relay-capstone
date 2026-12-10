@@ -35,6 +35,8 @@ export interface LeakExtras {
   readonly workspaceSlug: string;
   /** A domain B's org has proved, with B's own SSO provider (REQ-736). */
   readonly ssoDomain: string;
+  /** An active support-access grant of B's org (REQ-781). */
+  readonly supportGrantId: string;
   /** Values B stores under the global setting keys (through the api, so they have a history). */
   readonly settingValue: number;
   readonly orgSettingValue: number;
@@ -74,6 +76,7 @@ const ID_KEYS: readonly IdKey[] = [
   'orgSlug',
   'workspaceSlug',
   'ssoDomain',
+  'supportGrantId',
 ];
 
 /** The ids and names of B's extra rows, without the fixture's. */
@@ -109,6 +112,7 @@ export async function seedLeakExtras(
     orgSlug: `b-org-${tag}`,
     workspaceSlug: `b-ws-${tag}`,
     ssoDomain: `b-${tag}.example`,
+    supportGrantId: `sgr_b${tag}`,
     acceptanceId: `acc_b${tag}`,
     workspaceTemplateId: `b-template-${tag}`,
     projectId: `prj_b${tag}`,
@@ -299,6 +303,11 @@ export async function seedLeakExtras(
        VALUES ($1, 'https://idp.b.example', 'b-client', $2, 'kek_leak')
        ON CONFLICT (org_id) DO NOTHING`,
       [b.orgId, randomBytes(48)],
+    );
+    await c.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 day')`,
+      [x.supportGrantId, b.orgId, b.userId],
     );
     await c.query('UPDATE workspaces SET slug = $1 WHERE id = $2', [
       x.workspaceSlug,
