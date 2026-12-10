@@ -141,9 +141,14 @@ export function AuditPage(props: {
       <p aria-live="polite" className={`m-0 mb-3 text-sm ${line.tone}`}>
         {line.text}
       </p>
-      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="grid content-start gap-5">
+      {/* A filter bar above the list (D-2163): facets as chip rows, so the list keeps the width. */}
+      <div className="grid gap-4">
+        <aside
+          aria-label="Filters"
+          className="grid content-start gap-2 border-b border-border pb-3"
+        >
           <FacetGroup
+            layout="bar"
             legend="Area"
             single
             anyLabel="Any area"
@@ -154,6 +159,7 @@ export function AuditPage(props: {
             }}
           />
           <FacetGroup
+            layout="bar"
             legend="Outcome"
             single
             anyLabel="Any outcome"
@@ -164,6 +170,7 @@ export function AuditPage(props: {
             }}
           />
           <FacetGroup
+            layout="bar"
             legend="Channel"
             single
             anyLabel="Any channel"
@@ -174,6 +181,7 @@ export function AuditPage(props: {
             }}
           />
           <FacetGroup
+            layout="bar"
             legend="Actor"
             single
             anyLabel="Any actor"

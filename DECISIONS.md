@@ -7004,3 +7004,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Also:** 0157 replaces 0156's org rename, workspace create and workspace update so each locks the caller's `users` row first. Otherwise a rename holding the caller's membership row `FOR SHARE` while that account is deleted is a deadlock: deletion holds the org row and waits on the membership row its cascade deletes.
 - **Trade-off:** member changes in one org now queue on the org row, and an update takes all the org's workspace locks even when it changes no workspace role. Member changes are rare admin actions, so this costs little.
 
+
+## D-2163 Runs and the audit log filter from a chip bar above the list
+- **Date:** 2026-12-10
+- **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
+- **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
+- **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
