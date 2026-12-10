@@ -6920,3 +6920,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Also:** 0157 replaces 0156's org rename, workspace create and workspace update so each locks the caller's `users` row first. Otherwise a rename holding the caller's membership row `FOR SHARE` while that account is deleted is a deadlock: deletion holds the org row and waits on the membership row its cascade deletes.
 - **Trade-off:** member changes in one org now queue on the org row, and an update takes all the org's workspace locks even when it changes no workspace role. Member changes are rare admin actions, so this costs little.
 
+## D-2166 The builder minimap gets smaller and quieter; the attribution stays
+- **Date:** 2026-12-10
+- **Decision:** the builder's minimap is 120 × 80 px (was 160 × 108), with nodes in `--border`, a 4% ink wash outside the visible area and a `--border-strong` outline around it, in a 2 px cornered hairline frame. The React Flow attribution link stays bottom left.
+- **Why:** the design re-score found the map heavy next to the cards: dark node blocks under an accent wash read as a second canvas. The outlined view is how builder-preview draws it. Hiding the attribution with `proOptions.hideAttribution` is technically allowed by the MIT licence, but React Flow's policy asks projects to keep it unless they hold a Pro subscription, and this project doesn't.
+- **Trade-off:** a smaller map shows less detail on a large flow; it still pans by drag and centres on click (REQ-515), and the 30rem hide rule is unchanged.
