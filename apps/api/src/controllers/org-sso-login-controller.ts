@@ -61,11 +61,12 @@ export function createOrgSsoLoginController(
     const seen = starts.get(bucket);
     if (seen === undefined || seen.resetAt <= t) {
       starts.delete(bucket);
+      // Full: the oldest window goes. Refusing newcomers instead would let a flood of addresses
+      // lock everyone else out; dropping one old count costs only that address a fresh minute.
       if (starts.size >= TRACKED_ADDRESSES) {
-        for (const [key, entry] of starts) if (entry.resetAt <= t) starts.delete(key);
+        const oldest = starts.keys().next();
+        if (oldest.done !== true) starts.delete(oldest.value);
       }
-      // Full of live windows: new addresses wait, so a flood can't reset anyone else's count.
-      if (starts.size >= TRACKED_ADDRESSES) return false;
       starts.set(bucket, { count: 1, resetAt: t + 60_000 });
       return true;
     }
