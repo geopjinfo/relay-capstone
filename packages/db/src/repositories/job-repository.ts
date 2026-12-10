@@ -116,6 +116,7 @@ export interface JobRepository {
    * claimNext for a worker with RELAY_FAIR_CLAIM (REQ-742, D-2014): an expired lease first, as
    * claimNext; otherwise the oldest due ready job of the org that has the fewest live leases and,
    * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
+   * The cap is soft: claims racing in one org each count committed leases only.
    * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
    */
   claimFair(
@@ -632,11 +633,16 @@ export function createJobRepository(
     },
 
     async claimFair(owner, leaseMs, orgCap, features = []) {
+      if (orgCap !== null && (!Number.isSafeInteger(orgCap) || orgCap < 1)) {
+        throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
+      }
       const feats = [...features];
       // org_ids walks the (org_id, run_at) ready index one org at a time (a loose index scan),
-      // so a backlog of one org costs one probe, not a scan. order_by is materialized and sorted
-      // before the lateral probe, and the outer LIMIT 1 stops at the first org that yields a
-      // lockable job: only that one job row is locked, never one per org.
+      // so a backlog of one org costs one probe, not a scan. The lateral probe runs in a lazy
+      // nested loop over order_by's rows, in the order they were stored, and the outer LIMIT 1
+      // stops at the first org that yields a lockable job: only that job row is locked. Don't add
+      // an outer ORDER BY: it would run every org's probe first and lock one job in each.
+      // The cap counts committed leases, so claimers racing in one org can pass it by a few.
       const claimed = await sql<{
         run_id: string;
         lease_version: string;

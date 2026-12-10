@@ -5338,7 +5338,7 @@ Part one (D-2012): the api's loops.
 ### REQ-742 Fair claim (v3 Must, T4, GR)
 Part one (D-2014): the claim statement, not yet used by the worker.
 - `claimFair` reclaims an expired lease first, as `claimNext` does. Otherwise it takes the oldest due ready job of the org with the fewest live leases; among those, the org served longest ago (`org_claim_marks`, migration 0136, one row per org made by a trigger on `organizations`); then by org id.
-- An org with `orgCap` live leases is skipped; null means no cap. With one org it takes the job `claimNext` would.
+- An org with `orgCap` live leases is skipped; null means no cap. The cap is soft: claimers racing in one org each see committed leases only, and a reclaim ignores it. With one org it takes the job `claimNext` would.
 - It keeps `FOR UPDATE SKIP LOCKED`, the eligibility rules (`claimableRun`, the priority credit) and the lease write, locks only the job it takes, and updates its org's mark with `SKIP LOCKED` after the run lock, so claimers in one org never wait on each other.
 - It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
 - Part two: the worker uses it behind `RELAY_FAIR_CLAIM`, off by default, and the REQ-740 drill is re-run with it on.

@@ -12,8 +12,6 @@ CREATE TABLE org_claim_marks (
 );
 GRANT SELECT, UPDATE (served_at) ON org_claim_marks TO relay_worker;
 
-INSERT INTO org_claim_marks (org_id) SELECT id FROM organizations;
-
 -- The api creates orgs and holds no grant here, so the trigger runs as the owner.
 DO $$
 BEGIN
@@ -32,3 +30,6 @@ $$;
 REVOKE ALL ON FUNCTION relay_org_claim_mark() FROM PUBLIC;
 CREATE TRIGGER organizations_claim_mark AFTER INSERT ON organizations
   FOR EACH ROW EXECUTE FUNCTION relay_org_claim_mark();
+
+-- After the trigger, so an org created while this runs gets its row one way or the other.
+INSERT INTO org_claim_marks (org_id) SELECT id FROM organizations ON CONFLICT (org_id) DO NOTHING;
