@@ -6,7 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Per-org admission (v3, REQ-743, D-2023): in multi mode with plan limits on, a trigger is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0182 adds `relay_org_queued_jobs`.
+- Per-org admission (v3, REQ-743, D-2023): in multi mode, a manual run, re-run or webhook is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0182 adds `relay_org_queued_jobs`.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.

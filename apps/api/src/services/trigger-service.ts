@@ -845,13 +845,11 @@ export function createTriggerService(deps: {
         ? await planAdmits(repos, 'runs', log)
         : ok(null);
     if (!planned.ok) return planned;
-    // Only a caller can retry: a schedule occurrence, a handler or a child is never refused here,
-    // as with install-wide queue admission.
+    // Only a caller can retry, so only a manual run or a webhook is refused here; a schedule
+    // occurrence, a handler or a child is the org's own follow-on work.
     const orgFull =
       deps.orgQueue !== undefined &&
-      admissionTrigger !== 'schedule' &&
-      admissionTrigger !== FAILURE_TRIGGER &&
-      admissionTrigger !== 'call_workflow'
+      (admissionTrigger === 'manual' || admissionTrigger === 'webhook')
         ? await orgQueueAdmits(repos, log, deps.orgQueue.retryAfterSeconds)
         : null;
     if (orgFull !== null) return { ok: false, error: orgFull };
