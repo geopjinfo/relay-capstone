@@ -1203,6 +1203,8 @@ function startEvalRuns(
     ...(aiKeys.policy === null
       ? {}
       : { operatorKey: { policy: aiKeys.policy, book: operatorUsageBooker(db, aiKeys.hooks) } }),
+    // REQ-780: as the job claims, a suspended org's eval runs wait in multi mode (D-2268).
+    ...(config.tenancy === 'multi' ? { skipSuspendedOrgs: true } : {}),
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),

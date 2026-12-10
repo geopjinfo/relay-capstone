@@ -223,6 +223,7 @@ describe('initial migration', () => {
       '0184_suspended_org_claim',
       '0185_operator_active_grant',
       '0190_health_snapshot_suspended',
+      '0191_suspended_workspace_ids',
     ]);
   });
 
