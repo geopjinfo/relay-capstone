@@ -7772,3 +7772,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a keyboard move pans with duration 0 (`goTo(id, true)`); other jumps keep the eased pan. The canvas also remembers the card the arrows move, and when it is drawn again while focus sits on the page, it takes focus back. A real blur (the element still in the page) ends that claim, so a click elsewhere is never undone. The test now sends its presses back to back.
 - **Trade-off:** the view jumps rather than glides while you nudge a card past the edge. With the refocus alone, 3 of 60 fast presses were still lost while the card was out of the page, so the instant pan is the fix and the refocus is the backstop.
 
+## D-2383 Fade eval confusion counts by value
+- **Date:** 2026-12-10
+- **Decision:** REQ-283's eval run confusion cells fade in by value rank within each matrix: non-zero cells get a capped rank, the largest count starts first, ties keep the earliest rank, and zero cells stay unanimated. Reduced-motion settings cut the animation.
+- **Why:** the diagonal of a healthy classifier should read before the off-diagonal noise without changing the table's text, headers or poll keys.
+

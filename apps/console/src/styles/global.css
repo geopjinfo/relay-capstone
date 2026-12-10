@@ -726,6 +726,22 @@
   }
 }
 
+/* Confusion counts arrive largest first, so a good run's diagonal reads before noise. */
+.cell-fade {
+  animation: fade-in var(--dur-base) var(--ease) both;
+  animation-delay: calc(var(--fade-rank) * 40ms);
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /*
  * The active tab's underline slides to the tab picked (D-2280). Base UI sets the active tab's
  * box as variables, which TabIndicator's classes read; only the position transitions (ADR-0005

@@ -5039,6 +5039,7 @@ Part three, the console page (D-1674):
 - It lists the workspace's suites (name, newest version, model or "default", case count, saved). With none, it says how to save one through the api.
 - `?suite=` opens a suite: its newest version, model and prompt, its runs newest first, and a button that runs the newest version and opens the new run. A refused start (such as `eval_run_limit_reached`) shows the api's error.
 - `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends (not after a failed read), and can be cancelled from the page. A run opened under another suite links to its own suite instead of showing it. Pass rates round down to one decimal, so a near-pass never reads as 100%.
+- Confusion counts fade in largest first, so a good run's diagonal reads first; zero cells and reduced motion show at once.
 - Saving and editing suites stays in the api for now.
 
 ### REQ-500 Evals page (v2 Should, G12, size M)
