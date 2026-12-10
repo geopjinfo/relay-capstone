@@ -116,6 +116,7 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
 
     // Started before the policy existed, so it follows no version: no deadline, never overdue.
     expect(byId.get(plain.approvalId)).toMatchObject({
+      policy: null,
       run_id: plain.runId,
       workflow_id: EXPENSE,
       node_id: GATE,
@@ -160,6 +161,60 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
     // `at` is the instant the waits were measured from.
     const measured = (Date.parse(after.at) - Date.parse(past?.opened_at ?? '')) / 1000;
     expect(Math.abs(measured - (past?.waiting_seconds ?? 0))).toBeLessThanOrEqual(1);
+    await putPolicy({});
+  });
+
+  it('REQ-489: each pending gate names its pinned policy: approvals needed and given, named approvers by email, the assignee rule and the reminder interval', async () => {
+    await putPolicy({});
+    const before = await pendingGate(h);
+    const owner = { id: 'usr_member_sla', email: 'member.sla@example.com' };
+    await sql`INSERT INTO users (id, email) VALUES (${owner.id}, ${owner.email}),
+                ('usr_gone_sla', 'gone.sla@example.com')`.execute(h.db);
+    await sql`INSERT INTO workspace_memberships (workspace_id, user_id, role)
+              VALUES ('ws_default', ${owner.id}, 'approver')`.execute(h.db);
+    await putPolicy({
+      required_approvals: 2,
+      approver_user_ids: ['usr_gone_sla', owner.id],
+      assignee_input_path: 'employee_email',
+      escalate_after_seconds: 600,
+      escalation_user_ids: ['usr_backup_sla'],
+      remind_every_seconds: 900,
+    });
+    const gate = await pendingGate(h);
+    await sql`INSERT INTO approval_votes (approval_id, workspace_id, user_id, role)
+              VALUES (${gate.approvalId}, 'ws_default', ${owner.id}, 'approver')`.execute(h.db);
+
+    const byId = new Map((await slaOf(h)).pending.map((g) => [g.approval_id, g]));
+    // Opened before any version with rules applied to it: the empty version 1 still pins.
+    expect(byId.get(before.approvalId)?.policy).toMatchObject({
+      required_approvals: 1,
+      approvals: 0,
+      approvers: [],
+      assignee_input_path: null,
+      remind_every_seconds: null,
+    });
+    const g = byId.get(gate.approvalId);
+    // toMatchObject holds arrays to their exact length, so no approver is missing or extra.
+    expect(g?.policy).toMatchObject({
+      required_approvals: 2,
+      approvals: 1,
+      // Policy order. A real user who is not a member of this workspace keeps their id and shows
+      // no email, so a policy can't read out another workspace's people.
+      approvers: [
+        { user_id: 'usr_gone_sla', email: null },
+        { user_id: owner.id, email: owner.email },
+      ],
+      assignee_input_path: 'employee_email',
+      remind_every_seconds: 900,
+    });
+    expect(g?.policy?.version).toBeGreaterThan(byId.get(before.approvalId)?.policy?.version ?? 0);
+    // Leave nothing waiting or added for the stats test: this gate needs named approvers, so
+    // close it as a cancel would.
+    await sql`DELETE FROM approval_votes WHERE approval_id = ${gate.approvalId}`.execute(h.db);
+    await sql`UPDATE approvals SET status = 'closed' WHERE id = ${gate.approvalId}`.execute(h.db);
+    await decide(before.approvalId, 'approve');
+    await sql`DELETE FROM workspace_memberships WHERE user_id = ${owner.id}`.execute(h.db);
+    await sql`DELETE FROM users WHERE id IN (${owner.id}, 'usr_gone_sla')`.execute(h.db);
     await putPolicy({});
   });
 
@@ -250,7 +305,7 @@ describe('approval SLA without policies, and under graded', () => {
       const { approvalId } = await pendingGate(h);
       await openedAgo(h, approvalId, 900);
       const g = (await slaOf(h)).pending.find((p) => p.approval_id === approvalId);
-      expect(g).toMatchObject({ due_at: null, overdue: false, expires_at: null });
+      expect(g).toMatchObject({ due_at: null, overdue: false, expires_at: null, policy: null });
     } finally {
       await h.close();
     }
