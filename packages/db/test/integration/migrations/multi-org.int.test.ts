@@ -93,6 +93,7 @@ beforeAll(async () => {
      VALUES ($1, 'api_key', '900', 1, 'seed'), ($2, 'api_key', '5', 1, 'seed')`,
     [DEFAULT_ORG_ID, ORG_B],
   );
+  await db.pool.query(`INSERT INTO org_plans (org_id, plan_key) VALUES ($1, 'team')`, [ORG_B]);
   for (const [i, t] of TENANTS.entries()) {
     t.workflow = await insertWorkflow(db.pool, { workspaceId: t.workspace });
     t.run = newRunId();
@@ -152,6 +153,8 @@ describe('REQ-452: two orgs with two workspaces each', () => {
         expect(await column(c, 'SELECT id AS v FROM workspaces')).toEqual([t.workspace]);
         expect(await column(c, 'SELECT id AS v FROM organizations')).toEqual([t.org]);
         expect(await column(c, 'SELECT org_id AS v FROM org_settings')).toEqual([t.org]);
+        // REQ-750: plans follow the same org boundary.
+        expect(await column(c, 'SELECT org_id AS v FROM org_plans')).toEqual([t.org]);
       });
     },
   );

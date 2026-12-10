@@ -5,7 +5,8 @@ import { runner } from 'node-pg-migrate';
 import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { hashKey, RELAY_KEY_POLICY, type KeyPolicy } from '../../src/domain/keys.js';
-import { DEMO_KEY_ID, migratePrism, MIGRATIONS_DIR } from '../../src/migrate.js';
+import { BYOK_KEY_ID, DEMO_KEY_ID, migratePrism, MIGRATIONS_DIR } from '../../src/migrate.js';
+import { BYOK_ONLY } from '../../src/services/byok-targets.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
 let db: TestDatabase;
@@ -532,6 +533,23 @@ ${UNDO_0022}
       [DEMO],
     );
     expect(raw.rows[0]?.n).toBe(0);
+  }, 60_000);
+
+  it('REQ-653: seeds the byok key by hash with no alias it could call', async () => {
+    const key = 'pk_byok_' + 'b'.repeat(32);
+    await migratePrism({
+      databaseUrl: db.url,
+      byokKey: { key, rpmLimit: 30, monthlyBudgetMicros: 1_000_000_000n },
+    });
+    const found = await createKeyRepository(db.pool).findByHash(hashKey(key));
+    expect(found).toEqual({
+      id: BYOK_KEY_ID,
+      enabled: true,
+      allowedModels: [BYOK_ONLY],
+      rpmLimit: 30,
+      monthlyBudgetMicros: 1_000_000_000n,
+      policy: RELAY_KEY_POLICY,
+    });
   }, 60_000);
 });
 

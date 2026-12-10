@@ -82,6 +82,11 @@
       "@relay/source": "./src/webhook-events.ts",
       "types": "./dist/webhook-events.d.ts",
       "default": "./dist/webhook-events.js"
+    },
+    "./tenancy-rules": {
+      "@relay/source": "./src/tenancy-rules.ts",
+      "types": "./dist/tenancy-rules.d.ts",
+      "default": "./dist/tenancy-rules.js"
     }
   },
   "dependencies": {

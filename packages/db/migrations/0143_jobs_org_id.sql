@@ -5,7 +5,7 @@
 -- the writer sent: a caller must not charge its jobs to another org. Heartbeats and fences never
 -- name those columns, so they don't fire it. No writer changes; the trigger runs as the
 -- migrating owner because the worker and api roles may not read every workspace. The checks go in
--- NOT VALID here and are validated in 0135, each step in its own short transaction.
+-- NOT VALID here and are validated in 0144, each step in its own short transaction.
 SET lock_timeout = '5s';
 
 ALTER TABLE jobs ADD COLUMN org_id text;

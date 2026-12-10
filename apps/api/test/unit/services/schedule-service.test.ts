@@ -155,6 +155,16 @@ describe('schedule service (REQ-233)', () => {
     expect(await svc.fireNext(log)).toBe('idle');
   });
 
+  it("REQ-773: an overdue org's fire is dropped as failed and the schedule moves on, never retried", async () => {
+    const store = fakeStore([row('wf_overdue', 0)]);
+    const { svc } = service(store, () =>
+      Promise.resolve(fail('forbidden', 'payment for this organization has been overdue')),
+    );
+    expect(await svc.fireNext(log)).toBe('failed');
+    expect(store.rows[0]?.nextFireAt.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(await svc.fireNext(log)).toBe('idle');
+  });
+
   it('REQ-233: a fire that throws is rolled back, held back, and never stalls the other schedules', async () => {
     const store = fakeStore([row('wf_broken', 3), row('wf_a', 2), row('wf_b', 1)]);
     const fine = runs();

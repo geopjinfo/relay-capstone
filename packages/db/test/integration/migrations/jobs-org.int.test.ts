@@ -115,6 +115,31 @@ describe('jobs org_id (0134, 0135)', () => {
     await expect(enqueueAs('relay_api', 'ws_jo', wfB, 'org_default')).resolves.toBe('org_jo');
   });
 
+  // D-2020: a job whose org isn't its workspace's org (a workspace moved without its jobs) is
+  // hidden from the api, so the org policy is live and not only the workspace one.
+  it("REQ-741: the api sees only jobs whose org is its workspace's org", async () => {
+    const run = await queue(db.pool, wfB, 'ws_jo');
+    const client: pg.PoolClient = await db.pool.connect();
+    const seen = async (): Promise<number> => {
+      await client.query('SAVEPOINT s');
+      await client.query('SET LOCAL ROLE relay_api');
+      await client.query(`SELECT set_config('relay.workspace_id', 'ws_jo', true)`);
+      const res = await client.query('SELECT 1 FROM jobs WHERE run_id = $1', [run]);
+      await client.query('ROLLBACK TO SAVEPOINT s');
+      return res.rowCount ?? 0;
+    };
+    try {
+      await client.query('BEGIN');
+      expect(await seen()).toBe(1);
+      await client.query('ALTER TABLE jobs DISABLE TRIGGER jobs_org_default');
+      await client.query(`UPDATE jobs SET org_id = 'org_default' WHERE run_id = $1`, [run]);
+      expect(await seen()).toBe(0);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('REQ-741: a job whose workspace has no org row is refused', async () => {
     const run = await queue(db.pool, wfB, 'ws_jo');
     await db.pool.query('DELETE FROM jobs WHERE run_id = $1', [run]);

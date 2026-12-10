@@ -12,6 +12,16 @@ CREATE TABLE org_claim_marks (
 );
 GRANT SELECT, UPDATE (served_at) ON org_claim_marks TO relay_worker;
 
+-- An org table under REQ-703: RLS on, the worker reading and stamping every org's row as it
+-- claims across orgs, and the api held to its org. The api has no grant today; a later one also
+-- needs a permissive api policy and is then held to its org.
+ALTER TABLE org_claim_marks ENABLE ROW LEVEL SECURITY;
+CREATE POLICY org_claim_marks_worker ON org_claim_marks FOR ALL TO relay_worker
+  USING (true) WITH CHECK (true);
+CREATE POLICY org_claim_marks_api_org ON org_claim_marks AS RESTRICTIVE FOR ALL TO relay_api
+  USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)))
+  WITH CHECK (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));
+
 -- The api creates orgs and holds no grant here, so the trigger runs as the owner.
 DO $$
 BEGIN

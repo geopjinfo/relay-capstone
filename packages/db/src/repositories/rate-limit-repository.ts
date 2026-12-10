@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto';
-import type { RateLimitBuckets, RateScope } from '@relay/platform';
+import type { BucketScope, RateLimitBuckets } from '@relay/platform';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 
 /** What a bucket counts (REQ-260). */
 export const RATE_SCOPES = ['hook_ip', 'hook_workflow', 'api_key'] as const;
+/** Sign-up buckets (REQ-724) count over an hour, so the sweep keeps them at least two. */
+const SIGNUP_KEEP_SECONDS = 7_200;
 export type { RateHit, RateScope } from '@relay/platform';
 export type RateLimitRepository = RateLimitBuckets;
 
 const secs = (n: number) => sql`make_interval(secs => ${n})`;
 
 /** The bucket's key: the scope is part of the hash, so an IP and a key id never share a bucket. */
-export function bucketKey(scope: RateScope, id: string): Buffer {
+export function bucketKey(scope: BucketScope, id: string): Buffer {
   return createHash('sha256').update(`${scope}:${id}`, 'utf8').digest();
 }
 
@@ -45,6 +47,8 @@ export function createRateLimitRepository(db: Kysely<Database>): RateLimitReposi
         DELETE FROM rate_limit_buckets WHERE bucket_sha256 IN (
           SELECT bucket_sha256 FROM rate_limit_buckets
           WHERE updated_at < now() - ${secs(olderThan)}
+            -- The minute limiter's sweep would otherwise reset an hourly sign-up count.
+            AND (scope NOT IN ('signup_ip', 'signup_net') OR updated_at < now() - ${secs(SIGNUP_KEEP_SECONDS)})
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED
         )`.execute(db);
