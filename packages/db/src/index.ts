@@ -323,6 +323,12 @@ export {
   type TermsContext,
 } from './repositories/terms-acceptance-repository.js';
 export {
+  createTotpRepository,
+  type PendingTotp,
+  type TotpRepository,
+  type TotpState,
+} from './repositories/totp-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,

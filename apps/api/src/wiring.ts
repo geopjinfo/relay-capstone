@@ -76,6 +76,7 @@ import {
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
   createUserRepository,
+  createTotpRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -272,6 +273,9 @@ import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
+import { accountRoutes } from './routes/account-routes.js';
+import { createAccountController } from './controllers/account-controller.js';
+import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -1904,6 +1908,8 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    // Multi mode lets TOTP wait until an org needs it (D-V3-6); single mode keeps it required.
+    totpOptional: tenancyMode() === 'multi',
     ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
       ? {}
       : {
@@ -1973,6 +1979,33 @@ export function wireApi(w: Wiring): WiredApi {
                     )
                   : null,
             },
+          ),
+        ]
+      : [];
+  // The account page's own routes (REQ-725): production only, with local login, either mode.
+  const accountRouteList =
+    production && localOn
+      ? [
+          accountRoutes(
+            createAccountController({
+              sessions: loginService,
+              totp: createTotpEnrolmentService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    totp: createTotpRepository(ex),
+                    throttle: createLoginThrottleRepository(ex),
+                    audit: createAuditRepository(ex),
+                  }),
+                  // Like login, these act before any workspace is chosen (D-2007).
+                  { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+                ),
+                vault: createTotpVault(w.totpSealer ?? null),
+                tenancy: tenancyMode(),
+                log: w.logger,
+              }),
+            }),
+            eventsDep,
           ),
         ]
       : [];
@@ -2717,6 +2750,7 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...accountRouteList,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,

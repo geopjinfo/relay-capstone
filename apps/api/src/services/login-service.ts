@@ -98,7 +98,7 @@ export interface SignedIn {
 export interface LoginAttempt {
   readonly email: string;
   readonly password: string;
-  /** The TOTP code; only the demo account may leave it out (REQ-652). */
+  /** The TOTP code; the demo account and, in multi mode, an account without TOTP leave it out. */
   readonly code?: string | undefined;
   readonly userAgent: string | null;
   /** The caller's address bucket, which the demo account's failures are counted by (REQ-652). */
@@ -219,6 +219,11 @@ export function createLoginService(deps: {
     readonly email: string;
     mayUsePasswordOnly(userId: string): Promise<boolean>;
   };
+  /**
+   * Multi mode (D-V3-6, D-2130): an account with no TOTP signs in on its password alone. Off,
+   * such an account is refused, since single mode requires TOTP for every local login.
+   */
+  readonly totpOptional?: boolean;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -306,10 +311,11 @@ export function createLoginService(deps: {
         candidate: await users.findLoginCandidate(attempt.email),
       }));
       const candidate = read.candidate;
-      /** `step` null: the demo account's password-only sign-in, which records no TOTP step. */
+      /** `step` null: a password-only sign-in, which records no TOTP step; `mfa` says why. */
       const signIn = async (
         user: NonNullable<typeof candidate>,
         totpStep: number | null,
+        mfa: 'demo_account' | 'not_enrolled' = 'demo_account',
       ): Promise<Result<SignedIn>> => {
         const lifetimes = await lifetimesFor();
         return deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
@@ -325,7 +331,7 @@ export function createLoginService(deps: {
           await recordSignIn(audit, trail, user.id, {
             method: 'local',
             session_id: opened.sessionId,
-            ...(totpStep === null ? { mfa: 'demo_account' } : {}),
+            ...(totpStep === null ? { mfa } : {}),
           });
           return ok(opened);
         });
@@ -366,6 +372,13 @@ export function createLoginService(deps: {
         return opened.ok
           ? { ok: true, value: opened.value, accountRef }
           : refuse('reused_code', candidate.id);
+      }
+      if (candidate.totp === null) {
+        if (deps.totpOptional !== true) return refuse('totp_not_enrolled', candidate.id);
+        const opened = await signIn(candidate, null, 'not_enrolled');
+        return opened.ok
+          ? { ok: true, value: opened.value, accountRef }
+          : refuse('sign_in_failed', candidate.id);
       }
       if (attempt.code === undefined) return refuse('wrong_code', candidate.id);
       let secret: Buffer;

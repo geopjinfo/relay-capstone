@@ -190,8 +190,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     steps: ['SELECT', 'UPDATE'],
     // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
     trigger_idempotency_keys: ['INSERT', 'SELECT', 'UPDATE'],
-    // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
+    // UPDATE only on the TOTP columns and updated_at, a column grant (checked below).
     user_credentials: ['SELECT'],
+    // A TOTP set-up waiting for its first code (REQ-725): replaced, confirmed or dropped.
+    totp_enrolments: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
     user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
@@ -445,7 +447,10 @@ describe('database roles', () => {
       { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
+      { table_name: 'user_credentials', column_name: 'totp_kek_id', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
+      { table_name: 'user_credentials', column_name: 'totp_sealed', privilege_type: 'UPDATE' },
+      { table_name: 'user_credentials', column_name: 'totp_secret', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
@@ -693,6 +698,7 @@ describe('database roles', () => {
       'rate_limit_buckets',
       'user_credentials',
       'user_identities',
+      'totp_enrolments',
     ]) {
       await denied('relay_worker', `SELECT 1 FROM ${table} LIMIT 1`);
     }

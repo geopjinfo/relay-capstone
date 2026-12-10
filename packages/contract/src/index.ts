@@ -939,6 +939,8 @@ export {
   SignInProvider,
   SignupAccepted,
   SignupRequest,
+  TotpCodeBody,
+  TotpEnrolment,
   VerifyEmailRequest,
 } from './accounts.js';
 export {

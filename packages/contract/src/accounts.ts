@@ -107,6 +107,23 @@ export const PasswordChange = z
 export const AccountDelete = z.strictObject({ confirm_email: Email, code: TotpCode.optional() });
 export type AccountDelete = z.infer<typeof AccountDelete>;
 
+/**
+ * `POST /account/totp` (REQ-725): a new secret for the person's authenticator app, shown once.
+ * TOTP stays off until `POST /account/totp/confirm` proves the app shows the same codes; a set-up
+ * that isn't confirmed by `expires_at` lapses and starts again.
+ */
+export const TotpEnrolment = z.strictObject({
+  /** RFC 4648 base32 without padding, for typing into the app. */
+  secret: z.string().regex(/^[A-Z2-7]+$/),
+  /** The same secret as an `otpauth://` link, for a QR code. */
+  otpauth_uri: z.string().startsWith('otpauth://totp/'),
+  expires_at: Timestamp,
+});
+export type TotpEnrolment = z.infer<typeof TotpEnrolment>;
+/** `POST /account/totp/confirm` and `DELETE /account/totp`: a current code from the app. */
+export const TotpCodeBody = z.strictObject({ code: TotpCode });
+export type TotpCodeBody = z.infer<typeof TotpCodeBody>;
+
 export const JOIN_MODES = ['anyone', 'allowed_domains', 'invite_only'] as const;
 export const JoinMode = z.enum(JOIN_MODES);
 export type JoinMode = z.infer<typeof JoinMode>;

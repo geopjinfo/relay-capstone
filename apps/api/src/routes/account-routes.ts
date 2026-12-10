@@ -1,0 +1,83 @@
+import { ErrorBody, NoBody, TotpCodeBody, TotpEnrolment } from '@relay/contract';
+import type { RelayFastify, RouteRegistrar } from '../app.js';
+import type { AccountController } from '../controllers/account-controller.js';
+import { errorBody } from '../controllers/http-result.js';
+import { ERROR_STATUS } from '../controllers/error-map.js';
+import { sessionTokenFrom } from '../lib/session-token.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
+import { authTrailFor } from './audit-source.js';
+import { csrfHeaderOk } from './auth-prehandler.js';
+import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
+import { sendResult } from './send-result.js';
+
+const always = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
+const writes = { ...always, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 429: ErrorBody };
+
+/**
+ * The signed-in person's own account (REQ-725, D-2130): production only, both tenancy modes.
+ * Like the sign-in routes these read the session cookie themselves, in a plugin scope of their
+ * own whose hook makes every request carry the CSRF header (REQ-217).
+ */
+export function accountRoutes(
+  controller: AccountController,
+  opts: { readonly events?: SecurityEventSink } = {},
+): RouteRegistrar {
+  return (root) => {
+    void root.register((app: RelayFastify, _opts, done) => {
+      app.addHook('onRequest', async (req, reply) => {
+        if (csrfHeaderOk(req)) return;
+        opts.events?.record(req, 'csrf_rejected', { reason: 'account_route' });
+        await reply
+          .code(ERROR_STATUS.forbidden)
+          .send(
+            errorBody({
+              code: 'forbidden',
+              message: 'This request needs the x-relay-csrf: 1 header',
+            }),
+          );
+      });
+      app.post(
+        '/account/totp',
+        {
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: { tags: ['account'], body: NoBody, response: { 201: TotpEnrolment, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.beginTotp(sessionTokenFrom(req.headers.cookie))),
+      );
+      app.post(
+        '/account/totp/confirm',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: { tags: ['account'], body: TotpCodeBody, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.confirmTotp(
+              sessionTokenFrom(req.headers.cookie),
+              req.body.code,
+              authTrailFor(req),
+            ),
+          ),
+      );
+      app.delete(
+        '/account/totp',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: { tags: ['account'], body: TotpCodeBody, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.disableTotp(
+              sessionTokenFrom(req.headers.cookie),
+              req.body.code,
+              authTrailFor(req),
+            ),
+          ),
+      );
+      done();
+    });
+  };
+}
