@@ -84,3 +84,26 @@ export function ssoFlowFrom(
   const flow = flowFrom(`${OIDC_FLOW_COOKIE}=${raw.slice(dot + 1)}`, nowMs);
   return flow === null ? null : { orgId: orgId.data, flow };
 }
+
+/**
+ * SAML sign-in (REQ-737): the same flow in its own cookie. The IdP returns by a cross-site form
+ * POST, which a SameSite=Lax cookie would miss, so this one is SameSite=None; the RelayState and
+ * the assertion's InResponseTo must both match it, which a cross-site page can't arrange.
+ */
+export const SAML_FLOW_COOKIE = '__Host-relay_saml';
+
+export function samlFlowCookie(flow: OidcFlow, nowMs: number): string {
+  const value = flowCookie(flow, nowMs)
+    .slice(OIDC_FLOW_COOKIE.length + 1)
+    .replace('SameSite=Lax', 'SameSite=None');
+  return `${SAML_FLOW_COOKIE}=${value}`;
+}
+
+export function clearedSamlFlowCookie(): string {
+  return `${SAML_FLOW_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None`;
+}
+
+export function samlFlowFrom(cookieHeader: string | undefined, nowMs: number): OidcFlow | null {
+  const raw = cookieFrom(cookieHeader, SAML_FLOW_COOKIE);
+  return raw === null ? null : flowFrom(`${OIDC_FLOW_COOKIE}=${raw}`, nowMs);
+}

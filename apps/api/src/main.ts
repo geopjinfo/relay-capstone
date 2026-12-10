@@ -325,6 +325,7 @@ const wired = wireApi({
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
   instance: { ...config.instance, telemetry: config.telemetry },
   errors,
+  ...(config.saml === null ? {} : { saml: config.saml }),
   ...(config.oidc === null
     ? {}
     : {

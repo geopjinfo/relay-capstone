@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 7c86ccdb4ed63750136625504025ad9d81916f9beeae8b1eb74adb0490e7000b, body b51576b487002709314d0ebf34c360ddf8c00071e1fbdd811eeb6d346c445e75.
+// Stamp: source 350d5596392de1d4e247f61cc6e0c4e33738856f7f0382394490ccbb3746d5f2, body f058c6700a06672b2a837ecf14ee8912d13b537631a14d357e27a790b64cac00.
 
 export interface paths {
   '/addons': {
@@ -74979,6 +74979,8 @@ export interface paths {
               };
               local: boolean;
               oidc: boolean;
+              /** @enum {boolean} */
+              saml?: true;
             };
           };
         };
@@ -315248,6 +315250,7 @@ export interface paths {
                   | 'RELAY_DEMO_TOKEN_DISABLED'
                   | 'RELAY_LOCAL_LOGIN'
                   | 'RELAY_OIDC_LOGIN'
+                  | 'RELAY_SAML_LOGIN'
                   | 'RELAY_SSRF_GUARD'
                   | 'RELAY_LIVE_EDIT'
                   | 'RELAY_BUILDER_PRESENCE'
@@ -333563,6 +333566,7 @@ export interface paths {
                   | 'RELAY_DEMO_TOKEN_DISABLED'
                   | 'RELAY_LOCAL_LOGIN'
                   | 'RELAY_OIDC_LOGIN'
+                  | 'RELAY_SAML_LOGIN'
                   | 'RELAY_SSRF_GUARD'
                   | 'RELAY_LIVE_EDIT'
                   | 'RELAY_BUILDER_PRESENCE'
@@ -335168,6 +335172,7 @@ export interface paths {
                   | 'RELAY_DEMO_TOKEN_DISABLED'
                   | 'RELAY_LOCAL_LOGIN'
                   | 'RELAY_OIDC_LOGIN'
+                  | 'RELAY_SAML_LOGIN'
                   | 'RELAY_SSRF_GUARD'
                   | 'RELAY_LIVE_EDIT'
                   | 'RELAY_BUILDER_PRESENCE'

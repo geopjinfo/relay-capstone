@@ -256,6 +256,7 @@ export async function startApi(
     ...(opts.orgSsoDns === undefined ? {} : { orgSsoDns: opts.orgSsoDns }),
     ...(opts.orgSsoProviders === undefined ? {} : { orgSsoProviders: opts.orgSsoProviders }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(config.saml === null ? {} : { saml: config.saml }),
     ...(config.oidc === null
       ? {}
       : {

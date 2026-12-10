@@ -124,6 +124,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SAML_LOGIN',
+    description:
+      'Console sign-in through a SAML 2.0 identity provider, install-wide, with session cookies on platform routes (REQ-737)',
+    graded: 'forced_off',
+    // Off until an operator configures an IdP; it needs RELAY_SAML_ENTRY_POINT, the issuer and cert.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_SSRF_GUARD',
     description:
       'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
@@ -728,6 +737,7 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SAML_LOGIN',
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
   'RELAY_BUILDER_PRESENCE',

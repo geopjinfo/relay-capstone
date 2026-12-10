@@ -7,6 +7,7 @@ import { useSignIn } from '../hooks/use-sign-in.js';
 
 /** The OIDC start route; a full navigation, since the provider's page is not ours. */
 export const OIDC_START_PATH = '/auth/oidc/start';
+export const SAML_START_PATH = '/auth/saml/start';
 
 const PROVIDER_ERRORS: Record<SignInError, string> = {
   sso_unavailable: "The sign-in provider didn't answer. Try again in a minute.",
@@ -89,6 +90,16 @@ export function SignInPage(props: {
         <p>
           <a className={buttonClass('primary')} href={OIDC_START_PATH}>
             Sign in with SSO
+          </a>
+        </p>
+      )}
+      {props.methods.saml === true && (
+        <p>
+          <a
+            className={buttonClass(props.methods.oidc ? 'secondary' : 'primary')}
+            href={SAML_START_PATH}
+          >
+            Sign in with SAML
           </a>
         </p>
       )}

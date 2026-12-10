@@ -129,6 +129,7 @@ describe('profile and flag registry', () => {
       ['RELAY_DEMO_TOKEN_DISABLED', false, 'default'],
       ['RELAY_LOCAL_LOGIN', false, 'default'],
       ['RELAY_OIDC_LOGIN', false, 'default'],
+      ['RELAY_SAML_LOGIN', false, 'default'],
       ['RELAY_LIVE_EDIT', false, 'default'],
       ['RELAY_SECRETS', false, 'default'],
       ['RELAY_SCHEDULES', false, 'default'],

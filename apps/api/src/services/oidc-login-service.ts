@@ -102,6 +102,8 @@ export function createOidcLoginService(deps: {
   readonly requireTotpForAdmins?: () => Promise<boolean>;
   /** Whether orgs may enforce their own provider here (REQ-736 part three): multi mode, the flag. */
   readonly orgSsoEnforcement?: () => boolean;
+  /** What the audit rows name (REQ-737): a SAML IdP behind the same sign-in. The session is 'oidc'. */
+  readonly method?: 'oidc' | 'saml';
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
   /** Shared with shutdown, which waits for these rows (D-303). */
@@ -121,6 +123,7 @@ export function createOidcLoginService(deps: {
   readonly groupRoles?: GroupRoles;
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
+  const method = deps.method ?? 'oidc';
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
   const write = createRefusalWriter({
     uow: deps.uow,
@@ -133,7 +136,7 @@ export function createOidcLoginService(deps: {
   // these, so even targeted ones are capped. A provider outage is the log's (D-303).
   const audited = (outcome: OidcOutcome, trail: AuthTrail): OidcOutcome => {
     if (outcome.ok || outcome.reason === 'unavailable') return outcome;
-    const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
+    const refusal = { outcome: 'failure', method, reason: outcome.reason } as const;
     if (outcome.userId === undefined) write(trail, refusal, 'oidc_refused');
     else write(trail, { ...refusal, userId: outcome.userId }, 'oidc_refused_known');
     return outcome;
@@ -273,7 +276,7 @@ export function createOidcLoginService(deps: {
           : {}),
       });
       await recordSignIn(audit, attempt.trail ?? NO_TRAIL, user.id, {
-        method: 'oidc',
+        method,
         session_id: signedIn.sessionId,
         linked,
       });
