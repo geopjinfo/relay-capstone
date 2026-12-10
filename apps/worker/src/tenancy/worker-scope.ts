@@ -39,3 +39,13 @@ export function workerScope(): string {
   }
   return current;
 }
+
+/**
+ * A per-workspace call made outside a lease (the eval runner opening a run key) runs in the
+ * workspace it names, so the scoped units of work under it set that workspace.
+ */
+export function inNamedWorkspace<T>(
+  fn: (workspaceId: string) => Promise<T>,
+): (workspaceId: string) => Promise<T> {
+  return (workspaceId) => inWorkspace(workspaceId, () => fn(workspaceId));
+}

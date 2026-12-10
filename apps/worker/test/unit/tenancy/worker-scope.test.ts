@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   acrossWorkspaces,
   ALL_WORKSPACES,
+  inNamedWorkspace,
   inWorkspace,
   UnscopedWorkerError,
   workerScope,
@@ -28,5 +29,10 @@ describe('worker scope (REQ-714 part two)', () => {
   it("REQ-714: a lease can't take the cross-workspace value or an empty id", () => {
     expect(() => inWorkspace(ALL_WORKSPACES, () => 1)).toThrow(UnscopedWorkerError);
     expect(() => inWorkspace('', () => 1)).toThrow(UnscopedWorkerError);
+  });
+
+  it('REQ-714: a call outside a lease that names its workspace runs in it (eval run keys)', async () => {
+    const open = inNamedWorkspace((ws) => Promise.resolve(`${ws}:${workerScope()}`));
+    await expect(open('ws_b')).resolves.toBe('ws_b:ws_b');
   });
 });

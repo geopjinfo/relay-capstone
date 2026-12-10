@@ -129,7 +129,12 @@ import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-re
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
-import { acrossWorkspaces, ALL_WORKSPACES, workerScope } from './tenancy/worker-scope.js';
+import {
+  acrossWorkspaces,
+  ALL_WORKSPACES,
+  inNamedWorkspace,
+  workerScope,
+} from './tenancy/worker-scope.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -783,7 +788,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
-  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys);
+  // Eval runs aren't leases, so their run-key reads take the eval run's workspace by name.
+  const evalRunKeys =
+    runKeys === null ? null : { open: inNamedWorkspace((ws) => runKeys.open(ws)) };
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, evalRunKeys);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),

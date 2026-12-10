@@ -100,6 +100,9 @@ it("REQ-714: every lease transaction acts in the run's workspace, and only the c
   );
   try {
     await waitParked(runs);
+    // The queue gauges count every workspace's jobs, outside any lease.
+    const scraped = await worker.metrics.registry.metrics();
+    expect(scraped).toMatch(/relay_queue_depth\{state="parked"\} 2/);
   } finally {
     await worker.shutdown.stop();
     await worker.shutdown.close();
