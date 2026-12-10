@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { BillingState } from '@relay/contract';
+import type { BillingPrices, BillingState } from '@relay/contract';
 import { billingNavigation } from '../../src/hooks/use-billing.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -46,6 +46,111 @@ function leaving(): string[] {
   };
   return went;
 }
+
+const PRICES: BillingPrices = {
+  prices: [
+    { plan_key: 'team', interval: 'month', amount: 2000, currency: 'usd' },
+    { plan_key: 'team', interval: 'year', amount: 20000, currency: 'usd' },
+  ],
+  current_interval: null,
+};
+const ACTIVE: BillingState = { status: 'active', past_due_since: null, has_customer: true };
+
+describe('v3 billing interval (REQ-771)', () => {
+  it('REQ-771: the free plan picks monthly or yearly before Checkout', async () => {
+    const user = userEvent.setup();
+    const went = leaving();
+    const view = open(NONE, {
+      'GET /billing/prices': () => json(200, PRICES),
+      'POST /billing/checkout': () => json(200, { url: 'https://checkout.stripe.com/c/pay_2' }),
+    });
+    const group = within(await screen.findByRole('group', { name: 'Billing interval' }));
+    expect(group.getByRole('radio', { name: 'Monthly, $20.00 a month' })).toBeChecked();
+    await user.click(group.getByRole('radio', { name: 'Yearly, $200.00 a year (saves 17%)' }));
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Upgrade to Team' }));
+    await waitFor(() => {
+      expect(went).toEqual(['https://checkout.stripe.com/c/pay_2']);
+    });
+    expect(view.calls.find((c) => c.path === '/billing/checkout')?.body).toBe(
+      '{"plan_key":"team","interval":"year"}',
+    );
+  });
+
+  it('REQ-771: with one price there is no toggle and Checkout names it', async () => {
+    const user = userEvent.setup();
+    leaving();
+    const view = open(NONE, {
+      'GET /billing/prices': () => json(200, { ...PRICES, prices: [PRICES.prices[1]] }),
+      'POST /billing/checkout': () => json(200, { url: 'https://checkout.stripe.com/c/pay_3' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Upgrade to Team' }));
+    await waitFor(() => {
+      expect(view.calls.find((c) => c.path === '/billing/checkout')?.body).toBe(
+        '{"plan_key":"team","interval":"year"}',
+      );
+    });
+    expect(screen.queryByRole('group', { name: 'Billing interval' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-771: an active plan previews the switch and applies that preview', async () => {
+    const user = userEvent.setup();
+    const view = open(ACTIVE, {
+      'GET /billing/prices': () => json(200, { ...PRICES, current_interval: 'month' }),
+      'POST /billing/preview': () =>
+        json(200, {
+          mode: 'change',
+          amount_due: 18356,
+          credit: -1644,
+          currency: 'usd',
+          proration_date: 1765400000,
+        }),
+      'POST /billing/change': () => new Response(null, { status: 204 }),
+    });
+    expect(await screen.findByText(/billed monthly/)).toBeInTheDocument();
+    const group = within(await screen.findByRole('group', { name: 'Billing interval' }));
+    expect(group.getByRole('radio', { name: /Monthly.*\(current\)/ })).toBeChecked();
+    expect(view.calls.some((c) => c.path === '/billing/preview')).toBe(false);
+    await user.click(group.getByRole('radio', { name: /^Yearly/ }));
+    expect(
+      await screen.findByText(
+        'Switching now charges $183.56 today, after $16.44 back for the unused part of this month.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.calls.find((c) => c.path === '/billing/preview')?.body).toBe(
+      '{"plan_key":"team","interval":"year"}',
+    );
+    expect(view.calls.some((c) => c.path === '/billing/change')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Switch to yearly billing' }));
+    expect(await screen.findByText(/Switched to yearly billing/)).toBeInTheDocument();
+    expect(view.calls.find((c) => c.path === '/billing/change')?.body).toBe(
+      '{"plan_key":"team","interval":"year","proration_date":1765400000}',
+    );
+  });
+
+  it('REQ-771: a refused switch shows the reason and asks for a fresh preview', async () => {
+    const user = userEvent.setup();
+    open(ACTIVE, {
+      'GET /billing/prices': () => json(200, { ...PRICES, current_interval: 'month' }),
+      'POST /billing/preview': () =>
+        json(200, {
+          mode: 'change',
+          amount_due: 18356,
+          credit: -1644,
+          currency: 'usd',
+          proration_date: 1765400000,
+        }),
+      'POST /billing/change': () =>
+        apiError(400, 'invalid_request', 'The preview is older than 15 minutes; preview again'),
+    });
+    const group = within(await screen.findByRole('group', { name: 'Billing interval' }));
+    await user.click(group.getByRole('radio', { name: /^Yearly/ }));
+    await user.click(await screen.findByRole('button', { name: 'Switch to yearly billing' }));
+    expect(await screen.findByText(/older than 15 minutes/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to yearly billing' })).toBeNull();
+    expect(group.getByRole('radio', { name: /Monthly.*\(current\)/ })).toBeChecked();
+  });
+});
 
 describe('v3 plan and billing (REQ-774)', () => {
   it('REQ-774: the free plan upgrades through Stripe Checkout', async () => {

@@ -12,6 +12,8 @@ export const queryKeys = {
   catalog: () => ['catalog'] as const,
   /** The org's Stripe billing (REQ-774). */
   billing: () => ['billing'] as const,
+  /** The prices the interval toggle offers (REQ-771). */
+  billingPrices: () => ['billing', 'prices'] as const,
   /** A workflow's saved test cases (REQ-337). */
   testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
