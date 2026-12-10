@@ -58,6 +58,8 @@ export interface OrgUsageRepository {
 export const ORG_USAGE_TIMEOUT_MS = 5_000;
 
 const STATEMENT_TIMEOUT = '57014';
+// The pool's lock_timeout: a read stuck behind a lock is as busy as one past its own timeout.
+const LOCK_TIMEOUT = '55P03';
 
 /** The usage read ran past its statement timeout; the transaction is aborted and keeps nothing. */
 export class OrgUsageTimeoutError extends DatabaseFailureError {
@@ -95,7 +97,7 @@ export function createOrgUsageRepository(
 ): OrgUsageRepository {
   const timeoutMs = opts.timeoutMs ?? ORG_USAGE_TIMEOUT_MS;
   const timedOut = (err: unknown): never => {
-    if (sqlState(err) === STATEMENT_TIMEOUT)
+    if (sqlState(err) === STATEMENT_TIMEOUT || sqlState(err) === LOCK_TIMEOUT)
       throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
     throw err;
   };
@@ -141,7 +143,9 @@ export function createOrgUsageRepository(
                CASE WHEN ${opts.counters}::boolean THEN (
                  SELECT max(u.counted_at) FROM org_usage_daily u
                   WHERE u.org_id = (SELECT w.org_id FROM workspaces w
-                                     WHERE w.id = current_setting('relay.workspace_id', true)))
+                                     WHERE w.id = current_setting('relay.workspace_id', true))
+                    -- This month's counters only: relay_org_usage reads them only then.
+                    AND u.day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date)
                END AS counted_at`
         .execute(db)
         .catch(timedOut);

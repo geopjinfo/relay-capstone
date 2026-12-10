@@ -29,11 +29,10 @@ BEGIN
     DECLARE
       v_org text;
       v_month date := date_trunc('month', now() AT TIME ZONE 'UTC')::date;
-      v_live date := CASE WHEN p_counters
-                       THEN greatest(v_month, (now() AT TIME ZONE 'UTC')::date - 1)
-                       ELSE v_month END;
+      v_counters boolean;
+      v_live date;
       v_month_at timestamptz := v_month::timestamp AT TIME ZONE 'UTC';
-      v_live_at timestamptz := v_live::timestamp AT TIME ZONE 'UTC';
+      v_live_at timestamptz;
       v_operator boolean;
       v_kb jsonb := '{}';
     BEGIN
@@ -51,6 +50,14 @@ BEGIN
                         AND om.role IN ('owner', 'admin')) THEN
         RAISE EXCEPTION 'only the org''s owners and admins read its usage' USING ERRCODE = '42501';
       END IF;
+      -- Counters stand in for closed days only once the rollup has counted this org this month;
+      -- before that every number is a live count, as counted_at null says (REQ-755).
+      v_counters := p_counters AND EXISTS (SELECT 1 FROM org_usage_daily u
+                                            WHERE u.org_id = v_org AND u.day >= v_month);
+      v_live := CASE WHEN v_counters
+                  THEN greatest(v_month, (now() AT TIME ZONE 'UTC')::date - 1)
+                  ELSE v_month END;
+      v_live_at := v_live::timestamp AT TIME ZONE 'UTC';
       -- Knowledge bases exist only on a pgvector server (0105), so their tables may be missing.
       IF to_regclass('kb_chunks') IS NOT NULL THEN
         EXECUTE $kb$
@@ -83,7 +90,7 @@ BEGIN
            AND s.carried_from_run_id IS NULL
       ), counted AS (
         SELECT u.meter, coalesce(sum(u.value), 0)::bigint AS n FROM org_usage_daily u
-         WHERE p_counters AND u.org_id = v_org AND u.day >= v_month AND u.day < v_live
+         WHERE v_counters AND u.org_id = v_org AND u.day >= v_month AND u.day < v_live
          GROUP BY u.meter
       ), split AS (
         SELECT 'runs'::text AS m, w.id AS ws_id,
@@ -119,7 +126,7 @@ BEGIN
           FROM ws w
       )
       SELECT t.m, NULL::text, t.n FROM (
-        SELECT 'runs'::text AS m, relay_plan_usage('runs', p_counters) AS n
+        SELECT 'runs'::text AS m, relay_plan_usage('runs', v_counters) AS n
         UNION ALL
         SELECT 'steps',
                coalesce((SELECT c.n FROM counted c WHERE c.meter = 'steps'), 0)
@@ -130,11 +137,11 @@ BEGIN
              + (SELECT coalesce(sum(s.cost_micros), 0) FROM spend s
                  WHERE s.created_at >= v_live_at)::bigint
         UNION ALL
-        SELECT 'members', relay_plan_usage('members', p_counters)
+        SELECT 'members', relay_plan_usage('members', v_counters)
         UNION ALL
-        SELECT 'workspaces', relay_plan_usage('workspaces', p_counters)
+        SELECT 'workspaces', relay_plan_usage('workspaces', v_counters)
         UNION ALL
-        SELECT 'workflows', relay_plan_usage('workflows', p_counters)
+        SELECT 'workflows', relay_plan_usage('workflows', v_counters)
         UNION ALL
         SELECT 'storage_bytes', (SELECT coalesce(sum(s.n), 0) FROM split s
                                   WHERE s.m = 'storage_bytes')::bigint

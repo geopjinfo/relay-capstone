@@ -286,6 +286,20 @@ describe('org usage (REQ-755)', () => {
     });
   });
 
+  it('REQ-755: with metering on, an org the rollup has not counted this month reads every number live', async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_x', 'X');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_x1', 'org_x', 'X1');
+      INSERT INTO users (id, email) VALUES ('usr_x_owner', 'xo@example.test');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_x_owner', 'org_x', 'owner')`);
+    const wfX = await insertWorkflow(db.pool, { workspaceId: 'ws_x1' });
+    // The first of the month is before yesterday from the 3rd on, where counters would stand in.
+    await run('ws_x1', wfX, new Date(monthStart + 3_600_000), '{"x": 1}');
+    await run('ws_x1', wfX, new Date(), '{"x": 2}');
+    const x = await usage('ws_x1', { user: 'usr_x_owner', counters: true });
+    expect(x.get('runs')?.used).toBe(2);
+    expect(byWs(x.get('runs'))).toEqual({ ws_x1: 2 });
+  });
+
   it('REQ-755: storage counts a large value as stored, after compression, not as its text length', async () => {
     const big = JSON.stringify({ text: 'relay '.repeat(20_000) });
     const before = (await usage('ws_u1')).get('storage_bytes')?.used ?? 0;

@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OrgUsage, OrgWorkspace, SwitcherOrg, usageLevel, type UsageLine } from '@relay/contract';
+import {
+  ErrorBody,
+  OrgUsage,
+  OrgWorkspace,
+  SwitcherOrg,
+  usageLevel,
+  type UsageLine,
+} from '@relay/contract';
 import { createSessionRepository } from '@relay/db';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
@@ -236,6 +243,25 @@ describe('org usage (REQ-755)', () => {
     expect(after.used - before.used).toBeGreaterThan(500);
     expect(after.by_workspace.find((w) => w.workspace_id === first)?.used).toBe(after.used);
   });
+
+  it('REQ-755: a usage read past its timeout answers 503 database_busy with Retry-After 30', async () => {
+    await team('usage-slow');
+    const blocker = await owner.tdb.pool.connect();
+    try {
+      // A table the storage measure reads, held so the read waits until the pool's lock timeout.
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE workflow_samples IN ACCESS EXCLUSIVE MODE');
+      const res = await get(ana, '/orgs/usage-slow/usage');
+      expect(res.statusCode, res.body).toBe(503);
+      expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_busy');
+      expect(res.headers['retry-after']).toBe('30');
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+    const after = await get(ana, '/orgs/usage-slow/usage');
+    expect(after.statusCode, after.body).toBe(200);
+  }, 20_000);
 
   it("REQ-755: a plain member is refused, a non-member and another org's slug read as missing", async () => {
     await team('usage-roles');

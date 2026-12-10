@@ -21,7 +21,6 @@ import type {
   OrgMemberRow,
   OrgPlanRepository,
   OrgRepository,
-  OrgUsageCount,
   OrgUsageRepository,
   OrgUsageTimeoutError,
   OrgWorkspaceRow,
@@ -110,7 +109,8 @@ const USAGE_RETRY_SECONDS = 30;
 function usageTimedOut(err: unknown): boolean {
   for (let e: unknown = err; e instanceof Error; e = e.cause) {
     if (e instanceof DatabaseFailureError && e.code === USAGE_TIMEOUT) return true;
-    if ('code' in e && e.code === '57014') return true;
+    // A statement or lock timeout from the plan read, which isn't the usage repository's.
+    if ('code' in e && (e.code === '57014' || e.code === '55P03')) return true;
   }
   return false;
 }
@@ -459,46 +459,47 @@ export function createOrgService(deps: {
       // As for a workspace create: the role check passed and every org keeps a workspace.
       if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
       const multi = deps.multi();
-      return deps.usage.uow(anchor).transaction(async (repos) => {
-        let plan: Awaited<ReturnType<typeof repos.plans.current>> | typeof UNLIMITED_PLAN;
-        let counts: readonly OrgUsageCount[];
-        let period: Awaited<ReturnType<typeof repos.usage.period>>;
-        try {
+      // The timeout is caught outside the transaction, so the aborted one rolls back first.
+      try {
+        return await deps.usage.uow(anchor).transaction(async (repos) => {
           // Every read below runs under the usage timeout, the plan's too (D-2321).
           await repos.usage.bound();
           // Single mode never reads the plan, as it is never held to one (REQ-752).
-          plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
+          const plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
           // The plan's AI limit caps the operator's key (D-2261); single mode has no operator.
-          counts = await repos.usage.usage(
+          const counts = await repos.usage.usage(
             user.id,
             multi ? 'ai_operator_spend_micros' : 'ai_spend_micros',
           );
-          period = await repos.usage.period();
-        } catch (err) {
-          if (!usageTimedOut(err)) throw err;
-          const busy: Result<OrgUsage> = {
-            ok: false,
-            error: {
-              code: 'database_busy',
-              message: "Counting the organization's usage took too long; try again shortly",
-              retryAfterSeconds: USAGE_RETRY_SECONDS,
-            },
-          };
-          return busy;
-        }
-        return ok({
-          plan: plan?.planKey ?? NO_PLAN_KEY,
-          period_start: period.start.toISOString(),
-          period_end: period.end.toISOString(),
-          counted_at: period.countedAt?.toISOString() ?? null,
-          lines: counts.map((c) => ({
-            metric: c.metric,
-            used: c.used,
-            limit: plan?.limits[USAGE_LIMIT[c.metric]] ?? null,
-            by_workspace: c.byWorkspace.map((w) => ({ workspace_id: w.workspaceId, used: w.used })),
-          })),
+          const period = await repos.usage.period();
+          return ok({
+            plan: plan?.planKey ?? NO_PLAN_KEY,
+            period_start: period.start.toISOString(),
+            period_end: period.end.toISOString(),
+            counted_at: period.countedAt?.toISOString() ?? null,
+            lines: counts.map((c) => ({
+              metric: c.metric,
+              used: c.used,
+              limit: plan?.limits[USAGE_LIMIT[c.metric]] ?? null,
+              by_workspace: c.byWorkspace.map((w) => ({
+                workspace_id: w.workspaceId,
+                used: w.used,
+              })),
+            })),
+          });
         });
-      });
+      } catch (err) {
+        if (!usageTimedOut(err)) throw err;
+        const busy: Result<OrgUsage> = {
+          ok: false,
+          error: {
+            code: 'database_busy',
+            message: "Counting the organization's usage took too long; try again shortly",
+            retryAfterSeconds: USAGE_RETRY_SECONDS,
+          },
+        };
+        return busy;
+      }
     },
   };
 }
