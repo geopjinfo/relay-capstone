@@ -481,8 +481,8 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
   }, 20_000);
 
   it('REQ-752: a sample save, a pin or a capture whose storage read times out answers 503 and stores nothing', async () => {
-    // A new org, never read: the first check reads and times out, and the next two get the
-    // remembered failure without scanning again (D-2322).
+    // A new org, never read: the first check reads and times out; the next two answer 503 too
+    // (whether they scan again is the unit test's to show).
     const { org, ws } = await freshOrg();
     const k = await key(owner, ws);
     const wf = await workflow(h, k, 'store_busy');

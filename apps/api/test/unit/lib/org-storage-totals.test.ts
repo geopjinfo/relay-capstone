@@ -14,6 +14,7 @@ function totals(stored: Record<string, number>) {
   const service = createOrgStorageTotals({
     cache: createMemoryCache<OrgStorageTotal>({ now: clock }),
     now: clock,
+    remember: (err) => err instanceof Error && err.message === 'timeout',
   });
   return {
     service,
@@ -119,8 +120,37 @@ describe('org storage totals (REQ-752 part four)', () => {
 
   it('REQ-752: invalidate also clears a remembered failure', async () => {
     const t = totals({});
-    await expect(t.service.used('org_a', () => Promise.reject(new Error('x')))).rejects.toThrow();
+    await expect(
+      t.service.used('org_a', () => Promise.reject(new Error('timeout'))),
+    ).rejects.toThrow();
     t.service.invalidate('org_a');
     expect(await t.service.used('org_a', t.read('org_a'))).toBe(0);
+  });
+
+  it('REQ-752: a failure remember does not pick (not the timeout) is thrown once and forgotten', async () => {
+    const t = totals({});
+    const other = new Error('connection reset');
+    await expect(t.service.used('org_a', () => Promise.reject(other))).rejects.toBe(other);
+    expect(await t.service.used('org_a', t.read('org_a'))).toBe(0);
+    expect(t.reads).toEqual(['org_a']);
+  });
+
+  it('REQ-752: a read that started before a delete is answered but not kept, nor shared after it', async () => {
+    const t = totals({ org_a: 0 });
+    let release: (n: number) => void = () => undefined;
+    const slow = () =>
+      new Promise<number>((resolve) => {
+        release = resolve;
+      });
+    const before = t.service.used('org_a', slow);
+    t.service.invalidate('org_a');
+    // A check after the delete doesn't join the stale read.
+    const after = t.service.used('org_a', t.read('org_a'));
+    release(500);
+    expect(await before).toBe(500);
+    expect(await after).toBe(0);
+    // The cached total is the post-delete read, not the stale 500.
+    expect(await t.service.used('org_a', t.read('org_a'))).toBe(0);
+    expect(t.reads).toEqual(['org_a']);
   });
 });

@@ -144,8 +144,8 @@ export async function countingStorage<T>(
 
 /**
  * The org whose cached storage total a delete should drop, or undefined when there is nothing to
- * drop: no gate (single mode), no plan row or no storage limit, as nothing was cached then. Reads
- * only the plan's limits, in the caller's transaction.
+ * drop: no gate (single mode) or no plan row, as nothing was cached then. Reads only the plan
+ * row, in the caller's transaction.
  */
 export async function storageOrgToDrop(
   repos: Pick<StorageRepositories, 'plans'>,
@@ -153,15 +153,20 @@ export async function storageOrgToDrop(
 ): Promise<string | undefined> {
   if (gate === undefined) return undefined;
   if (repos.plans === undefined) throw new Error('the plan repositories are not wired');
+  // Dropping an org that has no cached total is free, so the limits aren't parsed: a plan row
+  // with malformed limits must not make a delete fail.
   const found = await repos.plans.orgLimits();
-  if (found === null || found.limits === null) return undefined;
-  return (strictLimits(found.limits).storage_bytes ?? null) === null ? undefined : found.orgId;
+  return found === null ? undefined : found.orgId;
 }
 
 /** A busy storage read: the scan won't be quicker in a second, so this waits as the usage page does. */
 const STORAGE_RETRY_SECONDS = 30;
 // The storage read times out as the usage read does (OrgUsageTimeoutError), matched by its code.
 const STORAGE_TIMEOUT: OrgUsageTimeoutError['code'] = 'org_usage_timeout';
+
+/** A storage read that timed out, the one failure the org totals answer again for 30 s. */
+export const isStorageTimeout = (err: unknown): boolean =>
+  err instanceof DatabaseFailureError && err.code === STORAGE_TIMEOUT;
 
 /**
  * `adding()` more bytes against the plan's `storage_bytes` (REQ-752 part four, D-2322): refused
@@ -224,7 +229,7 @@ function strictLimits(limits: unknown): PlanLimits {
 
 /** The answer when the storage read ran past its timeout; anything else is thrown on. */
 export function storageBusy<T>(err: unknown): Result<T> {
-  if (!(err instanceof DatabaseFailureError && err.code === STORAGE_TIMEOUT)) throw err;
+  if (!isStorageTimeout(err)) throw err;
   return {
     ok: false,
     error: {

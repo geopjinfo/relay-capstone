@@ -416,7 +416,11 @@ import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
-import type { StorageGate, StorageRepositories } from './services/plan-gate.js';
+import {
+  isStorageTimeout,
+  type StorageGate,
+  type StorageRepositories,
+} from './services/plan-gate.js';
 import { createOrgStorageTotals, type OrgStorageTotal } from './lib/org-storage-totals.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
@@ -1415,7 +1419,10 @@ export function wireApi(w: Wiring): WiredApi {
   // One per process: uploads and sample saves read and add to the same org totals (D-2322).
   const storageGate: StorageGate = {
     log: w.logger,
-    totals: createOrgStorageTotals({ cache: createMemoryCache<OrgStorageTotal>() }),
+    totals: createOrgStorageTotals({
+      cache: createMemoryCache<OrgStorageTotal>(),
+      remember: isStorageTimeout,
+    }),
   };
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
