@@ -59,6 +59,7 @@ export const FULL_PRODUCTION = {
   STRIPE_WEBHOOK_SECRET: 'whsec_' + 'w'.repeat(32),
   STRIPE_SECRET_KEY: 'k'.repeat(32),
   STRIPE_TEAM_PRICE_ID: 'price_Team123',
+  STRIPE_TEAM_YEARLY_PRICE_ID: 'price_TeamYear123',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
