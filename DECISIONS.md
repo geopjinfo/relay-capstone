@@ -7022,3 +7022,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** with nothing open, the approvals detail pane shows a dashed, full-column prompt. On Pending it adds the count waiting, when the oldest came in, and an Open the oldest link to it. Nothing opens by itself.
 - **Why:** the design re-score found the list narrow and left with an empty half at 1440. Opening the oldest on arrival would fill it too, but the detail pane moves focus to its heading when it opens (REQ-247), so arriving on the page would drop keyboard and screen reader users into the middle of it, and the URL would change without a click. A prompt fills the space and keeps the one-click path to the approval that has waited longest.
 - **Trade-off:** one more click than auto-opening. The Decided tab keeps the plain prompt, since there is no single obvious decided approval to offer.
+
+## D-2166 The builder minimap gets smaller and quieter; the attribution stays
+- **Date:** 2026-12-10
+- **Decision:** the builder's minimap is 120 × 80 px (was 160 × 108), with nodes in `--border`, a 4% ink wash outside the visible area and a `--border-strong` outline around it, in a 2 px cornered hairline frame. The React Flow attribution link stays bottom left.
+- **Why:** the design re-score found the map heavy next to the cards: dark node blocks under an accent wash read as a second canvas. The outlined view is how builder-preview draws it. Hiding the attribution with `proOptions.hideAttribution` is technically allowed by the MIT licence, but React Flow's policy asks projects to keep it unless they hold a Pro subscription, and this project doesn't.
+- **Trade-off:** a smaller map shows less detail on a large flow; it still pans by drag and centres on click (REQ-515), and the 30rem hide rule is unchanged.
