@@ -2,10 +2,13 @@ import type {
   AccessPolicy,
   AccessPolicyWrite,
   MyOrgs,
+  OrgDomain,
   OrgInvite,
   OrgInviteCreate,
   OrgMember,
   OrgMembers,
+  OrgSso,
+  OrgSsoWrite,
   OrgUsage,
   OrgWorkspace,
   SlugCheck,
@@ -122,6 +125,67 @@ export function getOrgWorkspaces(
   signal: AbortSignal,
 ): Promise<OrgWorkspaceList | null> {
   return orNull(client.request<OrgWorkspaceList>(orgPath(orgSlug, '/workspaces'), { signal }));
+}
+
+export function getOrgSso(
+  client: ApiClient,
+  orgSlug: string,
+  signal: AbortSignal,
+): Promise<OrgSso> {
+  return client.request<OrgSso>(orgPath(orgSlug, '/sso'), { signal }).then(({ body }) => body);
+}
+
+export async function putOrgSso(
+  client: ApiClient,
+  orgSlug: string,
+  body: OrgSsoWrite,
+): Promise<OrgSso> {
+  return (await client.request<OrgSso>(orgPath(orgSlug, '/sso'), { method: 'PUT', body })).body;
+}
+
+export async function deleteOrgSso(client: ApiClient, orgSlug: string): Promise<void> {
+  await client.request(orgPath(orgSlug, '/sso'), { method: 'DELETE' });
+}
+
+export async function patchOrgSsoEnforced(
+  client: ApiClient,
+  orgSlug: string,
+  enforced: boolean,
+): Promise<OrgSso> {
+  const body = { enforced };
+  return (await client.request<OrgSso>(orgPath(orgSlug, '/sso'), { method: 'PATCH', body })).body;
+}
+
+export async function addOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<OrgDomain> {
+  return (
+    await client.request<OrgDomain>(orgPath(orgSlug, '/sso/domains'), {
+      method: 'POST',
+      body: { domain },
+    })
+  ).body;
+}
+
+export async function verifyOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<OrgDomain> {
+  const path = orgPath(orgSlug, `/sso/domains/${encodeURIComponent(domain)}/verify`);
+  return (await client.request<OrgDomain>(path, { method: 'POST' })).body;
+}
+
+export async function deleteOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<void> {
+  await client.request(orgPath(orgSlug, `/sso/domains/${encodeURIComponent(domain)}`), {
+    method: 'DELETE',
+  });
 }
 
 /** Name and slug for a new org (multi mode) or workspace (org admin) (REQ-730). */
