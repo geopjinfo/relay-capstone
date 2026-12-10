@@ -244,6 +244,7 @@ export async function startApi(
       ? {}
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
+    termsVersion: config.termsVersion,
     environment: config.environment,
     demo: config.demo,
     // As main.ts does, with RELAY_BYOK on (REQ-653).

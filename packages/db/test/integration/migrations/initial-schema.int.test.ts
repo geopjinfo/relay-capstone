@@ -190,6 +190,7 @@ describe('initial migration', () => {
       '0149_org_slugs',
       '0150_org_workspace_admin',
       '0151_archived_workspaces',
+      '0152_email_verification',
     ]);
   });
 

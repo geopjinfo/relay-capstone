@@ -17,6 +17,7 @@ import type { OidcSettings } from './lib/oidc-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
 import { DEFAULT_SESSION_RATE_LIMIT, type RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   EMBEDDINGS_ENV_SHAPE,
@@ -220,6 +221,15 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // The terms and privacy version sign-up asks people to accept (REQ-720, REQ-727, D-2056); bump it when
+    // either page changes, and everyone is asked again at their next sign-in.
+    RELAY_TERMS_VERSION: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/,
+        'must be letters, digits, dot, dash or underscore',
+      )
+      .default(DEFAULT_TERMS_VERSION),
     // Which environment this deployment is, for promotions between deployments (REQ-590).
     RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
@@ -519,6 +529,8 @@ export interface ApiConfig {
    * query or fragment; OAuth2 consent sends people back to it (REQ-466 part two).
    */
   readonly publicUrl: string | null;
+  /** RELAY_TERMS_VERSION (REQ-727). */
+  readonly termsVersion: string;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
@@ -1140,6 +1152,7 @@ export function loadApiConfig(
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     signInProviders: signInProvidersOf(e, profile.profile === 'production'),
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
+    termsVersion: e.RELAY_TERMS_VERSION,
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&

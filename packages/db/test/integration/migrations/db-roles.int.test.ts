@@ -501,6 +501,8 @@ describe('database roles', () => {
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'users', column_name: 'display_name', privilege_type: 'UPDATE' },
+      // A spent verify or reset link marks the address verified (REQ-721, REQ-723).
+      { table_name: 'users', column_name: 'email_verified_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },

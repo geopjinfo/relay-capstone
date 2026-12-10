@@ -27,6 +27,8 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createAccountTokenRepository,
+  createEmailOutboxRepository,
   createSimulationSpendRepository,
   createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
@@ -276,6 +278,10 @@ import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import { accountRoutes } from './routes/account-routes.js';
+import { accessRoutes } from './routes/access-routes.js';
+import { createAccessController } from './controllers/access-controller.js';
+import { createAccountEmailService } from './services/account-email-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
 import { createProviderSignInService } from './services/provider-sign-in-service.js';
@@ -670,6 +676,8 @@ export interface Wiring {
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
   /** Google and GitHub sign-in clients (REQ-722), built from config by main.ts. */
   readonly signInProviders?: readonly SignInProviderClient[];
+  /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
+  readonly termsVersion?: string;
   readonly oidcPolicy?: {
     /** The install's own issuer, kept off the account page's list of links (REQ-726). */
     readonly issuer?: string;
@@ -2089,6 +2097,48 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // Emailed reset and verify links (REQ-721, REQ-723): production, multi mode, with a public URL
+  // to build the links from. The worker's outbox drain sends them (REQ-728).
+  const accountEmail =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createAccountEmailService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+              users: createUserRepository(ex),
+              account: createAccountRepository(ex),
+              audit: createAuditRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          hasher: w.passwords ?? createArgon2Hasher(),
+          publicUrl: w.publicUrl ?? '',
+        })
+      : null;
+  const accessRouteList = production
+    ? [
+        accessRoutes(
+          createAccessController({
+            options: {
+              tenancy: tenancyMode(),
+              local: localOn,
+              oidc: oidcOn,
+              providers: [...(providerSignIn?.providers ?? [])],
+              // TODO: true once POST /signup lands with personal-org provisioning (REQ-720).
+              signup: false,
+              password_reset: accountEmail !== null && localOn,
+              captcha_site_key: null,
+              terms_version: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            },
+            email: accountEmail,
+            passwordReset: localOn,
+          }),
+          eventsDep,
+        ),
+      ]
+    : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
@@ -2831,6 +2881,7 @@ export function wireApi(w: Wiring): WiredApi {
       }),
       ...loginRoutes,
       ...accountRouteList,
+      ...accessRouteList,
       ...providerRouteList,
       // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
       ...(production && loginRoutes.length > 0
