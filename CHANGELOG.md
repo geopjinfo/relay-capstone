@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Org members routes (REQ-733, D-2144): `GET /orgs/{slug}/members`, `PATCH` and `DELETE /orgs/{slug}/members/{userId}` (naming yourself leaves the org) and `POST /orgs/{slug}/transfer`. Removing a member revokes the API keys they made in the org, and a workspace they owned alone passes to the org owner. Migration 0148 adds the owner's functions behind them.
 - Archived workspaces take no new work (REQ-730, D-2143): their API keys, sessions and webhooks are refused and multi mode's schedules, reminders and digests and the worker's eval schedules skip them, while queued runs and cleanup finish. Restoring brings it all back. Migration 0145 updates the key and webhook lookups and adds `relay_active_workspace_ids` and `relay_archived_workspace_ids`.
 - Org and workspace writes (REQ-730, D-2142): `POST /orgs` (multi mode, with a default workspace and the free plan, up to 20 owned orgs per account), `PATCH /orgs/{slug}`, and `GET|POST /orgs/{slug}/workspaces` with rename, archive and restore; the last active workspace can't be archived. A taken slug answers the new `slug_taken` error (409). Migration 0144 adds the owner's functions behind them.
 - `GET /me/orgs` and `GET /slugs/check` for the org switcher and create dialogs (REQ-731, REQ-730, D-2141). They are signed-in routes that need no workspace header. In multi mode, signed-in requests remember their workspace as the last used one, at most once a minute per user.

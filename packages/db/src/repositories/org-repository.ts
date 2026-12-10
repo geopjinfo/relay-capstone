@@ -53,6 +53,30 @@ export type SpaceWrite =
   'done' | 'denied' | 'slug_taken' | 'limit' | 'last_active' | 'default_workspace';
 
 /** A field left undefined is kept as it is. */
+/** One org member as the members page shows them (REQ-733). */
+export interface OrgMemberRow {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string | null;
+  readonly orgRole: OrgRoleColumn;
+  readonly joinedAt: Date;
+  readonly totpEnabled: boolean;
+  /** Their roles in the org's workspaces, by workspace id. */
+  readonly workspaces: readonly {
+    readonly workspaceId: string;
+    readonly role: WorkspaceRoleColumn;
+  }[];
+}
+
+/**
+ * How a member change went: `denied` (the caller lacks the org role for it), `not_member`,
+ * `protected` (the owner, or the caller acting on themselves where that isn't allowed),
+ * `invalid_workspace` (a workspace outside the org, or one named twice) or `last_owner` (a
+ * workspace would be left with no owner).
+ */
+export type MemberWrite =
+  'done' | 'denied' | 'not_member' | 'protected' | 'invalid_workspace' | 'last_owner';
+
 export interface SpaceChange {
   readonly name?: string | undefined;
   readonly slug?: string | undefined;
@@ -102,6 +126,29 @@ export interface OrgRepository {
     workspaceSlug: string,
     change: SpaceChange & { readonly archived?: boolean },
   ): Promise<SpaceWrite>;
+  /** The org's members by email, for its owners and admins; empty for anyone else. */
+  members(userId: string, orgId: string): Promise<OrgMemberRow[]>;
+  /**
+   * Another member's org role (admin or member) and, when given, their exact roles in the
+   * org's workspaces. Never the owner's or the caller's own.
+   */
+  updateMember(
+    userId: string,
+    orgId: string,
+    targetId: string,
+    change: {
+      readonly orgRole?: 'admin' | 'member' | undefined;
+      readonly workspaces?:
+        readonly { readonly workspaceId: string; readonly role: WorkspaceRoleColumn }[] | undefined;
+    },
+  ): Promise<MemberWrite>;
+  /**
+   * Removes a member (or the caller, leaving) from the org and its workspaces and revokes the
+   * API keys they made there; a workspace they solely owned passes to the org's owner.
+   */
+  removeMember(userId: string, orgId: string, targetId: string): Promise<MemberWrite>;
+  /** Makes another member the owner; the caller, who must own the org, becomes an admin. */
+  transferOrg(userId: string, orgId: string, targetId: string): Promise<MemberWrite>;
 }
 
 const ORG_ROLES: readonly OrgRoleColumn[] = ['owner', 'admin', 'member'];
@@ -221,6 +268,36 @@ async function slugWrite(run: () => Promise<SpaceWrite | boolean>): Promise<Spac
   }
 }
 
+const MEMBER_RESULTS: readonly MemberWrite[] = [
+  'done',
+  'denied',
+  'not_member',
+  'protected',
+  'invalid_workspace',
+  'last_owner',
+];
+
+function memberWrite(value: unknown): MemberWrite {
+  const found = MEMBER_RESULTS.find((w) => w === value);
+  if (found === undefined) throw new Error(`unexpected member write result ${String(value)}`);
+  return found;
+}
+
+// The function builds this array itself; anything else is a broken function, not data to guess.
+function memberWorkspaces(value: unknown): OrgMemberRow['workspaces'] {
+  if (!Array.isArray(value)) throw new Error('member workspaces is not an array');
+  return value.map((v: unknown) => {
+    if (typeof v !== 'object' || v === null || !('workspace_id' in v) || !('role' in v)) {
+      throw new Error('member workspace is not {workspace_id, role}');
+    }
+    const { workspace_id: workspaceId, role } = v;
+    if (typeof workspaceId !== 'string' || typeof role !== 'string') {
+      throw new Error('member workspace fields are not strings');
+    }
+    return { workspaceId, role: workspaceRole(role) };
+  });
+}
+
 export function createOrgRepository(db: Kysely<Database>): OrgRepository {
   async function slugTaken(
     userId: string,
@@ -319,5 +396,51 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
         );
         return spaceWrite(res.rows[0]?.result);
       }),
+    async members(userId, orgId) {
+      const res = await sql<{
+        user_id: string;
+        email: string;
+        display_name: string | null;
+        org_role: string;
+        joined_at: Date;
+        totp_enabled: boolean;
+        workspaces: unknown;
+      }>`SELECT * FROM relay_org_members(${userId}, ${orgId})`.execute(db);
+      return res.rows.map((r) => ({
+        userId: r.user_id,
+        email: r.email,
+        displayName: r.display_name,
+        orgRole: orgRole(r.org_role),
+        joinedAt: r.joined_at,
+        totpEnabled: r.totp_enabled,
+        workspaces: memberWorkspaces(r.workspaces),
+      }));
+    },
+    async updateMember(userId, orgId, targetId, change) {
+      const workspaces =
+        change.workspaces === undefined
+          ? null
+          : JSON.stringify(
+              change.workspaces.map((w) => ({ workspace_id: w.workspaceId, role: w.role })),
+            );
+      const res = await sql<{
+        result: string;
+      }>`SELECT relay_update_org_member(${userId}, ${orgId}, ${targetId}, ${change.orgRole ?? null}, ${workspaces}::jsonb) AS result`.execute(
+        db,
+      );
+      return memberWrite(res.rows[0]?.result);
+    },
+    async removeMember(userId, orgId, targetId) {
+      const res = await sql<{
+        result: string;
+      }>`SELECT relay_remove_org_member(${userId}, ${orgId}, ${targetId}) AS result`.execute(db);
+      return memberWrite(res.rows[0]?.result);
+    },
+    async transferOrg(userId, orgId, targetId) {
+      const res = await sql<{
+        result: string;
+      }>`SELECT relay_transfer_org(${userId}, ${orgId}, ${targetId}) AS result`.execute(db);
+      return memberWrite(res.rows[0]?.result);
+    },
   };
 }

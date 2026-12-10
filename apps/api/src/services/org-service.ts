@@ -1,6 +1,9 @@
 import {
   localSlugProblem,
   type MyOrgs,
+  type OrgMember,
+  type OrgMembers,
+  type OrgMemberUpdate,
   type OrgCreate,
   type OrgUpdate,
   type OrgWorkspace,
@@ -10,7 +13,14 @@ import {
   type SwitcherOrg,
   type WorkspaceCreate,
 } from '@relay/contract';
-import type { OrgAccess, OrgRepository, OrgWorkspaceRow, SpaceWrite } from '@relay/db';
+import type {
+  MemberWrite,
+  OrgAccess,
+  OrgMemberRow,
+  OrgRepository,
+  OrgWorkspaceRow,
+  SpaceWrite,
+} from '@relay/db';
 import { fail, ok, type Result } from './result.js';
 
 /** The signed-in person an org route acts for; org routes need no workspace (REQ-730). */
@@ -39,6 +49,18 @@ export interface OrgService {
     workspaceSlug: string,
     change: { name?: string | undefined; slug?: string | undefined; archived?: boolean },
   ): Promise<Result<null>>;
+  /** Members and pending invites, for the org's owners and admins (REQ-733). */
+  listMembers(user: OrgUser, orgSlug: string): Promise<Result<OrgMembers>>;
+  updateMember(
+    user: OrgUser,
+    orgSlug: string,
+    userId: string,
+    change: OrgMemberUpdate,
+  ): Promise<Result<OrgMember>>;
+  /** Removes a member; naming yourself leaves the org. */
+  removeMember(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
+  /** Hands the org to another member; only its owner may. */
+  transferOrg(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
 }
 
 // An org the caller isn't in reads as missing, never as forbidden (D-V3-8).
@@ -82,6 +104,36 @@ function refused<T>(res: Exclude<SpaceWrite, 'done'>, denied: Result<T>): Result
   }
 }
 
+const NO_MEMBER = 'Member not found';
+
+function memberOut(m: OrgMemberRow): OrgMember {
+  return {
+    user_id: m.userId,
+    email: m.email,
+    display_name: m.displayName,
+    org_role: m.orgRole,
+    workspaces: m.workspaces.map((w) => ({ workspace_id: w.workspaceId, role: w.role })),
+    totp_enabled: m.totpEnabled,
+    joined_at: m.joinedAt.toISOString(),
+  };
+}
+
+// The answer for a member change that didn't land; `protected` is worded by the caller.
+function memberRefused<T>(res: Exclude<MemberWrite, 'done'>, isProtected: string): Result<T> {
+  switch (res) {
+    case 'denied':
+      return fail('forbidden', ADMINS_ONLY);
+    case 'not_member':
+      return fail('not_found', NO_MEMBER);
+    case 'protected':
+      return fail('forbidden', isProtected);
+    case 'invalid_workspace':
+      return fail('invalid_request', 'Each workspace must belong to this organization, once');
+    case 'last_owner':
+      return fail('forbidden', 'Every workspace keeps an owner; give it another owner first');
+  }
+}
+
 function written(res: SpaceWrite, denied: Result<null>): Result<null> {
   return res === 'done' ? ok(null) : refused(res, denied);
 }
@@ -92,6 +144,12 @@ export function createOrgService(deps: {
   readonly multi: () => boolean;
   readonly newId: (prefix: 'org' | 'ws') => string;
 }): OrgService {
+  /** The org a slug names for any of its members; a stranger's is missing. */
+  async function memberOf(user: OrgUser, orgSlug: string): Promise<Result<OrgAccess>> {
+    const org = await deps.orgs.orgBySlug(user.id, orgSlug);
+    return org === null ? fail('not_found', NO_ORG) : ok(org);
+  }
+
   /** The org a slug names for an owner or admin; a stranger's is missing, a member refused. */
   async function adminOf(user: OrgUser, orgSlug: string): Promise<Result<OrgAccess>> {
     const org = await deps.orgs.orgBySlug(user.id, orgSlug);
@@ -221,6 +279,62 @@ export function createOrgService(deps: {
       if (!org.ok) return org;
       const res = await deps.orgs.updateWorkspace(user.id, org.value.orgId, workspaceSlug, change);
       return written(res, fail('not_found', 'Workspace not found'));
+    },
+
+    async listMembers(user, orgSlug) {
+      const org = await adminOf(user, orgSlug);
+      if (!org.ok) return org;
+      const rows = await deps.orgs.members(user.id, org.value.orgId);
+      // Invites come with REQ-732; until then the list has none to show.
+      return ok({ current_user_id: user.id, members: rows.map(memberOut), invites: [] });
+    },
+
+    async updateMember(user, orgSlug, userId, change) {
+      const org = await adminOf(user, orgSlug);
+      if (!org.ok) return org;
+      const res = await deps.orgs.updateMember(user.id, org.value.orgId, userId, {
+        orgRole: change.org_role,
+        workspaces: change.workspaces?.map((w) => ({ workspaceId: w.workspace_id, role: w.role })),
+      });
+      if (res !== 'done') {
+        return memberRefused(
+          res,
+          "The owner's role changes only by a transfer, and your own only by someone else",
+        );
+      }
+      const now = (await deps.orgs.members(user.id, org.value.orgId)).find(
+        (m) => m.userId === userId,
+      );
+      // Removed or demoted in the moment since; the change itself landed.
+      if (now === undefined) return fail('not_found', NO_MEMBER);
+      return ok(memberOut(now));
+    },
+
+    async removeMember(user, orgSlug, userId) {
+      const leaving = userId === user.id;
+      // Anyone may leave; removing someone else needs an owner or admin.
+      const org = leaving ? await memberOf(user, orgSlug) : await adminOf(user, orgSlug);
+      if (!org.ok) return org;
+      const res = await deps.orgs.removeMember(user.id, org.value.orgId, userId);
+      if (res === 'done') return ok(null);
+      return memberRefused(
+        res,
+        leaving
+          ? 'The owner hands the organization to someone else before leaving'
+          : "The owner can't be removed; they hand the organization on first",
+      );
+    },
+
+    async transferOrg(user, orgSlug, userId) {
+      const org = await memberOf(user, orgSlug);
+      if (!org.ok) return org;
+      if (org.value.role !== 'owner') {
+        return fail('forbidden', 'Only the owner hands the organization to someone else');
+      }
+      const res = await deps.orgs.transferOrg(user.id, org.value.orgId, userId);
+      if (res === 'done') return ok(null);
+      if (res === 'protected') return fail('invalid_request', 'You already own this organization');
+      return memberRefused(res, '');
     },
   };
 }

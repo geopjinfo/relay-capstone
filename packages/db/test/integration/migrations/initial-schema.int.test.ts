@@ -184,6 +184,7 @@ describe('initial migration', () => {
       '0143_org_slugs',
       '0144_org_workspace_admin',
       '0145_archived_workspaces',
+      '0148_org_members',
     ]);
   });
 
