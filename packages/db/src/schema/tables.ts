@@ -819,6 +819,8 @@ export interface AiBudgetHoldsTable {
   hold_micros: ColumnType<string, string | bigint, string | bigint>;
   expires_at: ColumnType<Date, Date | string, Date | string>;
   created_at: ColumnType<Date, never, never>;
+  /** Checked against the org plan's AI spend limit, so it counts there (REQ-752, 0182). */
+  plan_hold: ColumnType<boolean, boolean | undefined, boolean>;
 }
 
 /** A workspace's gateway run key, sealed, with its mint lease (REQ-416 part two). */

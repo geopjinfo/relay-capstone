@@ -149,8 +149,8 @@ import {
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
 
 /**
- * Multi mode on a worker whose model key is real (direct or prism): an unrouted AI step spends
- * the operator's key and is held to the org plan's AI spend limit (REQ-752). Null in single mode,
+ * Multi mode on a worker whose model key is real (direct or prism): a step the key policy puts
+ * on the operator's key is held to the org plan's AI spend limit (REQ-752). Null in single mode,
  * and for a mock or recorded provider, which spend no key.
  */
 export function planAiSpendFor(config: {
@@ -723,10 +723,6 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         });
 
   const planAiSpend = planAiSpendFor(config);
-  // The plan counts what the ledger booked, so without it only holds in flight are counted.
-  if (planAiSpend !== null && !config.costLedger) {
-    logger.warn('RELAY_COST_LEDGER is off, so the plan AI spend limit counts no booked spend');
-  }
   const steps = createStepService({
     uow,
     catalog,

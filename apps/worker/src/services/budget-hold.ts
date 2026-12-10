@@ -101,3 +101,19 @@ export function planLimitReached(s: PlanShortfall): StepResult {
     },
   };
 }
+
+/**
+ * The step's result when the org plan's stored AI spend limit isn't a whole number (REQ-752):
+ * permanent, as retrying reads the same value, and before any model call.
+ */
+export function planLimitUnreadable(): StepResult {
+  return {
+    kind: 'failed',
+    class: 'permanent',
+    error: {
+      code: 'plan_limit_unreadable',
+      message:
+        "the org's plan has an ai_spend_micros_per_month that isn't a whole number of micro-dollars (plan.limits.ai_spend_micros_per_month), so the step can't be shown to fit; the platform operator must correct the plan",
+    },
+  };
+}

@@ -252,6 +252,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Wait for the next month, or ask an org owner to move to a larger plan, then re-run.',
     action: 'none',
   },
+  plan_limit_unreadable: {
+    title: "Your organization's plan has an AI spend limit Relay can't read.",
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: "Ask the platform operator to correct the plan's AI spend limit, then re-run.",
+    action: 'none',
+  },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',
     safe: SENT_SAFE,

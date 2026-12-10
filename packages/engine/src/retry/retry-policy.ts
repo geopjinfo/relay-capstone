@@ -99,6 +99,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   not_in_plan: 'permanent',
   // REQ-752: the org's AI spend is at its plan's limit until the month turns or the plan grows.
   plan_limit_reached: 'permanent',
+  // REQ-752: a stored limit that isn't a whole number stays so until an operator fixes the plan.
+  plan_limit_unreadable: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

@@ -60,6 +60,7 @@ import {
   attemptHold,
   budgetExceeded,
   planLimitReached,
+  planLimitUnreadable,
   type AiBudgetHolds,
 } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
@@ -100,8 +101,8 @@ export interface StepServiceDeps {
    */
   readonly aiBudgets?: AiBudgetHolds;
   /**
-   * Multi mode on a worker whose model key is real: an unrouted AI step spends the operator's key,
-   * so it holds its most expensive outcome against the org plan's AI spend limit too, and fails
+   * Multi mode on a worker whose model key is real: a step that `aiKeys` puts on the operator's
+   * key holds its most expensive outcome against the org plan's AI spend limit too, and fails
    * plan_limit_reached when that doesn't fit (REQ-752). Absent in single mode, which reads no plan.
    */
   readonly planAiSpend?: AiBudgetHolds;
@@ -616,6 +617,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       }),
     );
     if (res.outcome.kind === 'held') return null;
+    if (res.outcome.kind === 'plan_unreadable') {
+      ctx.log.error('plan ai spend limit is not a whole number');
+      return planLimitUnreadable();
+    }
     if (res.outcome.kind === 'plan_exceeded') {
       ctx.log.warn({ hold_micros: res.outcome.holdMicros }, 'plan ai spend limit reached');
       return planLimitReached(res.outcome);
@@ -1228,9 +1233,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         : undefined;
     if (keyChoice?.kind === 'refused')
       return commitResult(lease, ctx, p, planned, keyChoice.result, attempt, null);
-    // A routed step runs on the workspace's own key, so only an unrouted one spends the
-    // operator's and is held to the org plan (REQ-752).
-    const planHold = deps.planAiSpend !== undefined && routeOf(p.run, planned) === undefined;
+    // The plan's AI spend limit caps the operator's money, so only a step on the operator's key
+    // is held to it; a routed or tenant-mock step is not (REQ-752, D-2261).
+    const planHold = deps.planAiSpend !== undefined && keyChoice?.kind === 'operator';
     const holdSettings = deps.aiBudgets ?? deps.planAiSpend;
     if (
       holdSettings !== undefined &&
