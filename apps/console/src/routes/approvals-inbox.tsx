@@ -39,8 +39,9 @@ export const pageHref = (filter: ApprovalFilter): string =>
 const TAB =
   'inline-flex items-center gap-1.5 border-b-2 border-transparent pt-3 pb-2.5 text-sm font-medium ' +
   'no-underline text-fg-muted hover:text-fg aria-[current=page]:border-accent aria-[current=page]:text-fg';
+// One shrinkable column: a grid item's automatic minimum would let a long run id widen the row.
 const ROW =
-  'grid gap-1.5 border-l-2 border-transparent py-3.5 pr-4 pl-3.5 no-underline text-fg hover:bg-bg ' +
+  'grid grid-cols-[minmax(0,1fr)] gap-1.5 border-l-2 border-transparent py-3.5 pr-4 pl-3.5 no-underline text-fg hover:bg-bg ' +
   'aria-[current=true]:border-accent aria-[current=true]:bg-subtle';
 const PAD = 'px-4 py-3';
 
@@ -210,7 +211,7 @@ function InboxPanes(props: {
   return (
     <div
       data-approval-inbox=""
-      className="grid min-h-[40rem] rounded-control border border-border bg-surface max-md:min-h-0 md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]"
+      className="grid min-h-[40rem] grid-cols-[minmax(0,1fr)] rounded-control border border-border bg-surface max-md:min-h-0 md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]"
     >
       <div className="flex min-w-0 flex-col border-border max-md:border-b md:border-r">
         <nav aria-label="Approval lists" className="flex gap-5 border-b border-border px-4">

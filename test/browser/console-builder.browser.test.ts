@@ -231,7 +231,11 @@ describe('builder keyboard flows (REQ-332)', () => {
       await expect.poll(() => rows.count()).toBe(2);
       await expect.poll(() => warnings.count()).toBe(0);
 
-      await press(page, 'Tab');
+      // Focus is on Redo. Publish ends the bar's title row, just before the tools row (D-2355),
+      // so it is two stops back.
+      await press(page, 'Shift+Tab');
+      expect(await focused(page)).toMatch(/^button "Undo"/);
+      await press(page, 'Shift+Tab');
       expect(await focused(page)).toMatch(/^button "Publish…"/);
       await press(page, 'Enter');
       const dialog = page.getByRole('alertdialog', { name: 'Publish workflow' });

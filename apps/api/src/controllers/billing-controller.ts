@@ -1,5 +1,9 @@
 import type {
+  BillingChangeRequest,
   BillingCheckoutRequest,
+  BillingPreview,
+  BillingPreviewRequest,
+  BillingPrices,
   BillingRedirect,
   BillingState,
   ErrorBody,
@@ -18,6 +22,16 @@ export interface BillingController {
     source: AuditSource,
   ): Promise<HttpResult<BillingRedirect | ErrorBody>>;
   portal(log: Logger, source: AuditSource): Promise<HttpResult<BillingRedirect | ErrorBody>>;
+  prices(log: Logger): Promise<HttpResult<BillingPrices | ErrorBody>>;
+  preview(
+    body: BillingPreviewRequest,
+    log: Logger,
+  ): Promise<HttpResult<BillingPreview | ErrorBody>>;
+  change(
+    body: BillingChangeRequest,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<HttpResult<null | ErrorBody>>;
 }
 
 export function createBillingController(service: BillingService): BillingController {
@@ -36,7 +50,7 @@ export function createBillingController(service: BillingService): BillingControl
       };
     },
     async checkout(body, log, source) {
-      const res = await service.checkout(body.plan_key, log, source);
+      const res = await service.checkout(body.plan_key, log, source, body.interval);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.startCheckout, body: res.value };
     },
@@ -44,6 +58,27 @@ export function createBillingController(service: BillingService): BillingControl
       const res = await service.portal(log, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.openBillingPortal, body: res.value };
+    },
+    async prices(log) {
+      const res = await service.prices(log);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.getBillingPrices, body: res.value };
+    },
+    async preview(body, log) {
+      const res = await service.preview(body.plan_key, body.interval, log);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.previewBillingChange, body: res.value };
+    },
+    async change(body, log, source) {
+      const res = await service.change(
+        body.plan_key,
+        body.interval,
+        body.proration_date,
+        log,
+        source,
+      );
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.changeBillingInterval, body: null };
     },
   };
 }
