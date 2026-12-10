@@ -5740,6 +5740,15 @@ Part one (D-2105) is the deploy files and the restore drill; part two, restoring
 - Two-org restore drill (`pnpm drill:two-org-restore`): two orgs, each with a workspace, a workflow, runs waiting on an approval, their steps, a workspace key and a secret, are dumped with `scripts/db-backup.sh` and restored with `scripts/db-restore.sh` into a fresh volume. Each org's row counts and row hashes match the source, a row written after the dump is gone, and the `relay_api` role still sees only the workspace its transaction names (and nothing with none named).
 - Part two (not built): restore one org into a running multi install from its REQ-769 export, without touching the other orgs.
 
+### REQ-783 Upgrade drill: single to multi and back (v3 Must, T8)
+Decisions D-2191, D-2192. Depends on REQ-711; the second org is made in SQL, so it doesn't wait on sign-up (REQ-720).
+- A single-mode api refuses to start while the database holds more than one org, with an error that names the org count, `RELAY_TENANCY=multi` as the fix and RUNBOOK "Switch a single install to multi mode". One org, or multi mode, starts as before; multi mode never counts.
+- The count comes from an owner's function, `relay_org_count()` (migration 0168), so an api held by row-level security counts every org while it still sees only its own.
+- Upgrade drill (`pnpm drill:single-to-multi`), with the real api and worker entrypoints as processes: a production single-mode install gets two published workflows (one on a schedule), a run waiting on its approval, an API key and a signed-in session.
+- Restarted in multi mode on the RLS-held logins, `org_default` is tenant one: the old key lists both workflows, the waiting approval is approved and its run succeeds, a new run is triggered, approved and succeeds, the schedule fires a run that succeeds, a session without `X-Relay-Workspace` is a 400 naming the header and with `ws_default` named is a 200, and every run is still in `ws_default` under `org_default`, the only org.
+- Restarted back in single mode with one org, the api starts and the key and the session work with no header.
+- With a second org added, the single-mode api exits with code 1 and the refusal above, and the multi-mode api still starts on the same database.
+
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.
 - The site builds three static pages, `/terms.html`, `/privacy.html` and `/acceptable-use.html`, with the landing page's stylesheet, no script and the site's strict CSP.

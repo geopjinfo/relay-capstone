@@ -117,6 +117,36 @@ describe('tenant lookups (0135)', () => {
     await db.pool.query(`UPDATE workspaces SET archived_at = NULL WHERE id = 'ws_lk'`);
     expect(await read()).toEqual({ key: 1, ws: 'ws_lk', active: true, all: true });
   });
+
+  it('REQ-783: the api role counts every org through relay_org_count while it sees only its own', async () => {
+    const counted = await asApi('ws_default', async (c) => {
+      const n = await c.query<{ n: string }>('SELECT relay_org_count() AS n');
+      const visible = await c.query('SELECT id FROM organizations');
+      return { n: Number(n.rows[0]?.n), visible: visible.rowCount };
+    });
+    const all = await db.pool.query<{ n: string }>('SELECT count(*) AS n FROM organizations');
+    expect(counted).toEqual({ n: Number(all.rows[0]?.n), visible: 1 });
+    expect(counted.n).toBeGreaterThanOrEqual(2);
+  });
+
+  it('REQ-783: only the api role may run relay_org_count; relay_worker and PUBLIC may not', async () => {
+    const roles = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_org_count()', 'EXECUTE') AS ok
+       FROM unnest(ARRAY['relay_api', 'relay_worker']) r ORDER BY 1`,
+    );
+    expect(roles.rows).toEqual([
+      { role: 'relay_api', ok: true },
+      { role: 'relay_worker', ok: false },
+    ]);
+    // Grantee 0 in the ACL is PUBLIC, which has_function_privilege can't name.
+    const pub = await db.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        WHERE p.oid = 'relay_org_count()'::regprocedure
+          AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
+    );
+    expect(pub.rows[0]?.n).toBe(0);
+  });
 });
 
 describe('inbound lookups (0158)', () => {

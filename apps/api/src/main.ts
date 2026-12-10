@@ -57,6 +57,7 @@ import {
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
 import { loopWorkspaces, perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
 import { perWorkspace } from './tenancy/per-workspace.js';
+import { singleModeOrgsRefusal } from './tenancy/single-mode-orgs.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -189,6 +190,30 @@ if (config.tenancy === 'multi' && (await roleBypassesRls(db))) {
   logger.error(
     'RELAY_TENANCY=multi needs a database role held by row-level security: connect the api as a member of relay_api, not a superuser, BYPASSRLS role or table owner',
   );
+  await pool.end();
+  process.exit(1);
+}
+// Single mode serves org_default alone, so a second org means the install has gone multi (REQ-783).
+const orgsRefusal = await singleModeOrgsRefusal(
+  config.tenancy,
+  createTenantLookupRepository(db),
+).catch(async (err: unknown) => {
+  // 42883: relay_org_count() doesn't exist yet; 42501: this login may not run it.
+  const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+  logger.error(
+    { err },
+    code === '42883'
+      ? 'org check needs relay_org_count(): run migrations first'
+      : code === '42501'
+        ? 'org check was denied relay_org_count(): a permission problem, connect the api as a member of relay_api'
+        : 'org check could not reach the database',
+  );
+  await pool.end();
+  await errors?.flush(2_000);
+  process.exit(1);
+});
+if (orgsRefusal !== null) {
+  logger.error(orgsRefusal);
   await pool.end();
   process.exit(1);
 }

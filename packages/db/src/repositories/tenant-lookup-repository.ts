@@ -18,6 +18,8 @@ export interface TenantLookupRepository {
   workspaceOfCapture(tokenHash: Buffer): Promise<string | null>;
   /** An invitation's token, as its SHA-256. */
   workspaceOfInvite(tokenSha256: Buffer): Promise<string | null>;
+  /** How many orgs the install holds, for single mode's startup check (REQ-783). */
+  orgCount(): Promise<number>;
 }
 
 export function createTenantLookupRepository(db: Kysely<Database>): TenantLookupRepository {
@@ -53,6 +55,10 @@ export function createTenantLookupRepository(db: Kysely<Database>): TenantLookup
         ws: string | null;
       }>`SELECT relay_invite_workspace(${tokenSha256}) AS ws`.execute(db);
       return res.rows[0]?.ws ?? null;
+    },
+    async orgCount() {
+      const res = await sql<{ n: string }>`SELECT relay_org_count() AS n`.execute(db);
+      return Number(res.rows[0]?.n ?? 0);
     },
   };
 }
