@@ -171,7 +171,7 @@ export function createBillingService(deps: {
   async function liveItem(
     acct: BillingAccount,
     log: Logger,
-  ): Promise<Result<{ customerId: string; sub: GatewaySubscription }>> {
+  ): Promise<Result<{ customerId: string; sub: GatewaySubscription; current: BillingInterval }>> {
     if (acct.status === 'past_due') return fail('invalid_request', PAST_DUE);
     if (acct.status !== 'active' || acct.customerId === null || acct.subscriptionId === null) {
       return fail('invalid_request', 'this organization has no live subscription to change');
@@ -180,7 +180,15 @@ export function createBillingService(deps: {
     const sub = await stripeCall(log, 'subscription read', () =>
       deps.stripe.getSubscription(subscriptionId),
     );
-    return ok({ customerId: acct.customerId, sub });
+    // A price Relay doesn't list (an older one, or one set in the dashboard) isn't moved here.
+    const current = intervalOf(sub.price.id);
+    if (current === null) {
+      return fail(
+        'invalid_request',
+        'this subscription bills a price this install no longer offers; change it in the billing portal',
+      );
+    }
+    return ok({ customerId: acct.customerId, sub, current });
   }
 
   // A Stripe refusal (status and Stripe's code, never the request) is logged and rethrown as a
@@ -210,6 +218,7 @@ export function createBillingService(deps: {
           'this organization already has a subscription; change or pay it in the billing portal',
         );
       }
+      await offered(interval, priceId, log);
       let customerId = acct.customerId;
       if (customerId === null) {
         // Stripe replays a key for 24 h, so a retried first checkout reuses one customer.
@@ -296,8 +305,8 @@ export function createBillingService(deps: {
       }
       const live = await liveItem(acct, log);
       if (!live.ok) return live;
-      const { customerId, sub } = live.value;
-      if (sub.price.id === priceId) {
+      const { customerId, sub, current } = live.value;
+      if (current === interval) {
         return fail('invalid_request', `this organization is already billed every ${interval}`);
       }
       await offered(interval, priceId, log);
@@ -324,16 +333,16 @@ export function createBillingService(deps: {
     async change(planKey, interval, prorationDate, log, source) {
       const priceId = priceIdFor(interval);
       if (priceId === null) return fail('invalid_request', NO_YEARLY);
+      const acct = await account();
+      const live = await liveItem(acct, log);
+      if (!live.ok) return live;
+      const { customerId, sub, current } = live.value;
+      // Already there: a retried click whose first try landed, however late, is answered as done.
+      if (current === interval) return ok(null);
       const age = Math.floor(now() / 1000) - prorationDate;
       if (age < 0 || age > PRORATION_MAX_AGE_SECONDS) {
         return fail('invalid_request', 'this preview is out of date; preview the change again');
       }
-      const acct = await account();
-      const live = await liveItem(acct, log);
-      if (!live.ok) return live;
-      const { customerId, sub } = live.value;
-      // Already there: a retried click whose first try landed, so it is answered as done.
-      if (sub.price.id === priceId) return ok(null);
       await offered(interval, priceId, log);
       const res = await stripeCall(log, 'price change', () =>
         deps.stripe.changePrice(

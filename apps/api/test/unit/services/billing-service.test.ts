@@ -1,5 +1,6 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { BillingAccount } from '@relay/db';
 import {
   CHECKOUT_WINDOW_MS,
@@ -96,13 +97,20 @@ function setup(
   return { service, calls, audited: audit.events };
 }
 
+// Price and subscription reads are checks, not Stripe writes.
+const writes = (calls: { method: string; args: unknown[] }[]) =>
+  calls.filter((c) => c.method !== 'getPrice' && c.method !== 'getSubscription');
+
 describe('billing checkout and portal (REQ-771 part three)', () => {
   it('REQ-771: a first checkout makes the org a customer under a stable key and starts a team session', async () => {
     const { service, calls, audited } = setup();
     const res = await service.checkout('team', log, TEST_SOURCE);
     expect(res).toEqual({ ok: true, value: { url: 'https://checkout.stripe.com/c/pay/cs_1' } });
-    expect(calls[0]).toEqual({ method: 'createCustomer', args: ['org_a', 'relay-customer-org_a'] });
-    expect(calls[1]?.args[0]).toMatchObject({
+    expect(writes(calls)[0]).toEqual({
+      method: 'createCustomer',
+      args: ['org_a', 'relay-customer-org_a'],
+    });
+    expect(writes(calls)[1]?.args[0]).toMatchObject({
       customerId: 'cus_new',
       priceId: 'price_team',
       orgId: 'org_a',
@@ -126,7 +134,7 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
       await first.service.checkout('team', log, TEST_SOURCE);
       vi.setSystemTime(start + CHECKOUT_WINDOW_MS + 1_000);
       await first.service.checkout('team', log, TEST_SOURCE);
-      expect(first.calls.map((c) => c.args[0])).toMatchObject([
+      expect(writes(first.calls).map((c) => c.args[0])).toMatchObject([
         { idempotencyKey: 'relay-checkout-org_a-cus_a-price_team-3' },
         { idempotencyKey: 'relay-checkout-org_a-cus_a-price_team-3' },
         { idempotencyKey: 'relay-checkout-org_a-cus_a-price_team-4' },
@@ -139,8 +147,8 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
   it('REQ-771: a known customer is reused, and a canceled org can subscribe again', async () => {
     const { service, calls } = setup({ customerId: 'cus_old', status: 'canceled' });
     expect((await service.checkout('team', log, TEST_SOURCE)).ok).toBe(true);
-    expect(calls.map((c) => c.method)).toEqual(['createCheckoutSession']);
-    expect(calls[0]?.args[0]).toMatchObject({ customerId: 'cus_old' });
+    expect(writes(calls).map((c) => c.method)).toEqual(['createCheckoutSession']);
+    expect(writes(calls)[0]?.args[0]).toMatchObject({ customerId: 'cus_old' });
   });
 
   it('REQ-771: checkout is refused while a subscription is live, so nobody is billed twice', async () => {
@@ -183,8 +191,10 @@ describe('monthly or yearly billing (REQ-771 part four, D-2406)', () => {
   it('REQ-771: checkout bills yearly when asked, under its own idempotency key; without a yearly price it is refused', async () => {
     const { service, calls, audited } = setup({ customerId: 'cus_a' });
     expect((await service.checkout('team', log, TEST_SOURCE, 'year')).ok).toBe(true);
-    expect(calls[0]?.args[0]).toMatchObject({ priceId: 'price_year' });
-    expect(JSON.stringify(calls[0]?.args[0])).toContain('relay-checkout-org_a-cus_a-price_year-');
+    expect(writes(calls)[0]?.args[0]).toMatchObject({ priceId: 'price_year' });
+    expect(JSON.stringify(writes(calls)[0]?.args[0])).toContain(
+      'relay-checkout-org_a-cus_a-price_year-',
+    );
     expect(audited).toMatchObject([
       { action: 'checkout_started', summary: { plan_key: 'team', interval: 'year' } },
     ]);
@@ -347,12 +357,64 @@ describe('monthly or yearly billing (REQ-771 part four, D-2406)', () => {
     expect(reads()).toBe(5);
   });
 
+  it('REQ-771: checkout refuses a configured price whose Stripe interval differs, before any customer or session', async () => {
+    const { service, calls, audited } = setup({}, undefined, { wrongInterval: true });
+    await expect(service.checkout('team', log, TEST_SOURCE, 'year')).rejects.toThrow(
+      /bills every month/,
+    );
+    expect(calls.map((c) => c.method)).toEqual(['getPrice']);
+    expect(audited).toEqual([]);
+  });
+
+  it('REQ-771: a subscription on a price Relay no longer lists is changed in the portal, not here', async () => {
+    const legacy = { ...MONTH, id: 'price_legacy' };
+    const { service, calls } = setup(LIVE, undefined, { live: legacy });
+    const res = await service.preview('team', 'month', log);
+    expect(res.ok ? null : res.error.message).toMatch(/no longer offers/);
+    const change = await service.change('team', 'year', NOW_MS / 1000, log, TEST_SOURCE);
+    expect(change.ok ? null : change.error.message).toMatch(/no longer offers/);
+    expect(calls.every((c) => c.method === 'getSubscription')).toBe(true);
+  });
+
+  it('REQ-771: a late retry of a change that landed still answers done', async () => {
+    const { service } = setup(LIVE, undefined, { live: YEAR });
+    const late = NOW_MS / 1000 - PRORATION_MAX_AGE_SECONDS - 600;
+    expect(await service.change('team', 'year', late, log, TEST_SOURCE)).toEqual({
+      ok: true,
+      value: null,
+    });
+  });
+
+  it('REQ-771: a price interval mismatch is logged at error level with the price and both intervals', async () => {
+    const lines: string[] = [];
+    const spy = pino({ level: 'error' }, { write: (l: string) => void lines.push(l) });
+    const { service } = setup({}, undefined, { wrongInterval: true });
+    await expect(service.prices(spy)).rejects.toThrow(/bills every month/);
+    const Logged = z.object({
+      level: z.number(),
+      msg: z.string(),
+      price_id: z.string(),
+      interval: z.string(),
+      stripe_interval: z.string(),
+    });
+    const logged = lines.map((l) => Logged.parse(JSON.parse(l)));
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        level: 50,
+        msg: 'billing price interval mismatch',
+        price_id: 'price_year',
+        interval: 'year',
+        stripe_interval: 'month',
+      }),
+    );
+  });
+
   it('REQ-771: a preview older than 15 minutes, or from the future, must be taken again', async () => {
     for (const at of [NOW_MS / 1000 - PRORATION_MAX_AGE_SECONDS - 1, NOW_MS / 1000 + 5]) {
       const { service, calls } = setup(LIVE);
       const res = await service.change('team', 'year', at, log, TEST_SOURCE);
       expect(res.ok ? null : res.error.message).toMatch(/preview the change again/);
-      expect(calls).toEqual([]);
+      expect(calls.map((c) => c.method)).toEqual(['getSubscription']);
     }
   });
 
