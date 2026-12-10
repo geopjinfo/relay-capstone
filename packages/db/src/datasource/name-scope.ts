@@ -90,6 +90,7 @@ export const GLOBAL_KEYS: Readonly<Record<string, GlobalKeyKind>> = {
   steps_pkey: 'server_id',
   steps_run_seq_key: 'child_key',
   stripe_events_pkey: 'external_id',
+  support_grants_pkey: 'server_id',
   teams_link_codes_pkey: 'secret_hash',
   terms_acceptances_pkey: 'account',
   totp_enrolments_pkey: 'account',
