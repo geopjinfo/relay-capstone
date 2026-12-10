@@ -309,9 +309,6 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every(isHostPort),
         'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
       ),
-    // REQ-764: tenancy mode as the worker sees it. TODO(REQ-701): read it from the flag registry once
-    // REQ-701 lands there; the values and the single default stay the same.
-    RELAY_TENANCY: z.enum(['single', 'multi']).default('single'),
     // REQ-764: host names, addresses or CIDRs outbound calls never reach, allowlisted or not, such
     // as the host's own public address. Applies in both modes.
     RELAY_SSRF_DENY: z
@@ -647,7 +644,7 @@ export function loadWorkerConfig(
     ...(profile.ok ? [] : profile.issues),
     ...(tenancy === null || tenancy.ok ? [] : tenancy.issues),
     // Tenants' steps must not reach the platform's own network, and sign-up mail must go out
-    // (REQ-701, D-2001).
+    // (REQ-701, D-2001, REQ-764).
     ...(multi && profile.ok && !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
       ? [{ path: 'RELAY_SSRF_GUARD', message: 'must be on with RELAY_TENANCY=multi' }]
       : []),
@@ -703,16 +700,9 @@ export function loadWorkerConfig(
             : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
         ]
       : []),
-    // REQ-764: tenants share the worker, so multi mode has no unguarded or allowlisted path.
-    ...(parsed.success &&
-    profile.ok &&
-    parsed.data.RELAY_TENANCY === 'multi' &&
-    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
-      ? [{ path: 'RELAY_SSRF_GUARD', message: 'must be on with RELAY_TENANCY=multi' }]
-      : []),
-    ...(parsed.success &&
-    parsed.data.RELAY_TENANCY === 'multi' &&
-    parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
+    // REQ-764: tenants share the worker, so multi mode has no allowlisted path either; the guard
+    // itself is required above with the REQ-701 checks.
+    ...(multi && parsed.success && parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
       ? [{ path: 'RELAY_SSRF_ALLOWLIST', message: 'must be empty with RELAY_TENANCY=multi' }]
       : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
@@ -909,16 +899,15 @@ export function loadWorkerConfig(
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
-      allow:
-        e.RELAY_TENANCY === 'multi'
-          ? []
-          : ssrfAllowlist(
-              e.MOCK_WORLD_URL,
-              e.WORKER_LOOPBACK_TARGET !== undefined,
-              e.RELAY_SSRF_ALLOWLIST,
-              e.NOTIFY_EMAIL_URL,
-            ),
-      deny: ssrfDenylist(e.RELAY_TENANCY, e.RELAY_SSRF_DENY, [
+      allow: multi
+        ? []
+        : ssrfAllowlist(
+            e.MOCK_WORLD_URL,
+            e.WORKER_LOOPBACK_TARGET !== undefined,
+            e.RELAY_SSRF_ALLOWLIST,
+            e.NOTIFY_EMAIL_URL,
+          ),
+      deny: ssrfDenylist(multi ? 'multi' : 'single', e.RELAY_SSRF_DENY, [
         e.DATABASE_URL,
         e.DATABASE_LISTEN_URL,
         e.MOCK_WORLD_URL,
@@ -1018,7 +1007,7 @@ export const METADATA_HOSTS: readonly string[] = [
  * database, the mock world, the model gateway, the mail relay or the trace collector.
  */
 export function ssrfDenylist(
-  tenancy: 'single' | 'multi',
+  tenancy: TenancyMode,
   extra: readonly string[],
   serviceUrls: readonly (string | undefined)[],
 ): readonly string[] {
