@@ -416,7 +416,8 @@ import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
-import type { StorageRepositories } from './services/plan-gate.js';
+import type { StorageGate, StorageRepositories } from './services/plan-gate.js';
+import { createOrgStorageTotals, type OrgStorageTotal } from './lib/org-storage-totals.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
 import { createSampleCaptureService } from './services/sample-capture-service.js';
@@ -1352,8 +1353,11 @@ function operatorKeyGateOf(w: Wiring, hooks: ReturnType<typeof apiHooks>): Opera
 function knowledgeBaseServiceOf(
   w: Wiring,
   hooks: ReturnType<typeof apiHooks>,
-  /** Multi mode: the plan repositories an upload's storage check reads (REQ-752 part four). */
-  planReposFor?: (ex: Kysely<Database>) => StorageRepositories,
+  /** Multi mode: what an upload's storage check reads (REQ-752 part four). */
+  plan?: {
+    readonly reposFor: (ex: Kysely<Database>) => StorageRepositories;
+    readonly gate: StorageGate;
+  },
 ) {
   if (w.embedder === undefined)
     throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
@@ -1363,11 +1367,11 @@ function knowledgeBaseServiceOf(
       (ex) => ({
         knowledgeBases: createKnowledgeBaseRepository(ex, currentScope()),
         audit: createAuditRepository(ex, currentScope()),
-        ...planReposFor?.(ex),
+        ...plan?.reposFor(ex),
       }),
       hooks,
     ),
-    ...(planReposFor === undefined ? {} : { planStorage: { log: w.logger } }),
+    ...(plan === undefined ? {} : { planStorage: plan.gate }),
     embedder: w.embedder,
     ...(w.operatorKeySpend?.embeddings === true
       ? { operatorKey: operatorKeyGateOf(w, hooks) }
@@ -1408,6 +1412,11 @@ export function wireApi(w: Wiring): WiredApi {
     plans: createOrgPlanRepository(ex, currentScope()),
     planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
   });
+  // One per process: uploads and sample saves read and add to the same org totals (D-2322).
+  const storageGate: StorageGate = {
+    log: w.logger,
+    totals: createOrgStorageTotals({ cache: createMemoryCache<OrgStorageTotal>() }),
+  };
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -2611,7 +2620,7 @@ export function wireApi(w: Wiring): WiredApi {
           (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
           hooks,
         ),
-        planStorage: { log: w.logger },
+        planStorage: storageGate,
       }
     : { uow };
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
@@ -2812,7 +2821,11 @@ export function wireApi(w: Wiring): WiredApi {
             ? [
                 knowledgeBaseRoutes(
                   createKnowledgeBaseController(
-                    knowledgeBaseServiceOf(w, hooks, plansOn ? planReposFor : undefined),
+                    knowledgeBaseServiceOf(
+                      w,
+                      hooks,
+                      plansOn ? { reposFor: planReposFor, gate: storageGate } : undefined,
+                    ),
                   ),
                 ),
               ]

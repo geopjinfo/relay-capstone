@@ -5,7 +5,13 @@ import type {
   PlanUsageMetric,
   PlanUsageRepository,
 } from '@relay/db';
-import { DatabaseFailureError, type PlanLimitKey } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  parsePlanLimits,
+  type PlanLimitKey,
+  type PlanLimits,
+} from '@relay/engine';
+import type { OrgStorageTotals } from '../lib/org-storage-totals.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -98,8 +104,39 @@ export async function planAdmits(
 
 /** Only what a storage check reads, in the caller's transaction. */
 export interface StorageRepositories {
-  readonly plans?: Pick<OrgPlanRepository, 'current'>;
+  readonly plans?: Pick<OrgPlanRepository, 'orgLimits'>;
   readonly planUsage?: Pick<PlanUsageRepository, 'storage'>;
+}
+
+/** Multi mode's storage check: the process's cached org totals and where refusals are logged. */
+export interface StorageGate {
+  readonly log: Logger;
+  readonly totals: OrgStorageTotals;
+}
+
+/** What an admitted write adds to its org's storage, counted in the cache once it commits. */
+export interface StorageAdded {
+  readonly orgId: string;
+  readonly bytes: number;
+}
+
+/**
+ * Runs a checked write and, once it has committed, adds what it was admitted for to the org's
+ * cached total, so back-to-back writes can't pass the limit within the cache's TTL (D-2322).
+ */
+export async function countingStorage<T>(
+  gate: StorageGate | undefined,
+  write: (admitted: (added: StorageAdded) => void) => Promise<Result<T>>,
+): Promise<Result<T>> {
+  // The last attempt's admission wins: a deadlock retry runs the check again.
+  const pending: { added?: StorageAdded } = {};
+  const res = await write((added) => {
+    pending.added = added;
+  });
+  if (res.ok && gate !== undefined && pending.added !== undefined) {
+    gate.totals.add(pending.added.orgId, pending.added.bytes);
+  }
+  return res;
 }
 
 /** A busy storage read: the scan won't be quicker in a second, so this waits as the usage page does. */
@@ -111,24 +148,31 @@ const STORAGE_TIMEOUT: OrgUsageTimeoutError['code'] = 'org_usage_timeout';
  * `adding()` more bytes against the plan's `storage_bytes` (REQ-752 part four, D-2322): refused
  * when the org's stored bytes plus these would pass the limit, ok with a warning from 80% once
  * they count. No limit or no plan row sizes and reads nothing; a write that doesn't grow storage
- * (a smaller replacement) is never refused. The org's total is a scan under the usage read's
- * timeout, which throws OrgUsageTimeoutError; the caller turns it into `storageBusy` once its
- * transaction has rolled back.
+ * (a smaller replacement) is never refused. The org's total comes from the gate's cache; a miss
+ * scans under the usage read's timeout, which throws OrgUsageTimeoutError, and the caller turns
+ * it into `storageBusy` once its transaction has rolled back. `admitted` hears the bytes a
+ * passing write adds, for `countingStorage` to count in after the commit.
  */
 export async function planAdmitsStorage(
   repos: StorageRepositories,
   adding: () => Promise<number>,
-  log: Logger,
+  gate: StorageGate,
+  admitted?: (added: StorageAdded) => void,
 ): Promise<Result<PlanWarning | null>> {
-  if (repos.plans === undefined || repos.planUsage === undefined) {
+  const { plans, planUsage } = repos;
+  if (plans === undefined || planUsage === undefined) {
     throw new Error('the plan repositories are not wired');
   }
+  const { log } = gate;
   const key = 'storage_bytes';
-  const max = (await repos.plans.current())?.limits[key] ?? null;
+  // orgLimits rather than current(): one read gives the org the cache is keyed by.
+  const found = await plans.orgLimits();
+  if (found === null || found.limits === null) return ok(null);
+  const max = strictLimits(found.limits)[key] ?? null;
   if (max === null) return ok(null);
   const bytes = await adding();
   if (bytes <= 0) return ok(null);
-  const used = await repos.planUsage.storage();
+  const used = await gate.totals.used(found.orgId, () => planUsage.storage());
   if (used + bytes > max) {
     log.warn({ plan_limit: key, used, adding: bytes, limit: max }, 'refused: plan limit reached');
     return fail(
@@ -143,9 +187,19 @@ export async function planAdmitsStorage(
       ],
     );
   }
+  admitted?.({ orgId: found.orgId, bytes });
   if (usageLevel(used + bytes, max) === 'ok') return ok(null);
   log.info({ plan_limit: key, used: used + bytes, limit: max }, 'plan limit at 80% or more');
   return ok({ limit: key, used: used + bytes, max });
+}
+
+/** As OrgPlanRepository.current(): a malformed plan throws, never reads as unlimited. */
+function strictLimits(limits: unknown): PlanLimits {
+  try {
+    return parsePlanLimits(limits);
+  } catch (err) {
+    throw new Error('malformed plan limits for the storage check', { cause: err });
+  }
 }
 
 /** The answer when the storage read ran past its timeout; anything else is thrown on. */

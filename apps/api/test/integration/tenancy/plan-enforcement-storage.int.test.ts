@@ -26,11 +26,14 @@ const JSON_TYPE = { 'content-type': 'application/json' };
 const WARNING = /^storage_bytes; used=(\d+); limit=(\d+)$/;
 
 let embedCalls = 0;
+/** Runs while an upload embeds, between its first storage check and the write's. */
+let duringEmbed: (() => Promise<unknown>) | null = null;
 const mock = createMockEmbedder();
 const embedder: Embedder = {
   model: mock.model,
   async embed(texts, signal) {
     embedCalls += 1;
+    await duringEmbed?.();
     return mock.embed(texts, signal);
   },
 };
@@ -51,6 +54,27 @@ async function key(on: ApiHarness, workspaceId: string) {
     expiresAt: null,
   });
   return { authorization: `Bearer ${minted.key}` };
+}
+
+let orgs = 0;
+/**
+ * A new org and workspace with a plan row and no limit. The api keeps each org's storage total
+ * for 60 s (D-2322), so a test that needs the gate to read the org afresh starts with its own.
+ */
+async function freshOrg(): Promise<{ readonly org: string; readonly ws: string }> {
+  const n = String(++orgs);
+  const org = `org_store_new${n}`;
+  const ws = `ws_store_new${n}`;
+  await owner.tdb.pool.query(`INSERT INTO organizations (id, name) VALUES ($1, $1)`, [org]);
+  await owner.tdb.pool.query(`INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)`, [
+    ws,
+    org,
+  ]);
+  await owner.tdb.pool.query(
+    `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ($1, 'free', '{}')`,
+    [org],
+  );
+  return { org, ws };
 }
 
 const setLimit = (org: string, bytes: number | null) =>
@@ -132,6 +156,38 @@ const addSample = (
     headers: { ...headers, ...JSON_TYPE },
     payload: JSON.stringify({ name: `s${String(++seq)}`, data }),
   });
+
+const putPin = (headers: Record<string, string>, wf: string, data: Record<string, unknown>) =>
+  h.app.inject({
+    method: 'PUT',
+    url: `/workflows/${wf}/pins/done`,
+    headers: { ...headers, ...JSON_TYPE },
+    payload: JSON.stringify({ data }),
+  });
+
+/** Opens a capture session and returns its public path. */
+async function openCapture(headers: Record<string, string>, wf: string): Promise<string> {
+  const opened = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${wf}/sample-captures`,
+    headers: { ...headers, ...JSON_TYPE },
+    payload: JSON.stringify({ name: 'Captured' }),
+  });
+  expect(opened.statusCode, opened.body).toBe(201);
+  return z.object({ path: z.string() }).parse(JSON.parse(opened.body)).path;
+}
+
+const capture = (path: string, body: Record<string, unknown>) =>
+  h.app.inject({
+    method: 'POST',
+    url: path,
+    remoteAddress: '192.0.2.82',
+    headers: JSON_TYPE,
+    payload: JSON.stringify(body),
+  });
+
+/** `n` characters that don't compress, so a sample stores about what its estimate counts. */
+const noise = (n: number) => randomBytes(n).toString('base64').slice(0, n);
 
 const refusal = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
 
@@ -241,10 +297,11 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
   });
 
   it('REQ-752: a sample, a pin or a captured sample past the limit is 409 and nothing is saved; a smaller replacement passes', async () => {
-    const full = await key(owner, FULL);
+    const { org, ws } = await freshOrg();
+    const full = await key(owner, ws);
     const wf = await workflow(h, full, 'store_samples');
-    await setLimit('org_store_full', null);
-    const kept = await addSample(h, full, wf, { big: 'y'.repeat(2_000) });
+    const big = noise(2_000);
+    const kept = await addSample(h, full, wf, { big });
     expect(kept.statusCode, kept.body).toBe(201);
     const keptId = z.object({ id: z.string() }).parse(JSON.parse(kept.body)).id;
     const opened = await h.app.inject({
@@ -264,8 +321,9 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
         payload: JSON.stringify({ order: 7 }),
       });
 
-    await setLimit('org_store_full', await stored(FULL));
-    const before = await counts(FULL);
+    const spent = await stored(ws);
+    await setLimit(org, spent);
+    const before = await counts(ws);
     const sample = await addSample(h, full, wf, { order: 1 });
     expect(sample.statusCode, sample.body).toBe(409);
     expect(refusal(sample.body).details?.[0]?.path).toBe('plan.limits.storage_bytes');
@@ -283,7 +341,7 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
       headers: { ...full, ...JSON_TYPE },
       payload: JSON.stringify({
         name: 'bigger',
-        data: { big: 'y'.repeat(2_000), more: 'z'.repeat(2_000) },
+        data: { big, more: noise(2_000) },
         contains_personal_data: true,
       }),
     });
@@ -293,7 +351,7 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
     expect(refusal(captured.body).code).toBe('plan_limit_reached');
     // The public sender isn't told the org's numbers.
     expect(refusal(captured.body).message).not.toMatch(/\d/);
-    expect(await counts(FULL)).toEqual(before);
+    expect(await counts(ws)).toEqual(before);
 
     const smaller = await h.app.inject({
       method: 'PUT',
@@ -304,8 +362,9 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
     expect(smaller.statusCode, smaller.body).toBe(200);
 
     // The refused capture rolled its token back, so it works once there is room; the public
-    // answer carries no warning header.
-    await setLimit('org_store_full', (await stored(FULL)) + 1_000);
+    // answer carries no warning header. Within the cache's 60 s the gate still counts the
+    // shrunk sample at its old size (D-2322), so room is counted from the refused total.
+    await setLimit(org, spent + 200);
     const later = await send();
     expect(later.statusCode, later.body).toBe(202);
     expect(later.headers['relay-plan-warning']).toBeUndefined();
@@ -330,16 +389,109 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
   }, 20_000);
 
   it('REQ-752: a storage read past its timeout answers 503 database_busy with Retry-After and stores nothing', async () => {
-    const full = await key(owner, FULL);
+    // A new org: the api has no cached total for it, so the check has to read.
+    const { org, ws } = await freshOrg();
+    const full = await key(owner, ws);
     await base(h, full, 'kb_slow');
-    await setLimit('org_store_full', (await stored(FULL)) + 10_000_000);
-    const before = await counts(FULL);
+    await setLimit(org, 10_000_000);
+    const before = await counts(ws);
     const res = await holdingSteps(() => upload(h, full, 'kb_slow', 'Refunds take five days.'));
     expect(res.statusCode, res.body).toBe(503);
     expect(refusal(res.body).code).toBe('database_busy');
     expect(res.headers['retry-after']).toBe('30');
-    expect(await counts(FULL)).toEqual(before);
+    expect(await counts(ws)).toEqual(before);
   }, 20_000);
+
+  it('REQ-752: a sample save, a pin or a capture whose storage read times out answers 503 and stores nothing', async () => {
+    // A new org, never read: every check below misses the cache, and a failed read isn't kept.
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    const wf = await workflow(h, k, 'store_busy');
+    const path = await openCapture(k, wf);
+    await setLimit(org, 10_000_000);
+    const before = await counts(ws);
+    const [sample, pin, captured] = await holdingSteps(async () => [
+      await addSample(h, k, wf, { order: 1 }),
+      await putPin(k, wf, { sent: true }),
+      await capture(path, { order: 7 }),
+    ]);
+    for (const res of [sample, pin, captured]) {
+      expect(res.statusCode, res.body).toBe(503);
+      expect(refusal(res.body).code).toBe('database_busy');
+      expect(res.headers['retry-after']).toBe('30');
+    }
+    expect(await counts(ws)).toEqual(before);
+    // The 503 rolled the capture's spend back too, so the address still works.
+    const later = await capture(path, { order: 8 });
+    expect(later.statusCode, later.body).toBe(202);
+  }, 40_000);
+
+  it('REQ-752: the write transaction checks again after embedding, so a limit spent meanwhile is 409 and stores nothing', async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    await base(h, k, 'kb_recheck');
+    await setLimit(org, 10_000_000);
+    const before = await counts(ws);
+    const calls = embedCalls;
+    // While the upload embeds, the org's limit drops to what it already stores.
+    duringEmbed = async () => setLimit(org, await stored(ws));
+    try {
+      const res = await upload(h, k, 'kb_recheck', 'Refunds take five days.');
+      expect(res.statusCode, res.body).toBe(409);
+      expect(refusal(res.body).code).toBe('plan_limit_reached');
+    } finally {
+      duringEmbed = null;
+    }
+    // The first check passed, so it embedded; the second refused the write.
+    expect(embedCalls).toBe(calls + 1);
+    expect(await counts(ws)).toEqual(before);
+  });
+
+  it("REQ-752: a pin that replaces the step's pin counts only what it grows by", async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    const wf = await workflow(h, k, 'store_repin');
+    const first = await putPin(k, wf, { big: 'p'.repeat(2_000) });
+    expect(first.statusCode, first.body).toBe(200);
+    await setLimit(org, (await stored(ws)) + 500);
+    const grown = { big: 'p'.repeat(2_000), more: 'q'.repeat(100) };
+    // As a new sample the same data is refused: it would add its whole 2 KB.
+    const asNew = await addSample(h, k, wf, grown);
+    expect(asNew.statusCode, asNew.body).toBe(409);
+    const repin = await putPin(k, wf, grown);
+    expect(repin.statusCode, repin.body).toBe(200);
+  });
+
+  it('REQ-752: from 80% a sample update and a pin answer Relay-Plan-Warning', async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    const wf = await workflow(h, k, 'store_warn');
+    const big = noise(2_000);
+    const kept = await addSample(h, k, wf, { big });
+    expect(kept.statusCode, kept.body).toBe(201);
+    const keptId = z.object({ id: z.string() }).parse(JSON.parse(kept.body)).id;
+    const limit = (await stored(ws)) + 600;
+    await setLimit(org, limit);
+    const updated = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${wf}/samples/${keptId}`,
+      headers: { ...k, ...JSON_TYPE },
+      payload: JSON.stringify({
+        name: 'grown',
+        data: { big, more: noise(100) },
+        contains_personal_data: false,
+      }),
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
+    const [, afterUpdate, max] = WARNING.exec(String(updated.headers['relay-plan-warning'])) ?? [];
+    expect(Number(max)).toBe(limit);
+    const pin = await putPin(k, wf, { sent: true });
+    expect(pin.statusCode, pin.body).toBe(200);
+    const [, afterPin, pinMax] = WARNING.exec(String(pin.headers['relay-plan-warning'])) ?? [];
+    expect(Number(pinMax)).toBe(limit);
+    // The pin's check starts from the update's bytes, counted in once it committed.
+    expect(Number(afterPin)).toBeGreaterThan(Number(afterUpdate));
+  });
 });
 
 describe('storage limits in single mode (REQ-752 part four)', () => {

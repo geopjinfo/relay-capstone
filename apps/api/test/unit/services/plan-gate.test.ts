@@ -3,10 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import { OrgUsageTimeoutError } from '@relay/db';
 import { UNLIMITED_PLAN, type PlanLimits } from '@relay/engine';
+import { createMemoryCache } from '../../../src/adapters/memory-cache.js';
 import { toErrorResult } from '../../../src/controllers/http-result.js';
-import { planAdmits, planAdmitsStorage, storageBusy } from '../../../src/services/plan-gate.js';
+import {
+  createOrgStorageTotals,
+  type OrgStorageTotal,
+} from '../../../src/lib/org-storage-totals.js';
+import {
+  planAdmits,
+  planAdmitsStorage,
+  storageBusy,
+  type StorageAdded,
+} from '../../../src/services/plan-gate.js';
 
 const log = pino({ level: 'silent' });
+
+/** A storage gate with its own empty cache, so every check reads the org. */
+const gate = () => ({
+  log,
+  totals: createOrgStorageTotals({ cache: createMemoryCache<OrgStorageTotal>() }),
+});
 
 function repos(limits: Partial<PlanLimits> | null, used: number) {
   const counted: string[] = [];
@@ -111,12 +127,11 @@ describe('plan storage gate (REQ-752 part four)', () => {
       reads,
       repos: {
         plans: {
-          current: () =>
-            Promise.resolve(
-              limits === null
-                ? null
-                : { planKey: 'free', limits: { ...UNLIMITED_PLAN.limits, ...limits } },
-            ),
+          orgLimits: () =>
+            Promise.resolve({
+              orgId: 'org_a',
+              limits: limits === null ? null : { ...UNLIMITED_PLAN.limits, ...limits },
+            }),
         },
         planUsage: {
           storage: () => {
@@ -134,7 +149,7 @@ describe('plan storage gate (REQ-752 part four)', () => {
 
   it('REQ-752: a write that would pass storage_bytes is a 409 that says the limit, the use and what to do', async () => {
     const s = storage({ storage_bytes: 1_000 }, 900);
-    const res = await planAdmitsStorage(s.repos, s.adding(200), log);
+    const res = await planAdmitsStorage(s.repos, s.adding(200), gate());
     if (res.ok) throw new Error('expected a refusal');
     const http = toErrorResult(res.error);
     expect(http.status).toBe(409);
@@ -156,23 +171,23 @@ describe('plan storage gate (REQ-752 part four)', () => {
 
   it('REQ-752: at 100% even a small write is refused', async () => {
     const s = storage({ storage_bytes: 1_000 }, 1_000);
-    const res = await planAdmitsStorage(s.repos, s.adding(1), log);
+    const res = await planAdmitsStorage(s.repos, s.adding(1), gate());
     expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
   });
 
   it('REQ-752: a write under 80% has no warning; from 80% it counts its own bytes in the warning', async () => {
     const low = storage({ storage_bytes: 1_000 }, 100);
-    expect(await planAdmitsStorage(low.repos, low.adding(100), log)).toEqual({
+    expect(await planAdmitsStorage(low.repos, low.adding(100), gate())).toEqual({
       ok: true,
       value: null,
     });
     const high = storage({ storage_bytes: 1_000 }, 700);
-    expect(await planAdmitsStorage(high.repos, high.adding(150), log)).toEqual({
+    expect(await planAdmitsStorage(high.repos, high.adding(150), gate())).toEqual({
       ok: true,
       value: { limit: 'storage_bytes', used: 850, max: 1_000 },
     });
     const full = storage({ storage_bytes: 1_000 }, 700);
-    expect(await planAdmitsStorage(full.repos, full.adding(300), log)).toEqual({
+    expect(await planAdmitsStorage(full.repos, full.adding(300), gate())).toEqual({
       ok: true,
       value: { limit: 'storage_bytes', used: 1_000, max: 1_000 },
     });
@@ -180,12 +195,12 @@ describe('plan storage gate (REQ-752 part four)', () => {
 
   it('REQ-752: no plan row or no storage limit sizes and reads nothing', async () => {
     const none = storage(null, 10_000);
-    expect(await planAdmitsStorage(none.repos, none.adding(5), log)).toEqual({
+    expect(await planAdmitsStorage(none.repos, none.adding(5), gate())).toEqual({
       ok: true,
       value: null,
     });
     const unset = storage({ workflows: 1 }, 10_000);
-    expect(await planAdmitsStorage(unset.repos, unset.adding(5), log)).toEqual({
+    expect(await planAdmitsStorage(unset.repos, unset.adding(5), gate())).toEqual({
       ok: true,
       value: null,
     });
@@ -194,8 +209,25 @@ describe('plan storage gate (REQ-752 part four)', () => {
 
   it("REQ-752: a write that doesn't grow storage passes a spent limit without reading the org", async () => {
     const s = storage({ storage_bytes: 0 }, 10_000);
-    expect(await planAdmitsStorage(s.repos, s.adding(0), log)).toEqual({ ok: true, value: null });
+    expect(await planAdmitsStorage(s.repos, s.adding(0), gate())).toEqual({
+      ok: true,
+      value: null,
+    });
     expect(s.reads).toEqual(['size']);
+  });
+
+  it("REQ-752: checks read the org's total through the cache, and only an admitted write reports its bytes", async () => {
+    const s = storage({ storage_bytes: 1_000 }, 600);
+    const g = gate();
+    const added: StorageAdded[] = [];
+    const admitted = (a: StorageAdded) => added.push(a);
+    expect((await planAdmitsStorage(s.repos, s.adding(100), g, admitted)).ok).toBe(true);
+    // The service counts the write in once it commits; the next check reads the cache.
+    g.totals.add('org_a', 100);
+    const refused = await planAdmitsStorage(s.repos, s.adding(301), g, admitted);
+    expect(refused.ok ? null : refused.error.details?.[0]?.message).toBe('700 of 1000 used');
+    expect(added).toEqual([{ orgId: 'org_a', bytes: 100 }]);
+    expect(s.reads).toEqual(['size', 'storage', 'size']);
   });
 
   it('REQ-752: only the storage read timing out becomes 503 database_busy with Retry-After 30', () => {

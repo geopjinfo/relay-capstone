@@ -8,15 +8,21 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { Logger } from '../observability/logger.js';
 
 export type { SampleRow as SampleView, SampleSummary as SampleSummaryView } from '@relay/db';
-import { planAdmitsStorage, storageBusy, type PlanWarning } from './plan-gate.js';
+import {
+  countingStorage,
+  planAdmitsStorage,
+  storageBusy,
+  type PlanWarning,
+  type StorageAdded,
+  type StorageGate,
+} from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
 
 /** `plans` and `planUsage` are read only with `planStorage` set. */
 export type SampleRepos = Pick<Repositories, 'workflows' | 'samples'> & {
-  readonly plans?: Pick<OrgPlanRepository, 'current'>;
+  readonly plans?: Pick<OrgPlanRepository, 'orgLimits'>;
   readonly planUsage?: Pick<PlanUsageRepository, 'storage' | 'jsonBytes'>;
 };
 
@@ -30,9 +36,10 @@ export type SavedSample = SampleRow & { readonly planWarning?: PlanWarning };
  */
 export async function sampleStorageHeld(
   repos: SampleRepos,
-  planStorage: { readonly log: Logger } | undefined,
+  planStorage: StorageGate | undefined,
   data: unknown,
   replacing: unknown,
+  admitted: (added: StorageAdded) => void,
 ): Promise<Result<PlanWarning | null>> {
   if (planStorage === undefined) return ok(null);
   const { planUsage } = repos;
@@ -42,7 +49,8 @@ export async function sampleStorageHeld(
     async () =>
       (await planUsage.jsonBytes(data)) -
       (replacing === undefined ? 0 : await planUsage.jsonBytes(replacing)),
-    planStorage.log,
+    planStorage,
+    admitted,
   );
 }
 
@@ -91,7 +99,7 @@ const writer = (s: AuditSource): string | null =>
 export function createSampleService(deps: {
   readonly uow: UnitOfWork<Pick<Repositories, 'runs'> & SampleRepos>;
   /** Multi mode (REQ-752 part four, D-2322): a save counts against the plan's storage_bytes. */
-  readonly planStorage?: { readonly log: Logger };
+  readonly planStorage?: StorageGate;
 }): SampleService {
   const { uow, planStorage } = deps;
   return {
@@ -109,8 +117,8 @@ export function createSampleService(deps: {
       }),
 
     create: (workflowId, sample, source) =>
-      uow
-        .transaction(async (repos): Promise<Result<SavedSample>> => {
+      countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<SavedSample>> => {
           if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
           if (sample.sourceRunId !== null) {
             // The input was read through GET /runs/{id}; this only checks it came from this workflow.
@@ -129,6 +137,15 @@ export function createSampleService(deps: {
               );
             }
           }
+          // Before the purge, so its row locks aren't held across a storage scan.
+          const held = await sampleStorageHeld(
+            repos,
+            planStorage,
+            sample.data,
+            undefined,
+            admitted,
+          );
+          if (!held.ok) return held;
           await repos.samples.purgeExpired(workflowId);
           if ((await repos.samples.count(workflowId)) >= SAMPLE_CAP) {
             return fail<SampleRow>(
@@ -136,8 +153,6 @@ export function createSampleService(deps: {
               `Workflow ${workflowId} already has ${String(SAMPLE_CAP)} samples and pins`,
             );
           }
-          const held = await sampleStorageHeld(repos, planStorage, sample.data, undefined);
-          if (!held.ok) return held;
           const row = await repos.samples.create(
             workflowId,
             {
@@ -152,18 +167,25 @@ export function createSampleService(deps: {
             SAMPLE_TTL_DAYS,
           );
           return ok(withWarning(row, held.value));
-        })
-        .catch((err: unknown) => storageBusy<SavedSample>(err)),
+        }),
+      ).catch((err: unknown) => storageBusy<SavedSample>(err)),
 
     update: (workflowId, sampleId, change) =>
-      uow
-        .transaction(async (repos): Promise<Result<SavedSample>> => {
+      countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<SavedSample>> => {
           if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
-          await repos.samples.purgeExpired(workflowId);
+          // Reads skip expired rows, so the purge can wait until after the storage scan.
           const current = await repos.samples.get(workflowId, sampleId);
           if (current?.kind !== 'trigger') return sampleNotFound(workflowId, sampleId);
-          const held = await sampleStorageHeld(repos, planStorage, change.data, current.data);
+          const held = await sampleStorageHeld(
+            repos,
+            planStorage,
+            change.data,
+            current.data,
+            admitted,
+          );
           if (!held.ok) return held;
+          await repos.samples.purgeExpired(workflowId);
           const row = await repos.samples.update(
             workflowId,
             sampleId,
@@ -176,8 +198,8 @@ export function createSampleService(deps: {
           return row === null
             ? sampleNotFound(workflowId, sampleId)
             : ok(withWarning(row, held.value));
-        })
-        .catch((err: unknown) => storageBusy<SavedSample>(err)),
+        }),
+      ).catch((err: unknown) => storageBusy<SavedSample>(err)),
 
     remove: (workflowId, sampleId) =>
       uow.transaction(async (repos) => {
@@ -189,26 +211,27 @@ export function createSampleService(deps: {
       }),
 
     putPin: (workflowId, nodeId, data, source) =>
-      uow
-        .transaction(async (repos): Promise<Result<SavedSample>> => {
+      countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<SavedSample>> => {
           if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
-          await repos.samples.purgeExpired(workflowId);
+          // Reads skip expired rows, so the purge can wait until after the storage scan.
           const existing = (await repos.samples.list(workflowId)).find(
             (s) => s.kind === 'pin' && s.nodeId === nodeId,
           );
+          // A pin replaces the step's last one, so only what it grows by counts.
+          const replaced =
+            existing === undefined || planStorage === undefined
+              ? undefined
+              : (await repos.samples.get(workflowId, existing.id))?.data;
+          const held = await sampleStorageHeld(repos, planStorage, data, replaced, admitted);
+          if (!held.ok) return held;
+          await repos.samples.purgeExpired(workflowId);
           if (existing === undefined && (await repos.samples.count(workflowId)) >= SAMPLE_CAP) {
             return fail<SampleRow>(
               'sample_limit_reached',
               `Workflow ${workflowId} already has ${String(SAMPLE_CAP)} samples and pins`,
             );
           }
-          // A pin replaces the step's last one, so only what it grows by counts.
-          const replaced =
-            existing === undefined || planStorage === undefined
-              ? undefined
-              : (await repos.samples.get(workflowId, existing.id))?.data;
-          const held = await sampleStorageHeld(repos, planStorage, data, replaced);
-          if (!held.ok) return held;
           const row = await repos.samples.putPin(
             workflowId,
             nodeId,
@@ -216,8 +239,8 @@ export function createSampleService(deps: {
             SAMPLE_TTL_DAYS,
           );
           return ok(withWarning(row, held.value));
-        })
-        .catch((err: unknown) => storageBusy<SavedSample>(err)),
+        }),
+      ).catch((err: unknown) => storageBusy<SavedSample>(err)),
 
     removePin: (workflowId, nodeId) =>
       uow.transaction(async (repos) => {
