@@ -330,6 +330,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),
+  'GET /billing/prices': exempt(
+    "Reads Stripe's prices and the session's own org's subscription; this suite runs no Stripe.",
+  ),
+  'POST /billing/preview': exempt(
+    "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
+  ),
+  'POST /billing/change': exempt(
+    "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
+  ),
   'POST /billing/portal': write({
     status: [404],
     reason:

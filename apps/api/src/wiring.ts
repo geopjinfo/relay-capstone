@@ -649,6 +649,7 @@ export interface Wiring {
     readonly checkout?: {
       readonly secretKey: string;
       readonly teamPriceId: string;
+      readonly teamYearlyPriceId?: string | null;
       readonly returnUrl: string;
     } | null;
     /** Tests stand in for Stripe; otherwise the client is built from the key. */
@@ -3121,7 +3122,10 @@ export function wireApi(w: Wiring): WiredApi {
                           secretKey: w.billing.checkout.secretKey,
                           timeoutMs: STRIPE_TIMEOUT_MS,
                         }),
-                      prices: { team: w.billing.checkout.teamPriceId },
+                      prices: {
+                        team: w.billing.checkout.teamPriceId,
+                        teamYearly: w.billing.checkout.teamYearlyPriceId ?? undefined,
+                      },
                       returnUrl: w.billing.checkout.returnUrl,
                     }),
                   ),

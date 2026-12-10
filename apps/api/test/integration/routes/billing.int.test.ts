@@ -1,5 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { BillingRedirect, BillingState, CreatedApiKey, type WorkspaceRole } from '@relay/contract';
+import {
+  BillingPreview,
+  BillingPrices,
+  BillingRedirect,
+  BillingState,
+  CreatedApiKey,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   createAccessRepository,
   createAuditRepository,
@@ -24,6 +31,7 @@ const ENV = {
   STRIPE_WEBHOOK_SECRET: 'whsec_billing_test_secret',
   STRIPE_SECRET_KEY: 'k'.repeat(32),
   STRIPE_TEAM_PRICE_ID: 'price_team1',
+  STRIPE_TEAM_YEARLY_PRICE_ID: 'price_year1',
   RELAY_PUBLIC_URL: 'https://relay.example.com',
 };
 const customers: string[] = [];
@@ -41,7 +49,26 @@ const gateway: BillingGateway = {
   },
   createPortalSession: () =>
     Promise.resolve({ url: 'https://billing.stripe.com/p/session/ps_int' }),
+  getPrice: (id) =>
+    Promise.resolve({
+      id,
+      currency: 'eur',
+      unitAmount: id === 'price_year1' ? 19000 : 1900,
+      interval: id === 'price_year1' ? 'year' : 'month',
+    }),
+  getSubscription: (id) =>
+    Promise.resolve({
+      id,
+      itemId: 'si_int',
+      price: { id: 'price_team1', currency: 'eur', unitAmount: 1900, interval: 'month' },
+    }),
+  previewPriceChange: () => Promise.resolve({ amountDue: 17500, currency: 'eur', credit: -1500 }),
+  changePrice: (change, key) => {
+    changes.push({ priceId: change.priceId, key });
+    return Promise.resolve();
+  },
 };
+const changes: { priceId: string; key: string }[] = [];
 
 let failNext = false;
 let owner: ApiHarness;
@@ -151,6 +178,69 @@ describe('billing routes (REQ-771 part three)', () => {
     expect(audit.rowCount).toBe(1);
   });
 
+  it('REQ-771: a live monthly subscription reads both prices, previews the move to yearly and applies it at the previewed time', async () => {
+    const prices = await h.app.inject({
+      method: 'GET',
+      url: '/billing/prices',
+      headers: ownerSession,
+    });
+    expect(prices.statusCode, prices.body).toBe(200);
+    expect(BillingPrices.parse(prices.json())).toEqual({
+      prices: [
+        { plan_key: 'team', interval: 'month', amount: 1900, currency: 'eur' },
+        { plan_key: 'team', interval: 'year', amount: 19000, currency: 'eur' },
+      ],
+      current_interval: 'month',
+    });
+    expect(
+      (await post('/billing/preview', { plan_key: 'team', interval: 'month' })).statusCode,
+    ).toBe(400);
+    const quote = await post('/billing/preview', { plan_key: 'team', interval: 'year' });
+    expect(quote.statusCode, quote.body).toBe(200);
+    const preview = BillingPreview.parse(quote.json());
+    expect(preview).toMatchObject({ mode: 'change', amount_due: 17500, credit: -1500 });
+    const at = preview.proration_date ?? 0;
+    const stale = await post('/billing/change', {
+      plan_key: 'team',
+      interval: 'year',
+      proration_date: at - 3600,
+    });
+    expect(stale.statusCode, stale.body).toBe(400);
+    const changed = await post('/billing/change', {
+      plan_key: 'team',
+      interval: 'year',
+      proration_date: at,
+    });
+    expect(changed.statusCode, changed.body).toBe(204);
+    expect(changes).toEqual([
+      {
+        priceId: 'price_year1',
+        key: `relay-change-org_default-sub_int1-price_year1-${String(at)}`,
+      },
+    ]);
+    const audit = await owner.tdb.pool.query(
+      `SELECT summary FROM audit_events WHERE area = 'platform' AND action = 'billing_interval_changed'`,
+    );
+    expect(audit.rows).toEqual([{ summary: { plan_key: 'team', interval: 'year' } }]);
+    // Only an owner's session may ask.
+    const admin = await member('admin');
+    expect(
+      (await h.app.inject({ method: 'GET', url: '/billing/prices', headers: admin })).statusCode,
+    ).toBe(403);
+    expect(
+      (await post('/billing/preview', { plan_key: 'team', interval: 'year' }, AUTH)).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          '/billing/change',
+          { plan_key: 'team', interval: 'year', proration_date: at },
+          admin,
+        )
+      ).statusCode,
+    ).toBe(403);
+  });
+
   it('REQ-771: an admin session, the demo token and an API key are all refused with 403', async () => {
     const admin = await member('admin');
     expect(
@@ -178,7 +268,10 @@ describe('billing routes (REQ-771 part three)', () => {
   it('REQ-771: the routes are absent without a Stripe key', async () => {
     const webhookOnly = Object.fromEntries(
       Object.entries(ENV).filter(
-        ([k]) => k !== 'STRIPE_SECRET_KEY' && k !== 'STRIPE_TEAM_PRICE_ID',
+        ([k]) =>
+          k !== 'STRIPE_SECRET_KEY' &&
+          k !== 'STRIPE_TEAM_PRICE_ID' &&
+          k !== 'STRIPE_TEAM_YEARLY_PRICE_ID',
       ),
     );
     const api = await startApi({ database: owner.tdb, purgeLogin: false, env: webhookOnly });
