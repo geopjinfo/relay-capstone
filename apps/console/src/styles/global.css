@@ -553,6 +553,36 @@
   }
 }
 
+/*
+ * An empty state's drawing plots itself once when it mounts (ADR-0013, D-2157): every shape in
+ * the files has pathLength 1, so a dash of 1 runs out each line. Ink first, then the accent, in
+ * the pen steps of the Trace. Both properties inherit through `<use>` into the file's shapes.
+ */
+.illustration-draw use {
+  stroke-dasharray: 1;
+  animation: illustration-draw calc(var(--dur-watch) * 2) var(--ease-progress) 1 both;
+}
+
+.illustration-draw use:last-of-type {
+  animation-delay: calc(var(--dur-watch) * 2);
+}
+
+.illustration-draw use {
+  @variant motion-cut {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
+@keyframes illustration-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);

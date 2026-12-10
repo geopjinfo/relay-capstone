@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Empty-state drawings plot themselves once (REQ-306, D-2157): the ink lines draw in pen steps and then the accent, as the Trace mark does; under reduced motion the drawing is just there.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Noisy-neighbour drill in own workspaces (REQ-740, D-2110): `pnpm drill:noisy-neighbour` now seeds each tenant as its own org and workspace by default (`--workspaces default` keeps E-033's shared workspace); the rerun is EXPERIMENTS.md E-034.
 - Cross-tenant API leak suite, part three (REQ-760, D-2035): tenant B gets one of each resource the probes name, so every one of the 299 production operations is now a probe, list, write or upsert, or exempt with a reason; none waits on seed data. Nested probes also run under A's own parent with B's child id, B's snapshot now covers org- and user-keyed tables, and a control reads each seeded resource a GET probe names as B to prove the ids are real.
