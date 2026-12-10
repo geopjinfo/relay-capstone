@@ -6364,6 +6364,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** each was a cold-review should-fix: a refused invite wiped the inputs, the old owner kept "Make owner" and got a 403, a hidden textarea blocked an "Anyone" save, a screen reader heard "Remove" with no row, and every pause in typing announced "Checking".
 - **Trade-off:** the member list and the org list are both re-read after every change, one extra GET per change.
 
+## D-2122 Account changes update the session, and deletion leaves like sign-out
+- **Date:** 2026-12-10
+- **Decision:** a successful rename writes the new display name into the session store, so the user menu shows it without a new session probe. A successful deletion cancels in-flight queries, sets the session signed out and posts `signed-out` on the session's run event channel, the same steps as Sign out after the api has ended the cookie.
+- **Why:** the menu reads the name from the session, which is only read at sign-in, so a rename looked lost until a reload. Deletion only flipped this tab, so the session's other tabs kept polling until each got a 401.
+- **Trade-off:** the store is patched from the request, not from the api's answer, which is the same name unless the api trims it differently. The sole-owner link still opens the current org's members, not the named org's, until links carry an org (T1).
+
 ## D-2052 Account email goes through an outbox that the worker drains
 - **Date:** 2026-12-09
 - **Decision:** verify, reset and invite emails are rows in `email_outbox`, inserted by the api in the same transaction as the change that needs them. Workers with an email transport and a sender drain it every 2 s: claim up to 10 due rows with `FOR UPDATE SKIP LOCKED` and a 60 s lease, send through the same `EmailTransport` and `RELAY_EMAIL_CHANNEL_CREDENTIAL` as email channels with the row id as the idempotency key, and settle fenced on the lease owner. Transient failures retry after 10 s, 1, 5, 15, 30 and 90 minutes; permanent ones fail at once. A settled row drops its subject and bodies (enforced by a check) and is deleted after 7 days. The table has no workspace_id. The api may insert and read a row's state, but not its subject or body. A settle that fails after a send is logged and left to the lease, so a delivered email is never recorded as failed.
