@@ -531,7 +531,9 @@
         <ul class="measured-list">
           <li class="measured-item" id="measured-throughput-slow-upstream">
             <h3>Runs finished a second when every run makes one 200 ms outside call</h3>
-            <p class="measured-figure">50 runs/s sustained, 53.1 runs/s peak</p>
+            <p class="measured-figure">
+              <span class="count" data-count="50">50</span> runs/s sustained, 53.1 runs/s peak
+            </p>
             <p>
               2 apis started with RELAY_DEMO_TOKEN_DISABLED=false and RELAY_ENFORCE_LIMITS=false, 3
               workers with 4 slots each, Postgres and the mock world on one shared 4 vCPU host; the
@@ -573,7 +575,11 @@
           </li>
           <li class="measured-item" id="measured-throughput-ten-workers">
             <h3>Runs finished a second at 10 workers, same 200 ms outside call</h3>
-            <p class="measured-figure">81 to 85 runs/s peak, 0 duplicates in 19,726 runs</p>
+            <p class="measured-figure">
+              <span class="count" data-count="81">81</span> to
+              <span class="count" data-count="85">85</span> runs/s peak, 0 duplicates in
+              <span class="count" data-count="19726">19,726</span> runs
+            </p>
             <p>
               2 apis, 10 workers with 4 slots each, production profile, one 4 vCPU host; one arm on
               Postgres alone (81) and one with the Redis adapters (85)
@@ -610,7 +616,9 @@
             <h3>
               Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers
             </h3>
-            <p class="measured-figure">0 duplicates in 32 sends</p>
+            <p class="measured-figure">
+              0 duplicates in <span class="count" data-count="32">32</span> sends
+            </p>
             <p>
               Core docker compose on a fresh volume, graded profile, the pack's mock world: the
               smoke test, a kill -9 while a run waits on a delay, and 20 runs across two workers
@@ -644,7 +652,10 @@
           </li>
           <li class="measured-item" id="measured-drill-ignores-key">
             <h3>Repeats after kill -9 against a receiver that ignores Idempotency-Key</h3>
-            <p class="measured-figure">10 repeats from 10 kills</p>
+            <p class="measured-figure">
+              <span class="count" data-count="10">10</span> repeats from
+              <span class="count" data-count="10">10</span> kills
+            </p>
             <p>
               Production profile, worker killed right after its call returned and before the
               checkpoint, another worker resumes with the same key
@@ -679,7 +690,9 @@
           </li>
           <li class="measured-item" id="measured-drill-stripe">
             <h3>Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key</h3>
-            <p class="measured-figure">0 repeats from 10 kills</p>
+            <p class="measured-figure">
+              0 repeats from <span class="count" data-count="10">10</span> kills
+            </p>
             <p>The same drill against a Stripe sandbox, one customer per round</p>
             <p class="note-muted">
               Stripe test mode, one customer per round, run in a Linux container (native Windows
