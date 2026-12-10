@@ -64,7 +64,7 @@ export interface ApiDeps {
   readonly consoleDir?: string;
   /** The API key store; required when `RELAY_API_KEYS` is on, ignored when it is off (REQ-212). */
   readonly apiKeys?: ApiKeyVerifier;
-  /** The session store; required when `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` is on, ignored otherwise (REQ-211). */
+  /** The session store; required when `RELAY_LOCAL_LOGIN`, `RELAY_OIDC_LOGIN` or `RELAY_SAML_LOGIN` is on, ignored otherwise (REQ-211). */
   readonly sessions?: SessionVerifier;
   /** Roles and grants for sessions (REQ-213); needed whenever `sessions` is. */
   readonly access?: AccessResolver;
@@ -384,9 +384,11 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   if (keysOn && deps.apiKeys === undefined) {
     throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
   }
-  // Either way of signing in makes sessions; the cookie is read only then (REQ-211).
+  // Every way of signing in makes sessions; the cookie is read only then (REQ-211, REQ-737).
   const sessionsOn =
-    flagOn(config.flags, 'RELAY_LOCAL_LOGIN') || flagOn(config.flags, 'RELAY_OIDC_LOGIN');
+    flagOn(config.flags, 'RELAY_LOCAL_LOGIN') ||
+    flagOn(config.flags, 'RELAY_OIDC_LOGIN') ||
+    flagOn(config.flags, 'RELAY_SAML_LOGIN');
   if (sessionsOn && deps.sessions === undefined) {
     throw new Error('sign-in is on but the api was built without a session store');
   }

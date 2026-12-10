@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OidcUnavailableError } from '../../../src/lib/oidc-client.js';
 import { createSamlProvider, type SamlSettings } from '../../../src/lib/saml-client.js';
 import { startMockSamlIdp } from '../../support/mock-saml.js';
 
@@ -95,5 +96,68 @@ describe('SAML adapter (REQ-737)', () => {
       'SAML RelayState does not match the flow',
     );
     expect(provider.metadata()).toContain(`entityID="${SP}"`);
+  });
+
+  it('REQ-737: Entra MFA in authnmethodsreferences counts; a cookie cannot stretch the sign-in age', async () => {
+    const { idp, provider } = setup({
+      mfaContexts: ['http://schemas.microsoft.com/claims/multipleauthn'],
+    });
+    const a = await provider.begin(3_600);
+    expect(
+      await provider.finish(
+        idp.respond(a.url.href, {
+          nameId: 'n',
+          attributes: {
+            'http://schemas.microsoft.com/claims/authnmethodsreferences': [
+              'http://schemas.microsoft.com/ws/2008/06/identity/authenticationmethod/password',
+              'http://schemas.microsoft.com/claims/multipleauthn',
+            ],
+          },
+        }),
+        a.flow,
+        3_600,
+      ),
+    ).toMatchObject({ mfa: true });
+    const late = setup({}, 2 * 3_600_000);
+    const b = await late.provider.begin(3_600);
+    await expect(
+      late.provider.finish(
+        late.idp.respond(b.url.href, { nameId: 'n', context: MFA, validMinutes: 180 }),
+        { ...b.flow, maxAgeSeconds: 9_999_999 },
+        3_600,
+      ),
+    ).rejects.toThrow('SAML authentication is missing its instant or too old');
+  });
+
+  it('REQ-737: with an email attribute named, only that attribute is read', async () => {
+    const { idp, provider } = setup({ emailAttribute: 'workEmail' });
+    const a = await provider.begin(3_600);
+    expect(
+      await provider.finish(
+        idp.respond(a.url.href, { nameId: 'n', context: MFA, email: 'self@example.com' }),
+        a.flow,
+        3_600,
+      ),
+    ).toMatchObject({ email: null, emailVerified: false });
+  });
+
+  it('REQ-737: a replay store outage is unavailable, not a refusal', async () => {
+    const idp = startMockSamlIdp({ spEntityId: SP, acsUrl: ACS });
+    const provider = createSamlProvider(
+      {
+        entryPoint: new URL(idp.entryPoint),
+        idpIssuer: idp.issuer,
+        idpCerts: [idp.publicKey],
+        spEntityId: SP,
+        acsUrl: new URL(ACS),
+        mfa: 'context',
+        mfaContexts: [MFA],
+      },
+      { firstUse: () => Promise.reject(new Error('connection terminated')) },
+    );
+    const a = await provider.begin(3_600);
+    await expect(
+      provider.finish(idp.respond(a.url.href, { nameId: 'n', context: MFA }), a.flow, 3_600),
+    ).rejects.toThrow(OidcUnavailableError);
   });
 });

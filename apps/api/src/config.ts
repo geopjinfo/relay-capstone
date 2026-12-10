@@ -757,9 +757,7 @@ export function loadApiConfig(
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_DEMO_TOKEN_DISABLED') &&
     !flagOn(profile.flags, 'RELAY_API_KEYS') &&
-    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
-    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN') &&
-    !flagOn(profile.flags, 'RELAY_SAML_LOGIN')
+    !signInOn(profile.flags)
       ? [
           {
             path: 'RELAY_DEMO_TOKEN_DISABLED',
@@ -975,12 +973,11 @@ export function loadApiConfig(
       : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
-    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
-    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+    !signInOn(profile.flags)
       ? [
           {
             path: 'RELAY_PROVIDER_CONNECTIONS',
-            message: 'needs RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN',
+            message: 'needs RELAY_LOCAL_LOGIN, RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN',
           },
         ]
       : []),
@@ -1317,6 +1314,15 @@ const OIDC_VARIABLES = [
   'RELAY_OIDC_REDIRECT_URL',
 ] as const;
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
+
+/** Whether any way of signing in to a session is on: a password, OIDC or SAML (REQ-211, REQ-737). */
+export function signInOn(flags: Parameters<typeof flagOn>[0]): boolean {
+  return (
+    flagOn(flags, 'RELAY_LOCAL_LOGIN') ||
+    flagOn(flags, 'RELAY_OIDC_LOGIN') ||
+    flagOn(flags, 'RELAY_SAML_LOGIN')
+  );
+}
 export const SAML_ACS_PATH = '/auth/saml/acs';
 export const SAML_METADATA_PATH = '/auth/saml/metadata';
 const SAML_VARIABLES = [
@@ -1359,6 +1365,9 @@ function samlIssues(e: ApiEnv): { path: string; message: string }[] {
     path: name,
     message: 'is required when RELAY_SAML_LOGIN=true',
   }));
+  if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
+    issues.push(PUBLIC_URL_ISSUE);
+  }
   if (e.RELAY_SAML_ENTRY_POINT !== undefined) {
     const entry = new URL(e.RELAY_SAML_ENTRY_POINT);
     if (!secureOrLoopback(entry) || entry.hash !== '') {
@@ -1518,10 +1527,10 @@ function emailApprovalIssues(
       message: 'is required when RELAY_EMAIL_APPROVALS=true',
     });
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_EMAIL_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   return issues;
@@ -1543,10 +1552,10 @@ function slackIssues(
   if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
     issues.push(PUBLIC_URL_ISSUE);
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_SLACK_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   if (!flagOn(flags, 'RELAY_WEBHOOKS')) {
@@ -1578,10 +1587,10 @@ function teamsIssues(
   if (!slackOn && e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
     issues.push(PUBLIC_URL_ISSUE);
   }
-  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+  if (!signInOn(flags)) {
     issues.push({
       path: 'RELAY_TEAMS_APPROVALS',
-      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+      message: 'needs RELAY_LOCAL_LOGIN=true, RELAY_OIDC_LOGIN=true or RELAY_SAML_LOGIN=true',
     });
   }
   if (!flagOn(flags, 'RELAY_WEBHOOKS')) {

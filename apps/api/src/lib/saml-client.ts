@@ -16,9 +16,10 @@ import type { OidcFlow } from './oidc-flow.js';
 
 // The api's one adapter over node-saml (REQ-737, D-2216). SP-initiated Web SSO only: an
 // AuthnRequest by HTTP-Redirect, the IdP's Response by HTTP-POST to the ACS. node-saml checks
-// the assertion's signature against the configured IdP key, the issuer, the audience, the
-// recipient and the time window before this reads anything from it. It looks like an OIDC
-// provider to the sign-in service, so linking, TOTP and enforcement rules stay in one place.
+// the assertion's signature against the configured IdP key, the issuer, the audience and the
+// time window; node-saml 5 only warns about the recipient, so this checks it on the verified
+// assertion. It looks like an OIDC provider to the sign-in service, so linking, TOTP and
+// enforcement rules stay in one place.
 
 export interface SamlSettings {
   /** The IdP's SSO URL for the HTTP-Redirect binding. */
@@ -33,7 +34,10 @@ export interface SamlSettings {
   /** `context`: the AuthnContextClassRef must be one of mfaContexts; `idp`: the IdP enforces MFA. */
   readonly mfa: 'context' | 'idp';
   readonly mfaContexts: readonly string[];
-  /** Attribute names; the email falls back to node-saml's `email`/`mail` aliases. */
+  /**
+   * Attribute names. Set, only that attribute is read; unset, the email is node-saml's
+   * `email`/`mail` alias. The IdP must not let people edit it: it links accounts (D-2216).
+   */
   readonly emailAttribute?: string;
   readonly nameAttribute?: string;
 }
@@ -45,6 +49,10 @@ export interface SamlReplayGuard {
 }
 
 const SKEW_MS = 60_000;
+const BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
+const TRANSIENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
+// Entra ID says MFA here rather than in the AuthnContextClassRef.
+const AUTHN_METHODS = 'http://schemas.microsoft.com/claims/authnmethodsreferences';
 
 /** The AuthnRequest's ID: an xsd:ID must not start with a digit or a dash, so it gets a `_`. */
 export const samlRequestId = (flow: OidcFlow): string => `_${flow.nonceSeed}`;
@@ -84,6 +92,18 @@ export function authnStatement(profile: Pick<Profile, 'getAssertion'>): {
   return { context, instantMs: Number.isNaN(ms) ? null : ms };
 }
 
+/** The verified assertion's bearer SubjectConfirmationData Recipients. */
+export function bearerRecipients(profile: Pick<Profile, 'getAssertion'>): readonly string[] {
+  const subject = first(field(field(profile.getAssertion?.(), 'Assertion'), 'Subject'));
+  const confirmations = field(subject, 'SubjectConfirmation');
+  const list: readonly unknown[] = Array.isArray(confirmations) ? confirmations : [];
+  return list.flatMap((c) => {
+    if (field(field(c, '$'), 'Method') !== BEARER) return [];
+    const recipient = field(field(first(field(c, 'SubjectConfirmationData')), '$'), 'Recipient');
+    return typeof recipient === 'string' ? [recipient] : [];
+  });
+}
+
 function attribute(profile: Profile, name: string | undefined): readonly string[] {
   if (name === undefined) return [];
   const v = field(profile.attributes, name);
@@ -114,6 +134,22 @@ function flowCache(requestId: string | null, replay: SamlReplayGuard | null): Ca
     consumeAsync: find,
     saveIfAbsentAsync: (key, _value, expiresAtMs) =>
       replay === null ? Promise.resolve(false) : replay.firstUse(key, expiresAtMs),
+  };
+}
+
+/** The replay guard, remembering whether it failed, so an outage isn't reported as a refusal. */
+function watched(replay: SamlReplayGuard): SamlReplayGuard & { failed(): unknown } {
+  let failure: unknown = null;
+  return {
+    failed: () => failure,
+    firstUse: async (key, expiresAtMs) => {
+      try {
+        return await replay.firstUse(key, expiresAtMs);
+      } catch (err) {
+        failure = err;
+        throw err;
+      }
+    },
   };
 }
 
@@ -169,7 +205,7 @@ export function createSamlProvider(
       }
     },
 
-    async finish(body, flow) {
+    async finish(body, flow, absoluteSessionSeconds) {
       const form = new URLSearchParams(body);
       const responses = form.getAll('SAMLResponse');
       const response = responses.length === 1 ? responses[0] : undefined;
@@ -182,12 +218,16 @@ export function createSamlProvider(
         throw new OidcRejectedError('SAML RelayState does not match the flow');
       }
       let profile: Profile | null;
+      const guard = watched(replay);
       try {
         ({ profile } = await saml(
           flow,
-          flowCache(samlRequestId(flow), replay),
+          flowCache(samlRequestId(flow), guard),
         ).validatePostResponseAsync({ SAMLResponse: response }));
       } catch (err) {
+        if (guard.failed() !== null) {
+          throw new OidcUnavailableError('SAML replay check failed', { cause: guard.failed() });
+        }
         throw new OidcRejectedError('SAML response refused', { cause: err });
       }
       if (profile === null) throw new OidcRejectedError('SAML response carried no assertion');
@@ -195,17 +235,35 @@ export function createSamlProvider(
       if (typeof subject !== 'string' || subject === '') {
         throw new OidcRejectedError('SAML assertion has no NameID');
       }
+      // A transient NameID changes every sign-in, so the account it linked could never return.
+      if (profile.nameIDFormat === TRANSIENT) {
+        throw new OidcRejectedError('SAML NameID is transient; the IdP must send a stable one');
+      }
+      // Meant for this ACS: an assertion another service provider received can't be replayed here.
+      const recipients = bearerRecipients(profile);
+      if (recipients.length === 0 || recipients.some((r) => r !== s.acsUrl.href)) {
+        throw new OidcRejectedError('SAML assertion is not addressed to this ACS');
+      }
       const statement = authnStatement(profile);
-      // As OIDC's max_age: the IdP's sign-in must be no older than the session it opens.
+      // As OIDC's max_age: the IdP's sign-in must be no older than the session it opens. The
+      // cookie's value can only shorten that, since the cookie isn't signed.
+      const maxAgeSeconds = Math.min(flow.maxAgeSeconds, absoluteSessionSeconds);
       if (
         statement.instantMs === null ||
-        now() - statement.instantMs > flow.maxAgeSeconds * 1_000 + SKEW_MS
+        now() - statement.instantMs > maxAgeSeconds * 1_000 + SKEW_MS
       ) {
         throw new OidcRejectedError('SAML authentication is missing its instant or too old');
       }
       const email =
-        attribute(profile, s.emailAttribute)[0] ??
-        (typeof profile.email === 'string' ? profile.email : null);
+        s.emailAttribute === undefined
+          ? typeof profile.email === 'string'
+            ? profile.email
+            : null
+          : (attribute(profile, s.emailAttribute)[0] ?? null);
+      const methods = [
+        ...(statement.context === null ? [] : [statement.context]),
+        ...attribute(profile, AUTHN_METHODS),
+      ];
       return {
         issuer: s.idpIssuer,
         subject,
@@ -213,9 +271,7 @@ export function createSamlProvider(
         // The operator configured this IdP for the install; its signed assertion is its word.
         emailVerified: email !== null,
         name: attribute(profile, s.nameAttribute)[0] ?? null,
-        mfa:
-          s.mfa === 'idp' ||
-          (statement.context !== null && s.mfaContexts.includes(statement.context)),
+        mfa: s.mfa === 'idp' || methods.some((m) => s.mfaContexts.includes(m)),
         hostedDomain: null,
         groups: [],
       } satisfies OidcAccount;

@@ -36,6 +36,8 @@ beforeAll(async () => {
     logger: pino({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
     env: {
       RELAY_PROFILE: 'production',
+      RELAY_DEMO_TOKEN: '',
+      RELAY_DEMO_TOKEN_DISABLED: 'true',
       RELAY_SAML_LOGIN: 'true',
       RELAY_SAML_ENTRY_POINT: idp.entryPoint,
       RELAY_SAML_IDP_ISSUER: idp.issuer,
@@ -135,6 +137,20 @@ describe('SAML sign-in (REQ-737 part one)', () => {
       .where('target_id', '=', user.id)
       .executeTakeFirstOrThrow();
     expect(audit.summary).toMatchObject({ method: 'saml', linked: true });
+    // The session it opened works on platform routes, with SAML the only way in.
+    const session = cookies.find((c) => c.startsWith('__Host-relay_session='))?.split(';')[0];
+    const me = await h.app.inject({
+      method: 'GET',
+      url: '/auth/session',
+      headers: { cookie: session ?? '' },
+    });
+    expect(me.statusCode).toBe(200);
+    const workflows = await h.app.inject({
+      method: 'GET',
+      url: '/workflows',
+      headers: { cookie: session ?? '' },
+    });
+    expect(workflows.statusCode).toBe(200);
     // The same post again, cookie and all, is a replay.
     const again = await post(body, flow);
     expect(again.headers.location).toBe('/console/#/sign-in?error=sso_failed');
@@ -142,7 +158,7 @@ describe('SAML sign-in (REQ-737 part one)', () => {
     expect(logLines.filter((l) => l.includes('SAMLResponse'))).toEqual([]);
   });
 
-  it('REQ-737: one factor, a forged signature, another audience, a wrong RelayState, an unsolicited or expired response and a missing cookie are refused', async () => {
+  it('REQ-737: one factor, a forged signature, another audience or recipient, a transient NameID, a wrong RelayState, an unsolicited or expired response and a missing cookie are refused', async () => {
     const user = await ssoUser();
     const account = { nameId: `saml-x-${user.id}`, email: user.email, context: MFA };
     const cases: [string, (location: string) => string, boolean][] = [
@@ -153,6 +169,20 @@ describe('SAML sign-in (REQ-737 part one)', () => {
       ['sso_failed', (l) => idp.respond(l, { ...account, inResponseTo: null }), true],
       ['sso_failed', (l) => idp.respond(l, { ...account, inResponseTo: '_other' }), true],
       ['sso_failed', (l) => idp.respond(l, { ...account, validMinutes: -10 }), true],
+      [
+        'sso_failed',
+        (l) => idp.respond(l, { ...account, recipient: 'https://other.test/auth/saml/acs' }),
+        true,
+      ],
+      [
+        'sso_failed',
+        (l) =>
+          idp.respond(l, {
+            ...account,
+            nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
+          }),
+        true,
+      ],
       [
         'sso_failed',
         (l) => idp.respond(l, account).replace(/RelayState=[^&]*/, 'RelayState=forged'),

@@ -32,6 +32,11 @@ export interface SamlAccount {
   readonly validMinutes?: number;
   readonly assertionId?: string;
   readonly groups?: readonly string[];
+  /** SubjectConfirmationData Recipient; the ACS unless given. */
+  readonly recipient?: string;
+  readonly nameIdFormat?: string;
+  /** Extra attributes, such as Entra's authnmethodsreferences. */
+  readonly attributes?: Readonly<Record<string, readonly string[]>>;
 }
 
 const PPT = 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport';
@@ -94,6 +99,7 @@ export function startMockSamlIdp(opts: {
           : [['email', [account.email]] as const]),
         ...(account.name === undefined ? [] : [['displayName', [account.name]] as const]),
         ...(account.groups === undefined ? [] : [['groups', account.groups] as const]),
+        ...Object.entries(account.attributes ?? {}),
       ]
         .map(
           ([name, values]) =>
@@ -105,8 +111,8 @@ export function startMockSamlIdp(opts: {
       const assertion =
         `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" Version="2.0" IssueInstant="${at(now)}">` +
         `<saml:Issuer>${esc(who)}</saml:Issuer>` +
-        `<saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">${esc(account.nameId)}</saml:NameID>` +
-        `<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData${irt} NotOnOrAfter="${notAfter}" Recipient="${esc(opts.acsUrl)}"/></saml:SubjectConfirmation></saml:Subject>` +
+        `<saml:Subject><saml:NameID Format="${esc(account.nameIdFormat ?? 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified')}">${esc(account.nameId)}</saml:NameID>` +
+        `<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData${irt} NotOnOrAfter="${notAfter}" Recipient="${esc(account.recipient ?? opts.acsUrl)}"/></saml:SubjectConfirmation></saml:Subject>` +
         `<saml:Conditions NotBefore="${notBefore}" NotOnOrAfter="${notAfter}"><saml:AudienceRestriction><saml:Audience>${esc(account.audience ?? opts.spEntityId)}</saml:Audience></saml:AudienceRestriction></saml:Conditions>` +
         `<saml:AuthnStatement AuthnInstant="${at(now)}" SessionIndex="_s1"><saml:AuthnContext><saml:AuthnContextClassRef>${esc(account.context ?? PPT)}</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>` +
         (attrs === '' ? '' : `<saml:AttributeStatement>${attrs}</saml:AttributeStatement>`) +

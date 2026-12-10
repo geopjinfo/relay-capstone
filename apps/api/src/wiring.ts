@@ -1856,7 +1856,9 @@ export function wireApi(w: Wiring): WiredApi {
     apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
     secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
-    ssoMfaUnchecked: flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+    ssoMfaUnchecked:
+      (flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false) ||
+      (flagOn(flags.flags, 'RELAY_SAML_LOGIN') && w.saml?.mfa === 'idp'),
     totpRequired: requireTotpForAdmins,
   });
   const lifetimesFor = settings.sessionLimits;
@@ -2085,7 +2087,7 @@ export function wireApi(w: Wiring): WiredApi {
       })
     : undefined;
   const membersController =
-    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
+    members === undefined ? undefined : createMembersController(members, localOn || oidcOn || samlOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
