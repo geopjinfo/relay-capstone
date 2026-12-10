@@ -557,8 +557,8 @@ export default tseslint.config(
       parserOptions: {
         projectService: {
           allowDefaultProject: ['*.config.js', 'scripts/*.mjs', 'scripts/*.d.mts'],
-          // One per script with typed exports; the default of 8 was reached with REQ-593.
-          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 16,
+          // One per script with typed exports; 8 was reached with REQ-593 and 16 with REQ-740.
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 24,
         },
         tsconfigRootDir: import.meta.dirname,
       },
