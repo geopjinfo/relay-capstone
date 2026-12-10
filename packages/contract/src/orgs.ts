@@ -206,8 +206,11 @@ export const OrgUsage = z.strictObject({
   plan: z.string(),
   period_start: Timestamp,
   period_end: Timestamp,
-  /** When the counters were last rolled up, so the page can say how fresh the numbers are. */
-  counted_at: Timestamp,
+  /**
+   * When the counters were last rolled up, so the page can say how fresh the numbers are; null
+   * when no rollup has counted the org (or metering is off), so every number is a live count.
+   */
+  counted_at: Timestamp.nullable(),
   lines: z.array(UsageLine),
 });
 export type UsageLine = z.infer<typeof UsageLine>;
