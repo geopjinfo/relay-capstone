@@ -9,6 +9,8 @@ export interface CodeRunRequest {
   readonly language: 'javascript' | 'typescript';
   readonly input: Readonly<Record<string, unknown>>;
   readonly seed: CodeSeed | null;
+  /** The org plan's caps (REQ-765); a missing one leaves the sandbox's default. */
+  readonly limits?: { readonly timeMs?: number; readonly memoryBytes?: number };
 }
 
 export type CodeRunOutcome =

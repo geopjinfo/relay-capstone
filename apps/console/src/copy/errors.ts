@@ -233,6 +233,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Make the base again or upload its documents under the current model, then re-run.',
     action: 'workflow',
   },
+  not_in_plan: {
+    title: "This step's type isn't part of your organization's plan.",
+    safe: 'Nothing was sent.',
+    next: 'Ask an org owner to change the plan, or take the step out of the workflow, then re-run.',
+    action: 'workflow',
+  },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',
     safe: SENT_SAFE,

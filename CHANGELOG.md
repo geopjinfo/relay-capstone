@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Runtime limits per org, part one (REQ-765, D-2172): an org plan can cap a code step's time and memory and list the extension node types its org may run. Migration 0143 adds `runs.runtime_limits`, stamped from the plan on every new run; the worker runs code steps under it and fails a step whose type the plan leaves out with `not_in_plan`.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Noisy-neighbour drill in own workspaces (REQ-740, D-2110): `pnpm drill:noisy-neighbour` now seeds each tenant as its own org and workspace by default (`--workspaces default` keeps E-033's shared workspace); the rerun is EXPERIMENTS.md E-034.
 - Cross-tenant API leak suite, part three (REQ-760, D-2035): tenant B gets one of each resource the probes name, so every one of the 299 production operations is now a probe, list, write or upsert, or exempt with a reason; none waits on seed data. Nested probes also run under A's own parent with B's child id, B's snapshot now covers org- and user-keyed tables, and a control reads each seeded resource a GET probe names as B to prove the ids are real.

@@ -5353,6 +5353,15 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 - The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
 - A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
 
+### REQ-765 Shared runtime limits per org (v3 Must, T6)
+Part one (D-2172): code steps and extension nodes, enforced by the worker from a stamp on the run.
+- The plan limits object (REQ-750) gains `code_step_time_ms` (1 to 60,000), `code_step_memory_bytes` (1 MiB to 1 GiB) and `extension_nodes` (a list of node types, at most 64; an empty list allows none). Null or missing means the sandbox's defaults and every extension type the install enables.
+- Migration 0143 adds `runs.runtime_limits`. A trigger stamps it on every insert from the run's org plan, through an owner's function, so the api role needs no read of other orgs' plans and no trigger path can leave it out. It holds only the runtime keys the plan sets, is null when it sets none (single mode's unlimited plan), and can't be changed afterwards (23514).
+- A code step runs with the stamp's time and memory instead of the sandbox's defaults; past them it fails `code_error` with reason `time_limit` or `memory_limit`.
+- A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before anything is sent. The pack's node types are never refused.
+- A plan change after a run was created doesn't change that run.
+- Part two covers agent turns and tool calls, and refuses at publish time a workflow its org's plan can't run.
+
 ### REQ-768 Threat model rows for tenancy (v3 Must, T6)
 Part one is the threat model rows (D-2103). Part two is the ASVS L2 re-run in multi mode (D-2109).
 

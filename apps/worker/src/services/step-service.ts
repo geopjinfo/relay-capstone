@@ -15,6 +15,7 @@ import {
   decideRetry,
   DomainError,
   equalJitterMs,
+  extensionRefusal,
   isNodeType,
   nodeConnectionRefs,
   nodeRetryPolicy,
@@ -375,6 +376,8 @@ function cancelledRow(
  * fenced transaction; no transaction is open across an executor call.
  */
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
+  // Extension node types the org plan can leave out (REQ-765); the pack's types are always on.
+  const extensionTypes: ReadonlySet<string> = new Set(deps.extension?.nodeTypes ?? []);
   const { uow, catalog, executors, stepCeiling } = deps;
 
   function runEnded(
@@ -805,6 +808,18 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (executor === undefined) {
       throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
     }
+    const refused = extensionRefusal(planned.nodeType, extensionTypes, p.run.runtimeLimits);
+    if (refused !== null) {
+      return {
+        result: {
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: 'not_in_plan', message: refused },
+        },
+        elapsedMs: null,
+        blockedBeforeExecutor: true,
+      };
+    }
     const started = now();
     // Secret values go into this copy of the input only, just before the call; every stored
     // copy (resolved_input, the trace) keeps the references (REQ-223).
@@ -919,6 +934,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      ...(p.run.runtimeLimits === undefined ? {} : { runtimeLimits: p.run.runtimeLimits }),
       ...(aiRoute === undefined ? {} : { aiRoute }),
       ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),

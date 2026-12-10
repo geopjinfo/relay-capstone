@@ -244,3 +244,57 @@ describe('code step in the worker', () => {
     expect(steps[0]?.output).toEqual({ total: 1, at: run?.created_at.getTime() });
   });
 });
+
+describe('runtime limits from the org plan (REQ-765)', () => {
+  async function withPlan<T>(limits: Record<string, unknown>, fn: () => Promise<T>): Promise<T> {
+    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [limits]);
+    try {
+      return await fn();
+    } finally {
+      await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+    }
+  }
+
+  it("REQ-765: a code step runs under its org plan's time limit, stamped on the run", async () => {
+    const { run, steps } = await withPlan({ code_step_time_ms: 50 }, () =>
+      runToEnd(definition({ source: 'while (true) {}' }), { items: [] }),
+    );
+    expect(run?.status).toBe('failed');
+    expect(steps[0]?.error?.body?.reason).toBe('time_limit');
+    // The plan's 50 ms, not the sandbox's 1 s default.
+    expect(steps[0]?.error?.message).toContain('past its 50 ms');
+    const stamp = await db.pool.query<{ runtime_limits: unknown }>(
+      `SELECT runtime_limits FROM runs ORDER BY created_at DESC LIMIT 1`,
+    );
+    expect(stamp.rows[0]?.runtime_limits).toEqual({ code_step_time_ms: 50 });
+  });
+
+  it('REQ-765: a plan that leaves code out of its extension nodes fails the step before it runs', async () => {
+    const { run, steps } = await withPlan({ extension_nodes: ['send_email'] }, () =>
+      runToEnd(definition({ source: 'return { total: 3 };' }), { items: [] }),
+    );
+    expect(run?.status).toBe('failed');
+    expect(run?.error?.code).toBe('not_in_plan');
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.error?.message).toBe("The org's plan does not include code steps");
+    // A plan that lists code runs it.
+    const listed = await withPlan({ extension_nodes: ['code'] }, () =>
+      runToEnd(definition({ source: 'return { total: 3 };' }), { items: [] }),
+    );
+    expect(listed.run?.status).toBe('succeeded');
+  });
+
+  it('REQ-765: a plan change after the run was created does not change what the run may do', async () => {
+    const runId = await withPlan({ extension_nodes: [] }, () =>
+      queue(definition({ source: 'return { total: 3 };' }), { items: [] }),
+    );
+    const lease = await leases.claim();
+    if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+    await service().runHandler(lease, ctx());
+    const run = await db.pool.query<{ status: string; error: { code: string } | null }>(
+      'SELECT status, error FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(run.rows[0]?.error?.code).toBe('not_in_plan');
+  });
+});
