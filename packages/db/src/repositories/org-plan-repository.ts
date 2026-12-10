@@ -1,7 +1,7 @@
 import { parsePlanLimits, type OrgPlan } from '@relay/engine';
 import type { Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
-import type { WorkspaceScope } from './tenancy.js';
+import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
 /** The plan of the org that owns the scope's workspace (REQ-750). */
 export interface OrgPlanRepository {
@@ -11,7 +11,7 @@ export interface OrgPlanRepository {
 
 export function createOrgPlanRepository(
   db: Kysely<Database>,
-  scope: WorkspaceScope,
+  scope: WorkspaceScope = DEFAULT_SCOPE,
 ): OrgPlanRepository {
   return {
     async current() {

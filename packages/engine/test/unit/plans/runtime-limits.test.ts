@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extensionRefusal, runRuntimeLimitsSchema } from '../../../src/plans/runtime-limits.js';
+import {
+  extensionRefusal,
+  runRuntimeLimitsSchema,
+  typesOutsidePlan,
+} from '../../../src/plans/runtime-limits.js';
 
 const EXTENSION = new Set(['code', 'send_email']);
 
@@ -20,5 +24,19 @@ describe('run runtime limits (REQ-765)', () => {
     expect(runRuntimeLimitsSchema.safeParse({ code_step_time_ms: 100 }).success).toBe(true);
     expect(runRuntimeLimitsSchema.safeParse({ runs_per_month: 5 }).success).toBe(false);
     expect(runRuntimeLimitsSchema.safeParse({ code_step_time_ms: 0 }).success).toBe(false);
+  });
+
+  it('REQ-765: publish names each extension type a plan leaves out once, and never a pack type', () => {
+    expect(
+      typesOutsidePlan(['code', 'notify', 'code', 'send_email'], EXTENSION, ['send_email']),
+    ).toEqual(['code']);
+    expect(typesOutsidePlan(['code', 'notify'], EXTENSION, [])).toEqual(['code']);
+    expect(typesOutsidePlan(['code'], EXTENSION, null)).toEqual([]);
+  });
+
+  it('REQ-765: a plan caps agent turns from 1 to 20, and the stamp carries it', () => {
+    expect(runRuntimeLimitsSchema.safeParse({ agent_turns: 3 }).success).toBe(true);
+    expect(runRuntimeLimitsSchema.safeParse({ agent_turns: 0 }).success).toBe(false);
+    expect(runRuntimeLimitsSchema.safeParse({ agent_turns: 21 }).success).toBe(false);
   });
 });

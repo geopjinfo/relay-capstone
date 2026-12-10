@@ -1003,6 +1003,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       openStep: p.openStep,
       scope: scopeOf(p),
       stepCeiling,
+      ...(p.run.runtimeLimits?.agent_turns == null
+        ? {}
+        : { agentTurnCap: p.run.runtimeLimits.agent_turns }),
       ...(await gateReads(p)),
       ...(await guardApprovalRead(p)),
       ...(await toolApprovalRead(p)),

@@ -182,6 +182,7 @@ describe('initial migration', () => {
       '0141_workspace_list',
       '0142_role_statement_timeouts',
       '0143_run_runtime_limits',
+      '0144_run_agent_turns',
     ]);
   });
 

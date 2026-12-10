@@ -29,6 +29,7 @@ import {
   lintDefinition,
   resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
+  typesOutsidePlan,
   validateDefinition,
   type Catalog,
   type CodeSourceProblem,
@@ -354,6 +355,28 @@ export function unprotectedSends(
 
 /** Work done in a new draft's own transaction (REQ-346 tags an example there). */
 export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Promise<Result<void>>;
+
+/** The first node whose extension type the org's plan leaves out, as a publish refusal. */
+async function typesOutsideOrgPlanOf(
+  repos: Pick<Repositories, 'orgPlans'>,
+  definition: WorkflowDefinition,
+  extension: ExtensionCatalog | null | undefined,
+): Promise<Result<never> | undefined> {
+  if (extension === null || extension === undefined) return undefined;
+  const plan = await repos.orgPlans.current();
+  const allowed = plan?.limits.extension_nodes ?? null;
+  const types = definition.nodes.map((n) => n.type);
+  const [first] = typesOutsidePlan(types, new Set(extension.nodeTypes), allowed);
+  if (first === undefined) return undefined;
+  const index = definition.nodes.findIndex((n) => n.type === first);
+  return fail('invalid_node_type', `Node type ${first} is not part of this organization's plan`, [
+    {
+      code: 'invalid_node_type',
+      path: `nodes.${String(index)}.type`,
+      message: `${first} steps are not part of this organization's plan`,
+    },
+  ]);
+}
 
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
@@ -769,6 +792,9 @@ export function createWorkflowService(deps: {
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
     }
+    // The org's plan may leave extension types out (REQ-765); refuse here, not at the step.
+    const outside = await typesOutsideOrgPlanOf(repos, frozen.value, deps.extension);
+    if (outside !== undefined) return outside;
     // Git deploys ask too: Relay-Git-Commit is an unverified drift guard, not proof of a review.
     if (
       reviewNeeded &&

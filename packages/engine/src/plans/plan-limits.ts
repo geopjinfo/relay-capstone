@@ -29,6 +29,8 @@ export const planLimitsSchema = z.strictObject({
     .max(1024 * 1024 * 1024)
     .nullable()
     .default(null),
+  /** An agent step's turns, and so its tool calls, MCP ones included; the node's own cap still holds. */
+  agent_turns: z.number().int().min(1).max(20).nullable().default(null),
   /** The extension node types the org may run; null runs every type the install enables. */
   extension_nodes: z
     .array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/))
