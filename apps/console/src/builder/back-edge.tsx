@@ -19,7 +19,13 @@ export function BackEdge(props: EdgeProps<GraphEdge>): JSX.Element {
       <>
         <BaseEdge id={id} path={path} {...(markerEnd === undefined ? {} : { markerEnd })} />
         {typeof label === 'string' ? (
-          <text className="graph-loop-label" x={sourceX - 6} y={laneY - 4} textAnchor="end">
+          <text
+            className="graph-loop-label"
+            // Midway along the loop's own lane, so two loops' labels sit on two lines.
+            x={(sourceX + targetX) / 2}
+            y={laneY - 4}
+            textAnchor="middle"
+          >
             {label}
           </text>
         ) : null}
