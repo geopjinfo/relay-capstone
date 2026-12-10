@@ -1856,6 +1856,7 @@ Depends on REQ-301. Decision D-1508.
 - On the v2 runs list a poll never moves a row: rows on screen keep their order (in both sorts), runs that arrive on the polled first page wait behind a "Show N new runs" button that puts them in place, and Load more appends at once. Changing the sort starts the order again.
 - A row whose status a poll changes tints its background once at `--dur-watch` through `src/motion/animate.ts`; under reduced motion nothing moves and the row shows a static "updated" mark (ADR-0005 rule 9).
 - The status chip in a runs-list row and in the run detail summary morphs in (opacity and scale) at `--dur-instant` through `useMotion` when a poll changes it, and does nothing under reduced motion.
+- On the run detail's step timeline (D-2151, ADR-0013) each step's chip morphs the same way when a poll changes it, and a step a poll brings draws its bar in from its start (scaleX through `src/motion/animate.ts`, `--dur-base`). Steps already there when the page opens just show. Under reduced motion or the Reduced setting (REQ-348) nothing moves.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
 
@@ -5506,7 +5507,10 @@ Part one (D-2170) covers the channels that carry run events, in multi mode on on
 - With one change-feed webhook endpoint per tenant, the webhook deriver (REQ-237) derives deliveries for exactly that tenant's runs, and each delivery's payload names its endpoint's workspace.
 - Every api log line written for A's workspace carries none of B's ids.
 - Removing the SSE tail's workspace routing fails the suite; this was checked by hand when the suite was written (D-2170).
-- Part two covers error messages, autocomplete and search, exports and the api's caches.
+Part two (D-2171) covers what the api's answers say beyond their rows, in the API leak suite's file and setup.
+- Every GET probe answers B's id exactly as it answers an id of the same format that no tenant holds: same status, and the same body once the id is put back, so an error never tells A that B's row exists. A control shows the check tells a found row from a missing one.
+- Every GET list that filters by an id (workflow, run, run id prefix, actor, target, decider, project), exports included, given B's value as A, answers 200 or 400 and shows none of B.
+- After A reads every GET list twice, filling any cache on the way, B's reads of the same lists show none of A's ids.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
