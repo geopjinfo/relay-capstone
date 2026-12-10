@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source ac442cd193007a8a6457816980cd48a71c20079ae1b2cfdc46cf7cbbc7c34a0a, body 7434389893972443e6edab1be264d4a81c2e43c1a17640820167f724a2f368b1.
+// Stamp: source 492747019e12aba92d50f04b76af2d2c11eb2962ff4a2c23c3deb5104dd267da, body 2cf6cdf47e636bafe2fe2437d71c22b4839a44f999695a06e198fc51eaec2dd0.
 
 export interface paths {
   '/account': {
@@ -87433,7 +87433,7 @@ export interface paths {
                 opened_at: string;
                 /** @description Past due_at: escalated, or past expiry and waiting for the sweep when the policy does not escalate */
                 overdue: boolean;
-                /** @description The pinned policy version: newest created no later than the run. Null when there is none */
+                /** @description The pinned policy version: newest created no later than the run. Null when there is none, or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies */
                 policy: {
                   /** @description Approve votes counted so far */
                   approvals: number;

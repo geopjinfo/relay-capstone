@@ -34,7 +34,7 @@ export const SlaPolicy = z.strictObject({
     .string()
     .nullable()
     .describe('The run input path whose email also names an approver; null for none'),
-  remind_every_seconds: z.int().nullable(),
+  remind_every_seconds: z.int().min(1).nullable(),
 });
 export type SlaPolicy = z.infer<typeof SlaPolicy>;
 
@@ -59,7 +59,8 @@ export const PendingApprovalSla = z.strictObject({
     .array(z.string())
     .describe('The backup approvers who may decide it now; empty until it escalates'),
   policy: SlaPolicy.nullable().describe(
-    'The pinned policy version: newest created no later than the run. Null when there is none',
+    'The pinned policy version: newest created no later than the run. Null when there is none, ' +
+      'or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies',
   ),
 });
 export type PendingApprovalSla = z.infer<typeof PendingApprovalSla>;

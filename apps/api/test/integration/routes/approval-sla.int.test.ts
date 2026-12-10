@@ -168,7 +168,8 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
     await putPolicy({});
     const before = await pendingGate(h);
     const owner = { id: 'usr_member_sla', email: 'member.sla@example.com' };
-    await sql`INSERT INTO users (id, email) VALUES (${owner.id}, ${owner.email})`.execute(h.db);
+    await sql`INSERT INTO users (id, email) VALUES (${owner.id}, ${owner.email}),
+                ('usr_gone_sla', 'gone.sla@example.com')`.execute(h.db);
     await sql`INSERT INTO workspace_memberships (workspace_id, user_id, role)
               VALUES ('ws_default', ${owner.id}, 'approver')`.execute(h.db);
     await putPolicy({
@@ -197,7 +198,8 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
     expect(g?.policy).toMatchObject({
       required_approvals: 2,
       approvals: 1,
-      // Policy order; someone who is no longer a member here keeps their id and shows no email.
+      // Policy order. A real user who is not a member of this workspace keeps their id and shows
+      // no email, so a policy can't read out another workspace's people.
       approvers: [
         { user_id: 'usr_gone_sla', email: null },
         { user_id: owner.id, email: owner.email },
@@ -206,8 +208,13 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
       remind_every_seconds: 900,
     });
     expect(g?.policy?.version).toBeGreaterThan(byId.get(before.approvalId)?.policy?.version ?? 0);
+    // Leave nothing waiting or added for the stats test: this gate needs named approvers, so
+    // close it as a cancel would.
     await sql`DELETE FROM approval_votes WHERE approval_id = ${gate.approvalId}`.execute(h.db);
+    await sql`UPDATE approvals SET status = 'closed' WHERE id = ${gate.approvalId}`.execute(h.db);
     await decide(before.approvalId, 'approve');
+    await sql`DELETE FROM workspace_memberships WHERE user_id = ${owner.id}`.execute(h.db);
+    await sql`DELETE FROM users WHERE id IN (${owner.id}, 'usr_gone_sla')`.execute(h.db);
     await putPolicy({});
   });
 

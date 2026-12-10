@@ -246985,7 +246985,7 @@
                                     "anyOf": [
                                       {
                                         "type": "integer",
-                                        "minimum": -9007199254740991,
+                                        "minimum": 1,
                                         "maximum": 9007199254740991
                                       },
                                       { "type": "null" }
@@ -247004,7 +247004,7 @@
                               },
                               { "type": "null" }
                             ],
-                            "description": "The pinned policy version: newest created no later than the run. Null when there is none"
+                            "description": "The pinned policy version: newest created no later than the run. Null when there is none, or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies"
                           }
                         },
                         "required": [
