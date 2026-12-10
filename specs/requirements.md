@@ -5452,7 +5452,7 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
 Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test for the worker's workspace policies (REQ-714 part two).
 - The suite is one module, `tenant-leak-suite.ts`, run once per role. A role may list exceptions, each a table, the commands it may use across workspaces and the reason; an exception naming a table the role can't reach fails as stale.
-- The worker's only exception is the claim: reading and leasing due `jobs` before the job's workspace is known. Every other check holds for the worker as for the api.
+- The worker's only exception is the claim: reading and leasing due `jobs` before the job's workspace is known. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
 - The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)

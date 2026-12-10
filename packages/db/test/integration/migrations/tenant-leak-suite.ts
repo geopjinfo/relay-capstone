@@ -24,6 +24,13 @@ export interface LeakSuiteOptions {
   readonly exceptions?: readonly LeakException[];
   /** A table the role may update, for the canary that swaps its policy for a read-only one. */
   readonly canary?: string;
+  /**
+   * Tables only a cross-workspace transaction of the role may read, so a scoped one sees none of
+   * A's rows either; B's stay hidden all the same. Each with the reason.
+   */
+  readonly hiddenFromScoped?: readonly { readonly table: string; readonly reason: string }[];
+  /** How many tables the role may move between workspaces by key, at least (the move check). */
+  readonly minMovable?: number;
 }
 
 type Key = 'workspace_id' | 'org_id' | 'id';
@@ -70,6 +77,8 @@ export function describeTenantLeakSuite({
   title,
   exceptions = [],
   canary = 'secrets',
+  hiddenFromScoped = [],
+  minMovable = 4,
 }: LeakSuiteOptions): void {
   const login = `${role}_leak_${randomBytes(4).toString('hex')}`;
   const password = randomBytes(12).toString('hex');
@@ -207,9 +216,13 @@ export function describeTenantLeakSuite({
         expect(withB, name).toContain(name);
       }
       // An exception must name a tenant table the role can reach, or it is stale.
-      for (const e of exceptions) {
+      for (const e of [...exceptions, ...hiddenFromScoped]) {
         const x = tables.find((y) => y.name === e.table);
         expect(x !== undefined && holds(x), e.table).toBe(true);
+      }
+      // A hidden table must hold rows of A's, or its zero would prove nothing.
+      for (const hfs of hiddenFromScoped) {
+        expect(tables.find((y) => y.name === hfs.table)?.aRows, hfs.table).toBeGreaterThan(0);
       }
     });
 
@@ -221,9 +234,11 @@ export function describeTenantLeakSuite({
             [keyOf(x, 'a')],
           );
           expect(other.rows[0]?.n, x.name).toBe(0);
-          // A's own rows stay visible, so the zero above isn't an empty read.
+          // A's own rows stay visible, so the zero above isn't an empty read; a table only the
+          // role's cross-workspace transactions read shows a scoped one none at all.
           const own = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${q(x.name)}`);
-          expect(own.rows[0]?.n, x.name).toBe(x.aRows);
+          const hidden = hiddenFromScoped.some((hfs) => hfs.table === x.name);
+          expect(own.rows[0]?.n, x.name).toBe(hidden ? 0 : x.aRows);
         }
       });
     });
@@ -286,7 +301,7 @@ export function describeTenantLeakSuite({
           expect(del, `${x.name}: ${messageOf(del.err)}`).toEqual({ err: null, rows: 0 });
         }
         const movable = tables.filter((x) => x.updateKey && x.aRows > 0 && !excepted(x, 'update'));
-        expect(movable.length).toBeGreaterThan(3);
+        expect(movable.length).toBeGreaterThanOrEqual(minMovable);
         for (const x of movable) {
           const { err } = await attempt(
             c,
