@@ -857,6 +857,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - A suspended org's eval runs and backlog no longer run or count in multi mode (REQ-780, D-2268, D-2269): the eval claim passes over its queued runs and expired leases, which wait untouched until the suspension is lifted, and `/ops/health`'s leases check, `relay_queue_depth`, `relay_jobs_due_or_leased` (the Prometheus KEDA trigger) and `relay_org_jobs_due` leave out its work except a lease a worker still holds. Migrations 0190 and 0191; single mode is unchanged.
+- Direct calls to OpenAI's reasoning models work again (REQ-288, D-2310): with `AI_REASONING_EFFORT` set, the provider sends the token limit as `max_completion_tokens` instead of `max_tokens`, which OpenAI refuses with a 400 on models such as the pinned `gpt-6-luna`. OpenRouter accepts either field, which is why its runs never showed it. Without a reasoning effort the body is unchanged.
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - The REQ-754 operator-key upload test now uploads on a `relay_api` login, as production does, since knowledge-base uploads no longer need a grant that login lacks.
 - Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.
