@@ -965,9 +965,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
             preventScrolling={false}
             ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
             fitView
-            // Open readable: a fit below 0.85 shrinks card text under 10 px, so a large flow opens
+            // The builder opens readable: a fit below 0.85 shrinks card text under 10 px, so a large flow opens
             // part-shown instead and the map or Fit shows the rest. Never above 100%, as in the mock.
-            fitViewOptions={OPENING_FIT}
+            {...(editing ? { fitViewOptions: OPENING_FIT } : {})}
             attributionPosition="bottom-left"
             minZoom={0.2}
             maxZoom={1.5}

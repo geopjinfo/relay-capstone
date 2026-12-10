@@ -962,12 +962,13 @@ export function BuilderEditor(props: {
         {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
       </Button>
       {/*
-       * builder-preview's three panes when the editor is 72rem wide or more: Steps, canvas, then the selected step's
-       * form. The key and clipboard handlers stay on the canvas and Steps only, so the inner grid
-       * becomes `contents` there rather than taking the form inside it.
+       * Three panes when the editor is 72rem wide or more: canvas, Steps, then the selected
+       * step's form, the order they come in the document and the tab order (D-1981). The key
+       * and clipboard handlers stay on the canvas and Steps only, so the inner grid becomes
+       * `contents` there rather than taking the form inside it.
        */}
       <div className="@container">
-        <div className="grid gap-3 @6xl:grid-cols-[16rem_minmax(0,1fr)_22rem] @6xl:items-start">
+        <div className="grid gap-3 @6xl:grid-cols-[minmax(0,1fr)_16rem_22rem] @6xl:items-start">
           <InsertContext.Provider value={insertHere}>
             <div
               className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem] @6xl:contents"
@@ -988,7 +989,7 @@ export function BuilderEditor(props: {
             >
               <div
                 id={canvasId}
-                className={`@6xl:col-start-2 @6xl:row-start-1 ${showCanvas ? '' : 'hidden md:block'}`}
+                className={`@6xl:col-start-1 @6xl:row-start-1 ${showCanvas ? '' : 'hidden md:block'}`}
               >
                 <ImportedMarksContext.Provider value={importedMarks}>
                   <IdempotencyContext.Provider value={badges}>
@@ -1023,7 +1024,7 @@ export function BuilderEditor(props: {
                   </IdempotencyContext.Provider>
                 </ImportedMarksContext.Provider>
               </div>
-              <div className="order-first md:order-none @6xl:col-start-1 @6xl:row-start-1">
+              <div className="order-first md:order-none @6xl:col-start-2 @6xl:row-start-1">
                 <ImportedMarksContext.Provider value={importedMarks}>
                   <StepsList
                     definition={definition}

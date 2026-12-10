@@ -268,6 +268,14 @@
     border-radius: 2px;
   }
 
+  /*
+   * A textarea is a field too: its bare `border` class sets only the width, so the colour comes
+   * from here and keeps the 3:1 edge (WCAG 1.4.11) rather than the panel hairline.
+   */
+  textarea {
+    border-color: var(--border-strong);
+  }
+
   /* A select is a field too, so a filter bar's controls line up and none looks unstyled (#662). */
   select {
     padding: 0.25rem 0.5rem;
@@ -328,8 +336,9 @@
     font-weight: 600;
   }
 
+  /* Half the selected row's tint, so a hovered row never reads as the selected one. */
   tbody tr:hover {
-    background: var(--subtle);
+    background: color-mix(in srgb, var(--subtle) 50%, transparent);
   }
 
   pre {

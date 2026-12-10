@@ -59,4 +59,14 @@ describe('brand C composition (D-1980)', () => {
     expect(table).toMatch(/font-size:\s*0\.8125rem/);
     expect(table).toMatch(/line-height:\s*1\.125rem/);
   });
+
+  it('REQ-303: a textarea keeps the 3:1 field edge, not the panel hairline', () => {
+    expect(ruleOf('  textarea')).toMatch(/border-color:\s*var\(--border-strong\)/);
+  });
+
+  it('REQ-303: a hovered row takes half the selected tint, so it never reads as selected', () => {
+    expect(ruleOf('  tbody tr:hover')).toMatch(
+      /background:\s*color-mix\(in srgb, var\(--subtle\) 50%, transparent\)/,
+    );
+  });
 });

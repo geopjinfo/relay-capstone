@@ -74,7 +74,9 @@ export function CanvasToolbar(props: {
           onClick={() => {
             onTidy();
             // After the tidy positions render, so the fit sees them.
-            requestAnimationFrame(() => void flow.fitView({ duration: viewDuration() }));
+            requestAnimationFrame(
+              () => void flow.fitView({ duration: viewDuration(), padding: FIT_PADDING }),
+            );
           }}
         >
           Tidy
