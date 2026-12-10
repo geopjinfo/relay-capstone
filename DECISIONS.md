@@ -7604,3 +7604,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the colour comes from tokens the console already had (status `-fg/-bg/-dot`, success/danger text, accent), which hold the preview's exact values. A second, unpolled `GET /stats` for the window before (same length, `to` = this window's start, cached ten minutes, errors read as no change) feeds the tiles' changes. The headline is a paragraph under the h1, not the h1 itself as in the preview.
 - **Why:** George found the port right in layout but greyer than the preview: its colour is in the trend lines, the up/down changes, the status squares on each list row and the headline counts.
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
+
+## D-2296 Usage says what each limit does before it is reached
+- **Date:** 2026-12-10
+- **Decision:** the Usage and limits page always shows per-metric at-limit copy for limited usage lines, matching the api's refusal or worker failure behaviour.
+- **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
+- **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
