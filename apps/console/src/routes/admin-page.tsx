@@ -23,6 +23,7 @@ import { AccessPolicyPage } from './org/access-policy-page.js';
 import { OrgMembersPage } from './org/org-members-page.js';
 import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
+import { BillingPage } from './org/billing-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
@@ -35,7 +36,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Access', pages: ['members', 'org-members', 'api-keys', 'security', 'access'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
-  { label: 'Limits', pages: ['limits', 'usage'] },
+  { label: 'Limits', pages: ['limits', 'usage', 'billing'] },
   { label: 'System', pages: ['system', 'features'] },
   { label: 'AI', pages: ['ai'] },
 ];
@@ -69,6 +70,12 @@ function bootFlagEnabled(boot: FlagsResponse, flag: FlagName): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
 }
 
+// RELAY_BILLING joins the flag registry with the billing api (REQ-771), so it is read by name.
+function billingEnabled(boot: FlagsResponse): boolean {
+  const flag: string = 'RELAY_BILLING';
+  return boot.flags.some(({ name, value }) => name === flag && value);
+}
+
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
@@ -78,11 +85,13 @@ function AdminNav({
   production,
   projects,
   ai,
+  billing,
 }: {
   writable: boolean;
   production: boolean;
   projects: boolean;
   ai: boolean;
+  billing: boolean;
 }): JSX.Element {
   return (
     <nav
@@ -103,6 +112,7 @@ function AdminNav({
                   projects ||
                   (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
               )
+              .filter((page) => billing || page !== 'billing')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -210,6 +220,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'members' ||
       page === 'ai' ||
       page === 'usage' ||
+      page === 'billing' ||
       page === 'access' ||
       page === 'org-members' ||
       page === 'workspaces' ||
@@ -286,6 +297,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'usage':
         if (graded) return <p>Usage and limits are available in production.</p>;
         return <UsagePage />;
+      case 'billing':
+        if (graded) return <p>Plan and billing are available in production.</p>;
+        return <BillingPage />;
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
         return <AccessPolicyPage writable={writable} />;
@@ -366,6 +380,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
           verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
         }
         ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
+        billing={verified !== undefined && billingEnabled(verified.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">

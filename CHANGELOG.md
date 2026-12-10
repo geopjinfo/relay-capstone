@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 Plan and billing in Admin (REQ-774, D-2097), shown when `RELAY_BILLING` is on: the org's plan, Upgrade to Team through Stripe Checkout, the Customer Portal for invoices and the card, the failed-payment grace date, and a message on return from Checkout that waits for Stripe to confirm.
 - v3 Account page in the console (REQ-726, D-2096), opened from the user menu: display name, password change or first password, linked sign-in providers and two-step state, and account deletion that waits while you are an org's only owner and needs your email and a code.
 - v3 org and workspace switcher in the console header (REQ-731, D-2095): lists your orgs and their workspaces, moves the tab into the one picked (sent as `X-Relay-Workspace`), and creates workspaces or organizations from the same menu. Shown on multi-tenant installs (`RELAY_TENANCY=multi`).
 - v3 Workspaces in Admin (REQ-730, D-2094): the org's workspaces with member and run counts, a New workspace dialog that suggests an address and checks it as typed, rename in place, and archive with a confirm or restore.

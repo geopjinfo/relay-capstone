@@ -5415,6 +5415,11 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
 - Console Admin > Limits > Usage and limits (D-2092): the plan and period, one card per metric with its use against its limit on a native meter (high mark at 80%), the 80% warning and the at-limit line, use by workspace when there is more than one, AI spend in dollars and storage in MB or GB. An api without org plans says so.
 
+### REQ-774 Plan and billing screen (v3 Could, T7)
+- Console Admin > Limits > Plan and billing (D-2097), listed only when `RELAY_BILLING` is on: reads `GET /billing` on the signed-in session (never the token). No subscription or a canceled one shows the free plan with Upgrade to Team (`POST /billing/checkout` with `team`); active shows the Team plan with Manage billing (`POST /billing/portal`); past due says when the payment failed, the date the org turns read-only (7 days later, REQ-773) and Update payment method; a canceled plan with a customer keeps Past invoices. Each button sends the browser to the Stripe URL the api answers.
+- Stripe's return `#/billing?checkout=done|cancelled` opens the page with a line saying the payment was taken or nothing was charged; after a paid Checkout it re-reads every 5 s, for a minute at most, until the plan is active.
+- A 403 says only a signed-in org owner can manage billing; a 404 says billing isn't on; a refusal (a live subscription) shows the api's words.
+
 ## v3 T6 isolation and the leak suite
 
 ### REQ-760 Cross-tenant API leak suite (v3 Must, T6)
