@@ -461,7 +461,15 @@ export function createTriggerService(deps: {
     }
     // Read now, so each request opens its own workspace's secrets (REQ-711).
     const ws = workspaceOf(workspaceId);
-    const key = await repos.secrets.readKey();
+    let key: Awaited<ReturnType<typeof repos.secrets.readKey>>;
+    try {
+      key = await repos.secrets.readKey();
+    } catch (err) {
+      // A shredded workspace (REQ-763) has no key to verify with, ever.
+      if (!(err instanceof SecretsUnavailableError)) throw err;
+      log.error({ signing_secret: name }, 'workspace key is unavailable for webhook signing');
+      return fail('secrets_unavailable', 'webhook signing is unavailable');
+    }
     const versions = await repos.secrets.activeVersions(name, SIGNING_VERSIONS);
     if (key === null || versions.length === 0) {
       log.error({ signing_secret: name }, 'webhook signing secret has no active version');

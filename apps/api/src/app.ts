@@ -17,7 +17,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { context, type Span } from '@opentelemetry/api';
 import { flagOn, type ErrorDetail } from '@relay/contract';
-import { DatabaseFailureError } from '@relay/engine';
+import { DatabaseFailureError, SecretsUnavailableError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
 import { CONSOLE_CSP, CONSOLE_CSP_STRICT, registerConsole } from './console.js';
 import { registerDocs } from './docs.js';
@@ -193,6 +193,15 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
   if (err instanceof DatabaseFailureError) {
     req.log.error({ err }, 'database unavailable');
     return send(reply, { code: 'database_unavailable', message: 'The database is unavailable' });
+  }
+  // A service that reads the workspace key without its own catch (a shredded org's connection
+  // check, REQ-763) still answers like a missing key service, not as an unknown fault.
+  if (err instanceof SecretsUnavailableError) {
+    req.log.error({ err }, 'workspace key unavailable');
+    return send(reply, {
+      code: 'secrets_unavailable',
+      message: 'Secrets are unavailable right now. Try again later.',
+    });
   }
   const client = clientFailure(err, req);
   if (client !== null) return send(reply, client);
