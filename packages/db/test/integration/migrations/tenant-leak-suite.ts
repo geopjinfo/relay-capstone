@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect } from 'vitest';
 import { WORKSPACE_SETTING } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 import { seedTwoTenants, type TwoTenants } from '../../../../../test/harness/two-tenant.js';
@@ -8,6 +8,8 @@ import { seedTwoTenants, type TwoTenants } from '../../../../../test/harness/two
 // The database leak suite (REQ-761), run once per database role: as a real LOGIN member of the
 // role with tenant A's workspace set, every tenant table hides tenant B and refuses B's workspace
 // or org on write. The tables come from the catalog, so a new one is covered the day it lands.
+// Each test file writes its own describe and it calls: `vitest list` collects tests by reading
+// the file, so titles registered from inside a helper drop out of the REQ-702 and REQ-204 pins.
 
 export type LeakCommand = 'select' | 'insert' | 'update' | 'delete';
 
@@ -20,7 +22,6 @@ export interface LeakException {
 
 export interface LeakSuiteOptions {
   readonly role: 'relay_api' | 'relay_worker';
-  readonly title: string;
   readonly exceptions?: readonly LeakException[];
   /** A table the role may update, for the canary that swaps its policy for a read-only one. */
   readonly canary?: string;
@@ -72,14 +73,24 @@ async function attempt(
   }
 }
 
-export function describeTenantLeakSuite({
+/** The six checks, one per `it` in the role's test file, in this order (the suite runs unshuffled). */
+export interface TenantLeakChecks {
+  readonly catalog: () => void;
+  readonly scopedRead: () => Promise<void>;
+  readonly insertRefused: () => Promise<void>;
+  readonly blindWrites: () => Promise<void>;
+  readonly deleteAndMove: () => Promise<void>;
+  readonly blindWriteCanary: () => Promise<void>;
+}
+
+/** Registers the role's setup and teardown hooks and returns its checks. */
+export function tenantLeakChecks({
   role,
-  title,
   exceptions = [],
   canary = 'secrets',
   hiddenFromScoped = [],
   minMovable = 4,
-}: LeakSuiteOptions): void {
+}: LeakSuiteOptions): TenantLeakChecks {
   const login = `${role}_leak_${randomBytes(4).toString('hex')}`;
   const password = randomBytes(12).toString('hex');
   /** A workspace with no rows anywhere: from it, any row a statement reaches is a leak. */
@@ -207,8 +218,8 @@ export function describeTenantLeakSuite({
     await db.drop();
   });
 
-  describe(title, { shuffle: false }, () => {
-    it('REQ-761: the catalog lists the tenant tables and the fixture gave B rows to probe', () => {
+  return {
+    catalog: () => {
       expect(tables.length).toBeGreaterThan(80);
       const names = tables.map((x) => x.name);
       for (const org of ['organizations', 'workspaces', 'org_memberships', 'org_settings']) {
@@ -234,9 +245,9 @@ export function describeTenantLeakSuite({
       for (const hfs of hiddenFromScoped) {
         expect(tables.find((y) => y.name === hfs.table)?.aRows, hfs.table).toBeGreaterThan(0);
       }
-    });
+    },
 
-    it("REQ-761: with A's workspace set, every readable tenant table returns only A's rows", async () => {
+    scopedRead: async () => {
       await asRole(t.a.workspaceId, async (c) => {
         for (const x of tables.filter((y) => y.select && !excepted(y, 'select'))) {
           const other = await c.query<{ n: number }>(
@@ -251,9 +262,9 @@ export function describeTenantLeakSuite({
           expect(own.rows[0]?.n, x.name).toBe(hidden ? 0 : x.aRows);
         }
       });
-    });
+    },
 
-    it("REQ-761: an insert carrying B's workspace or org is refused by the table's RLS policy", async () => {
+    insertRefused: async () => {
       // Taken below RLS, before the role's session opens: one of B's rows per table, to copy.
       const sample = new Map<string, Record<string, unknown>>();
       for (const x of tables.filter((y) => y.bRows > 0)) {
@@ -291,18 +302,18 @@ export function describeTenantLeakSuite({
           }
         }
       });
-    });
+    },
 
-    it('REQ-761: from an empty workspace, writes that read no column reach no row', async () => {
+    blindWrites: async () => {
       for (const x of tables) {
         const res = await blindWrites(x);
         if (res.update !== null)
           expect(res.update, `${x.name} update`).toEqual({ err: null, rows: 0 });
         if (res.del !== null) expect(res.del, `${x.name} delete`).toEqual({ err: null, rows: 0 });
       }
-    });
+    },
 
-    it("REQ-761: with A's workspace set, a delete aimed at B touches nothing and an update can't move A's rows into B", async () => {
+    deleteAndMove: async () => {
       await asRole(t.a.workspaceId, async (c) => {
         for (const x of tables.filter((y) => y.del && !excepted(y, 'delete'))) {
           const del = await attempt(c, `DELETE FROM ${q(x.name)} WHERE ${q(x.key)} = $1`, [
@@ -321,9 +332,9 @@ export function describeTenantLeakSuite({
           expect(codeOf(err), `${x.name}: ${messageOf(err)}`).toBe('42501');
         }
       });
-    });
+    },
 
-    it('REQ-761: the blind-write probe catches a table whose policy covers reads but not writes', async () => {
+    blindWriteCanary: async () => {
       const target = tables.find((x) => x.name === canary);
       if (target === undefined) throw new Error(`canary table ${canary} is not a tenant table`);
       expect(target.updatable, canary).not.toBeNull();
@@ -369,6 +380,6 @@ export function describeTenantLeakSuite({
            CREATE POLICY ${q(name)} ON ${q(canary)} AS RESTRICTIVE TO ${q(role)} USING (${expr})${withCheck}`,
         );
       }
-    });
-  });
+    },
+  };
 }
