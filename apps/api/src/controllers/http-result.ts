@@ -99,6 +99,7 @@ export const SUCCESS_STATUS = {
   openBillingPortal: 200,
   listOperatorOrgs: 200,
   getOperatorOrg: 200,
+  operatorGrantHistory: 200,
   grantSupportAccess: 201,
   listSupportGrants: 200,
   revokeSupportAccess: 200,

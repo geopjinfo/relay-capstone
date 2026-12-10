@@ -10,7 +10,6 @@ import { ConceptHelp } from '../components/concept-help.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
 import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
 import { useWorkspaceRole } from '../app/use-signed-in.js';
@@ -21,12 +20,23 @@ import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
+import { TableSkeleton } from '../components/table-skeleton.js';
 import { useRowEntrance } from '../motion/use-row-entrance.js';
 
 // Under 768 px each row is a card: cells stack, each led by its column name (as the runs list).
 const CELL =
   'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-28 ' +
   'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+
+const WORKFLOW_COLUMNS = [
+  'Workflow',
+  'Status',
+  'Trigger',
+  'Runs, 24 h',
+  'Success',
+  'p50',
+  'Last run',
+];
 
 /** The 24-hour cells; unknown while the stats load or after they fail, which a line explains. */
 function StatCells(props: {
@@ -219,7 +229,9 @@ export function WorkflowsExplorer(props: {
           <ProjectFolders projects={projects.data} current={current} nested={props.nested} />
         )
       )}
-      {list.isPending && !missing && !projects.isError && <Loading />}
+      {list.isPending && !missing && !projects.isError && (
+        <TableSkeleton columns={WORKFLOW_COLUMNS} />
+      )}
       {list.error !== null && <ErrorBanner error={list.error} />}
       {list.isSuccess &&
         list.workflows.length === 0 &&

@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../../api/api-context.js';
+import { staysInWorkspace } from '../../app/query-client.js';
 import {
   decideApproval,
   getApproval,
@@ -85,6 +86,7 @@ export function useTriage() {
     // Recorded here, not in onSuccess, so the run lands even if the page unmounted meanwhile.
     mutationFn: async (ticketId: string) => {
       const current = stillCurrent(queryClient, TRIGGER);
+      const stays = staysInWorkspace(queryClient);
       const saved = queryClient.getQueryData(triageState.queryKey)?.get(ticketId);
       const idempotencyKey = saved?.idempotencyKey ?? crypto.randomUUID();
       record(ticketId, { idempotencyKey });
@@ -94,7 +96,7 @@ export function useTriage() {
         { ticket_id: ticketId },
         idempotencyKey,
       );
-      if (current()) record(ticketId, { idempotencyKey, runId: run_id });
+      if (current() && stays()) record(ticketId, { idempotencyKey, runId: run_id });
       return run_id;
     },
   });
@@ -128,6 +130,7 @@ export function useReplyDecision(id: string, runId: string) {
     // Cache updates live here, not in onSuccess, so they land even if the card unmounted.
     mutationFn: async (action: Decision) => {
       const current = stillCurrent(queryClient, mutationKey);
+      const stays = staysInWorkspace(queryClient);
       try {
         const result = await decideApproval(
           client,
@@ -136,7 +139,7 @@ export function useReplyDecision(id: string, runId: string) {
           undefined,
           approval.data?.context_sha256,
         );
-        if (!current()) return result;
+        if (!current() || !stays()) return result;
         // A poll started by a remount could still answer "pending" over the decision.
         await queryClient.cancelQueries({ queryKey: key });
         queryClient.setQueryData(key, result);

@@ -70,7 +70,9 @@ export type AuthMethods = z.infer<typeof AuthMethods>;
  * link on its own (TOTP is on, the Relay email isn't verified, or the provider doesn't vouch for
  * the address), so the person signs in as before and links from the account page; `identity_taken`: the provider account is linked to someone else, or this account
  * already has another one at that provider; `reauth_required`: linking needs a sign-in within the
- * last 10 minutes.
+ * last 10 minutes; `terms_outdated`: the terms changed while the sign-up page was open;
+ * `signup_refused`: a provider sign-up the abuse checks refused, or whose provider doesn't vouch
+ * for the address (REQ-720, REQ-724).
  */
 export type SignInError =
   | 'sso_unavailable'
@@ -84,4 +86,6 @@ export type SignInError =
   // An org's own provider (REQ-736): no org has single sign-on for the email's domain.
   | 'sso_not_configured'
   // Its org enforces its own provider for the email, so the install-wide one refuses it.
-  | 'sso_required';
+  | 'sso_required'
+  | 'terms_outdated'
+  | 'signup_refused';

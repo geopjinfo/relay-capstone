@@ -230,3 +230,20 @@ describe('operator orgs list (REQ-780)', () => {
     expect(await screen.findByRole('region', { name: 'No organizations' })).toBeInTheDocument();
   });
 });
+
+describe('operator orgs list support badge (REQ-781)', () => {
+  it('REQ-781: a row whose org has an active support grant carries a Support access badge, others none', async () => {
+    const view = open({
+      [LIST]: () =>
+        json(200, { orgs: [{ ...ACME, support_active: true }, BETA], next_cursor: null }),
+    });
+    const table = within(await screen.findByRole('region', { name: 'Organization list' }));
+    const acme = within(table.getByRole('row', { name: /Acme/ }));
+    expect(acme.getByText('Support access')).toHaveClass('status-badge');
+    const beta = within(table.getByRole('row', { name: /Beta/ }));
+    expect(beta.queryByText('Support access')).toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+    // The badge comes with the page: no per-org read, and nothing under support access.
+    expect(view.calls.filter((c) => c.path.startsWith('/operator/orgs/'))).toEqual([]);
+  });
+});

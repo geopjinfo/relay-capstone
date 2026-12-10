@@ -46,8 +46,8 @@ export function createAccessController(deps: {
     },
     async requestPasswordReset(email) {
       if (deps.email === null || !deps.passwordReset) return notOffered('Password reset');
-      await deps.email.requestReset(email);
-      return accepted(SUCCESS_STATUS.requestPasswordReset);
+      const res = await deps.email.requestReset(email);
+      return res.ok ? accepted(SUCCESS_STATUS.requestPasswordReset) : toErrorResult(res.error);
     },
     async confirmPasswordReset(token, password, trail) {
       if (deps.email === null || !deps.passwordReset) return notOffered('Password reset');

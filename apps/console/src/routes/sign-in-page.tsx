@@ -25,9 +25,12 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
   reauth_required: 'For your safety, sign in again before linking a provider.',
   sso_not_configured: 'No organization has single sign-on for that email domain.',
   sso_required: 'Your organization signs you in through its own provider. Use Sign in with SSO.',
+  terms_outdated: 'The terms changed while you were signing up. Read them again, then continue.',
+  signup_refused:
+    "We couldn't create an account that way. Try again later, or sign up with your email.",
 };
 
-function providerError(code: string | null): string | null {
+export function providerError(code: string | null): string | null {
   if (code === null) return null;
   for (const [known, message] of Object.entries(PROVIDER_ERRORS)) {
     if (known === code) return message;

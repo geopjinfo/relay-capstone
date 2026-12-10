@@ -17,6 +17,7 @@ import { Loading } from '../components/loading.js';
 import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
 import { endUndoOffers } from '../components/undo-toast.js';
 import { createSessionStore } from '../api/session-store.js';
+import { moveCacheToWorkspace } from './query-client.js';
 import { createConsoleRouter } from './route-tree.js';
 import { applyStoredPreferences } from './settings.js';
 import { SessionsContext } from './shell.js';
@@ -119,8 +120,9 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
     () =>
       onCredentialEnd(() => {
         services.workspace?.clear();
+        moveCacheToWorkspace(queryClient, null);
       }),
-    [onCredentialEnd, services.workspace],
+    [onCredentialEnd, services.workspace, queryClient],
   );
   const trial = useSyncExternalStore(subscribeHash, () => TRY_HASH.test(window.location.hash));
   const access = useSyncExternalStore(subscribeHash, () => ACCESS_HASH.test(window.location.hash));

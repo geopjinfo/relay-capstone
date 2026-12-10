@@ -1,7 +1,8 @@
 import type {
   OperatorLimitsOverride,
-  OperatorOrg,
+  OperatorOrgDetail,
   OperatorOrgList,
+  SupportGrantHistory,
   SupportRunDetail,
   SupportRunList,
   SupportWorkflowList,
@@ -29,8 +30,18 @@ export async function getOperatorOrg(
   client: ApiClient,
   orgId: string,
   signal: AbortSignal,
-): Promise<OperatorOrg> {
-  return (await client.request<OperatorOrg>(orgPath(orgId), { signal })).body;
+): Promise<OperatorOrgDetail> {
+  return (await client.request<OperatorOrgDetail>(orgPath(orgId), { signal })).body;
+}
+
+/** The org's support grants, newest first (the api's default of 50). */
+export async function getGrantHistory(
+  client: ApiClient,
+  orgId: string,
+  signal: AbortSignal,
+): Promise<SupportGrantHistory> {
+  const path = orgPath(orgId, '/support/grants');
+  return (await client.request<SupportGrantHistory>(path, { signal })).body;
 }
 
 /** Replaces the whole override; null clears it. */
@@ -38,23 +49,23 @@ export async function putOperatorLimits(
   client: ApiClient,
   orgId: string,
   limits: OperatorLimitsOverride | null,
-): Promise<OperatorOrg> {
+): Promise<OperatorOrgDetail> {
   const init = { method: 'PUT', body: { limits } } as const;
-  return (await client.request<OperatorOrg>(orgPath(orgId, '/limits'), init)).body;
+  return (await client.request<OperatorOrgDetail>(orgPath(orgId, '/limits'), init)).body;
 }
 
 export async function suspendOrg(
   client: ApiClient,
   orgId: string,
   reason: string,
-): Promise<OperatorOrg> {
+): Promise<OperatorOrgDetail> {
   const init = { method: 'POST', body: { reason } } as const;
-  return (await client.request<OperatorOrg>(orgPath(orgId, '/suspend'), init)).body;
+  return (await client.request<OperatorOrgDetail>(orgPath(orgId, '/suspend'), init)).body;
 }
 
-export async function unsuspendOrg(client: ApiClient, orgId: string): Promise<OperatorOrg> {
+export async function unsuspendOrg(client: ApiClient, orgId: string): Promise<OperatorOrgDetail> {
   const init = { method: 'POST' } as const;
-  return (await client.request<OperatorOrg>(orgPath(orgId, '/unsuspend'), init)).body;
+  return (await client.request<OperatorOrgDetail>(orgPath(orgId, '/unsuspend'), init)).body;
 }
 
 /** A support read: null when the org has no active grant (the api's 404). */

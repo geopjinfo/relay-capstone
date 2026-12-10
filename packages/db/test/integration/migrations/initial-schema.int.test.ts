@@ -224,7 +224,9 @@ describe('initial migration', () => {
       '0185_operator_active_grant',
       '0186_org_queued_jobs',
       '0187_org_sso_saml',
-      '0188_worker_org_plans',
+      '0188_support_grant_history',
+      '0189_provider_sign_up',
+      '0190_worker_org_plans',
     ]);
   });
 
