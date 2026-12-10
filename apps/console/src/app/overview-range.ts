@@ -6,9 +6,10 @@
  */
 
 export const OVERVIEW_RANGES = {
-  '24h': { label: '24 hours', bucket: 'hour', count: 24 },
-  '7d': { label: '7 days', bucket: 'day', count: 7 },
-  '30d': { label: '30 days', bucket: 'day', count: 30 },
+  // `short` names the range where a tile has one line for it ("vs prior 24h").
+  '24h': { label: '24 hours', short: '24h', bucket: 'hour', count: 24 },
+  '7d': { label: '7 days', short: '7d', bucket: 'day', count: 7 },
+  '30d': { label: '30 days', short: '30d', bucket: 'day', count: 30 },
 } as const;
 export type OverviewRange = keyof typeof OVERVIEW_RANGES;
 export type Bucket = (typeof OVERVIEW_RANGES)[OverviewRange]['bucket'];

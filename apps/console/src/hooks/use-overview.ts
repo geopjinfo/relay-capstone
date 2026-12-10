@@ -53,18 +53,22 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
 }
 
 /**
- * The window before the range's, for the tiles' change against it (D-2285). Read once per
- * range and kept for ten minutes, since it no longer moves much; a failed read just hides the
- * changes, so it never retries or shows an error.
+ * The window before the range's, for the tiles' change against it (D-2285). Keyed by the
+ * window, so when the range's window rolls into a new bucket the baseline rolls with it
+ * (`now` is the current stats' clock). A window that has passed never changes, so a read is
+ * kept for ten minutes; a failed one is an error the page reads as no change, never cached as
+ * an answer, and a range switch's aborted read is just dropped.
  */
-export function usePreviousStats(range: OverviewRange): UseQueryResult<Stats | null> {
+export function usePreviousStats(range: OverviewRange, now: number | null): UseQueryResult<Stats> {
   const { client } = useApi();
+  const window = now === null ? null : previousWindow(range, now);
   return useQuery({
-    queryKey: queryKeys.overviewPrevious(range),
-    queryFn: async ({ signal }) => {
-      const { from, to } = previousWindow(range, Date.now());
-      return getStats(client, from, signal, OVERVIEW_RANGES[range].bucket, to).catch(() => null);
+    queryKey: queryKeys.overviewPrevious(range, window?.from ?? ''),
+    queryFn: ({ signal }) => {
+      if (window === null) throw new Error('no window yet');
+      return getStats(client, window.from, signal, OVERVIEW_RANGES[range].bucket, window.to);
     },
+    enabled: window !== null,
     staleTime: 600_000,
     retry: false,
   });
