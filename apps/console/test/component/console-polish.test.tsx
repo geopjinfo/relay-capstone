@@ -101,7 +101,7 @@ describe('console polish (#662)', () => {
     expect(duration).toHaveClass('tabular-nums');
     expect(duration?.querySelector('.font-mono')).toBeNull();
     const graph = await screen.findByRole('group', { name: 'Run graph' });
-    expect(graph).toHaveClass('h-[28rem]');
+    expect(graph).toHaveClass('h-[32rem]');
     const columns = screen.getByRole('heading', { name: 'Graph' }).closest('section')
       ?.parentElement?.parentElement;
     expect(columns?.className).not.toMatch(/xl:grid-cols/);
