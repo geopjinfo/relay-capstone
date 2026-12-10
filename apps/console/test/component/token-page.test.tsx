@@ -65,6 +65,16 @@ describe('token prompt', () => {
     expect(field).not.toHaveAttribute('aria-invalid');
   });
 
+  it('REQ-038: an empty paste does not send the next typed key for a check', async () => {
+    const user = userEvent.setup();
+    const check = vi.fn(() => Promise.resolve<TokenCheck>('accepted'));
+    const { field } = renderPage(check);
+    field.focus();
+    await user.paste('');
+    await user.type(field, 'x');
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it('REQ-038: an answer for a token that was since edited is dropped', async () => {
     const user = userEvent.setup();
     const late = deferred();

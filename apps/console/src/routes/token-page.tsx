@@ -94,9 +94,13 @@ export function TokenPage(props: {
                   value={value}
                   aria-invalid={refused ? true : undefined}
                   aria-describedby={shown === null ? undefined : answerId}
-                  onPaste={() => {
+                  onPaste={(event) => {
                     // The change that follows carries the whole field, wherever the paste landed.
-                    pasting.current = true;
+                    // An empty paste brings no change, so it must not mark the next keystroke.
+                    pasting.current = event.clipboardData.getData('text') !== '';
+                  }}
+                  onKeyDown={() => {
+                    pasting.current = false;
                   }}
                   onChange={(e) => {
                     setValue(e.target.value);
