@@ -32,7 +32,8 @@ BEGIN
       END IF;
       -- A recovery continues its source run, so it keeps the limits that run started under.
       IF NEW.recovery_of IS NOT NULL THEN
-        SELECT r.runtime_limits INTO NEW.runtime_limits FROM runs r WHERE r.id = NEW.recovery_of;
+        SELECT r.runtime_limits INTO NEW.runtime_limits FROM runs r
+         WHERE r.id = NEW.recovery_of AND r.workspace_id = NEW.workspace_id;
         RETURN NEW;
       END IF;
       SELECT p.limits INTO l
