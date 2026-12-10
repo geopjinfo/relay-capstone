@@ -269,7 +269,10 @@ export const ProductionRunListQuery = RunListQuery.extend({
     .literal('true')
     .optional()
     .describe('Only running runs with a step waiting to retry after a failed attempt (REQ-369)'),
-  minDurationMs: QueryInt.pipe(z.int().min(1))
+  minDurationMs: z
+    .string()
+    .regex(/^[1-9][0-9]{0,8}$/, 'must be a whole number over 0')
+    .transform(Number)
     .optional()
     .describe('Only finished runs that took at least this long, started to finished (REQ-227)'),
 });

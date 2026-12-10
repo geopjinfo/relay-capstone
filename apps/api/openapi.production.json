@@ -378148,7 +378148,7 @@
             "description": "Only running runs with a step waiting to retry after a failed attempt (REQ-369)"
           },
           {
-            "schema": { "type": "string", "pattern": "^[0-9]{1,9}$" },
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
             "in": "query",
             "name": "minDurationMs",
             "required": false,

@@ -108,7 +108,7 @@ describe('run list progress and duration filter (REQ-227)', () => {
   });
 
   it('REQ-227: a minDurationMs that is not a whole number over 0 is a 400', async () => {
-    for (const bad of ['0', '-5', '1.5', 'slow']) {
+    for (const bad of ['0', '007', '-5', '1.5', 'slow']) {
       const res = await send(prod, 'GET', `/runs?minDurationMs=${bad}`);
       expect(res.statusCode, bad).toBe(400);
       ErrorBody.parse(JSON.parse(res.body));
