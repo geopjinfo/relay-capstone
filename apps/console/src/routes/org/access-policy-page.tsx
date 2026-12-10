@@ -108,7 +108,9 @@ function PolicyForm(props: {
   const saved = new Map(props.policy.domain_status.map((d) => [d.domain, d.state] as const));
   const ids = { domains: useId(), role: useId(), hint: useId(), problem: useId() };
   const domainsInput = useRef<HTMLTextAreaElement>(null);
-  const [mode, setMode] = useState<JoinMode>(props.policy.mode);
+  // An org saved as 'anyone' before the api refused it starts on invite only, which saving keeps.
+  const legacyAnyone = props.orgSlug !== null && props.policy.mode === 'anyone';
+  const [mode, setMode] = useState<JoinMode>(legacyAnyone ? 'invite_only' : props.policy.mode);
   const [text, setText] = useState(props.policy.domains.join('\n'));
   const [role, setRole] = useState(props.policy.default_role);
   // What's wrong with the domains, tied to the field; the live line is only for the save.
@@ -154,6 +156,12 @@ function PolicyForm(props: {
       {props.policy.locked_by_env && (
         <p role="note">
           This install sets the policy from its environment, so it can&apos;t be changed here.
+        </p>
+      )}
+      {legacyAnyone && (
+        <p role="note">
+          This organization was set to let anyone join, which an organization can&apos;t do. It
+          shows as invite only; save to keep that, or pick allowed domains.
         </p>
       )}
       <fieldset className={SETTINGS_CARD} disabled={locked}>
@@ -325,13 +333,11 @@ function OrgPolicy(): JSX.Element {
   if (orgs.isError) return <ErrorBanner error={orgs.error} onRetry={() => void orgs.refetch()} />;
   const here = orgs.data ? currentSpace(orgs.data, active) : null;
   if (here === null) return <p>Open a workspace to see its organization&apos;s sign-in policy.</p>;
-  return (
-    <PolicyView
-      orgSlug={here.org.slug}
-      writable={here.org.role === 'owner' || here.org.role === 'admin'}
-      forbidden="Only org owners and admins can view who may join."
-    />
-  );
+  const forbidden = 'Only org owners and admins can view who may join.';
+  // Members never read the policy, so its domains and DNS challenges stay with the admins.
+  if (here.org.role !== 'owner' && here.org.role !== 'admin') return <p>{forbidden}</p>;
+  // Keyed on the org, so a draft typed for one org can't be saved against the next.
+  return <PolicyView key={here.org.id} orgSlug={here.org.slug} writable forbidden={forbidden} />;
 }
 
 /**
