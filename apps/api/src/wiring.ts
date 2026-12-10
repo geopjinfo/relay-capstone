@@ -450,11 +450,15 @@ import { createMembersService, type MembersService } from './services/members-se
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
-import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
+import {
+  createOrgProviderFactory,
+  createOrgSamlProviderFactory,
+  type OrgProviderFactory,
+} from './lib/org-sso-providers.js';
 import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
 import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
 import { samlRoutes } from './routes/saml-routes.js';
-import { createSamlProvider, type SamlSettings } from './lib/saml-client.js';
+import { createSamlProvider, orgSamlSp, type SamlSettings } from './lib/saml-client.js';
 import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -1712,7 +1716,9 @@ export function wireApi(w: Wiring): WiredApi {
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
       ...(suspensionOn ? { orgSuspension: true } : {}),
-      ...(plansOn ? { planLimits: true } : {}),
+      ...(plansOn
+        ? { planLimits: true, orgQueue: { retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS } }
+        : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the
@@ -2098,6 +2104,7 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      terms: createTermsAcceptanceRepository(ex),
     }),
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
@@ -2327,6 +2334,17 @@ export function wireApi(w: Wiring): WiredApi {
           clients: w.signInProviders ?? [],
           uow: totpUow,
           lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+          // Sign-up with a provider (REQ-720, D-2202): the REQ-724 limits without the captcha.
+          signup: {
+            open: (w.signup?.mode ?? 'open') === 'open',
+            termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            newTenantId,
+            guard: createSignupGuard({
+              buckets: rateLimitBucketsFor(w),
+              disposableDomains: loadDisposableDomains(),
+            }),
+          },
+          ...ssoEnforcement,
         })
       : undefined;
   const providerRouteList = production
@@ -2376,11 +2394,13 @@ export function wireApi(w: Wiring): WiredApi {
               users: createUserRepository(ex),
               account: createAccountRepository(ex),
               audit: createAuditRepository(ex),
+              ...(orgSsoEnforcement() ? { orgSso: createOrgSsoSignInRepository(ex) } : {}),
             }),
             { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
           ),
           hasher: w.passwords ?? createArgon2Hasher(),
           publicUrl: w.publicUrl ?? '',
+          ...ssoEnforcement,
         })
       : null;
   // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
@@ -2411,6 +2431,7 @@ export function wireApi(w: Wiring): WiredApi {
           }),
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
+          ...ssoEnforcement,
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
@@ -2423,7 +2444,9 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              signup: signupService !== undefined && signupMode === 'open',
+              signup:
+                (signupService !== undefined || providerSignIn !== undefined) &&
+                signupMode === 'open',
               password_reset: accountEmail !== null && localOn,
               captcha_site_key:
                 signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),
@@ -3295,6 +3318,10 @@ export function wireApi(w: Wiring): WiredApi {
                 sessions: loginService,
                 sso: createOrgSsoService({
                   orgs: orgStore,
+                  samlSp: (orgId) =>
+                    w.publicUrl === undefined || w.publicUrl === null
+                      ? null
+                      : orgSamlSp(w.publicUrl, orgId),
                   multi: () => tenancyMode() === 'multi',
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
@@ -3335,6 +3362,15 @@ export function wireApi(w: Wiring): WiredApi {
                         maxBytes: 1_000_000,
                       }),
                     }),
+                  // An org's SAML IdP (REQ-737 part two): replays refused through the database
+                  // as the install-wide ACS does.
+                  samlProviders: createOrgSamlProviderFactory({
+                    publicUrl: w.publicUrl,
+                    replay: guardDatabase(
+                      createSamlReplayRepository(w.db),
+                      'SAML replay check failed',
+                    ),
+                  }),
                   uow: createUnitOfWork(
                     w.db,
                     (ex) => ({

@@ -370,6 +370,14 @@
     color: var(--status-queued-fg);
     background: var(--status-queued-bg);
     border-radius: 2px;
+    /* A status change cross-fades the chip's colours (D-2279); cut motion swaps them at once. */
+    transition:
+      color var(--dur-watch) var(--ease),
+      background-color var(--dur-watch) var(--ease);
+
+    @variant motion-cut {
+      transition: none;
+    }
   }
 
   .status-badge[data-labelled] {
@@ -627,6 +635,96 @@
   opacity: 0;
 }
 
+/* A chip's icon and words fade in when its status changes after it first drew (D-2279). */
+.chip-swap {
+  animation: chip-swap var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes chip-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Template cards (D-2277): a card lifts 2 px and its edge darkens under a pointer that can hover,
+ * so the grid reads as pickable; touch and cut motion keep the edge change only. A side sheet
+ * slides in from its edge on the spring and fades out in place; cut motion only fades.
+ */
+.card-lift {
+  transition:
+    transform var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+  }
+
+  @variant motion-cut {
+    transition: border-color var(--dur-base) var(--ease);
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+.sheet-slide {
+  transition:
+    opacity var(--dur-base) var(--ease),
+    transform var(--dur-slow) var(--ease-spring);
+
+  @variant motion-cut {
+    transition: opacity var(--dur-fast) var(--ease);
+    transform: none;
+  }
+}
+
+.sheet-slide[data-starting-style] {
+  opacity: 0;
+  transform: translateX(2rem);
+}
+
+.sheet-slide[data-ending-style] {
+  opacity: 0;
+  transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
+}
+
+/* A new trigger or step filter cross-fades the template grid in, once per change. */
+.grid-swap {
+  animation: grid-swap var(--dur-base) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes grid-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * The active tab's underline slides to the tab picked (D-2280). Base UI sets the active tab's
+ * box as variables, which TabIndicator's classes read; only the position transitions (ADR-0005
+ * rule 3), the width follows at once. Cut motion jumps.
+ */
+.tab-indicator {
+  transition: translate var(--dur-base) var(--ease);
+
+  @variant motion-cut {
+    transition: none;
+  }
+}
+
 /*
  * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
  * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
@@ -775,6 +873,18 @@
   }
   50% {
     opacity: 0.3;
+  }
+}
+
+/*
+ * A failure group's body fades up 4 px as it opens (D-2275), the row entrance's motion; height
+ * isn't animated (ADR-0005 rule 3). Cut motion opens it at once.
+ */
+.failure-group[open] > :not(summary) {
+  animation: row-enter var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
   }
 }
 

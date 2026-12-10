@@ -67,6 +67,7 @@ import type {
   ApprovalStatus,
   AuditEventList,
   AuditVerifyResult,
+  OrgAuditEventList,
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
@@ -94,6 +95,7 @@ import type {
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
+  FailureStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -165,6 +167,20 @@ export async function getWorkflowStats(
 ): Promise<WorkflowStats> {
   const qs = workflowId === null ? '' : `?${new URLSearchParams({ workflowId }).toString()}`;
   return (await client.request<WorkflowStats>(`/stats/workflows${qs}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** Failed runs in the window grouped by error code (REQ-238); production with failure routing on. */
+export async function getFailureStats(
+  client: ApiClient,
+  query: { from: string | null; workflowId: string | null },
+  signal?: AbortSignal,
+): Promise<FailureStats> {
+  const params = new URLSearchParams();
+  if (query.from !== null) params.set('from', query.from);
+  if (query.workflowId !== null) params.set('workflowId', query.workflowId);
+  const qs = params.size === 0 ? '' : `?${params.toString()}`;
+  return (await client.request<FailureStats>(`/stats/failures${qs}`, signal ? { signal } : {}))
     .body;
 }
 
@@ -1027,6 +1043,38 @@ export async function canReadWorkspaceAudit(
       return false;
     throw error;
   }
+}
+
+/** The org audit takes the same filters plus an optional workspace (REQ-735). */
+export interface OrgAuditQuery extends AuditQuery {
+  workspaceId?: string | null;
+}
+
+function orgAuditParams(query: OrgAuditQuery): URLSearchParams {
+  const params = auditParams(query);
+  if (query.workspaceId != null) params.set('workspaceId', query.workspaceId);
+  return params;
+}
+
+/** One page of the org's audit events across its workspaces, newest first (REQ-735). */
+export async function listOrgAuditEvents(
+  client: ApiClient,
+  query: OrgAuditQuery,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<OrgAuditEventList> {
+  const params = orgAuditParams(query);
+  if (cursor !== null) params.set('cursor', cursor);
+  const qs = params.toString();
+  const path = qs === '' ? '/org/audit-events' : `/org/audit-events?${qs}`;
+  return (await client.request<OrgAuditEventList>(path, signal ? { signal } : {})).body;
+}
+
+/** The org export's address for a plain link, with the same filters as the list (REQ-735). */
+export function orgAuditExportHref(query: OrgAuditQuery, format: 'csv' | 'jsonl'): string {
+  const params = orgAuditParams(query);
+  params.set('format', format);
+  return `/org/audit-events/export?${params.toString()}`;
 }
 
 /** The hash chain's check over events since `from`, or the whole chain (REQ-215b, REQ-257). */

@@ -13,7 +13,7 @@ import {
 } from '@relay/engine';
 import type { OrgStorageTotals } from '../lib/org-storage-totals.js';
 import type { Logger } from '../observability/logger.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 /** Sent on a success that leaves the org at 80% or more of a plan limit (REQ-752, D-2184). */
 export const PLAN_WARNING_HEADER = 'relay-plan-warning';
@@ -238,5 +238,47 @@ export function storageBusy<T>(err: unknown): Result<T> {
         "Measuring the organization's storage took too long; nothing was saved, try again shortly",
       retryAfterSeconds: STORAGE_RETRY_SECONDS,
     },
+  };
+}
+
+/** Only what the org queue check reads, in the caller's transaction (REQ-743). */
+export interface QueueRepositories {
+  readonly plans?: Pick<OrgPlanRepository, 'current'>;
+  readonly planUsage?: Partial<Pick<PlanUsageRepository, 'queuedUpTo'>>;
+}
+
+/**
+ * Per-org admission (REQ-743, D-2023): a new run is refused with 429 org_queue_full while the
+ * org already has its plan's `queued_jobs` runs waiting for a worker, across all its workspaces.
+ * The count stops at the limit. It is a snapshot, as queue admission's is (REQ-261), so
+ * concurrent triggers can overshoot by at most their own number. Null when admitted.
+ */
+export async function orgQueueAdmits(
+  repos: QueueRepositories,
+  log: Logger,
+  retryAfterSeconds: number,
+): Promise<ServiceFailure | null> {
+  const queuedUpTo = repos.planUsage?.queuedUpTo;
+  if (repos.plans === undefined || queuedUpTo === undefined) {
+    throw new Error('the plan repositories are not wired');
+  }
+  const max = (await repos.plans.current())?.limits.queued_jobs ?? null;
+  // Plan limits allow up to 2^53 - 1, but the count takes an int4 cap, and no org reaches 2^31
+  // waiting runs: a larger limit is no cap in practice.
+  if (max === null || max > 2_147_483_647) return null;
+  const waiting = await queuedUpTo(max);
+  if (waiting < max) return null;
+  log.warn({ plan_limit: 'queued_jobs', limit: max }, 'trigger refused: org queue full');
+  return {
+    code: 'org_queue_full',
+    message: `This organization's plan allows ${String(max)} runs waiting for a worker and ${String(max)} or more are waiting; retry after Retry-After seconds, or move to a larger plan`,
+    details: [
+      {
+        code: 'org_queue_full',
+        path: 'plan.limits.queued_jobs',
+        message: `${String(max)} or more of ${String(max)} waiting`,
+      },
+    ],
+    retryAfterSeconds,
   };
 }

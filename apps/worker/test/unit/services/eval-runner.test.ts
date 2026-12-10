@@ -370,6 +370,21 @@ describe('eval runner', () => {
     const { p } = provider(() => reply('{}'));
     expect(await createEvalRunner(deps(fakeRepo([]), p)).pass()).toBe(0);
   });
+
+  it('REQ-780: multi mode asks the claim to pass over suspended orgs; single mode asks as before', async () => {
+    const { p } = provider(() => reply('{}'));
+    const asked: unknown[] = [];
+    const repo: EvalWorkRepository = {
+      ...fakeRepo([]),
+      claim: (_owner, _lease, options) => {
+        asked.push(options);
+        return Promise.resolve(null);
+      },
+    };
+    await createEvalRunner(deps(repo, p, { skipSuspendedOrgs: true })).pass();
+    await createEvalRunner(deps(repo, p)).pass();
+    expect(asked).toEqual([{ routes: false, skipSuspendedOrgs: true }, { routes: false }]);
+  });
 });
 
 describe('scoreCase', () => {

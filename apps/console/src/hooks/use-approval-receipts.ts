@@ -1,6 +1,7 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { ApprovalReceiptChain, Run } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import { getApprovalReceipts } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 
@@ -18,12 +19,13 @@ export function useApprovalReceipts(
   enabled: boolean,
 ): UseQueryResult<ApprovalReceiptChain> {
   const { client } = useApi();
+  const cache = useQueryClient();
   return useQuery({
     queryKey: queryKeys.approvalReceipts(run.run_id, decidedGates(run)),
     queryFn: ({ signal }) => getApprovalReceipts(client, run.run_id, signal),
     enabled,
     retry: false,
     refetchOnWindowFocus: false,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => (fromThisWorkspace(cache, query) ? previous : undefined),
   });
 }

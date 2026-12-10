@@ -9,6 +9,7 @@ import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 import { startMockIdp, type MockAccount, type MockIdp } from '../../support/mock-oidc.js';
+import { startMockSamlIdp, type MockSamlIdp, type SamlAccount } from '../../support/mock-saml.js';
 
 // REQ-736 part two: signing in through an org's own provider on a multi-mode api, as relay_api.
 const PUBLIC_URL = 'https://relay.test';
@@ -349,5 +350,244 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
     const off = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: false });
     expect(off.statusCode, off.body).toBe(200);
     expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+  });
+});
+
+describe('sign-in through an org SAML IdP (REQ-737 part two)', () => {
+  const ACS = `${PUBLIC_URL}/auth/sso/saml/acs`;
+  const MFA = 'https://refeds.org/profile/mfa';
+  const SAML_FLOW =
+    /^__Host-relay_sso_saml=org_[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+; Path=\/; Max-Age=600; Secure; HttpOnly; SameSite=None$/;
+  let saml: MockSamlIdp;
+  let samlOrg: string;
+  let samlWs: string;
+  const as = (method: 'POST' | 'PUT', path: string, body?: unknown) =>
+    h.app.inject({
+      method,
+      url: path,
+      headers: {
+        ...ownerHeaders,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    });
+  const putSaml = (idp: MockSamlIdp) =>
+    as('PUT', '/orgs/saml-co/sso', {
+      protocol: 'saml',
+      entry_point: idp.entryPoint,
+      idp_issuer: idp.issuer,
+      idp_certs: idp.publicKey,
+      join_role: 'approver',
+    });
+
+  async function start(email: string) {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/auth/sso/start?email=${encodeURIComponent(email)}`,
+    });
+    expect(res.statusCode, res.body).toBe(302);
+    const [flow] = setCookies(res.headers['set-cookie']);
+    return { location: String(res.headers.location), flow: flow ?? '' };
+  }
+  const acs = (body: string, flow: string | null) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/auth/sso/saml/acs',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(flow === null ? {} : { cookie: flow.split(';')[0] ?? '' }),
+      },
+      payload: body,
+    });
+  async function samlSignIn(email: string, account: Partial<SamlAccount> = {}) {
+    const { location, flow } = await start(email);
+    return acs(
+      saml.respond(location, { nameId: `n-${email}`, email, context: MFA, ...account }),
+      flow,
+    );
+  }
+  const memberOf = async (email: string) => {
+    const user = await owner.db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', email)
+      .executeTakeFirst();
+    if (user === undefined) return null;
+    const ws = await owner.db
+      .selectFrom('workspace_memberships')
+      .select('role')
+      .where('user_id', '=', user.id)
+      .where('workspace_id', '=', samlWs)
+      .executeTakeFirst();
+    return { id: user.id, ws: ws?.role ?? null };
+  };
+
+  beforeAll(async () => {
+    const created = await as('POST', '/orgs', { name: 'Saml Co', slug: 'saml-co' });
+    expect(created.statusCode, created.body).toBe(201);
+    const org = SwitcherOrg.parse(JSON.parse(created.body));
+    samlOrg = org.id;
+    samlWs = org.workspaces[0]?.id ?? '';
+    saml = startMockSamlIdp({ spEntityId: `${PUBLIC_URL}/auth/sso/saml/${samlOrg}`, acsUrl: ACS });
+    const put = await putSaml(saml);
+    expect(put.statusCode, put.body).toBe(200);
+    const claim = await as('POST', '/orgs/saml-co/sso/domains', { domain: 'saml.test' });
+    const domain = OrgDomain.parse(JSON.parse(claim.body));
+    published.set(domain.txt_name, [domain.txt_value]);
+    expect((await as('POST', '/orgs/saml-co/sso/domains/saml.test/verify')).statusCode).toBe(200);
+  });
+
+  it('REQ-737: the settings show the IdP and the entity ID and ACS URL to give it', async () => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/orgs/saml-co/sso',
+      headers: ownerHeaders,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({
+      provider: 'saml',
+      issuer: null,
+      client_id: null,
+      secret_set: false,
+      saml: { entry_point: saml.entryPoint, idp_issuer: saml.issuer },
+      saml_sp: { entity_id: `${PUBLIC_URL}/auth/sso/saml/${samlOrg}`, acs_url: ACS },
+      join_role: 'approver',
+    });
+    const bad = await as('PUT', '/orgs/saml-co/sso', {
+      protocol: 'saml',
+      entry_point: saml.entryPoint,
+      idp_issuer: saml.issuer,
+      idp_certs: 'not a certificate',
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('REQ-737: a new email in the domain is created, joins with the join role and is signed in, once', async () => {
+    const { location, flow } = await start('Sam@Saml.test');
+    expect(location.startsWith(`${saml.entryPoint}?`)).toBe(true);
+    expect(flow).toMatch(SAML_FLOW);
+    const body = saml.respond(location, { nameId: 'n-sam', email: 'Sam@Saml.test', context: MFA });
+    const res = await acs(body, flow);
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe('/console/');
+    const cookies = setCookies(res.headers['set-cookie']);
+    expect(cookies.some((c) => c.startsWith('__Host-relay_session='))).toBe(true);
+    expect(cookies).toContain(
+      '__Host-relay_sso_saml=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None',
+    );
+    const sam = await memberOf('Sam@Saml.test');
+    expect(sam).toMatchObject({ ws: 'approver' });
+    const audit = await owner.db
+      .selectFrom('audit_events')
+      .select('summary')
+      .where('area', '=', 'auth')
+      .where('action', '=', 'login')
+      .where('target_id', '=', sam?.id ?? '')
+      .executeTakeFirstOrThrow();
+    expect(audit.summary).toMatchObject({ method: 'saml', sso_org_id: samlOrg, created: true });
+    // The same post again is a replay.
+    expect((await acs(body, flow)).headers.location).toBe('/console/#/sign-in?error=sso_failed');
+    expect(logLines.filter((l) => l.includes('SAMLResponse'))).toEqual([]);
+  });
+
+  it("REQ-737: one factor, an email outside the org's domains, another entity's audience, no cookie or the OIDC callback are refused", async () => {
+    expect((await samlSignIn('one@saml.test', { context: undefined })).headers.location).toBe(
+      '/console/#/sign-in?error=mfa_required',
+    );
+    expect(
+      (await samlSignIn('two@saml.test', { email: 'two@founders.test' })).headers.location,
+    ).toBe('/console/#/sign-in?error=no_account');
+    // An assertion the same IdP made for another org's entity (or the install's) is not this one's.
+    expect(
+      (await samlSignIn('three@saml.test', { audience: `${PUBLIC_URL}/auth/sso/saml/org_other` }))
+        .headers.location,
+    ).toBe('/console/#/sign-in?error=sso_failed');
+    const { location } = await start('four@saml.test');
+    const body = saml.respond(location, {
+      nameId: 'n-four',
+      email: 'four@saml.test',
+      context: MFA,
+    });
+    expect((await acs(body, null)).headers.location).toBe('/console/#/sign-in?error=sso_failed');
+    // A SAML org's flow, even moved into the OIDC callback's cookie, doesn't finish there.
+    const five = await start('five@saml.test');
+    const value = five.flow.split(';')[0]?.slice('__Host-relay_sso_saml='.length) ?? '';
+    const viaOidc = await h.app.inject({
+      method: 'GET',
+      url: '/auth/sso/callback?code=x&state=y',
+      headers: { cookie: `__Host-relay_sso=${value}` },
+    });
+    expect(viaOidc.headers.location).toBe('/console/#/sign-in?error=sso_failed');
+    expect(setCookies(viaOidc.headers['set-cookie'])).toContain(
+      '__Host-relay_sso_saml=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None',
+    );
+    for (const email of ['one', 'two', 'three', 'four', 'five'].map((n) => `${n}@saml.test`)) {
+      expect(await memberOf(email)).toBeNull();
+    }
+    expect(await memberOf('two@founders.test')).toBeNull();
+  });
+
+  it("REQ-737: an org's IdP can't reach an account linked by another IdP, even naming its issuer", async () => {
+    // The install's own IdP (or any other) linked this person under its entity ID.
+    const victim = `usr_${randomUUID()}`;
+    await owner.db
+      .insertInto('users')
+      .values({ id: victim, email: 'boss@founders.test' })
+      .execute();
+    await owner.db
+      .insertInto('user_identities')
+      .values({ user_id: victim, issuer: 'https://idp.install.test', subject: 'n-boss' })
+      .execute();
+    // The org owner names that entity ID for their IdP, with keys they hold.
+    const forger = startMockSamlIdp({
+      spEntityId: `${PUBLIC_URL}/auth/sso/saml/${samlOrg}`,
+      acsUrl: ACS,
+      issuer: 'https://idp.install.test',
+    });
+    expect((await putSaml(forger)).statusCode).toBe(200);
+    try {
+      const { location, flow } = await start('mallory@saml.test');
+      const body = forger.respond(location, {
+        nameId: 'n-boss',
+        email: 'mallory@saml.test',
+        context: MFA,
+      });
+      const res = await acs(body, flow);
+      expect(res.headers.location).toBe('/console/');
+      // The assertion signs in a new person for its own email, never the linked one.
+      const mallory = await memberOf('mallory@saml.test');
+      expect(mallory).toMatchObject({ ws: 'approver' });
+      expect(mallory?.id).not.toBe(victim);
+      expect(await memberOf('boss@founders.test')).toMatchObject({ id: victim, ws: null });
+      const link = await owner.db
+        .selectFrom('user_identities')
+        .select('issuer')
+        .where('user_id', '=', mallory?.id ?? '')
+        .executeTakeFirstOrThrow();
+      expect(link.issuer.startsWith(`org-saml:${samlOrg}:`)).toBe(true);
+    } finally {
+      expect((await putSaml(saml)).statusCode).toBe(200);
+    }
+  });
+
+  it('REQ-737: an org that moved to OIDC mid sign-in refuses the SAML response', async () => {
+    const { location, flow } = await start('six@saml.test');
+    const moved = await as('PUT', '/orgs/saml-co/sso', {
+      issuer: 'https://idp.saml.test',
+      client_id: 'relay',
+      client_secret: 'moved',
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    try {
+      const body = saml.respond(location, {
+        nameId: 'n-six',
+        email: 'six@saml.test',
+        context: MFA,
+      });
+      expect((await acs(body, flow)).headers.location).toBe('/console/#/sign-in?error=sso_failed');
+      expect(await memberOf('six@saml.test')).toBeNull();
+    } finally {
+      expect((await putSaml(saml)).statusCode).toBe(200);
+    }
   });
 });

@@ -60,6 +60,11 @@ export interface AccountRepository {
    * of it is (REQ-720).
    */
   signUp(account: NewSignUp): Promise<SignUpOutcome>;
+  /**
+   * Creates an account with no password, its email verified, linked to the provider account
+   * that vouched for it, and the personal org as `signUp` does (REQ-720, REQ-722).
+   */
+  signUpWithProvider(account: NewProviderSignUp): Promise<ProviderSignUpOutcome>;
   /** Ends every session of the user, such as after a password reset; how many ended. */
   endAllSessions(userId: string): Promise<number>;
 }
@@ -76,6 +81,21 @@ export interface NewSignUp {
     readonly workspaceId: string;
   } | null;
 }
+
+export interface NewProviderSignUp extends Omit<NewSignUp, 'passwordHash'> {
+  readonly issuer: string;
+  readonly subject: string;
+}
+
+export type ProviderSignUpOutcome = SignUpOutcome | 'identity_taken';
+const PROVIDER_SIGN_UP_OUTCOMES: readonly string[] = [
+  'created',
+  'email_taken',
+  'slug_taken',
+  'identity_taken',
+];
+const isProviderSignUpOutcome = (v: unknown): v is ProviderSignUpOutcome =>
+  typeof v === 'string' && PROVIDER_SIGN_UP_OUTCOMES.includes(v);
 
 export type SignUpOutcome = 'created' | 'email_taken' | 'slug_taken';
 const SIGN_UP_OUTCOMES: readonly string[] = ['created', 'email_taken', 'slug_taken'];
@@ -185,6 +205,18 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
           ${a.org?.workspaceId ?? null}) AS outcome`.execute(db);
       const outcome = rows[0]?.outcome;
       if (!isSignUpOutcome(outcome)) throw new Error('relay_sign_up answered unexpectedly');
+      return outcome;
+    },
+
+    async signUpWithProvider(a) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_sign_up_with_provider(${a.userId}, ${a.email}, ${a.displayName},
+          ${a.issuer}, ${a.subject}, ${a.org?.id ?? null}, ${a.org?.name ?? null},
+          ${a.org?.slug ?? null}, ${a.org?.workspaceId ?? null}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isProviderSignUpOutcome(outcome)) {
+        throw new Error('relay_sign_up_with_provider answered unexpectedly');
+      }
       return outcome;
     },
 

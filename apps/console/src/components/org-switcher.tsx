@@ -22,6 +22,8 @@ const ITEM =
 // How long after the org picker closes a remounted menu button still takes focus.
 const REFOCUS_MS = 3_000;
 let focusMenuUntil = 0;
+// Set while a switch waits for the overview to open: the menu remounts once it lands.
+let switching = false;
 const LABEL = 'label-caps px-2 pt-2 pb-1 text-fg-muted';
 
 /**
@@ -52,7 +54,7 @@ export function OrgSwitcher(): JSX.Element | null {
   useEffect(() => {
     if (asking || Date.now() >= focusMenuUntil || trigger.current === null) return;
     trigger.current.focus();
-    focusMenuUntil = 0;
+    if (!switching) focusMenuUntil = 0;
   }, [asking]);
   const closePicker = (): void => {
     focusMenuUntil = Date.now() + REFOCUS_MS;
@@ -62,7 +64,7 @@ export function OrgSwitcher(): JSX.Element | null {
     trigger.current = element;
     if (element === null || Date.now() >= focusMenuUntil) return;
     element.focus();
-    focusMenuUntil = 0;
+    if (!switching) focusMenuUntil = 0;
   }, []);
   useSettleWorkspace(orgs.data);
 
@@ -71,9 +73,15 @@ export function OrgSwitcher(): JSX.Element | null {
 
   const enter = (workspaceId: string): void => {
     if (workspaceId === here.workspace?.id && active !== null) return;
-    switchTo(workspaceId);
-    // The overview is the one page sure to exist in the new workspace.
-    void router.navigate({ to: '/' });
+    // The overview is the one page sure to exist in the new workspace. Leave first: a page still
+    // mounted when the cache moves would read its own ids in the new workspace, and 404.
+    const move = (): void => {
+      switching = false;
+      switchTo(workspaceId);
+    };
+    switching = true;
+    // A navigation that fails still switches: the pick is what the person asked for.
+    void router.navigate({ to: '/' }).then(move, move);
   };
   const canAddWorkspace = here.org.role === 'owner' || here.org.role === 'admin';
   const label = here.workspace ? `${here.org.name} / ${here.workspace.name}` : here.org.name;

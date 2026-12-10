@@ -128,7 +128,10 @@ export {
   type KekConfigResult,
   type KekSource,
   loadLocalKeks,
+  loadOrgKeks,
   type LocalKeks,
+  type OrgKekConfigResult,
+  type OrgKeks,
 } from './secrets/kek-config.js';
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
 export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';

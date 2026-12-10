@@ -20,6 +20,7 @@ import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { AccessPolicyPage } from './org/access-policy-page.js';
+import { OrgAuditPage, ORG_AUDIT_UNAVAILABLE } from './org/org-audit-page.js';
 import { OrgMembersPage } from './org/org-members-page.js';
 import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
@@ -36,7 +37,15 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Workspace', pages: ['admin', 'organization', 'workspaces', 'projects'] },
   {
     label: 'Access',
-    pages: ['members', 'org-members', 'api-keys', 'security', 'access', 'support-access'],
+    pages: [
+      'members',
+      'org-members',
+      'api-keys',
+      'security',
+      'access',
+      'support-access',
+      'org-audit',
+    ],
   },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
@@ -121,6 +130,8 @@ function AdminNav({
               .filter((page) => billing || page !== 'billing')
               // Support access is between an org and the install's operator: multi mode only (REQ-781).
               .filter((page) => multi || page !== 'support-access')
+              // The org audit needs audit:read, as the workspace audit does, and many orgs (REQ-735).
+              .filter((page) => (multi && writable) || page !== 'org-audit')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -231,6 +242,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'billing' ||
       page === 'access' ||
       page === 'support-access' ||
+      page === 'org-audit' ||
       page === 'org-members' ||
       page === 'workspaces' ||
       isManagementPage(page)
@@ -317,6 +329,11 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         // A single-org install has no support access routes, so it isn't asked (REQ-781).
         if (!multiTenancyEnabled(verified?.boot)) return <p>{SUPPORT_ACCESS_SINGLE}</p>;
         return <SupportAccessPage />;
+      case 'org-audit':
+        if (graded) return <p>The org audit is available in production.</p>;
+        // A single-org install has no org audit route, so it isn't asked (REQ-735).
+        if (!multiTenancyEnabled(verified?.boot)) return <p>{ORG_AUDIT_UNAVAILABLE}</p>;
+        return <OrgAuditPage />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;

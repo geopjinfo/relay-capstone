@@ -124,6 +124,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_key_missing: 409,
   approval_context_mismatch: 409,
   plan_limit_reached: 409,
+  org_queue_full: 429,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -353,6 +354,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_key_missing:
     'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
   plan_limit_reached: "A limit of the organization's plan is used up (REQ-752)",
+  org_queue_full:
+    "Too many of the organization's runs are already waiting for a worker; retry after Retry-After seconds (REQ-743)",
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

@@ -3,6 +3,7 @@ import type {
   OrgSsoSecret,
   OrgSsoSignInRepository,
   SsoMfa,
+  SsoProtocol,
   SessionRepository,
   UnitOfWork,
   UserRepository,
@@ -14,7 +15,7 @@ import {
   type OidcProvider,
 } from '../lib/oidc-client.js';
 import type { OidcFlow } from '../lib/oidc-flow.js';
-import type { OrgProviderFactory } from '../lib/org-sso-providers.js';
+import type { OrgProviderFactory, OrgSamlProviderFactory } from '../lib/org-sso-providers.js';
 import {
   createAuthSampler,
   createRefusalWriter,
@@ -62,14 +63,22 @@ export type OrgSsoOutcome =
     };
 
 export interface OrgSsoLoginService {
-  start(
-    email: string,
-  ): Promise<
-    | { readonly ok: true; readonly url: URL; readonly orgId: string; readonly flow: OidcFlow }
+  start(email: string): Promise<
+    | {
+        readonly ok: true;
+        readonly url: URL;
+        readonly orgId: string;
+        readonly flow: OidcFlow;
+        /** The callback the provider answers on, so the flow goes in the matching cookie. */
+        readonly protocol: SsoProtocol;
+      }
     | { readonly ok: false; readonly reason: OrgSsoFailureReason; readonly detail: string }
   >;
   finish(attempt: {
+    /** The OIDC callback's query, or the SAML ACS's form body. */
     readonly callbackQuery: string;
+    /** Which callback it came to: a flow started for the other protocol is refused. */
+    readonly protocol: SsoProtocol;
     readonly started: { readonly orgId: string; readonly flow: OidcFlow } | null;
     readonly userAgent: string | null;
     readonly trail?: AuthTrail;
@@ -102,7 +111,8 @@ function describe(err: Error): string {
 }
 
 /**
- * Sign-in through an org's own OIDC provider (REQ-736 part two, D-2214), multi mode only. The
+ * Sign-in through an org's own OIDC provider (REQ-736 part two, D-2214) or SAML IdP (REQ-737
+ * part two, D-2219), multi mode only. The
  * email's domain picks the org; the provider must then vouch for a verified email in a domain
  * that org has verified, and show a second factor. Someone signing in is found by the provider
  * account, else by that email, else created; anyone not yet in the org joins it as a member.
@@ -114,6 +124,8 @@ export function createOrgSsoLoginService(deps: {
   readonly lookup: Pick<OrgSsoSignInRepository, 'orgForDomain' | 'provider'>;
   readonly opener: SsoSecretOpener;
   readonly providers: OrgProviderFactory;
+  /** Orgs' SAML IdPs (REQ-737 part two); without it a SAML org can't sign in here. */
+  readonly samlProviders?: OrgSamlProviderFactory;
   readonly uow: UnitOfWork<{
     readonly users: Pick<
       UserRepository,
@@ -145,6 +157,7 @@ export function createOrgSsoLoginService(deps: {
     | {
         readonly ok: true;
         readonly provider: OidcProvider;
+        readonly protocol: SsoProtocol;
         readonly mfa: SsoMfa;
         readonly enforced: boolean;
       }
@@ -152,6 +165,18 @@ export function createOrgSsoLoginService(deps: {
   > {
     const row = await deps.lookup.provider(orgId);
     if (row === null) return { ok: false, reason: 'not_configured', detail: 'org has no provider' };
+    if (row.protocol === 'saml') {
+      if (deps.samlProviders === undefined) {
+        return { ok: false, reason: 'not_configured', detail: 'SAML sign-in is not wired' };
+      }
+      return {
+        ok: true,
+        protocol: 'saml',
+        mfa: row.mfa,
+        enforced: row.enforced,
+        provider: deps.samlProviders(orgId, { ...row.saml, mfa: row.mfa }),
+      };
+    }
     let secret: string;
     try {
       secret = deps.opener.open(row.secret, ssoSecretAad(orgId)).toString('utf8');
@@ -161,6 +186,7 @@ export function createOrgSsoLoginService(deps: {
     }
     return {
       ok: true,
+      protocol: 'oidc',
       mfa: row.mfa,
       enforced: row.enforced,
       provider: deps.providers({
@@ -183,7 +209,7 @@ export function createOrgSsoLoginService(deps: {
       const lifetimes = await deps.lifetimesFor();
       try {
         const { url, flow } = await found.provider.begin(lifetimes.absoluteSeconds);
-        return { ok: true, url, orgId, flow };
+        return { ok: true, url, orgId, flow, protocol: found.protocol };
       } catch (err) {
         if (err instanceof OidcUnavailableError) {
           return { ok: false, reason: 'unavailable', detail: describe(err) };
@@ -195,7 +221,11 @@ export function createOrgSsoLoginService(deps: {
     async finish(attempt) {
       const outcome = await finish(attempt);
       if (!outcome.ok && outcome.reason !== 'unavailable') {
-        const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
+        const refusal = {
+          outcome: 'failure',
+          method: attempt.protocol,
+          reason: outcome.reason,
+        } as const;
         const trail = attempt.trail ?? NO_TRAIL;
         if (outcome.userId === undefined) write(trail, refusal, 'oidc_refused');
         else write(trail, { ...refusal, userId: outcome.userId }, 'oidc_refused_known');
@@ -213,6 +243,10 @@ export function createOrgSsoLoginService(deps: {
     const found = await providerOf(orgId);
     if (!found.ok)
       return refuse(found.reason === 'not_configured' ? 'failed' : found.reason, found.detail);
+    // The org moved between OIDC and SAML mid sign-in, or a flow cookie was replayed elsewhere.
+    if (found.protocol !== attempt.protocol) {
+      return refuse('failed', `the org now signs in with ${found.protocol}`);
+    }
     const lifetimes = await deps.lifetimesFor();
     let account: OidcAccount;
     try {
@@ -223,9 +257,15 @@ export function createOrgSsoLoginService(deps: {
       throw err;
     }
     // Relay has no factor of its own for this sign-in, so the provider's is the only one. An
-    // org whose IdP enforces MFA itself but sends no amr (Google) says so with mfa 'idp'.
+    // org whose IdP enforces MFA itself but sends no amr (Google) says so with mfa 'idp'. A SAML
+    // provider reads its authentication context the same way (D-2218).
     if (found.mfa === 'amr' && !account.mfa) {
-      return refuse('mfa_required', 'the ID token shows no second factor (amr)');
+      return refuse(
+        'mfa_required',
+        found.protocol === 'saml'
+          ? 'the assertion shows no second factor (authentication context)'
+          : 'the ID token shows no second factor (amr)',
+      );
     }
     const email = account.email;
     if (email === null || !account.emailVerified) {
@@ -307,7 +347,7 @@ export function createOrgSsoLoginService(deps: {
             : {}),
         });
         await recordSignIn(audit, attempt.trail ?? NO_TRAIL, user.id, {
-          method: 'oidc',
+          method: found.protocol,
           session_id: signedIn.sessionId,
           linked,
           sso_org_id: orgId,

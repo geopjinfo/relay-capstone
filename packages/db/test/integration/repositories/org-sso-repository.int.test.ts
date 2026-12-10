@@ -142,3 +142,69 @@ describe('org SSO settings (REQ-736)', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 });
+
+describe('org SAML settings (REQ-737 part two)', () => {
+  const CERT = '-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----';
+  const saml = {
+    entryPoint: 'https://idp.example.com/saml/sso',
+    idpIssuer: 'http://www.okta.com/exk1',
+    idpCerts: CERT,
+    joinRole: 'editor' as const,
+    mfa: 'idp' as const,
+  };
+
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name, slug) VALUES ('org_saml', 'SAML', 'saml-org');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${OWNER}', 'org_saml', 'owner'), ('${ADMIN}', 'org_saml', 'admin');
+    `);
+  });
+
+  it('REQ-737: the owner moves the org between OIDC and SAML, and a SAML row holds no secret', async () => {
+    expect(await sso.putSaml(ADMIN, 'org_saml', saml)).toBe('denied');
+    expect(await sso.putSso(OWNER, 'org_saml', settings)).toBe('done');
+    await db.pool.query(`UPDATE org_sso SET enforced = true WHERE org_id = 'org_saml'`);
+    expect(await sso.putSaml(OWNER, 'org_saml', saml)).toBe('done');
+    expect(await sso.sso(ADMIN, 'org_saml')).toMatchObject({
+      protocol: 'saml',
+      issuer: null,
+      clientId: null,
+      saml: { entryPoint: saml.entryPoint, idpIssuer: saml.idpIssuer, idpCerts: CERT },
+      joinRole: 'editor',
+      mfa: 'idp',
+      enforced: true,
+    });
+    const stored = await db.pool.query<{ secret: Buffer | null; kek: string | null }>(
+      `SELECT client_secret_sealed AS secret, client_secret_kek AS kek FROM org_sso
+        WHERE org_id = 'org_saml'`,
+    );
+    expect(stored.rows[0]).toEqual({ secret: null, kek: null });
+    // Back to OIDC: there is no stored secret to keep.
+    expect(await sso.putSso(OWNER, 'org_saml', { ...settings, secret: null })).toBe(
+      'secret_required',
+    );
+    expect(await sso.putSso(OWNER, 'org_saml', settings)).toBe('done');
+    expect(await sso.sso(OWNER, 'org_saml')).toMatchObject({
+      protocol: 'oidc',
+      issuer: settings.issuer,
+      saml: null,
+      enforced: true,
+    });
+  });
+
+  it("REQ-737: a row never mixes the two protocols' fields, and a SAML sign-in URL must be https", async () => {
+    await expect(
+      db.pool.query(`UPDATE org_sso SET saml_idp_issuer = 'x' WHERE org_id = 'org_saml'`),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      db.pool.query(`UPDATE org_sso SET protocol = 'saml' WHERE org_id = 'org_saml'`),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      sso.putSaml(OWNER, 'org_saml', { ...saml, entryPoint: 'http://idp.example.com/sso' }),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      sso.putSaml(OWNER, 'org_saml', { ...saml, idpCerts: 'not a pem' }),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+});

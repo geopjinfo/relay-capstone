@@ -1502,3 +1502,116 @@ describe('plan run limits (REQ-752)', () => {
     expect(res.headers).toEqual({ 'relay-plan-warning': 'runs_per_month; used=900; limit=1000' });
   });
 });
+
+describe('org queue admission (REQ-743)', () => {
+  function queued(waiting: number, max: number | null, serving = workflow, orgQueue = true) {
+    const f = fakeUow([], serving);
+    const caps: number[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      plans: {
+        current: () =>
+          Promise.resolve({
+            planKey: 'free',
+            limits: { ...UNLIMITED_PLAN.limits, queued_jobs: max },
+          }),
+      },
+      planUsage: {
+        used: () => Promise.resolve(0),
+        queuedUpTo: (cap) => {
+          caps.push(cap);
+          return Promise.resolve(Math.min(waiting, cap));
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      planLimits: true,
+      ...(orgQueue ? { orgQueue: { retryAfterSeconds: 30 } } : {}),
+    });
+    return { f, svc, repos, caps };
+  }
+
+  it("REQ-743: with the org's queued_jobs waiting, a manual trigger and a re-run are 429 org_queue_full with Retry-After and start nothing", async () => {
+    const q = queued(50, 50);
+    const res = await q.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'org_queue_full',
+      retryAfterSeconds: 30,
+      details: [{ path: 'plan.limits.queued_jobs', message: '50 or more of 50 waiting' }],
+    });
+    const rerun = await q.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('org_queue_full');
+    expect(q.caps).toEqual([50, 50]);
+    expect(q.f.created).toHaveLength(0);
+    expect(q.f.audited).toHaveLength(0);
+  });
+
+  it("REQ-743: with the org's queued_jobs waiting, a webhook is 429 org_queue_full and starts nothing", async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const q = queued(7, 7, hooked);
+    const res = await q.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'org_queue_full',
+      retryAfterSeconds: 30,
+    });
+    expect(q.f.created).toHaveLength(0);
+    expect(q.f.committed).toHaveLength(0);
+  });
+
+  it('REQ-743: one under the limit starts, and no limit or single mode reads nothing', async () => {
+    const under = queued(49, 50);
+    expect((await under.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(under.f.created).toHaveLength(1);
+    const unlimited = queued(1_000_000, null);
+    expect((await unlimited.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    const off = queued(1_000_000, 5, workflow, false);
+    expect((await off.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect([...unlimited.caps, ...off.caps]).toEqual([]);
+  });
+
+  it("REQ-743: a schedule fire, a failed run's handler and a call_workflow child are never refused by the org queue", async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const s = queued(9, 1, scheduled);
+    const fired = await s.svc.scheduledIn(s.repos, 'wf_a', new Date(0), log);
+    expect(fired.ok, JSON.stringify(fired)).toBe(true);
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const h = queued(9, 1, handler);
+    const handled = await h.svc.failureIn(
+      {
+        ...h.repos,
+        runs: { ...h.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(handled.ok).toBe(true);
+    const c = queued(9, 1);
+    const child = await c.svc.childIn(
+      { ...c.repos, runs: { ...c.repos.runs, findChildRunId: () => Promise.resolve(null) } },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok).toBe(true);
+    expect([...s.caps, ...h.caps, ...c.caps]).toEqual([]);
+  });
+});

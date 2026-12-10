@@ -98,7 +98,7 @@ export function createWorkerMetrics(
   });
   new Gauge({
     name: 'relay_jobs_due_or_leased',
-    help: "Due or leased jobs, capped at 100000 (the KEDA query's count)",
+    help: "Due or leased jobs, capped at 100000 (the KEDA query's count); multi mode leaves out suspended orgs' due jobs and expired leases, which the PostgreSQL trigger counts",
     registers,
     async collect() {
       try {

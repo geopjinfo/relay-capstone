@@ -108,6 +108,8 @@ export interface PlanUsageRepository {
   storage(): Promise<number>;
   /** A JSON value's size as a jsonb datum before compression: at least what a row stores. */
   jsonBytes(value: unknown): Promise<number>;
+  /** The org's due ready jobs across its workspaces, counted up to `cap` (REQ-743). */
+  queuedUpTo(cap: number): Promise<number>;
 }
 
 const bytesRow = z.object({ n: z.coerce.number().int().nonnegative() });
@@ -151,6 +153,10 @@ export function createPlanUsageRepository(
     async memberCounted(userId) {
       const res = await sql`SELECT relay_plan_member_counted(${userId}) AS counted`.execute(db);
       return z.object({ counted: z.boolean() }).parse(res.rows[0]).counted;
+    },
+    async queuedUpTo(cap) {
+      const res = await sql`SELECT relay_org_queued_jobs(${cap}) AS queued`.execute(db);
+      return z.object({ queued: z.number().int().nonnegative() }).parse(res.rows[0]).queued;
     },
   };
 }

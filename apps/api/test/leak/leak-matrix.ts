@@ -174,6 +174,9 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /auth/sso/callback': exempt(
     'Sign-in callback before any session, bound to its flow cookie (REQ-736).',
   ),
+  'POST /auth/sso/saml/acs': exempt(
+    "An org SAML IdP's sign-in post before any session, bound to its flow cookie (REQ-737).",
+  ),
   'GET /auth/session': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
   ),
