@@ -203,6 +203,7 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
       'href',
       ENROLMENT.otpauth_uri,
     );
+    expect(confirm.getByRole('img', { name: /QR code to add Relay/ })).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
     const turnOn = confirm.getByRole('button', { name: 'Turn on two-step' });
     expect(turnOn).toBeDisabled();
@@ -213,6 +214,7 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     expect(screen.getByRole('heading', { name: 'Two-step sign-in' })).toHaveFocus();
     // The key is gone once the app has it.
     expect(screen.queryByText(/JBSW Y3DP/)).toBeNull();
+    expect(screen.queryByRole('img', { name: /QR code/ })).toBeNull();
     expect(sent(view.calls, 'POST', '/account/totp')).toEqual({ password: 'my-password-1' });
     expect(sent(view.calls, 'POST', '/account/totp/confirm')).toEqual({ code: '123456' });
   });
@@ -310,8 +312,10 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     ]);
     expect(cached).not.toContain(ENROLMENT.secret);
     expect(cached).not.toContain('my-password-1');
+    expect(screen.getByRole('img', { name: /QR code/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText(/JBSW Y3DP/)).toBeNull();
+    expect(screen.queryByRole('img', { name: /QR code/ })).toBeNull();
     expect(
       within(await screen.findByRole('form', { name: 'Set up two-step' })).getByLabelText(
         'Current password',
