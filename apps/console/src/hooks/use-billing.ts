@@ -107,6 +107,8 @@ export function useIntervalChange() {
       }),
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: queryKeys.billing() });
+      // The prices read carries `current_interval`, which the change just moved.
+      await cache.invalidateQueries({ queryKey: queryKeys.billingPrices() });
     },
   });
   return { preview, change };

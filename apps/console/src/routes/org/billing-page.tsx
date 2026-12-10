@@ -58,14 +58,17 @@ export function BillingPage(): JSX.Element {
   const state = billing.data;
   const offered = prices.data?.prices ?? [];
   const current = prices.data?.current_interval ?? null;
-  // With one price there's nothing to pick; with none (an older api) checkout names no interval.
+  // Checkout waits for the prices: until they answer, the interval the person would pick isn't
+  // known. Only an api without the route (null) gets the old body with no interval.
+  const pricesKnown = prices.isSuccess;
   const only = offered.length === 1 ? (offered[0]?.interval ?? null) : null;
-  const checkoutAs = offered.length === 0 ? null : (only ?? checkoutInterval);
+  const checkoutAs = prices.data === null ? null : (only ?? checkoutInterval);
   const upgrade = (
     <Button
       variant="primary"
-      disabled={busy}
+      disabled={busy || !pricesKnown}
       onClick={() => {
+        if (!pricesKnown) return;
         redirect.mutate({ kind: 'checkout', interval: checkoutAs });
       }}
     >
@@ -115,6 +118,14 @@ export function BillingPage(): JSX.Element {
             Switched to {switched === 'month' ? 'monthly' : 'yearly'} billing. The charge is on the
             latest invoice in the Portal.
           </p>
+        )}
+        {(state.status === 'none' || state.status === 'canceled') && prices.isPending && (
+          <p className="m-0 text-sm" role="status">
+            Reading the prices...
+          </p>
+        )}
+        {prices.isError && (
+          <ErrorBanner error={prices.error} onRetry={() => void prices.refetch()} />
         )}
         {(state.status === 'none' || state.status === 'canceled') && offered.length > 1 && (
           <IntervalPicker

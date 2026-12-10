@@ -1,5 +1,5 @@
 import type { BillingInterval, BillingPreview, BillingPrice } from '@relay/contract';
-import { useId, type JSX } from 'react';
+import { useId, useRef, type JSX } from 'react';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { useIntervalChange } from '../../hooks/use-billing.js';
@@ -29,10 +29,15 @@ export function yearlySaving(prices: readonly BillingPrice[]): number | null {
 
 /** The one line that says what switching does to the bill, from the api's preview. */
 export function previewLine(preview: BillingPreview, from: BillingInterval): string {
-  const credit = -preview.credit;
+  // The api sends credit as zero or less; a stray positive value shows as no credit.
+  const credit = Math.max(0, -preview.credit);
   const unused = `the unused part of this ${from === 'month' ? 'month' : 'year'}`;
-  if (preview.amount_due < 0)
-    return `Switching now leaves ${money(-preview.amount_due, preview.currency)} as credit toward the next invoices, after ${money(credit, preview.currency)} back for ${unused}.`;
+  if (preview.amount_due < 0) {
+    const left = `Switching now leaves ${money(-preview.amount_due, preview.currency)} as credit toward the next invoices`;
+    return credit > 0
+      ? `${left}, after ${money(credit, preview.currency)} back for ${unused}.`
+      : `${left}.`;
+  }
   const due = `Switching now charges ${money(preview.amount_due, preview.currency)} today`;
   return credit > 0
     ? `${due}, after ${money(credit, preview.currency)} back for ${unused}.`
@@ -90,6 +95,9 @@ export function IntervalSwitch(props: {
   onSwitched: (interval: BillingInterval) => void;
 }): JSX.Element {
   const { preview, change } = useIntervalChange();
+  // Set in the click itself: `disabled` only lands after a render, and a second click before
+  // then would send the same change twice.
+  const applying = useRef(false);
   const chosen = preview.variables ?? props.current;
   const busy = props.disabled || preview.isPending || change.isPending;
   const pick = (interval: BillingInterval): void => {
@@ -119,10 +127,14 @@ export function IntervalSwitch(props: {
               disabled={busy}
               onClick={() => {
                 const prorationDate = shown.proration_date;
-                if (prorationDate === null) return;
+                if (prorationDate === null || applying.current) return;
+                applying.current = true;
                 change.mutate(
                   { interval: chosen, prorationDate },
                   {
+                    onSettled: () => {
+                      applying.current = false;
+                    },
                     onSuccess: () => {
                       preview.reset();
                       props.onSwitched(chosen);

@@ -39,5 +39,12 @@ describe('billing interval helpers', () => {
     expect(previewLine({ ...base, amount_due: -15000, credit: -17000 }, 'year')).toBe(
       'Switching now leaves $150.00 as credit toward the next invoices, after $170.00 back for the unused part of this year.',
     );
+    // No credit line when there is none, and a stray positive credit shows as none.
+    expect(previewLine({ ...base, amount_due: -500, credit: 0 }, 'month')).toBe(
+      'Switching now leaves $5.00 as credit toward the next invoices.',
+    );
+    expect(previewLine({ ...base, amount_due: 2000, credit: 300 }, 'month')).toBe(
+      'Switching now charges $20.00 today.',
+    );
   });
 });
