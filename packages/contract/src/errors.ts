@@ -136,6 +136,7 @@ export const API_ERROR_CODES = [
   'totp_already_enabled',
   'totp_required',
   'password_required',
+  'password_incorrect',
 ] as const;
 
 /**
@@ -224,6 +225,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'totp_already_enabled',
   'totp_required',
   'password_required',
+  'password_incorrect',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',

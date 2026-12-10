@@ -1,4 +1,4 @@
-import { ErrorBody, NoBody, TotpCodeBody, TotpEnrolment } from '@relay/contract';
+import { ErrorBody, NoBody, TotpBegin, TotpCodeBody, TotpEnrolment } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { AccountController } from '../controllers/account-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -7,7 +7,7 @@ import { sessionTokenFrom } from '../lib/session-token.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { authTrailFor } from './audit-source.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
-import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
+import { SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const always = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -27,23 +27,28 @@ export function accountRoutes(
       app.addHook('onRequest', async (req, reply) => {
         if (csrfHeaderOk(req)) return;
         opts.events?.record(req, 'csrf_rejected', { reason: 'account_route' });
-        await reply
-          .code(ERROR_STATUS.forbidden)
-          .send(
-            errorBody({
-              code: 'forbidden',
-              message: 'This request needs the x-relay-csrf: 1 header',
-            }),
-          );
+        await reply.code(ERROR_STATUS.forbidden).send(
+          errorBody({
+            code: 'forbidden',
+            message: 'This request needs the x-relay-csrf: 1 header',
+          }),
+        );
       });
       app.post(
         '/account/totp',
         {
-          bodyLimit: EMPTY_BODY_BYTES,
-          schema: { tags: ['account'], body: NoBody, response: { 201: TotpEnrolment, ...writes } },
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['account'],
+            body: TotpBegin,
+            response: { 201: TotpEnrolment, ...writes },
+          },
         },
         async (req, reply) =>
-          sendResult(reply, await controller.beginTotp(sessionTokenFrom(req.headers.cookie))),
+          sendResult(
+            reply,
+            await controller.beginTotp(sessionTokenFrom(req.headers.cookie), req.body.password),
+          ),
       );
       app.post(
         '/account/totp/confirm',

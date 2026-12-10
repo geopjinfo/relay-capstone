@@ -8,7 +8,7 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export interface AccountController {
-  beginTotp(token: string | null): Promise<HttpResult<TotpEnrolment | ErrorBody>>;
+  beginTotp(token: string | null, password: string): Promise<HttpResult<TotpEnrolment | ErrorBody>>;
   confirmTotp(
     token: string | null,
     code: string,
@@ -43,10 +43,10 @@ export function createAccountController(deps: {
     res.ok ? { status, body: null, headers: NO_STORE } : toErrorResult(res.error);
 
   return {
-    async beginTotp(token) {
+    async beginTotp(token, password) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
-      const res = await deps.totp.begin(who.user);
+      const res = await deps.totp.begin(who.user, password);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.beginTotp,

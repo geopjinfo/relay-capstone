@@ -53,7 +53,13 @@ export function storedTotp(row: {
   return row.totp_secret === null ? null : { kind: 'raw', secret: row.totp_secret };
 }
 
-export const totpColumns = (t: StoredTotp) =>
+export const totpColumns = (
+  t: StoredTotp,
+): {
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
+} =>
   t.kind === 'raw'
     ? { totp_secret: t.secret, totp_sealed: null, totp_kek_id: null }
     : { totp_secret: null, totp_sealed: t.sealed, totp_kek_id: t.kekId };

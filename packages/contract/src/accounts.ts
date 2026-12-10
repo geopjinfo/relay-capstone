@@ -120,6 +120,9 @@ export const TotpEnrolment = z.strictObject({
   expires_at: Timestamp,
 });
 export type TotpEnrolment = z.infer<typeof TotpEnrolment>;
+/** `POST /account/totp`: the current password, so a stolen session alone can't set TOTP up. */
+export const TotpBegin = z.strictObject({ password: z.string().min(1).max(MAX_PASSWORD_LENGTH) });
+export type TotpBegin = z.infer<typeof TotpBegin>;
 /** `POST /account/totp/confirm` and `DELETE /account/totp`: a current code from the app. */
 export const TotpCodeBody = z.strictObject({ code: TotpCode });
 export type TotpCodeBody = z.infer<typeof TotpCodeBody>;

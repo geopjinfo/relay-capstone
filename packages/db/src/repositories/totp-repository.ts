@@ -6,6 +6,8 @@ export interface TotpState {
   /** Null when TOTP is off. */
   readonly totp: StoredTotp | null;
   readonly lastStep: number;
+  /** For the password check that guards starting a set-up. */
+  readonly passwordHash: string;
 }
 
 export interface PendingTotp {
@@ -22,37 +24,51 @@ export interface PendingTotp {
  */
 export interface TotpRepository {
   /** The user's TOTP state, or null when they have no local credentials (no password). */
-  state(userId: string, opts?: { readonly lock?: boolean }): Promise<TotpState | null>;
+  state(userId: string): Promise<TotpState | null>;
   /** Starts a set-up, replacing any unfinished one, and says when it lapses. */
   begin(userId: string, totp: StoredTotp, ttlSeconds: number): Promise<Date>;
   pending(userId: string): Promise<PendingTotp | null>;
   /** Drops an unfinished set-up; true when there was one. */
   abandon(userId: string): Promise<boolean>;
+  /** Deletes up to `limit` set-ups that lapsed over an hour ago, so no unused secret lingers. */
+  sweep(limit: number): Promise<number>;
   /**
    * Turns TOTP on with `totp`, recording `step` as used so the confirming code can't sign in
-   * too. Only while TOTP is still off, so two confirms at once can't swap secrets.
+   * too. Only while TOTP is still off, so two confirms at once can't swap secrets. Through an
+   * owner's function: the api role can't write the secret columns (REQ-276).
    */
   enable(userId: string, totp: StoredTotp, step: number): Promise<boolean>;
-  /** Turns TOTP off, only while the stored secret is still `expected`. */
-  disable(userId: string, expected: StoredTotp): Promise<boolean>;
-  /** Whether one of the user's orgs has another member, which makes TOTP required (D-V3-6). */
+  /**
+   * Turns TOTP off, only while the stored secret is still `expected` and `step` is newer than
+   * the last one used, which it then records. Through an owner's function, like `enable`.
+   */
+  disable(userId: string, expected: StoredTotp, step: number): Promise<boolean>;
+  /** Whether someone else shares one of the user's orgs, which makes TOTP required (D-V3-6). */
   inSharedOrg(userId: string): Promise<boolean>;
+  /**
+   * A local account with no TOTP that shares an org: it must set TOTP up before acting in a
+   * workspace (D-V3-6). False for an account with no password, which its provider covers.
+   */
+  mustEnrol(userId: string): Promise<boolean>;
 }
 
 const secs = (n: number) => sql<Date>`now() + make_interval(secs => ${n}::integer)`;
 
 export function createTotpRepository(db: Kysely<Database>): TotpRepository {
   return {
-    async state(userId, opts) {
-      let q = db
+    async state(userId) {
+      const row = await db
         .selectFrom('user_credentials')
-        .select(['totp_secret', 'totp_sealed', 'totp_kek_id', 'totp_last_step'])
-        .where('user_id', '=', userId);
-      if (opts?.lock === true) q = q.forUpdate();
-      const row = await q.executeTakeFirst();
+        .select(['password_hash', 'totp_secret', 'totp_sealed', 'totp_kek_id', 'totp_last_step'])
+        .where('user_id', '=', userId)
+        .executeTakeFirst();
       return row === undefined
         ? null
-        : { totp: storedTotp(row), lastStep: Number(row.totp_last_step) };
+        : {
+            totp: storedTotp(row),
+            lastStep: Number(row.totp_last_step),
+            passwordHash: row.password_hash,
+          };
     },
 
     async begin(userId, totp, ttlSeconds) {
@@ -97,39 +113,53 @@ export function createTotpRepository(db: Kysely<Database>): TotpRepository {
       return Number(res.numDeletedRows) === 1;
     },
 
-    async enable(userId, totp, step) {
+    async sweep(limit) {
       const res = await db
-        .updateTable('user_credentials')
-        .set({ ...totpColumns(totp), totp_last_step: step, updated_at: sql<Date>`now()` })
-        .where('user_id', '=', userId)
-        .where('totp_secret', 'is', null)
-        .where('totp_sealed', 'is', null)
+        .deleteFrom('totp_enrolments')
+        .where(
+          'user_id',
+          'in',
+          db
+            .selectFrom('totp_enrolments')
+            .select('user_id')
+            .where(sql<boolean>`expires_at < now() - interval '1 hour'`)
+            .limit(limit)
+            .forUpdate()
+            .skipLocked(),
+        )
         .executeTakeFirst();
-      return Number(res.numUpdatedRows) === 1;
+      return Number(res.numDeletedRows);
     },
 
-    async disable(userId, expected) {
-      let q = db
-        .updateTable('user_credentials')
-        .set({
-          totp_secret: null,
-          totp_sealed: null,
-          totp_kek_id: null,
-          updated_at: sql<Date>`now()`,
-        })
-        .where('user_id', '=', userId);
-      q =
-        expected.kind === 'raw'
-          ? q.where('totp_secret', '=', expected.secret)
-          : q.where('totp_sealed', '=', expected.sealed).where('totp_kek_id', '=', expected.kekId);
-      const res = await q.executeTakeFirst();
-      return Number(res.numUpdatedRows) === 1;
+    async enable(userId, totp, step) {
+      const c = totpColumns(totp);
+      const { rows } = await sql<{ done: boolean }>`
+        SELECT relay_totp_enable(${userId}, ${c.totp_secret}, ${c.totp_sealed}, ${c.totp_kek_id},
+          ${step}) AS done`.execute(db);
+      return rows[0]?.done === true;
+    },
+
+    async disable(userId, expected, step) {
+      const c = totpColumns(expected);
+      const { rows } = await sql<{ done: boolean }>`
+        SELECT relay_totp_disable(${userId}, ${c.totp_secret}, ${c.totp_sealed}, ${c.totp_kek_id},
+          ${step}) AS done`.execute(db);
+      return rows[0]?.done === true;
     },
 
     async inSharedOrg(userId) {
       const { rows } = await sql<{ shared: boolean }>`
         SELECT relay_user_in_shared_org(${userId}) AS shared`.execute(db);
       return rows[0]?.shared === true;
+    },
+
+    async mustEnrol(userId) {
+      const { rows } = await sql<{ must: boolean }>`
+        SELECT EXISTS (
+          SELECT 1 FROM user_credentials
+           WHERE user_id = ${userId} AND totp_secret IS NULL AND totp_sealed IS NULL
+        ) AND relay_user_in_shared_org(${userId}) AS must`.execute(db);
+      return rows[0]?.must === true;
     },
   };
 }

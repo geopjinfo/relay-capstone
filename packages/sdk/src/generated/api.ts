@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 1005a8691280e8b77267cb6c98cd1a4ad41ecd91f40e91d084e89beab24374d3, body 9747cd3669507c7b0206d37d11e214b7df449d4b0bef9016b61f7f0efd30ad94.
+// Stamp: source 42ee30502fe322128718619cfeead6fb7da1e4c6ce062d6233f367accc6d1b95, body ca6b54b9b558c6a9b6f8f2b3f791e5709361b4b58ffb7e6174f8a989a4b9361e.
 
 export interface paths {
   '/account/totp': {
@@ -21,7 +21,9 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': Record<string, never> | null;
+          'application/json': {
+            password: string;
+          };
         };
       };
       responses: {
@@ -176,7 +178,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323,7 +326,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -470,7 +474,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -617,7 +622,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -764,7 +770,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -911,7 +918,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1058,7 +1066,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1205,7 +1214,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1352,7 +1362,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1525,7 +1536,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1672,7 +1684,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1819,7 +1832,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -1966,7 +1980,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2113,7 +2128,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2260,7 +2276,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2407,7 +2424,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2554,7 +2572,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2701,7 +2720,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -2888,7 +2908,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3035,7 +3056,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3182,7 +3204,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3329,7 +3352,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3476,7 +3500,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3623,7 +3648,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3770,7 +3796,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -3917,7 +3944,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4064,7 +4092,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4251,7 +4280,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4398,7 +4428,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4545,7 +4576,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4692,7 +4724,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -4892,7 +4925,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5039,7 +5073,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5186,7 +5221,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5333,7 +5369,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5480,7 +5517,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5627,7 +5665,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5774,7 +5813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -5921,7 +5961,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6068,7 +6109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6357,7 +6399,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6504,7 +6547,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6651,7 +6695,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6798,7 +6843,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -6945,7 +6991,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7092,7 +7139,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7239,7 +7287,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7386,7 +7435,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7533,7 +7583,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7680,7 +7731,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -7827,7 +7879,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8027,7 +8080,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8174,7 +8228,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8321,7 +8376,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8468,7 +8524,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8672,7 +8729,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8819,7 +8877,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -8966,7 +9025,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9113,7 +9173,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9260,7 +9321,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9407,7 +9469,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9592,7 +9655,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9739,7 +9803,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -9886,7 +9951,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10033,7 +10099,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10180,7 +10247,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10327,7 +10395,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10474,7 +10543,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10621,7 +10691,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10768,7 +10839,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -10915,7 +10987,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11091,7 +11164,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11238,7 +11312,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11385,7 +11460,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11532,7 +11608,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11679,7 +11756,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11826,7 +11904,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -11973,7 +12052,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12160,7 +12240,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12307,7 +12388,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12454,7 +12536,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12601,7 +12684,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12748,7 +12832,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -12941,7 +13026,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13088,7 +13174,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13235,7 +13322,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13382,7 +13470,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13529,7 +13618,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13676,7 +13766,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13823,7 +13914,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -13970,7 +14062,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14167,7 +14260,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14314,7 +14408,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14461,7 +14556,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14608,7 +14704,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14755,7 +14852,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -14950,7 +15048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15097,7 +15196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15244,7 +15344,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15391,7 +15492,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15538,7 +15640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15685,7 +15788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -15890,7 +15994,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16037,7 +16142,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16184,7 +16290,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16331,7 +16438,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16478,7 +16586,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16625,7 +16734,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16825,7 +16935,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -16972,7 +17083,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17119,7 +17231,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17266,7 +17379,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17413,7 +17527,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17560,7 +17675,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17754,7 +17870,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -17901,7 +18018,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18048,7 +18166,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18195,7 +18314,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18342,7 +18462,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18489,7 +18610,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18636,7 +18758,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18783,7 +18906,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -18985,7 +19109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19132,7 +19257,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19279,7 +19405,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19426,7 +19553,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19573,7 +19701,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19720,7 +19849,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -19918,7 +20048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20065,7 +20196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20212,7 +20344,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20359,7 +20492,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20506,7 +20640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20653,7 +20788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20842,7 +20978,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -20989,7 +21126,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21136,7 +21274,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21283,7 +21422,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21430,7 +21570,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21577,7 +21718,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21776,7 +21918,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -21923,7 +22066,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22070,7 +22214,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22217,7 +22362,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22364,7 +22510,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22552,7 +22699,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22699,7 +22847,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22846,7 +22995,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -22993,7 +23143,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23173,7 +23324,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23320,7 +23472,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23467,7 +23620,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23614,7 +23768,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23761,7 +23916,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -23908,7 +24064,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24119,7 +24276,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24266,7 +24424,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24413,7 +24572,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24560,7 +24720,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24707,7 +24868,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -24854,7 +25016,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25107,7 +25270,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25254,7 +25418,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25401,7 +25566,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25548,7 +25714,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25695,7 +25862,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25842,7 +26010,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -25989,7 +26158,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26200,7 +26370,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26347,7 +26518,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26494,7 +26666,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26641,7 +26814,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26788,7 +26962,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -26935,7 +27110,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27082,7 +27258,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27229,7 +27406,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27509,7 +27687,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27656,7 +27835,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27803,7 +27983,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -27950,7 +28131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28097,7 +28279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28244,7 +28427,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28391,7 +28575,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28538,7 +28723,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28733,7 +28919,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -28880,7 +29067,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29027,7 +29215,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29174,7 +29363,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29321,7 +29511,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29468,7 +29659,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29682,7 +29874,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29829,7 +30022,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -29976,7 +30170,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30123,7 +30318,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30270,7 +30466,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30417,7 +30614,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30564,7 +30762,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30833,7 +31032,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -30980,7 +31180,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31127,7 +31328,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31274,7 +31476,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31421,7 +31624,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31568,7 +31772,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31715,7 +31920,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -31862,7 +32068,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32009,7 +32216,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32156,7 +32364,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32376,7 +32585,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32523,7 +32733,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32670,7 +32881,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32817,7 +33029,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -32964,7 +33177,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33111,7 +33325,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33258,7 +33473,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33405,7 +33621,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33552,7 +33769,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33699,7 +33917,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -33896,7 +34115,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34043,7 +34263,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34190,7 +34411,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34337,7 +34559,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34484,7 +34707,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34631,7 +34855,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34778,7 +35003,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -34995,7 +35221,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35142,7 +35369,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35289,7 +35517,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35436,7 +35665,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35583,7 +35813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35730,7 +35961,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -35877,7 +36109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36024,7 +36257,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36171,7 +36405,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36318,7 +36553,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36490,7 +36726,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36637,7 +36874,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36784,7 +37022,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -36931,7 +37170,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37078,7 +37318,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37225,7 +37466,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37372,7 +37614,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37567,7 +37810,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37714,7 +37958,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -37861,7 +38106,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38008,7 +38254,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38155,7 +38402,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38302,7 +38550,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38449,7 +38698,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38664,7 +38914,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38811,7 +39062,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -38958,7 +39210,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39105,7 +39358,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39252,7 +39506,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39399,7 +39654,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39546,7 +39802,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39743,7 +40000,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -39890,7 +40148,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40037,7 +40296,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40184,7 +40444,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40331,7 +40592,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40522,7 +40784,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40669,7 +40932,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40816,7 +41080,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -40963,7 +41228,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41110,7 +41376,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41257,7 +41524,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41404,7 +41672,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41601,7 +41870,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41748,7 +42018,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -41895,7 +42166,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42042,7 +42314,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42189,7 +42462,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42448,7 +42722,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42595,7 +42870,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42742,7 +43018,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -42889,7 +43166,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43036,7 +43314,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43183,7 +43462,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43460,7 +43740,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43607,7 +43888,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43754,7 +44036,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -43901,7 +44184,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44048,7 +44332,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44195,7 +44480,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44390,7 +44676,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44537,7 +44824,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44684,7 +44972,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44831,7 +45120,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -44978,7 +45268,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45177,7 +45468,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45324,7 +45616,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45471,7 +45764,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45618,7 +45912,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45765,7 +46060,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -45912,7 +46208,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46118,7 +46415,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46265,7 +46563,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46412,7 +46711,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46559,7 +46859,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46706,7 +47007,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -46853,7 +47155,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47000,7 +47303,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47245,7 +47549,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47392,7 +47697,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47539,7 +47845,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47686,7 +47993,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -47833,7 +48141,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48029,7 +48338,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48176,7 +48486,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48323,7 +48634,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48470,7 +48782,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48617,7 +48930,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48764,7 +49078,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -48959,7 +49274,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49106,7 +49422,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49253,7 +49570,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49400,7 +49718,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49594,7 +49913,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49741,7 +50061,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -49888,7 +50209,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50035,7 +50357,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50182,7 +50505,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50329,7 +50653,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50531,7 +50856,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50678,7 +51004,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50825,7 +51152,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -50972,7 +51300,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51119,7 +51448,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51327,7 +51657,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51474,7 +51805,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51621,7 +51953,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51768,7 +52101,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -51915,7 +52249,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52062,7 +52397,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52339,7 +52675,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52486,7 +52823,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52633,7 +52971,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52780,7 +53119,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -52927,7 +53267,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53074,7 +53415,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53221,7 +53563,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53368,7 +53711,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53515,7 +53859,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53782,7 +54127,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -53929,7 +54275,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54076,7 +54423,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54223,7 +54571,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54370,7 +54719,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54517,7 +54867,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54664,7 +55015,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -54871,7 +55223,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55018,7 +55371,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55165,7 +55519,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55312,7 +55667,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55459,7 +55815,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55606,7 +55963,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55753,7 +56111,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -55941,7 +56300,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56088,7 +56448,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56235,7 +56596,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56382,7 +56744,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56529,7 +56892,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56705,7 +57069,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56852,7 +57217,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -56999,7 +57365,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57146,7 +57513,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57293,7 +57661,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57521,7 +57890,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57668,7 +58038,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57815,7 +58186,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -57962,7 +58334,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58109,7 +58482,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58256,7 +58630,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58490,7 +58865,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58637,7 +59013,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58784,7 +59161,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -58931,7 +59309,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59078,7 +59457,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59225,7 +59605,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59372,7 +59753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59573,7 +59955,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59720,7 +60103,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -59867,7 +60251,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60014,7 +60399,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60219,7 +60605,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60366,7 +60753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60513,7 +60901,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60660,7 +61049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60807,7 +61197,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -60954,7 +61345,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61101,7 +61493,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61248,7 +61641,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61449,7 +61843,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61596,7 +61991,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61743,7 +62139,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -61890,7 +62287,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62037,7 +62435,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62184,7 +62583,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62393,7 +62793,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62540,7 +62941,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62687,7 +63089,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62834,7 +63237,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -62981,7 +63385,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63128,7 +63533,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63275,7 +63681,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63422,7 +63829,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63657,7 +64065,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63804,7 +64213,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -63951,7 +64361,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64098,7 +64509,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64303,7 +64715,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64450,7 +64863,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64597,7 +65011,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64744,7 +65159,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -64891,7 +65307,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65115,7 +65532,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65262,7 +65680,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65409,7 +65828,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65556,7 +65976,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65703,7 +66124,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65850,7 +66272,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -65997,7 +66420,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66144,7 +66568,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66291,7 +66716,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66513,7 +66939,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66660,7 +67087,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66807,7 +67235,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -66954,7 +67383,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67101,7 +67531,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67248,7 +67679,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67395,7 +67827,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67542,7 +67975,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67689,7 +68123,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -67901,7 +68336,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68048,7 +68484,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68195,7 +68632,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68342,7 +68780,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68489,7 +68928,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68636,7 +69076,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -68860,7 +69301,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69007,7 +69449,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69154,7 +69597,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69301,7 +69745,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69448,7 +69893,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69642,7 +70088,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69789,7 +70236,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -69936,7 +70384,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70083,7 +70532,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70230,7 +70680,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70377,7 +70828,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70596,7 +71048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70743,7 +71196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -70890,7 +71344,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71037,7 +71492,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71184,7 +71640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71331,7 +71788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71478,7 +71936,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71625,7 +72084,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71772,7 +72232,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -71972,7 +72433,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72119,7 +72581,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72266,7 +72729,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72413,7 +72877,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72560,7 +73025,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72707,7 +73173,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -72854,7 +73321,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73061,7 +73529,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73208,7 +73677,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73355,7 +73825,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73502,7 +73973,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73649,7 +74121,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73849,7 +74322,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -73996,7 +74470,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74143,7 +74618,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74290,7 +74766,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74437,7 +74914,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74700,7 +75178,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74847,7 +75326,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -74994,7 +75474,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75141,7 +75622,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75288,7 +75770,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75506,7 +75989,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75653,7 +76137,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75800,7 +76285,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -75947,7 +76433,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76094,7 +76581,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76241,7 +76729,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76454,7 +76943,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76601,7 +77091,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76748,7 +77239,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -76895,7 +77387,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77042,7 +77535,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77189,7 +77683,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77396,7 +77891,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77543,7 +78039,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77690,7 +78187,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77837,7 +78335,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -77984,7 +78483,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78131,7 +78631,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78278,7 +78779,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78425,7 +78927,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78611,7 +79114,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78758,7 +79262,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -78905,7 +79410,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79052,7 +79558,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79199,7 +79706,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79346,7 +79854,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79493,7 +80002,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79679,7 +80189,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79826,7 +80337,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -79973,7 +80485,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80120,7 +80633,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80267,7 +80781,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80464,7 +80979,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80611,7 +81127,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80758,7 +81275,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -80905,7 +81423,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81052,7 +81571,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81241,7 +81761,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81388,7 +81909,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81535,7 +82057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81682,7 +82205,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81829,7 +82353,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -81976,7 +82501,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82123,7 +82649,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82270,7 +82797,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82417,7 +82945,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82612,7 +83141,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82759,7 +83289,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -82906,7 +83437,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83053,7 +83585,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83200,7 +83733,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83347,7 +83881,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83494,7 +84029,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83641,7 +84177,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83788,7 +84325,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -83974,7 +84512,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84121,7 +84660,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84268,7 +84808,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84415,7 +84956,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84562,7 +85104,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84709,7 +85252,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -84856,7 +85400,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85003,7 +85548,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85150,7 +85696,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85343,7 +85890,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85490,7 +86038,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85637,7 +86186,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85784,7 +86334,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -85931,7 +86482,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86152,7 +86704,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86299,7 +86852,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86446,7 +87000,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86593,7 +87148,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86740,7 +87296,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -86887,7 +87444,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87034,7 +87592,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87181,7 +87740,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87328,7 +87888,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87475,7 +88036,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87622,7 +88184,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87847,7 +88410,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -87994,7 +88558,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88141,7 +88706,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88288,7 +88854,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88435,7 +89002,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88582,7 +89150,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88729,7 +89298,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -88876,7 +89446,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89023,7 +89594,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89170,7 +89742,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89317,7 +89890,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89537,7 +90111,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89684,7 +90259,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89831,7 +90407,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -89978,7 +90555,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90125,7 +90703,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90272,7 +90851,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90419,7 +90999,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90566,7 +91147,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90713,7 +91295,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -90860,7 +91443,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91007,7 +91591,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91232,7 +91817,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91379,7 +91965,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91526,7 +92113,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91673,7 +92261,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91820,7 +92409,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -91967,7 +92557,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92114,7 +92705,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92261,7 +92853,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92408,7 +93001,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92555,7 +93149,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92702,7 +93297,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -92896,7 +93492,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93043,7 +93640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93190,7 +93788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93337,7 +93936,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93484,7 +94084,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93631,7 +94232,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93778,7 +94380,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -93925,7 +94528,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94200,7 +94804,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94347,7 +94952,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94494,7 +95100,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94641,7 +95248,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94842,7 +95450,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -94989,7 +95598,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95136,7 +95746,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95283,7 +95894,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95510,7 +96122,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95657,7 +96270,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95804,7 +96418,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -95951,7 +96566,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -96098,7 +96714,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -96306,7 +96923,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -96453,7 +97071,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -96600,7 +97219,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -96747,7 +97367,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97000,7 +97621,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97147,7 +97769,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97294,7 +97917,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97441,7 +98065,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97588,7 +98213,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -97735,7 +98361,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98124,7 +98751,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98271,7 +98899,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98418,7 +99047,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98565,7 +99195,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98712,7 +99343,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -98859,7 +99491,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99006,7 +99639,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99153,7 +99787,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99300,7 +99935,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99508,7 +100144,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99655,7 +100292,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99802,7 +100440,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -99949,7 +100588,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100096,7 +100736,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100243,7 +100884,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100390,7 +101032,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100537,7 +101180,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100684,7 +101328,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -100876,7 +101521,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101023,7 +101669,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101170,7 +101817,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101317,7 +101965,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101464,7 +102113,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101611,7 +102261,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101758,7 +102409,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -101905,7 +102557,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102052,7 +102705,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102309,7 +102963,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102456,7 +103111,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102603,7 +103259,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102750,7 +103407,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -102897,7 +103555,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103044,7 +103703,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103191,7 +103851,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103338,7 +103999,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103595,7 +104257,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103742,7 +104405,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -103889,7 +104553,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104036,7 +104701,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104183,7 +104849,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104330,7 +104997,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104477,7 +105145,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104624,7 +105293,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -104771,7 +105441,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105028,7 +105699,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105175,7 +105847,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105322,7 +105995,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105469,7 +106143,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105616,7 +106291,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105763,7 +106439,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -105910,7 +106587,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106057,7 +106735,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106248,7 +106927,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106395,7 +107075,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106542,7 +107223,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106689,7 +107371,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106836,7 +107519,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -106983,7 +107667,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107169,7 +107854,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107316,7 +108002,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107463,7 +108150,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107610,7 +108298,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107757,7 +108446,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -107904,7 +108594,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108110,7 +108801,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108257,7 +108949,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108404,7 +109097,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108551,7 +109245,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108698,7 +109393,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108845,7 +109541,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -108992,7 +109689,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109139,7 +109837,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109286,7 +109985,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109433,7 +110133,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109620,7 +110321,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109767,7 +110469,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -109914,7 +110617,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110061,7 +110765,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110261,7 +110966,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110408,7 +111114,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110555,7 +111262,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110702,7 +111410,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110849,7 +111558,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -110996,7 +111706,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -111143,7 +111854,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -111290,7 +112002,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -111437,7 +112150,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -111726,7 +112440,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -111873,7 +112588,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112020,7 +112736,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112167,7 +112884,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112314,7 +113032,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112461,7 +113180,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112608,7 +113328,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112755,7 +113476,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -112902,7 +113624,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113049,7 +113772,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113196,7 +113920,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113388,7 +114113,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113535,7 +114261,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113682,7 +114409,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -113865,7 +114593,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114012,7 +114741,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114159,7 +114889,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114306,7 +115037,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114453,7 +115185,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114600,7 +115333,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114747,7 +115481,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -114894,7 +115629,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -115041,7 +115777,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -115188,7 +115925,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -115787,7 +116525,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -115934,7 +116673,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116081,7 +116821,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116228,7 +116969,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116375,7 +117117,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116588,7 +117331,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116735,7 +117479,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -116882,7 +117627,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117029,7 +117775,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117176,7 +117923,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117323,7 +118071,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117470,7 +118219,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117617,7 +118367,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -117764,7 +118515,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118096,7 +118848,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118243,7 +118996,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118390,7 +119144,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118537,7 +119292,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118684,7 +119440,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -118882,7 +119639,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119029,7 +119787,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119176,7 +119935,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119337,7 +120097,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119484,7 +120245,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119631,7 +120393,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119778,7 +120541,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -119989,7 +120753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120136,7 +120901,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120283,7 +121049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120430,7 +121197,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120577,7 +121345,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120724,7 +121493,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -120871,7 +121641,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121018,7 +121789,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121165,7 +121937,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121357,7 +122130,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121504,7 +122278,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121651,7 +122426,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121798,7 +122574,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -121985,7 +122762,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122132,7 +122910,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122279,7 +123058,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122465,7 +123245,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122612,7 +123393,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122759,7 +123541,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -122906,7 +123689,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123096,7 +123880,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123243,7 +124028,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123390,7 +124176,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123537,7 +124324,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123684,7 +124472,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -123831,7 +124620,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124024,7 +124814,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124171,7 +124962,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124318,7 +125110,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124465,7 +125258,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124644,7 +125438,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124791,7 +125586,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -124938,7 +125734,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125085,7 +125882,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125232,7 +126030,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125407,7 +126206,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125554,7 +126354,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125701,7 +126502,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -125848,7 +126650,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126097,7 +126900,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126244,7 +127048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126391,7 +127196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126538,7 +127344,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126685,7 +127492,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126832,7 +127640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -126979,7 +127788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127126,7 +127936,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127273,7 +128084,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127420,7 +128232,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127652,7 +128465,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127799,7 +128613,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -127946,7 +128761,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128093,7 +128909,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128240,7 +129057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128387,7 +129205,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128534,7 +129353,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128681,7 +129501,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128828,7 +129649,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -128975,7 +129797,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -129169,7 +129992,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -129316,7 +130140,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -129463,7 +130288,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -129610,7 +130436,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -129879,7 +130706,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130026,7 +130854,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130173,7 +131002,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130320,7 +131150,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130467,7 +131298,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130614,7 +131446,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -130975,7 +131808,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131122,7 +131956,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131269,7 +132104,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131416,7 +132252,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131563,7 +132400,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131710,7 +132548,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -131857,7 +132696,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132004,7 +132844,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132151,7 +132992,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132298,7 +133140,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132568,7 +133411,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132715,7 +133559,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -132862,7 +133707,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133009,7 +133855,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133156,7 +134003,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133303,7 +134151,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133450,7 +134299,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133646,7 +134496,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133793,7 +134644,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -133940,7 +134792,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134087,7 +134940,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134234,7 +135088,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134381,7 +135236,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134528,7 +135384,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134675,7 +135532,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134822,7 +135680,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -134993,7 +135852,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135140,7 +136000,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135287,7 +136148,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135434,7 +136296,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135581,7 +136444,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135728,7 +136592,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -135912,7 +136777,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136059,7 +136925,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136206,7 +137073,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136353,7 +137221,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136500,7 +137369,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136647,7 +137517,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136834,7 +137705,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -136981,7 +137853,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137128,7 +138001,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137275,7 +138149,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137422,7 +138297,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137569,7 +138445,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137837,7 +138714,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -137984,7 +138862,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138131,7 +139010,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138278,7 +139158,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138425,7 +139306,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138572,7 +139454,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138757,7 +139640,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -138904,7 +139788,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139051,7 +139936,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139198,7 +140084,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139345,7 +140232,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139610,7 +140498,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139757,7 +140646,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -139904,7 +140794,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140051,7 +140942,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140198,7 +141090,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140345,7 +141238,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140536,7 +141430,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140683,7 +141578,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140830,7 +141726,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -140977,7 +141874,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141124,7 +142022,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141271,7 +142170,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141455,7 +142355,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141602,7 +142503,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141749,7 +142651,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -141896,7 +142799,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142043,7 +142947,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142190,7 +143095,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142337,7 +143243,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142484,7 +143391,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142676,7 +143584,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142823,7 +143732,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -142970,7 +143880,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143117,7 +144028,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143264,7 +144176,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143411,7 +144324,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143558,7 +144472,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143739,7 +144654,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -143886,7 +144802,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144033,7 +144950,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144180,7 +145098,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144327,7 +145246,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144474,7 +145394,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144621,7 +145542,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144815,7 +145737,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -144962,7 +145885,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145109,7 +146033,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145256,7 +146181,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145403,7 +146329,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145550,7 +146477,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145697,7 +146625,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -145891,7 +146820,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146038,7 +146968,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146185,7 +147116,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146332,7 +147264,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146479,7 +147412,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146626,7 +147560,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146773,7 +147708,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -146920,7 +147856,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147067,7 +148004,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147214,7 +148152,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147361,7 +148300,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147561,7 +148501,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147708,7 +148649,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -147855,7 +148797,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148002,7 +148945,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148149,7 +149093,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148296,7 +149241,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148443,7 +149389,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148636,7 +149583,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148783,7 +149731,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -148930,7 +149879,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149077,7 +150027,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149224,7 +150175,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149371,7 +150323,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149518,7 +150471,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149665,7 +150619,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -149858,7 +150813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150005,7 +150961,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150152,7 +151109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150382,7 +151340,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150529,7 +151488,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150676,7 +151636,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150823,7 +151784,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -150970,7 +151932,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151155,7 +152118,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151302,7 +152266,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151449,7 +152414,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151596,7 +152562,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151743,7 +152710,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -151890,7 +152858,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152073,7 +153042,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152220,7 +153190,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152367,7 +153338,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152514,7 +153486,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152661,7 +153634,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152808,7 +153782,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -152955,7 +153930,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153102,7 +154078,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153287,7 +154264,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153434,7 +154412,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153581,7 +154560,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153728,7 +154708,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -153875,7 +154856,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154022,7 +155004,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154207,7 +155190,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154354,7 +155338,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154501,7 +155486,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154648,7 +155634,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154795,7 +155782,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -154942,7 +155930,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155089,7 +156078,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155236,7 +156226,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155383,7 +156374,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155570,7 +156562,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155717,7 +156710,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -155864,7 +156858,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156011,7 +157006,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156158,7 +157154,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156305,7 +157302,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156452,7 +157450,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156639,7 +157638,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156786,7 +157786,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -156933,7 +157934,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157080,7 +158082,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157227,7 +158230,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157374,7 +158378,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157521,7 +158526,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157668,7 +158674,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -157815,7 +158822,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158001,7 +159009,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158148,7 +159157,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158295,7 +159305,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158442,7 +159453,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158589,7 +159601,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158736,7 +159749,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -158937,7 +159951,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159084,7 +160099,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159231,7 +160247,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159378,7 +160395,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159525,7 +160543,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159672,7 +160691,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159819,7 +160839,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -159966,7 +160987,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160113,7 +161135,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160286,7 +161309,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160433,7 +161457,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160580,7 +161605,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160727,7 +161753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -160874,7 +161901,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161021,7 +162049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161203,7 +162232,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161447,7 +162477,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161594,7 +162625,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161741,7 +162773,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -161888,7 +162921,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -162492,7 +163526,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -162639,7 +163674,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -162786,7 +163822,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -162933,7 +163970,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163080,7 +164118,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163274,7 +164313,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163421,7 +164461,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163568,7 +164609,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163715,7 +164757,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -163862,7 +164905,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164073,7 +165117,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164220,7 +165265,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164367,7 +165413,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164514,7 +165561,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164661,7 +165709,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -164872,7 +165921,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165019,7 +166069,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165166,7 +166217,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165313,7 +166365,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165460,7 +166513,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165607,7 +166661,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165754,7 +166809,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -165953,7 +167009,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166100,7 +167157,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166247,7 +167305,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166394,7 +167453,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166541,7 +167601,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166688,7 +167749,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166835,7 +167897,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -166982,7 +168045,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -167129,7 +168193,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -167276,7 +168341,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -167607,7 +168673,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -167754,7 +168821,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -167901,7 +168969,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168048,7 +169117,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168195,7 +169265,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168342,7 +169413,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168489,7 +169561,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168686,7 +169759,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168833,7 +169907,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -168980,7 +170055,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169127,7 +170203,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169288,7 +170365,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169435,7 +170513,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169582,7 +170661,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169793,7 +170873,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -169940,7 +171021,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170087,7 +171169,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170234,7 +171317,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170381,7 +171465,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170528,7 +171613,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170675,7 +171761,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170822,7 +171909,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -170969,7 +172057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171116,7 +172205,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171263,7 +172353,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171477,7 +172568,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171624,7 +172716,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171771,7 +172864,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -171918,7 +173012,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172065,7 +173160,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172212,7 +173308,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172359,7 +173456,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172506,7 +173604,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172767,7 +173866,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -172914,7 +174014,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173061,7 +174162,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173208,7 +174310,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173355,7 +174458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173586,7 +174690,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173733,7 +174838,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -173880,7 +174986,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174027,7 +175134,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174174,7 +175282,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174366,7 +175475,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174513,7 +175623,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174660,7 +175771,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174807,7 +175919,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -174954,7 +176067,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -175149,7 +176263,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -175296,7 +176411,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -175443,7 +176559,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -175590,7 +176707,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -175737,7 +176855,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176075,7 +177194,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176222,7 +177342,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176369,7 +177490,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176516,7 +177638,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176663,7 +177786,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176810,7 +177934,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -176957,7 +178082,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -177104,7 +178230,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -177251,7 +178378,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -177587,7 +178715,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -177734,7 +178863,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -177881,7 +179011,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178028,7 +179159,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178175,7 +179307,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178322,7 +179455,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178469,7 +179603,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178616,7 +179751,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178763,7 +179899,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -178951,7 +180088,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179098,7 +180236,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179245,7 +180384,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179392,7 +180532,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179589,7 +180730,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179736,7 +180878,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -179883,7 +181026,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180030,7 +181174,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180177,7 +181322,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180324,7 +181470,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180507,7 +181654,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180654,7 +181802,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180801,7 +181950,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -180948,7 +182098,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181095,7 +182246,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181242,7 +182394,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181389,7 +182542,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181536,7 +182690,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181734,7 +182889,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -181881,7 +183037,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182028,7 +183185,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182175,7 +183333,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182322,7 +183481,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182469,7 +183629,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182616,7 +183777,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182763,7 +183925,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -182968,7 +184131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183115,7 +184279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183262,7 +184427,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183409,7 +184575,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183659,7 +184826,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183806,7 +184974,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -183953,7 +185122,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184100,7 +185270,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184247,7 +185418,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184394,7 +185566,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184601,7 +185774,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184748,7 +185922,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -184895,7 +186070,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185042,7 +186218,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185189,7 +186366,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185517,7 +186695,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185664,7 +186843,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185811,7 +186991,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -185958,7 +187139,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186147,7 +187329,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186294,7 +187477,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186441,7 +187625,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186588,7 +187773,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186735,7 +187921,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -186958,7 +188145,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187105,7 +188293,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187252,7 +188441,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187399,7 +188589,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187546,7 +188737,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187693,7 +188885,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -187840,7 +189033,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188041,7 +189235,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188188,7 +189383,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188335,7 +189531,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188482,7 +189679,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188629,7 +189827,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -188858,7 +190057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189005,7 +190205,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189152,7 +190353,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189299,7 +190501,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189446,7 +190649,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189593,7 +190797,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189740,7 +190945,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -189925,7 +191131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190072,7 +191279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190219,7 +191427,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190366,7 +191575,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190513,7 +191723,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190660,7 +191871,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190807,7 +192019,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -190954,7 +192167,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191132,7 +192346,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191279,7 +192494,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191426,7 +192642,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191573,7 +192790,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191720,7 +192938,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -191867,7 +193086,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192014,7 +193234,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192161,7 +193382,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192382,7 +193604,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192529,7 +193752,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192676,7 +193900,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192823,7 +194048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -192970,7 +194196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -193202,7 +194429,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -193349,7 +194577,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -193496,7 +194725,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -193643,7 +194873,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -193790,7 +195021,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194017,7 +195249,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194164,7 +195397,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194311,7 +195545,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194458,7 +195693,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194605,7 +195841,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194752,7 +195989,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -194899,7 +196137,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195113,7 +196352,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195260,7 +196500,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195407,7 +196648,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195554,7 +196796,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195701,7 +196944,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -195931,7 +197175,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196078,7 +197323,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196225,7 +197471,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196372,7 +197619,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196519,7 +197767,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196666,7 +197915,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196813,7 +198063,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -196960,7 +198211,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197184,7 +198436,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197331,7 +198584,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197478,7 +198732,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197625,7 +198880,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197772,7 +199028,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -197919,7 +199176,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198066,7 +199324,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198213,7 +199472,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198400,7 +199660,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198547,7 +199808,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198694,7 +199956,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -198841,7 +200104,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199026,7 +200290,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199173,7 +200438,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199320,7 +200586,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199467,7 +200734,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199614,7 +200882,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199761,7 +201030,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -199908,7 +201178,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200098,7 +201369,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200245,7 +201517,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200392,7 +201665,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200539,7 +201813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200686,7 +201961,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -200833,7 +202109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201031,7 +202308,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201178,7 +202456,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201325,7 +202604,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201472,7 +202752,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201619,7 +202900,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201766,7 +203048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -201913,7 +203196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202143,7 +203427,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202290,7 +203575,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202437,7 +203723,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202584,7 +203871,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202820,7 +204108,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -202967,7 +204256,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203114,7 +204404,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203261,7 +204552,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203512,7 +204804,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203659,7 +204952,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203806,7 +205100,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -203953,7 +205248,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -204201,7 +205497,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -204348,7 +205645,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -204495,7 +205793,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -204642,7 +205941,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -204853,7 +206153,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205000,7 +206301,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205147,7 +206449,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205294,7 +206597,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205510,7 +206814,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205657,7 +206962,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205804,7 +207110,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -205951,7 +207258,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206146,7 +207454,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206293,7 +207602,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206440,7 +207750,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206587,7 +207898,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206776,7 +208088,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -206923,7 +208236,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207070,7 +208384,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207217,7 +208532,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207402,7 +208718,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207549,7 +208866,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207696,7 +209014,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207843,7 +209162,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -207990,7 +209310,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208137,7 +209458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208284,7 +209606,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208474,7 +209797,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208621,7 +209945,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208768,7 +210093,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -208915,7 +210241,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209062,7 +210389,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209209,7 +210537,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209405,7 +210734,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209552,7 +210882,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209699,7 +211030,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209846,7 +211178,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -209993,7 +211326,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210140,7 +211474,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210287,7 +211622,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210510,7 +211846,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210657,7 +211994,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210804,7 +212142,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -210951,7 +212290,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211098,7 +212438,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211245,7 +212586,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211552,7 +212894,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211699,7 +213042,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211846,7 +213190,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -211993,7 +213338,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -212140,7 +213486,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -212287,7 +213634,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -212599,7 +213947,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -212746,7 +214095,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -212893,7 +214243,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213040,7 +214391,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213187,7 +214539,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213334,7 +214687,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213481,7 +214835,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213628,7 +214983,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213775,7 +215131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -213922,7 +215279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214113,7 +215471,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214260,7 +215619,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214407,7 +215767,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214554,7 +215915,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214701,7 +216063,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214848,7 +216211,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -214995,7 +216359,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215142,7 +216507,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215289,7 +216655,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215436,7 +216803,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215583,7 +216951,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215766,7 +217135,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -215913,7 +217283,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216060,7 +217431,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216207,7 +217579,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216354,7 +217727,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216501,7 +217875,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216704,7 +218079,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216851,7 +218227,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -216998,7 +218375,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217145,7 +218523,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217292,7 +218671,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217439,7 +218819,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217586,7 +218967,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217733,7 +219115,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -217940,7 +219323,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218087,7 +219471,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218234,7 +219619,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218381,7 +219767,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218528,7 +219915,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218675,7 +220063,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218822,7 +220211,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -218969,7 +220359,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219116,7 +220507,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219263,7 +220655,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219474,7 +220867,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219621,7 +221015,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219768,7 +221163,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -219915,7 +221311,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220139,7 +221536,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220286,7 +221684,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220433,7 +221832,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220580,7 +221980,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220727,7 +222128,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -220874,7 +222276,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221021,7 +222424,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221168,7 +222572,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221379,7 +222784,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221526,7 +222932,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221673,7 +223080,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221820,7 +223228,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -221967,7 +223376,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222114,7 +223524,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222285,7 +223696,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222432,7 +223844,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222579,7 +223992,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222726,7 +224140,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -222873,7 +224288,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223020,7 +224436,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223241,7 +224658,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223388,7 +224806,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223535,7 +224954,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223682,7 +225102,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223829,7 +225250,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -223976,7 +225398,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224123,7 +225546,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224270,7 +225694,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224472,7 +225897,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224619,7 +226045,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224766,7 +226193,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -224913,7 +226341,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225060,7 +226489,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225207,7 +226637,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225417,7 +226848,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225564,7 +226996,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225711,7 +227144,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -225858,7 +227292,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226005,7 +227440,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226152,7 +227588,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226299,7 +227736,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226446,7 +227884,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226664,7 +228103,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226811,7 +228251,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -226958,7 +228399,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227105,7 +228547,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227252,7 +228695,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227399,7 +228843,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227546,7 +228991,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227693,7 +229139,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -227901,7 +229348,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228048,7 +229496,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228195,7 +229644,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228342,7 +229792,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228489,7 +229940,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228636,7 +230088,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228783,7 +230236,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -228930,7 +230384,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -229150,7 +230605,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -229297,7 +230753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -229444,7 +230901,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -229591,7 +231049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -229738,7 +231197,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230103,7 +231563,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230250,7 +231711,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230397,7 +231859,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230544,7 +232007,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230691,7 +232155,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230838,7 +232303,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -230985,7 +232451,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -231132,7 +232599,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -231279,7 +232747,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -231567,7 +233036,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -231714,7 +233184,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -231861,7 +233332,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232008,7 +233480,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232155,7 +233628,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232521,7 +233995,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232668,7 +234143,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232815,7 +234291,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -232962,7 +234439,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233109,7 +234587,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233256,7 +234735,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233403,7 +234883,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233550,7 +235031,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233697,7 +235179,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -233936,7 +235419,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234083,7 +235567,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234230,7 +235715,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234377,7 +235863,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234524,7 +236011,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234671,7 +236159,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -234883,7 +236372,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235030,7 +236520,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235177,7 +236668,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235324,7 +236816,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235471,7 +236964,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235618,7 +237112,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -235870,7 +237365,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236017,7 +237513,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236164,7 +237661,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236311,7 +237809,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236458,7 +237957,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236605,7 +238105,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236752,7 +238253,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -236899,7 +238401,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237046,7 +238549,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237193,7 +238697,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237425,7 +238930,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237572,7 +239078,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237719,7 +239226,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -237866,7 +239374,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238013,7 +239522,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238160,7 +239670,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238307,7 +239818,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238454,7 +239966,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238797,7 +240310,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -238944,7 +240458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239091,7 +240606,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239238,7 +240754,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239385,7 +240902,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239532,7 +241050,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239777,7 +241296,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -239924,7 +241444,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240071,7 +241592,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240218,7 +241740,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240365,7 +241888,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240512,7 +242036,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240803,7 +242328,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -240950,7 +242476,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241097,7 +242624,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241244,7 +242772,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241391,7 +242920,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241538,7 +243068,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241685,7 +243216,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241832,7 +243364,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -241979,7 +243512,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242153,7 +243687,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242300,7 +243835,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242447,7 +243983,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242594,7 +244131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242741,7 +244279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -242888,7 +244427,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243035,7 +244575,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243386,7 +244927,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243533,7 +245075,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243680,7 +245223,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243827,7 +245371,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -243974,7 +245519,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244121,7 +245667,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244268,7 +245815,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244415,7 +245963,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244562,7 +246111,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244828,7 +246378,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -244975,7 +246526,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245122,7 +246674,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245269,7 +246822,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245416,7 +246970,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245563,7 +247118,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245710,7 +247266,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -245857,7 +247414,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246004,7 +247562,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246151,7 +247710,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246298,7 +247858,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246501,7 +248062,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246648,7 +248210,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246795,7 +248358,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -246942,7 +248506,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247089,7 +248654,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247236,7 +248802,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247383,7 +248950,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247530,7 +249098,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247732,7 +249301,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -247879,7 +249449,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248026,7 +249597,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248173,7 +249745,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248320,7 +249893,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248467,7 +250041,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248638,7 +250213,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248785,7 +250361,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -248932,7 +250509,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249079,7 +250657,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249226,7 +250805,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249373,7 +250953,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249667,7 +251248,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249814,7 +251396,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -249961,7 +251544,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250108,7 +251692,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250255,7 +251840,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250402,7 +251988,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250549,7 +252136,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250696,7 +252284,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -250843,7 +252432,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251052,7 +252642,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251199,7 +252790,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251346,7 +252938,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251493,7 +253086,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251640,7 +253234,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251787,7 +253382,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -251987,7 +253583,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252134,7 +253731,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252281,7 +253879,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252428,7 +254027,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252575,7 +254175,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252722,7 +254323,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -252869,7 +254471,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253016,7 +254619,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253163,7 +254767,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253374,7 +254979,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253521,7 +255127,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253668,7 +255275,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253815,7 +255423,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -253962,7 +255571,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254109,7 +255719,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254320,7 +255931,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254467,7 +256079,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254614,7 +256227,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254761,7 +256375,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -254908,7 +256523,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255055,7 +256671,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255256,7 +256873,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255403,7 +257021,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255550,7 +257169,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255697,7 +257317,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255844,7 +257465,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -255991,7 +257613,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256190,7 +257813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256337,7 +257961,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256484,7 +258109,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256631,7 +258257,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256778,7 +258405,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -256925,7 +258553,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257122,7 +258751,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257269,7 +258899,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257416,7 +259047,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257563,7 +259195,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257710,7 +259343,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -257857,7 +259491,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258004,7 +259639,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258151,7 +259787,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258322,7 +259959,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258469,7 +260107,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258616,7 +260255,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258763,7 +260403,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -258910,7 +260551,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259057,7 +260699,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259245,7 +260888,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259392,7 +261036,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259539,7 +261184,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259686,7 +261332,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259833,7 +261480,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -259980,7 +261628,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260162,7 +261811,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260309,7 +261959,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260456,7 +262107,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260603,7 +262255,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260750,7 +262403,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -260897,7 +262551,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261044,7 +262699,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261191,7 +262847,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261366,7 +263023,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261513,7 +263171,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261660,7 +263319,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261807,7 +263467,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -261954,7 +263615,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262101,7 +263763,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262308,7 +263971,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262455,7 +264119,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262602,7 +264267,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262749,7 +264415,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -262896,7 +264563,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263043,7 +264711,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263190,7 +264859,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263337,7 +265007,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263484,7 +265155,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263655,7 +265327,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263802,7 +265475,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -263949,7 +265623,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264096,7 +265771,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264243,7 +265919,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264390,7 +266067,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264581,7 +266259,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264728,7 +266407,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -264875,7 +266555,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265022,7 +266703,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265169,7 +266851,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265316,7 +266999,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265463,7 +267147,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265610,7 +267295,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -265944,7 +267630,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266091,7 +267778,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266238,7 +267926,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266385,7 +268074,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266532,7 +268222,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266679,7 +268370,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266826,7 +268518,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -266973,7 +268666,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -267120,7 +268814,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -267267,7 +268962,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -267676,7 +269372,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -267823,7 +269520,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -267970,7 +269668,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268117,7 +269816,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268264,7 +269964,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268411,7 +270112,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268558,7 +270260,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268705,7 +270408,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268852,7 +270556,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -268999,7 +270704,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -269293,7 +270999,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -269440,7 +271147,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -269587,7 +271295,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -269734,7 +271443,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -269881,7 +271591,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270028,7 +271739,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270175,7 +271887,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270322,7 +272035,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270469,7 +272183,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270676,7 +272391,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270823,7 +272539,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -270970,7 +272687,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271117,7 +272835,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271264,7 +272983,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271411,7 +273131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271639,7 +273360,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271786,7 +273508,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -271933,7 +273656,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272080,7 +273804,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272227,7 +273952,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272374,7 +274100,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272521,7 +274248,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272668,7 +274396,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -272815,7 +274544,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273019,7 +274749,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273166,7 +274897,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273313,7 +275045,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273460,7 +275193,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273607,7 +275341,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273754,7 +275489,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -273964,7 +275700,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274111,7 +275848,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274258,7 +275996,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274405,7 +276144,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274552,7 +276292,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274699,7 +276440,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274846,7 +276588,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -274993,7 +276736,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275140,7 +276884,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275347,7 +277092,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275494,7 +277240,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275641,7 +277388,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275788,7 +277536,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -275935,7 +277684,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276082,7 +277832,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276229,7 +277980,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276376,7 +278128,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276523,7 +278276,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276719,7 +278473,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -276866,7 +278621,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277013,7 +278769,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277160,7 +278917,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277307,7 +279065,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277454,7 +279213,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277642,7 +279402,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277789,7 +279550,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -277936,7 +279698,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278083,7 +279846,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278230,7 +279994,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278377,7 +280142,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278524,7 +280290,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278671,7 +280438,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -278818,7 +280586,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279025,7 +280794,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279172,7 +280942,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279319,7 +281090,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279466,7 +281238,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279613,7 +281386,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279760,7 +281534,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -279907,7 +281682,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280054,7 +281830,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280201,7 +281978,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280402,7 +282180,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280549,7 +282328,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280696,7 +282476,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280843,7 +282624,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -280990,7 +282772,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281137,7 +282920,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281284,7 +283068,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281431,7 +283216,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281578,7 +283364,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281790,7 +283577,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -281937,7 +283725,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282084,7 +283873,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282231,7 +284021,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282378,7 +284169,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282525,7 +284317,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282729,7 +284522,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -282876,7 +284670,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283023,7 +284818,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283170,7 +284966,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283317,7 +285114,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283464,7 +285262,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283611,7 +285410,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283804,7 +285604,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -283951,7 +285752,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284098,7 +285900,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284245,7 +286048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284392,7 +286196,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284539,7 +286344,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284738,7 +286544,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -284885,7 +286692,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285032,7 +286840,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285179,7 +286988,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285326,7 +287136,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285473,7 +287284,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285670,7 +287482,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285817,7 +287630,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -285964,7 +287778,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286111,7 +287926,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286258,7 +288074,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286405,7 +288222,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286552,7 +288370,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286699,7 +288518,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -286846,7 +288666,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287045,7 +288866,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287192,7 +289014,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287339,7 +289162,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287486,7 +289310,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287633,7 +289458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287780,7 +289606,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -287976,7 +289803,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288123,7 +289951,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288270,7 +290099,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288417,7 +290247,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288564,7 +290395,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288711,7 +290543,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -288858,7 +290691,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289005,7 +290839,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289152,7 +290987,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289323,7 +291159,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289470,7 +291307,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289617,7 +291455,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289764,7 +291603,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -289911,7 +291751,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290058,7 +291899,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290254,7 +292096,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290401,7 +292244,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290548,7 +292392,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290695,7 +292540,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290842,7 +292688,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -290989,7 +292836,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291194,7 +293042,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291341,7 +293190,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291488,7 +293338,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291635,7 +293486,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291782,7 +293634,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -291929,7 +293782,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292076,7 +293930,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292223,7 +294078,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292426,7 +294282,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292573,7 +294430,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292720,7 +294578,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -292867,7 +294726,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293014,7 +294874,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293161,7 +295022,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293308,7 +295170,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293455,7 +295318,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293648,7 +295512,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293795,7 +295660,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -293942,7 +295808,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294089,7 +295956,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294236,7 +296104,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294383,7 +296252,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294588,7 +296458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294735,7 +296606,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -294882,7 +296754,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295029,7 +296902,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295176,7 +297050,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295323,7 +297198,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295470,7 +297346,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295617,7 +297494,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -295764,7 +297642,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296216,7 +298095,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296363,7 +298243,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296510,7 +298391,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296657,7 +298539,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296804,7 +298687,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -296951,7 +298835,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297098,7 +298983,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297245,7 +299131,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297392,7 +299279,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297655,7 +299543,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297802,7 +299691,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -297949,7 +299839,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -298096,7 +299987,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -298243,7 +300135,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -298390,7 +300283,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -298735,7 +300629,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -298882,7 +300777,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299029,7 +300925,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299176,7 +301073,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299323,7 +301221,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299470,7 +301369,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299617,7 +301517,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299764,7 +301665,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -299911,7 +301813,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300082,7 +301985,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300229,7 +302133,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300376,7 +302281,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300523,7 +302429,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300670,7 +302577,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -300817,7 +302725,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301014,7 +302923,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301161,7 +303071,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301308,7 +303219,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301455,7 +303367,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301602,7 +303515,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301749,7 +303663,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -301896,7 +303811,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302096,7 +304012,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302243,7 +304160,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302390,7 +304308,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302537,7 +304456,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302684,7 +304604,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302831,7 +304752,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -302978,7 +304900,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303125,7 +305048,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303331,7 +305255,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303478,7 +305403,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303625,7 +305551,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303772,7 +305699,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -303919,7 +305847,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304066,7 +305995,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304354,7 +306284,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304501,7 +306432,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304648,7 +306580,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304795,7 +306728,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -304942,7 +306876,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305089,7 +307024,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305390,7 +307326,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305537,7 +307474,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305684,7 +307622,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305831,7 +307770,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -305978,7 +307918,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -306125,7 +308066,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -306272,7 +308214,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -306419,7 +308362,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -306566,7 +308510,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -306713,7 +308658,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307010,7 +308956,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307157,7 +309104,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307304,7 +309252,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307451,7 +309400,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307598,7 +309548,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307745,7 +309696,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -307892,7 +309844,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308039,7 +309992,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308186,7 +310140,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308333,7 +310288,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308649,7 +310605,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308796,7 +310753,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -308943,7 +310901,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309090,7 +311049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309237,7 +311197,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309384,7 +311345,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309531,7 +311493,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309678,7 +311641,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309825,7 +311789,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -309972,7 +311937,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -310278,7 +312244,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -310425,7 +312392,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -310572,7 +312540,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -310719,7 +312688,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -310866,7 +312836,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311013,7 +312984,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311160,7 +313132,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311344,7 +313317,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311491,7 +313465,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311638,7 +313613,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311785,7 +313761,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -311932,7 +313909,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312079,7 +314057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312263,7 +314242,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312410,7 +314390,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312557,7 +314538,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312704,7 +314686,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312851,7 +314834,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -312998,7 +314982,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313145,7 +315130,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313292,7 +315278,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313478,7 +315465,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313625,7 +315613,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313772,7 +315761,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -313919,7 +315909,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -314066,7 +316057,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -314213,7 +316205,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -314645,7 +316638,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -314792,7 +316786,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -314939,7 +316934,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315086,7 +317082,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315233,7 +317230,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315380,7 +317378,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315527,7 +317526,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315674,7 +317674,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -315821,7 +317822,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316258,7 +318260,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316405,7 +318408,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316552,7 +318556,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316699,7 +318704,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316846,7 +318852,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -316993,7 +319000,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317165,7 +319173,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317312,7 +319321,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317459,7 +319469,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317606,7 +319617,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317753,7 +319765,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -317900,7 +319913,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318096,7 +320110,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318243,7 +320258,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318390,7 +320406,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318537,7 +320554,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318684,7 +320702,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318831,7 +320850,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -318978,7 +320998,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319125,7 +321146,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319272,7 +321294,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319468,7 +321491,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319615,7 +321639,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319762,7 +321787,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -319909,7 +321935,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320056,7 +322083,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320203,7 +322231,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320350,7 +322379,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320497,7 +322527,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320644,7 +322675,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320834,7 +322866,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -320981,7 +323014,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321128,7 +323162,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321275,7 +323310,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321422,7 +323458,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321569,7 +323606,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321716,7 +323754,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -321905,7 +323944,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322052,7 +324092,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322199,7 +324240,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322346,7 +324388,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322493,7 +324536,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322640,7 +324684,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322787,7 +324832,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -322973,7 +325019,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323120,7 +325167,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323267,7 +325315,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323414,7 +325463,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323561,7 +325611,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323708,7 +325759,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -323855,7 +325907,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324002,7 +326055,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324149,7 +326203,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324335,7 +326390,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324482,7 +326538,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324629,7 +326686,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324776,7 +326834,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -324990,7 +327049,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325137,7 +327197,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325284,7 +327345,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325431,7 +327493,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325578,7 +327641,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325725,7 +327789,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -325872,7 +327937,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;
@@ -326019,7 +328085,8 @@ export interface paths {
                   | 'totp_code_invalid'
                   | 'totp_already_enabled'
                   | 'totp_required'
-                  | 'password_required';
+                  | 'password_required'
+                  | 'password_incorrect';
                 details?: {
                   code: string;
                   message: string;

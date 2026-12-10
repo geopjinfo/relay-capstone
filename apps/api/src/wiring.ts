@@ -1845,6 +1845,16 @@ export function wireApi(w: Wiring): WiredApi {
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
+  // TOTP from the account page (REQ-725). Like login it acts before any workspace is chosen.
+  const totpUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      totp: createTotpRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+  );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
@@ -1866,6 +1876,15 @@ export function wireApi(w: Wiring): WiredApi {
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
+            // Multi mode: a local account that shares an org sets TOTP up before it acts in a
+            // workspace (D-V3-6); the account page, outside this check, is where it does so.
+            if (tenancyMode() === 'multi') {
+              const { must } = await totpUow.transaction(async ({ totp }) => ({
+                ok: true,
+                must: await totp.mustEnrol(userId),
+              }));
+              if (must) return true;
+            }
             if (
               !roleAllows(role, 'settings:manage') ||
               !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
@@ -1990,17 +2009,9 @@ export function wireApi(w: Wiring): WiredApi {
             createAccountController({
               sessions: loginService,
               totp: createTotpEnrolmentService({
-                uow: createUnitOfWork(
-                  w.db,
-                  (ex) => ({
-                    totp: createTotpRepository(ex),
-                    throttle: createLoginThrottleRepository(ex),
-                    audit: createAuditRepository(ex),
-                  }),
-                  // Like login, these act before any workspace is chosen (D-2007).
-                  { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
-                ),
+                uow: totpUow,
                 vault: createTotpVault(w.totpSealer ?? null),
+                hasher: w.passwords ?? createArgon2Hasher(),
                 tenancy: tenancyMode(),
                 log: w.logger,
               }),

@@ -8,6 +8,7 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import { base32Encode, generateTotpSecret, otpauthUri, verifyTotp } from '../lib/totp.js';
+import type { PasswordHasher } from '../lib/password.js';
 import type { TotpVault } from '../lib/totp-vault.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
 import { recordAudit } from './audit.js';
@@ -32,7 +33,8 @@ export interface AccountUser {
 }
 
 export interface TotpEnrolmentService {
-  begin(user: AccountUser): Promise<Result<TotpSetup>>;
+  /** Asks for the password, so a stolen session alone can't put an attacker's app on the account. */
+  begin(user: AccountUser, password: string): Promise<Result<TotpSetup>>;
   confirm(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
   disable(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
 }
@@ -43,6 +45,9 @@ export const TOTP_SETUP_TTL_SECONDS = 600;
 const WRONG = 'That code is wrong or was already used';
 const LAPSED = 'No TOTP set-up is waiting; start again';
 const THROTTLED = 'Too many wrong codes. Try again later.';
+const WRONG_PASSWORD = 'That password is wrong';
+const NO_PASSWORD = 'Set a password before turning on TOTP';
+const SWEEP_BATCH = 50;
 
 /** Its own throttle key per user, apart from the sign-in one, so a guess here can't lock sign-in. */
 const throttleKey = (userId: string): Buffer =>
@@ -59,6 +64,7 @@ const throttleKey = (userId: string): Buffer =>
 export function createTotpEnrolmentService(deps: {
   readonly uow: UnitOfWork<TotpRepositories>;
   readonly vault: TotpVault;
+  readonly hasher: Pick<PasswordHasher, 'verify'>;
   readonly tenancy: 'single' | 'multi';
   readonly throttlePolicy?: LoginThrottlePolicy;
   readonly ttlSeconds?: number;
@@ -85,13 +91,19 @@ export function createTotpEnrolmentService(deps: {
     };
   };
 
-  const wrongCode = async (userId: string, message = WRONG): Promise<Result<null>> => {
+  const refuse = async <T>(
+    userId: string,
+    code: 'totp_code_invalid' | 'password_incorrect',
+    message: string,
+  ): Promise<Result<T>> => {
     await deps.uow.transaction(async ({ throttle }) => {
       await throttle.recordFailure(throttleKey(userId), policy);
       return { ok: true };
     });
-    return fail('totp_code_invalid', message);
+    return fail(code, message);
   };
+  const wrongCode = (userId: string, message = WRONG) =>
+    refuse<null>(userId, 'totp_code_invalid', message);
 
   /** The secret, or null when the KEK that sealed it isn't configured; the operator's to fix. */
   const open = (userId: string, stored: StoredTotp): Buffer | null => {
@@ -109,14 +121,22 @@ export function createTotpEnrolmentService(deps: {
     fail<null>('secrets_unavailable', 'TOTP is unavailable right now. Try again later.');
 
   return {
-    async begin(user) {
+    async begin(user, password) {
+      const admitted = await admit(user.id);
+      if (!admitted.ok) return admitted;
+      const { state } = await deps.uow.transaction(async ({ totp }) => ({
+        ok: true,
+        state: await totp.state(user.id),
+      }));
+      if (state === null) return fail('password_required', NO_PASSWORD);
+      if (state.totp !== null) return fail('totp_already_enabled', 'TOTP is already on');
+      // Outside any transaction: argon2 takes tens of milliseconds (D-288).
+      if (!(await deps.hasher.verify(state.passwordHash, password))) {
+        return refuse(user.id, 'password_incorrect', WRONG_PASSWORD);
+      }
       const secret = generateTotpSecret();
       return deps.uow.transaction(async ({ totp }) => {
-        const state = await totp.state(user.id);
-        if (state === null) {
-          return fail('password_required', 'Set a password before turning on TOTP');
-        }
-        if (state.totp !== null) return fail('totp_already_enabled', 'TOTP is already on');
+        await totp.sweep(SWEEP_BATCH);
         const expiresAt = await totp.begin(user.id, deps.vault.seal(user.id, secret), ttl);
         return ok({
           secret: base32Encode(secret),
@@ -133,21 +153,31 @@ export function createTotpEnrolmentService(deps: {
         ok: true,
         pending: await totp.pending(user.id),
       }));
+      if (pending?.expired === true) {
+        // A lapsed secret is never needed again, so it goes now rather than at the next sweep.
+        await deps.uow.transaction(async ({ totp }) => ({
+          ok: true,
+          gone: await totp.abandon(user.id),
+        }));
+      }
       if (pending === null || pending.expired) return wrongCode(user.id, LAPSED);
       const secret = open(user.id, pending.totp);
       if (secret === null) return unavailable();
       const step = verifyTotp(secret, code, now());
       if (step === null) return wrongCode(user.id);
+      // Begun before a KEK was set: seal it now, so a raw secret never reaches the credentials.
+      const stored =
+        deps.vault.sealing && pending.totp.kind === 'raw'
+          ? deps.vault.seal(user.id, secret)
+          : pending.totp;
       const done = await deps.uow.transaction(async ({ totp, throttle, audit }) => {
-        const state = await totp.state(user.id, { lock: true });
-        if (state === null) {
-          return fail<'done'>('password_required', 'Set a password before turning on TOTP');
-        }
-        if (state.totp !== null) return fail<'done'>('totp_already_enabled', 'TOTP is already on');
-        // A second confirm that read the same set-up before this one dropped it finds TOTP on
-        // above, so only one secret is ever stored.
-        if (!(await totp.enable(user.id, pending.totp, step))) {
-          return fail<'done'>('totp_already_enabled', 'TOTP is already on');
+        // Fills the TOTP columns only while they are empty, so of two confirms at once exactly
+        // one stores its secret.
+        if (!(await totp.enable(user.id, stored, step))) {
+          const state = await totp.state(user.id);
+          return state === null
+            ? fail<'done'>('password_required', NO_PASSWORD)
+            : fail<'done'>('totp_already_enabled', 'TOTP is already on');
         }
         await totp.abandon(user.id);
         await throttle.recordSuccess(throttleKey(user.id));
@@ -188,9 +218,9 @@ export function createTotpEnrolmentService(deps: {
       const step = verifyTotp(secret, code, now());
       if (step === null || step <= read.state.lastStep) return wrongCode(user.id);
       const done = await deps.uow.transaction(async ({ totp, throttle, audit }) => {
-        const locked = await totp.state(user.id, { lock: true });
-        // Another request used this step or changed the secret since the read above.
-        if (locked === null || locked.lastStep >= step || !(await totp.disable(user.id, stored))) {
+        // Fenced in the database: another request used this step or changed the secret since
+        // the read above.
+        if (!(await totp.disable(user.id, stored, step))) {
           return fail<'done'>('totp_code_invalid', WRONG);
         }
         await throttle.recordSuccess(throttleKey(user.id));

@@ -190,7 +190,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     steps: ['SELECT', 'UPDATE'],
     // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
     trigger_idempotency_keys: ['INSERT', 'SELECT', 'UPDATE'],
-    // UPDATE only on the TOTP columns and updated_at, a column grant (checked below).
+    // UPDATE only on totp_last_step and updated_at, a column grant (checked below); TOTP is
+    // turned on and off through owner's functions (REQ-725).
     user_credentials: ['SELECT'],
     // A TOTP set-up waiting for its first code (REQ-725): replaced, confirmed or dropped.
     totp_enrolments: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -314,6 +315,31 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-725: only the api role may run the TOTP functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_totp_enable(text, bytea, bytea, text, bigint)',
+      'relay_totp_disable(text, bytea, bytea, text, bigint)',
+      'relay_user_in_shared_org(text)',
+    ]) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+         FROM unnest($1::text[]) r ORDER BY 1`,
+        [[...ROLES, 'public'], fn],
+      );
+      for (const row of res.rows)
+        expect(row.ok, `${row.role} ${fn}`).toBe(row.role === 'relay_api');
+      const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+        `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(
+        def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
+    }
   });
 
   it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
@@ -447,10 +473,7 @@ describe('database roles', () => {
       { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
-      { table_name: 'user_credentials', column_name: 'totp_kek_id', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
-      { table_name: 'user_credentials', column_name: 'totp_sealed', privilege_type: 'UPDATE' },
-      { table_name: 'user_credentials', column_name: 'totp_secret', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },

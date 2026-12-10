@@ -36,6 +36,8 @@ async function newUser(org = DEFAULT_ORG_ID): Promise<string> {
       workspaceRole: 'viewer',
     }),
   ).toBe('created');
+  // Out of the shared default workspace, so each test decides who shares an org with whom.
+  await ownerPool.query('DELETE FROM workspace_memberships WHERE user_id = $1', [id]);
   return id;
 }
 
@@ -115,20 +117,35 @@ describe('TOTP set-up (REQ-725, D-2130)', () => {
     const id = await withoutTotp();
     const secret = raw();
     expect(await totp.enable(id, secret, 1234)).toBe(true);
-    expect(await totp.state(id)).toEqual({ totp: secret, lastStep: 1234 });
+    expect(await totp.state(id)).toMatchObject({ totp: secret, lastStep: 1234 });
     // A second confirm racing the first can't swap the secret.
     expect(await totp.enable(id, raw(), 1235)).toBe(false);
     expect((await totp.state(id))?.totp).toEqual(secret);
   });
 
-  it('REQ-725: disable is fenced on the secret it read', async () => {
+  it('REQ-725: disable is fenced on the secret it read and on an unused step', async () => {
     const id = await withoutTotp();
     const secret = raw();
-    await totp.enable(id, secret, 1);
-    expect(await totp.disable(id, raw())).toBe(false);
-    expect(await totp.disable(id, secret)).toBe(true);
-    expect((await totp.state(id))?.totp).toBeNull();
-    expect(await totp.disable(id, secret)).toBe(false);
+    await totp.enable(id, secret, 10);
+    expect(await totp.disable(id, raw(), 11)).toBe(false);
+    // The confirming step, or an older one, can't turn it off.
+    expect(await totp.disable(id, secret, 10)).toBe(false);
+    expect(await totp.disable(id, secret, 11)).toBe(true);
+    expect(await totp.state(id)).toMatchObject({ totp: null, lastStep: 11 });
+    expect(await totp.disable(id, secret, 12)).toBe(false);
+  });
+
+  it('REQ-725: lapsed set-ups are swept an hour after they lapse', async () => {
+    const id = await withoutTotp();
+    await totp.begin(id, raw(), 600);
+    expect(await totp.sweep(50)).toBe(0);
+    await ownerPool.query(
+      `UPDATE totp_enrolments SET created_at = now() - interval '3 hours',
+         expires_at = now() - interval '2 hours' WHERE user_id = $1`,
+      [id],
+    );
+    expect(await totp.sweep(50)).toBeGreaterThanOrEqual(1);
+    expect(await totp.pending(id)).toBeNull();
   });
 
   it('REQ-725: a user without credentials has no TOTP state', async () => {
@@ -146,6 +163,37 @@ describe('TOTP set-up (REQ-725, D-2130)', () => {
     expect(await totp.inSharedOrg(id)).toBe(false);
     await newUser(org);
     expect(await totp.inSharedOrg(id)).toBe(true);
+  });
+
+  it('REQ-725: a workspace member added by invite shares the org too, and a TOTP-less local account must enrol', async () => {
+    const org = await soloOrg();
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    const owner = await withoutTotp();
+    await ownerPool.query('UPDATE org_memberships SET org_id = $2 WHERE user_id = $1', [
+      owner,
+      org,
+    ]);
+    expect(await totp.inSharedOrg(owner)).toBe(false);
+    expect(await totp.mustEnrol(owner)).toBe(false);
+    // Invite acceptance adds only a workspace membership.
+    const guest = `usr_${randomUUID()}`;
+    await ownerPool.query('INSERT INTO users (id, email) VALUES ($1, $2)', [
+      guest,
+      `${guest}@example.com`,
+    ]);
+    await ownerPool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'editor')`,
+      [ws, guest],
+    );
+    expect(await totp.inSharedOrg(owner)).toBe(true);
+    expect(await totp.inSharedOrg(guest)).toBe(true);
+    expect(await totp.mustEnrol(owner)).toBe(true);
+    // No password, no Relay TOTP to ask for: the provider covers it.
+    expect(await totp.mustEnrol(guest)).toBe(false);
   });
 
   it('REQ-725: credentials never hold both forms, and a set-up holds exactly one', async () => {

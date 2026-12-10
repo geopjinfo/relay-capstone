@@ -375,10 +375,10 @@ export function createLoginService(deps: {
       }
       if (candidate.totp === null) {
         if (deps.totpOptional !== true) return refuse('totp_not_enrolled', candidate.id);
+        // A null step records nothing, so this sign-in can't lose a race and always opens.
         const opened = await signIn(candidate, null, 'not_enrolled');
-        return opened.ok
-          ? { ok: true, value: opened.value, accountRef }
-          : refuse('sign_in_failed', candidate.id);
+        if (!opened.ok) throw new Error('a password-only sign-in has no step to lose');
+        return { ok: true, value: opened.value, accountRef };
       }
       if (attempt.code === undefined) return refuse('wrong_code', candidate.id);
       let secret: Buffer;

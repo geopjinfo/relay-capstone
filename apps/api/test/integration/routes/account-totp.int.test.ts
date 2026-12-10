@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, TotpEnrolment } from '@relay/contract';
+import { ErrorBody, TotpEnrolment, WORKSPACE_HEADER } from '@relay/contract';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
@@ -102,7 +102,7 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
   }
 
   async function enrol(cookie: string): Promise<Buffer> {
-    const begun = await inject(h, 'POST', '/account/totp', cookie);
+    const begun = await inject(h, 'POST', '/account/totp', cookie, { password: PASSWORD });
     expect(begun.statusCode, begun.body).toBe(201);
     expect(begun.headers['cache-control']).toBe('no-store');
     const setup = TotpEnrolment.parse(JSON.parse(begun.body));
@@ -112,7 +112,7 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
   it('REQ-725: an account without TOTP signs in on its password, then sets TOTP up with a code from its app', async () => {
     const u = await loneUser(h);
     const cookie = await signedIn(u.email);
-    const begun = await inject(h, 'POST', '/account/totp', cookie);
+    const begun = await inject(h, 'POST', '/account/totp', cookie, { password: PASSWORD });
     const setup = TotpEnrolment.parse(JSON.parse(begun.body));
     expect(setup.otpauth_uri).toContain(`secret=${setup.secret}`);
     expect(setup.otpauth_uri).toContain(encodeURIComponent(u.email));
@@ -137,7 +137,7 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
     expect((await login(u.email, totpAt(secret, s))).statusCode).toBe(401);
     expect((await login(u.email, totpAt(secret, s + 1))).statusCode).toBe(200);
 
-    const again = await inject(h, 'POST', '/account/totp', cookie);
+    const again = await inject(h, 'POST', '/account/totp', cookie, { password: PASSWORD });
     expect(again.statusCode).toBe(409);
     expect(codeOf(again.body)).toBe('totp_already_enabled');
     const audit = await h.db
@@ -195,12 +195,98 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
       .where('user_id', '=', other.id)
       .where('org_id', '=', u.orgId)
       .execute();
+    const wrongOff = await inject(h, 'DELETE', '/account/totp', cookie, {
+      code: totpAt(secret, s - 6),
+    });
+    expect(codeOf(wrongOff.body)).toBe('totp_code_invalid');
     const off = await inject(h, 'DELETE', '/account/totp', cookie, { code: totpAt(secret, s + 1) });
     expect(off.statusCode, off.body).toBe(204);
+    const disabled = await h.db
+      .selectFrom('audit_events')
+      .select('action')
+      .where('target_id', '=', u.id)
+      .where('action', '=', 'totp_disabled')
+      .execute();
+    expect(disabled).toHaveLength(1);
     expect((await login(u.email)).statusCode).toBe(200);
     // Off already: nothing to prove.
     const twice = await inject(h, 'DELETE', '/account/totp', cookie, { code: '000000' });
     expect(twice.statusCode).toBe(204);
+  });
+
+  it('REQ-725: starting a set-up needs the current password', async () => {
+    const u = await loneUser(h);
+    const cookie = await signedIn(u.email);
+    const res = await inject(h, 'POST', '/account/totp', cookie, { password: 'not the password' });
+    expect(res.statusCode).toBe(400);
+    expect(codeOf(res.body)).toBe('password_incorrect');
+    expect(
+      await h.db
+        .selectFrom('totp_enrolments')
+        .select('user_id')
+        .where('user_id', '=', u.id)
+        .execute(),
+    ).toHaveLength(0);
+  });
+
+  it('REQ-725: two confirms at once store one secret', async () => {
+    const u = await loneUser(h);
+    const cookie = await signedIn(u.email);
+    const secret = await enrol(cookie);
+    const s = step();
+    const both = await Promise.all([
+      inject(h, 'POST', '/account/totp/confirm', cookie, { code: totpAt(secret, s) }),
+      inject(h, 'POST', '/account/totp/confirm', cookie, { code: totpAt(secret, s + 1) }),
+    ]);
+    const statuses = both.map((r) => r.statusCode).sort();
+    // The loser either finds TOTP on (409) or, if it started later, the set-up already gone (400).
+    expect(statuses[0]).toBe(204);
+    expect([400, 409]).toContain(statuses[1]);
+    const rows = await h.db
+      .selectFrom('audit_events')
+      .select('action')
+      .where('target_id', '=', u.id)
+      .where('action', '=', 'totp_enabled')
+      .execute();
+    expect(rows).toHaveLength(1);
+  });
+
+  it('REQ-725: an account without TOTP that shares an org must set it up before acting in a workspace', async () => {
+    const u = await loneUser(h);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await h.db.insertInto('workspaces').values({ id: ws, org_id: u.orgId, name: ws }).execute();
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: ws, user_id: u.id, role: 'owner' })
+      .execute();
+    const cookie = await signedIn(u.email);
+    const alone = await h.app.inject({
+      method: 'GET',
+      url: '/workflows',
+      headers: { cookie, [WORKSPACE_HEADER]: ws },
+    });
+    expect(alone.statusCode, alone.body).toBe(200);
+    // A workspace invite adds only a workspace membership; that still makes the org shared.
+    const guest = await loneUser(h);
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: ws, user_id: guest.id, role: 'editor' })
+      .execute();
+    const shared = await h.app.inject({
+      method: 'GET',
+      url: '/workflows',
+      headers: { cookie, [WORKSPACE_HEADER]: ws },
+    });
+    expect(shared.statusCode).toBe(403);
+    // The account page stays open, so the set-up can happen.
+    const secret = await enrol(cookie);
+    await inject(h, 'POST', '/account/totp/confirm', cookie, { code: totpAt(secret, step()) });
+    const after = await h.app.inject({
+      method: 'GET',
+      url: '/workflows',
+      headers: { cookie, [WORKSPACE_HEADER]: ws },
+    });
+    expect(after.statusCode).toBe(200);
   });
 
   it('REQ-725: wrong codes are throttled per account', async () => {
@@ -236,13 +322,18 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
       })
       .execute();
     const cookie = sessionCookie(minted.token, 60).split(';')[0] ?? '';
-    const res = await inject(h, 'POST', '/account/totp', cookie);
+    const res = await inject(h, 'POST', '/account/totp', cookie, { password: PASSWORD });
     expect(res.statusCode).toBe(409);
     expect(codeOf(res.body)).toBe('password_required');
   });
 
   it('REQ-725: the account routes need a session and the CSRF header', async () => {
-    const none = await h.app.inject({ method: 'POST', url: '/account/totp', headers: CSRF });
+    const none = await h.app.inject({
+      method: 'POST',
+      url: '/account/totp',
+      headers: JSON_CSRF,
+      payload: JSON.stringify({ password: PASSWORD }),
+    });
     expect(none.statusCode).toBe(401);
     const u = await loneUser(h);
     const cookie = await signedIn(u.email);
@@ -252,6 +343,23 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
       headers: { cookie },
     });
     expect(noCsrf.statusCode).toBe(403);
+  });
+});
+
+describe('account TOTP routes on the graded profile (REQ-725)', () => {
+  it('REQ-725: the graded api has no account routes', async () => {
+    const h = await startApi();
+    try {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/account/totp',
+        headers: JSON_CSRF,
+        payload: JSON.stringify({ password: PASSWORD }),
+      });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await h.close();
+    }
   });
 });
 

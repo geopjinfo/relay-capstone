@@ -132,6 +132,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   totp_already_enabled: 409,
   totp_required: 409,
   password_required: 409,
+  password_incorrect: 400,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -349,6 +350,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   totp_already_enabled: 'TOTP is already on for this account',
   totp_required: 'TOTP stays on: single mode or a shared org requires it',
   password_required: 'TOTP protects a password, and this account signs in through a provider',
+  password_incorrect: 'The current password given to confirm an account change is wrong',
 };
 
 /**

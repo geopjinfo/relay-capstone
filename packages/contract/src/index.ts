@@ -939,6 +939,7 @@ export {
   SignInProvider,
   SignupAccepted,
   SignupRequest,
+  TotpBegin,
   TotpCodeBody,
   TotpEnrolment,
   VerifyEmailRequest,
