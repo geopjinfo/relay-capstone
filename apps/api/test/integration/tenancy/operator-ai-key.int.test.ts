@@ -135,17 +135,15 @@ const compileAs = (headers: Record<string, string>) =>
     payload: JSON.stringify({ description: 'Post a note in chat.' }),
   });
 
-// Uploads go through the owner-login api: on a relay_api login the upload's FOR SHARE read of its
-// base (getForWrite) fails 42501 on knowledge_bases, where 0105 grants only SELECT, INSERT, DELETE.
 async function uploadAs(headers: Record<string, string>, base: string) {
-  const made = await owner.app.inject({
+  const made = await h.app.inject({
     method: 'POST',
     url: '/knowledge-bases',
     headers: { ...headers, ...JSON_TYPE },
     payload: JSON.stringify({ name: base }),
   });
   expect(made.statusCode, made.body).toBe(201);
-  return owner.app.inject({
+  return h.app.inject({
     method: 'POST',
     url: `/knowledge-bases/${base}/documents`,
     headers: { ...headers, ...JSON_TYPE },
