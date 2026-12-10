@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ErrorBody } from '@relay/contract';
-import { createApiKeyRepository, DEFAULT_WORKSPACE_ID } from '@relay/db';
+import { createApiKeyRepository } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
