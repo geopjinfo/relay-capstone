@@ -1,5 +1,6 @@
-import { slugify } from '@relay/contract/tenancy-rules';
+import { localSlugProblem, slugify } from '@relay/contract/tenancy-rules';
 import { useId, useState, type JSX } from 'react';
+import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { FormDialog } from '../../components/form-dialog.js';
 import { useSlugState, type SlugState } from '../../hooks/use-org-settings.js';
@@ -13,6 +14,23 @@ const SLUG_LINE: Record<SlugState, string> = {
   reserved: 'That word is reserved. Try another.',
   invalid: 'Use 3 to 40 lower-case letters, digits or single hyphens.',
 };
+
+/**
+ * A next free-looking slug guess, or null when none fits the slug rules (D-2299). Only a trailing
+ * `-<n>` without a leading zero counts as a number, so `acme-0` becomes `acme-0-2`. The number is
+ * counted as a BigInt, so a long one never turns into `1e+30`. The live check still decides.
+ */
+export function nextSlug(slug: string): string | null {
+  const numbered = /^(.*)-([1-9]\d*)$/u.exec(slug);
+  const base = numbered?.[1] ?? slug;
+  const number = numbered?.[2];
+  const suffix = number === undefined ? '-2' : `-${(BigInt(number) + 1n).toString()}`;
+  const room = Math.max(0, 40 - suffix.length);
+  const trimmed = base.slice(0, room).replace(/-+$/u, '');
+  if (trimmed === '') return null;
+  const guess = `${trimmed}${suffix}`;
+  return localSlugProblem(guess) === null ? guess : null;
+}
 
 /**
  * New organization or workspace (REQ-730): a name, and a slug suggested from it that the user
@@ -34,6 +52,7 @@ export function CreateSpaceDialog(props: {
   const [typed, setTyped] = useState<string | null>(null);
   const slug = typed ?? slugify(name) ?? '';
   const state = useSlugState(props.kind, slug, props.orgSlug);
+  const suggestion = state === 'taken' ? nextSlug(slug) : null;
   const noun = props.kind === 'org' ? 'organization' : 'workspace';
   const ready = name.trim() !== '' && state === 'available' && !props.busy;
 
@@ -96,6 +115,17 @@ export function CreateSpaceDialog(props: {
             SLUG_LINE[state]
           )}
         </p>
+        {suggestion !== null && (
+          <Button
+            variant="secondary"
+            className="justify-self-start px-2 py-0.5 text-sm"
+            onClick={() => {
+              setTyped(suggestion);
+            }}
+          >
+            Use {suggestion}
+          </Button>
+        )}
       </div>
       {props.error !== null && props.error !== undefined && <ErrorBanner error={props.error} />}
     </FormDialog>
