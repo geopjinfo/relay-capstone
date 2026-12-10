@@ -135,8 +135,10 @@ export function useAccessPolicy() {
   });
   const save = useMutation({
     mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
       cache.setQueryData(queryKeys.accessPolicy(), saved);
+      // The change is an audit event, so an open audit log shows it.
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
   });
   return { policy, save };
@@ -180,6 +182,8 @@ export function useOrgMembers(orgSlug: string | null) {
     },
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: key });
+      // A role change or a transfer changes the user's own role in the switcher's list too.
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
   return { members, change };

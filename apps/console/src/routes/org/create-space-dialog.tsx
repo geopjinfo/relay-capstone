@@ -89,7 +89,12 @@ export function CreateSpaceDialog(props: {
           }}
         />
         <p id={ids.line} className="m-0 text-sm text-fg-muted" aria-live="polite">
-          {SLUG_LINE[state]}
+          {/* Shown, not announced: a pause in typing shouldn't say "Checking" each time. */}
+          {state === 'checking' ? (
+            <span aria-hidden="true">{SLUG_LINE.checking}</span>
+          ) : (
+            SLUG_LINE[state]
+          )}
         </p>
       </div>
       {props.error !== null && props.error !== undefined && <ErrorBanner error={props.error} />}

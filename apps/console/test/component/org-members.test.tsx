@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MyOrgs, OrgMembers } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +88,7 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     // Nobody changes the owner's role or their own from here.
     expect(roster.queryByRole('combobox', { name: /ada@acme.io/ })).not.toBeInTheDocument();
     expect(roster.getByText('Pending')).toBeInTheDocument();
+    expect(roster.getByText(/Invited by Ada, expires/)).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -101,11 +102,27 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     await user.selectOptions(form.getByLabelText('Production'), 'approver');
     await user.click(form.getByRole('button', { name: 'Send invite' }));
     expect(await screen.findByText('Invite sent.')).toBeInTheDocument();
+    expect(form.getByLabelText('Email')).toHaveValue('');
     expect(sent(view.calls, 'POST', '/orgs/acme/invites')).toEqual({
       email: 'linus@acme.io',
       org_role: 'admin',
       workspaces: [{ workspace_id: 'ws_1', role: 'approver' }],
     });
+  });
+
+  it('REQ-732: a refused invite keeps what was typed', async () => {
+    const user = userEvent.setup();
+    open({
+      'POST /orgs/acme/invites': () =>
+        apiError(409, 'conflict', 'linus@acme.io is already invited'),
+    });
+    const form = within(await screen.findByRole('form', { name: 'Invite to the organization' }));
+    await user.type(form.getByLabelText('Email'), 'linus@acme.io');
+    await user.selectOptions(form.getByLabelText('Organization role'), 'admin');
+    await user.click(form.getByRole('button', { name: 'Send invite' }));
+    expect(await screen.findByText(/already invited/)).toBeInTheDocument();
+    expect(form.getByLabelText('Email')).toHaveValue('linus@acme.io');
+    expect(form.getByLabelText('Organization role')).toHaveValue('admin');
   });
 
   it('REQ-732: revokes a pending invite', async () => {
@@ -132,7 +149,8 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     );
     expect(await screen.findByText('Role saved.')).toBeInTheDocument();
     expect(sent(view.calls, 'PATCH', '/orgs/acme/members/usr_2')).toEqual({ org_role: 'admin' });
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    // Each row's buttons say whose row they act on.
+    await user.click(screen.getByRole('button', { name: /^Remove\s*grace@acme.io$/ }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getByText(/API keys here stop working/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Remove member' }));
@@ -142,7 +160,7 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
   it('REQ-733: only the owner can hand over ownership, after typing the email', async () => {
     const user = userEvent.setup();
     const view = open({ 'POST /orgs/acme/transfer': () => new Response(null, { status: 204 }) });
-    await user.click(await screen.findByRole('button', { name: 'Make owner' }));
+    await user.click(await screen.findByRole('button', { name: /^Make owner:\s*grace@acme.io$/ }));
     const dialog = within(await screen.findByRole('alertdialog'));
     const confirm = dialog.getByRole('button', { name: 'Transfer ownership' });
     expect(confirm).toHaveAttribute('aria-disabled', 'true');
@@ -150,6 +168,10 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     await user.click(confirm);
     expect(await screen.findByText('Ownership transferred.')).toBeInTheDocument();
     expect(sent(view.calls, 'POST', '/orgs/acme/transfer')).toEqual({ user_id: 'usr_2' });
+    // The old owner's own role changed, so the org list is read again.
+    await waitFor(() => {
+      expect(view.calls.filter((c) => c.path === '/me/orgs').length).toBeGreaterThan(1);
+    });
   });
 
   it('REQ-733: a refusal shows the api words; an older api points to Members', async () => {

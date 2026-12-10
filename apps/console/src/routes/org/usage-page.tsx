@@ -69,7 +69,7 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
       )}
       {level === 'over' && (
         <p className="m-0 text-sm text-danger-text">
-          At the limit. New {name.toLowerCase()} are refused until the period resets.
+          At the limit. Anything more is refused until the period resets.
         </p>
       )}
       {line.by_workspace.length > 1 && (

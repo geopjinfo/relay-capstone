@@ -48,7 +48,7 @@ export function pickedGrants(
 function InviteForm(props: {
   workspaces: readonly SwitcherWorkspace[];
   busy: boolean;
-  onInvite: (change: OrgMemberChange) => void;
+  onInvite: (change: OrgMemberChange, sent: () => void) => void;
 }): JSX.Element {
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -57,15 +57,20 @@ function InviteForm(props: {
     const email = fields.get('email');
     const role = fields.get('org_role');
     if (typeof email !== 'string' || typeof role !== 'string' || !isGrantable(role)) return;
-    props.onInvite({
-      kind: 'invite',
-      invite: {
-        email: email.trim(),
-        org_role: role,
-        workspaces: pickedGrants(fields, props.workspaces),
+    // Cleared only once the api took it, so a refused invite keeps what was typed.
+    props.onInvite(
+      {
+        kind: 'invite',
+        invite: {
+          email: email.trim(),
+          org_role: role,
+          workspaces: pickedGrants(fields, props.workspaces),
+        },
       },
-    });
-    form.reset();
+      () => {
+        form.reset();
+      },
+    );
   };
   return (
     <form onSubmit={submit} className={SETTINGS_CARD} aria-label="Invite to the organization">
@@ -202,7 +207,7 @@ function Roster(props: {
                           );
                         }}
                       >
-                        Remove
+                        Remove<span className="sr-only"> {m.email}</span>
                       </Button>
                     )}
                     {props.isOwner && !self && m.org_role !== 'owner' && (
@@ -223,7 +228,7 @@ function Roster(props: {
                           );
                         }}
                       >
-                        Make owner
+                        Make owner<span className="sr-only">: {m.email}</span>
                       </Button>
                     )}
                   </div>
@@ -280,11 +285,12 @@ export function OrgMembersPage(): JSX.Element {
     null,
   );
 
-  const run = (c: OrgMemberChange): void => {
+  const run = (c: OrgMemberChange, done?: () => void): void => {
     setNotice(null);
     change.mutate(c, {
       onSuccess: () => {
         setNotice(DONE[c.kind]);
+        done?.();
       },
     });
   };
@@ -310,7 +316,10 @@ export function OrgMembersPage(): JSX.Element {
 
   return (
     <div className="grid gap-3">
-      {notice !== null && <p role="status">{notice}</p>}
+      {/* Always mounted, so the text that arrives in it is announced. */}
+      <p role="status" className="m-0 empty:hidden">
+        {notice}
+      </p>
       {change.error !== null && <ErrorBanner error={change.error} />}
       <Roster
         data={members.data}
