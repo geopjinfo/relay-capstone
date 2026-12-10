@@ -8,6 +8,10 @@ const css = readFileSync(
   join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src/styles/global.css'),
   'utf8',
 );
+const tokens = readFileSync(
+  join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src/styles/tokens.css'),
+  'utf8',
+);
 const ruleOf = (selector: string): string => {
   const at = css.indexOf(`${selector} {`);
   if (at === -1) throw new Error(`no rule ${selector}`);
@@ -68,5 +72,12 @@ describe('brand C composition (D-1980)', () => {
     expect(ruleOf('  tbody tr:hover')).toMatch(
       /background:\s*color-mix\(in srgb, var\(--subtle\) 50%, transparent\)/,
     );
+  });
+
+  it('REQ-303: cards lift with the card elevation in light and keep a flat ring-free face in dark', () => {
+    const values = [...tokens.matchAll(/--elevation-card:\s*([^;]+);/g)].map((m) => m[1]);
+    expect(values[0]).toMatch(/^0 1px 2px rgb\(10 11 14 \/ 0\.06\)/);
+    expect(values.slice(1)).toEqual(['none', 'none']);
+    expect(css).toMatch(/--shadow-card:\s*var\(--elevation-card\);/);
   });
 });

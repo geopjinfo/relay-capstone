@@ -47,7 +47,7 @@ const keepKeys = (e: {
 };
 
 const BASE =
-  'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm';
+  'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm shadow-card';
 
 // The card is a fixed size, so it shows the first few and counts the rest.
 const SHOWN_ANSWERS = 3;
@@ -245,7 +245,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {data.name === undefined ? (
         <>
           <span className="flex min-w-0 items-center justify-between gap-2">
-            <span className="truncate font-mono text-xs" title={data.label}>
+            <span className="truncate font-mono text-sm font-medium" title={data.label}>
               {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
             </span>
             {category !== null && <CategoryMark category={category} />}

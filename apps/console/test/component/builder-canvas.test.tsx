@@ -140,6 +140,15 @@ describe('builder canvas', () => {
     expect(viewport.style.transform).toBe(tidied);
   });
 
+  it('REQ-303: step cards lift with the card elevation and lead with a 14 px id', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    const id = await screen.findByText('classify');
+    expect(id).toHaveClass('text-sm', 'font-medium');
+    expect(element(container, '[data-id="classify"] .graph-card')).toHaveClass('shadow-card');
+  });
+
   it('REQ-315: a card can be dragged with the mouse', async () => {
     const { container } = render(
       <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,

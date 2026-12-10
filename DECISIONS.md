@@ -6569,3 +6569,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the fast-path review of #955 found the textarea edge falling to the 1.2:1 hairline (WCAG 1.4.11), the three-pane layout showing Steps before the canvas while tab order went canvas first (WCAG 2.4.3, 1.3.2); moving Steps first in the DOM instead put up to 400 tab stops of a large flow's rows before the canvas, which REQ-332's keyboard drill refuses, the opening zoom cutting off large read-only graphs, and hovered rows looking selected.
 - **Trade-off:** a large builder flow opens part-shown; the map and Fit show the rest. The Steps pane sits in the middle, not on the left as builder-preview draws it.
 
+## D-1982 Cards get a card elevation, and graph cards read at 14 px
+- **Date:** 2026-12-10
+- **Decision:** a second elevation token, `--elevation-card` (`0 1px 2px` and `0 2px 6px` of ink at 6% and 4% in light, `none` in both dark blocks), drawn as `shadow-card` on canvas step cards and the overview's KPI tiles. A step card's id line is 14 px medium mono instead of 12 px. Read-only graphs grow from 28rem to 32rem. The overview's range links become one segmented control. Secondary buttons keep the `--border-strong` outline.
+- **Why:** the design audit measured graph labels at 5 to 8 px and found no depth anywhere next to the mock-ups. The secondary outline stays because REQ-240's test holds it to 3:1 against the page (WCAG 1.4.11), and the audit's hairline suggestion would drop it to 1.2:1.
+- **Trade-off:** dark mode stays flat, relying on its borders, as REQ-303 already does for popovers.
+

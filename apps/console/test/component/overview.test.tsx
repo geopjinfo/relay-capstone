@@ -138,6 +138,22 @@ describe('overview (signed in, REQ-248)', () => {
     expect(paths(calls).some((p) => p.includes('/stats') || p.includes('/runs'))).toBe(false);
   });
 
+  it('REQ-303: the range picker is one segmented control, the current range in solid ink', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const range = await screen.findByRole('navigation', { name: 'Range' });
+    expect(range).toHaveClass('inline-flex', 'border-border-strong', 'p-0.5');
+    const current = within(range).getByRole('link', { name: '24 hours' });
+    expect(current).toHaveAttribute('aria-current', 'true');
+    expect(current).toHaveClass('bg-primary');
+    expect(within(range).getByRole('link', { name: '7 days' })).not.toHaveClass('border');
+  });
+
+  it('REQ-303: KPI tiles lift with the card elevation', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    expect(await waitFor(() => tile('Runs'))).toHaveClass('shadow-card');
+  });
+
   it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();

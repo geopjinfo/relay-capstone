@@ -80,7 +80,7 @@ function Tile(props: {
   return (
     <div
       ref={ref}
-      className="grid content-start gap-1 rounded-control border border-border bg-surface p-3"
+      className="grid content-start gap-1 rounded-control border border-border bg-surface p-3 shadow-card"
     >
       <dt className="label-caps text-fg-muted">{props.label}</dt>
       <dd className="m-0 font-mono text-2xl font-medium tabular-nums [&_a]:text-fg">
@@ -197,7 +197,11 @@ function Tiles(props: {
 
 function RangePicker(props: { range: OverviewRange }): JSX.Element {
   return (
-    <nav aria-label="Range" className="flex flex-wrap gap-1">
+    // One segmented control, as in the mock-ups, rather than three separate boxes.
+    <nav
+      aria-label="Range"
+      className="inline-flex flex-wrap gap-0.5 rounded-control border border-border-strong bg-surface p-0.5"
+    >
       {OVERVIEW_RANGE_KEYS.map((key) => {
         const current = key === props.range;
         return (
@@ -205,10 +209,8 @@ function RangePicker(props: { range: OverviewRange }): JSX.Element {
             key={key}
             href={`#/${stringifySearch(overviewSearch(key))}`}
             aria-current={current ? 'true' : undefined}
-            className={`rounded-control border px-2 py-1 text-sm no-underline ${
-              current
-                ? 'border-primary bg-primary text-on-primary'
-                : 'border-border-strong bg-surface text-fg hover:bg-hover'
+            className={`rounded-control px-2 py-0.5 text-sm no-underline ${
+              current ? 'bg-primary text-on-primary' : 'text-fg hover:bg-hover'
             }`}
           >
             {OVERVIEW_RANGES[key].label}

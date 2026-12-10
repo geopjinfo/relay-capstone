@@ -91,6 +91,7 @@
 
   /* Popovers and tooltips: ring plus shadow in light, ring only in dark (REQ-303). */
   --shadow-popover: var(--elevation-popover);
+  --shadow-card: var(--elevation-card);
 
   /* Mechanical, no overshoot: 80 ms press, 120 ms popover, 160 ms dialog. */
   --ease-instrument: var(--ease);
