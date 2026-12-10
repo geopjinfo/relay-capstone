@@ -8,6 +8,7 @@ import {
   OrgInviteCreate,
   OrgMember,
   OrgMemberParams,
+  OrgMemberRemoval,
   OrgMembers,
   OrgMemberUpdate,
   OrgUpdate,
@@ -215,6 +216,39 @@ export function orgRoutes(
           sendResult(
             reply,
             await controller.removeMember(token(req), req.params.slug, req.params.userId),
+          ),
+      );
+      // The confirm dialog's facts: waiting approvals and keys this removal touches (REQ-733).
+      app.get(
+        '/orgs/:slug/members/:userId/removal',
+        {
+          schema: {
+            tags: ['orgs'],
+            params: OrgMemberParams,
+            response: { 200: OrgMemberRemoval, ...reads },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.memberRemoval(token(req), req.params.slug, req.params.userId),
+          ),
+      );
+      // Undo for a removal in the last 15 minutes.
+      app.post(
+        '/orgs/:slug/members/:userId/restore',
+        {
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgMemberParams,
+            response: { 200: OrgMember, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.restoreMember(token(req), req.params.slug, req.params.userId),
           ),
       );
       // Invites (REQ-732): the link goes by email only, never in the answer.

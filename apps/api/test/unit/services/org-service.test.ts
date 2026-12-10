@@ -57,6 +57,8 @@ function repo(
       return Promise.resolve(over.write ?? 'done');
     },
     members: () => Promise.resolve(over.members ?? []),
+    removalImpact: () => Promise.resolve('denied'),
+    undoRemoval: () => Promise.resolve('not_found'),
     updateMember: (...args: unknown[]) => {
       calls.push(['updateMember', ...args]);
       return Promise.resolve(over.member ?? 'done');
@@ -416,6 +418,7 @@ describe('plan workspace limits (REQ-752)', () => {
           created.push(args);
           return Promise.resolve(write);
         },
+        undoRemoval: () => Promise.resolve('not_found'),
       },
     };
     const service = createOrgService({

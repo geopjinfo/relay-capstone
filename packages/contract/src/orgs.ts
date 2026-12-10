@@ -181,6 +181,32 @@ export type OwnershipTransfer = z.infer<typeof OwnershipTransfer>;
 /** The member a member route names (REQ-733). */
 export const OrgMemberParams = z.strictObject({ slug: z.string().min(1).max(100), userId: UserId });
 
+/** How long a removal can be undone (REQ-733 part two, D-2404). */
+export const MEMBER_REMOVAL_UNDO_SECONDS = 15 * 60;
+
+/**
+ * `GET /orgs/{slug}/members/{userId}/removal`: what removing this member would do, for the
+ * remove dialog. `blocked` says why it would be refused (`protected`: the owner; `last_owner`:
+ * they own a workspace alone). Approvals count gates still waiting in the org whose approval
+ * policy names them as an approver or backup.
+ */
+export const OrgMemberRemoval = z.strictObject({
+  user_id: UserId,
+  blocked: z.enum(['protected', 'last_owner']).nullable(),
+  /** Their API keys in the org, which stop working (and come back with an undo). */
+  api_keys: z.number().int().nonnegative(),
+  approvals: z.strictObject({
+    /** Waiting gates that name them and that they haven't voted on; they can't decide these. */
+    named: z.number().int().nonnegative(),
+    /** Of those, the ones the other people the policy names can't bring to the count. */
+    stalled: z.number().int().nonnegative(),
+    /** Waiting gates they already voted on; their votes stay counted. */
+    voted: z.number().int().nonnegative(),
+  }),
+  undo_seconds: z.number().int().positive(),
+});
+export type OrgMemberRemoval = z.infer<typeof OrgMemberRemoval>;
+
 export const USAGE_METRICS = [
   'runs',
   'steps',
