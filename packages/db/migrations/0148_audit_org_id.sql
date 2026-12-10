@@ -27,8 +27,8 @@ REVOKE ALL ON FUNCTION relay_audit_org_default() FROM PUBLIC;
 CREATE TRIGGER audit_events_org_default BEFORE INSERT ON audit_events
   FOR EACH ROW EXECUTE FUNCTION relay_audit_org_default();
 
--- Expand only: the backfill, validation, index and api org policy are 0149, each step in its own transaction,
--- so this file holds the table's ACCESS EXCLUSIVE lock for a catalog change and nothing more.
+-- Expand only: the backfill, validation, index and api org policy are 0149, a separate
+-- transaction (and on a large trail the backfill runs in batches before it), so this file holds the table's ACCESS EXCLUSIVE lock for a catalog change and nothing more.
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_org_id_present
   CHECK (org_id IS NOT NULL) NOT VALID;
 
