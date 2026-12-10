@@ -995,6 +995,7 @@ export {
   OrgSamlIdp,
   OrgSamlServiceProvider,
   OrgSamlWrite,
+  BreakGlassOwner,
   OrgSso,
   OrgSsoEnforce,
   OrgSsoWrite,

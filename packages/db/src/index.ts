@@ -498,6 +498,7 @@ export {
 } from './repositories/access-policy-repository.js';
 export {
   createOrgSsoRepository,
+  type BreakGlassOwnerRow,
   type OrgDomainRow,
   type OrgSamlSettings,
   type OrgSsoRepository,

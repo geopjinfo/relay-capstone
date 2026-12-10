@@ -106,12 +106,39 @@ describe('org SSO settings (REQ-736)', () => {
     expect(await sso.addDomain(OWNER, 'org_sso', 'acme.example', challenge())).toBe('verified');
   });
 
+  it('REQ-736: owners and admins see each owner with what they have for signing in; others see none', async () => {
+    expect(await sso.breakGlass(OTHER, 'org_sso')).toEqual([]);
+    const before = await sso.breakGlass(ADMIN, 'org_sso');
+    expect(before).toEqual([
+      {
+        userId: OWNER,
+        email: 'o@example.com',
+        displayName: null,
+        hasPassword: false,
+        hasTotp: false,
+        ready: false,
+      },
+    ]);
+  });
+
   it('REQ-736: enforcing needs a provider and a verified domain, and ends with the last verified domain', async () => {
     expect(await sso.enforce(OTHER, 'org_sso2', true)).toBe('not_configured');
     expect(await sso.putSso(OTHER, 'org_sso2', settings)).toBe('done');
     expect(await sso.enforce(OTHER, 'org_sso2', true)).toBe('no_verified_domain');
     expect(await sso.enforce(ADMIN, 'org_sso', true)).toBe('denied');
+    // No owner could sign in without the provider yet (D-2402).
+    expect(await sso.enforce(OWNER, 'org_sso', true)).toBe('no_break_glass');
+    await db.pool.query(
+      `UPDATE users SET email_verified_at = now() WHERE id = '${OWNER}';
+       INSERT INTO user_credentials (user_id, password_hash, totp_secret)
+       VALUES ('${OWNER}', '$argon2id$v=19$x', '\\x0101010101010101010101010101010101010101')`,
+    );
     expect(await sso.enforce(OWNER, 'org_sso', true)).toBe('done');
+    expect((await sso.breakGlass(OWNER, 'org_sso'))[0]).toMatchObject({
+      hasPassword: true,
+      hasTotp: true,
+      ready: true,
+    });
     expect((await sso.sso(OWNER, 'org_sso'))?.enforced).toBe(true);
     expect(await sso.removeDomain(OWNER, 'org_sso', 'nope.example')).toBe('not_found');
     expect(await sso.removeDomain(OWNER, 'org_sso', 'acme.example')).toBe('done');
@@ -206,5 +233,44 @@ describe('org SAML settings (REQ-737 part two)', () => {
     await expect(
       sso.putSaml(OWNER, 'org_saml', { ...saml, idpCerts: 'not a pem' }),
     ).rejects.toMatchObject({ code: '23514' });
+  });
+});
+
+describe('break-glass readiness (REQ-736 part four)', () => {
+  it("REQ-736: an owner whose own email another org enforces isn't ready, unless they own that org too", async () => {
+    const C = 'usr_bg_contractor';
+    await db.pool.query(
+      `INSERT INTO users (id, email, email_verified_at) VALUES ('${C}', 'C@Contract.Example', now());
+       INSERT INTO user_credentials (user_id, password_hash, totp_secret)
+       VALUES ('${C}', '$argon2id$v=19$x', '\\x0202020202020202020202020202020202020202');
+       INSERT INTO organizations (id, name, slug) VALUES
+         ('org_bg', 'BG', 'bg-org'), ('org_bg2', 'Contractor', 'bg-contractor');
+       INSERT INTO org_memberships (user_id, org_id, role) VALUES
+         ('${C}', 'org_bg', 'owner'), ('${C}', 'org_bg2', 'member');`,
+    );
+    const ready = async () => (await sso.breakGlass(C, 'org_bg')).map((o) => o.ready);
+    expect(await ready()).toEqual([true]);
+    await db.pool.query(
+      `INSERT INTO org_sso (org_id, issuer, client_id, client_secret_sealed, client_secret_kek, enforced)
+       VALUES ('org_bg2', 'https://idp.example.com', 'relay', $1, 'kek_test', true)`,
+      [SECRET.sealed],
+    );
+    await db.pool.query(
+      `INSERT INTO org_domains (org_id, domain, challenge, verified_at)
+       VALUES ('org_bg2', 'contract.example', $1, now())`,
+      [challenge()],
+    );
+    expect(await ready()).toEqual([false]);
+    await db.pool.query(
+      `UPDATE org_memberships SET role = 'owner' WHERE user_id = '${C}' AND org_id = 'org_bg2'`,
+    );
+    expect(await ready()).toEqual([true]);
+    // Also needs a verified email and an account that isn't disabled.
+    await db.pool.query(`UPDATE users SET email_verified_at = NULL WHERE id = '${C}'`);
+    expect(await ready()).toEqual([false]);
+    await db.pool.query(
+      `UPDATE users SET email_verified_at = now(), disabled_at = now() WHERE id = '${C}'`,
+    );
+    expect(await ready()).toEqual([false]);
   });
 });

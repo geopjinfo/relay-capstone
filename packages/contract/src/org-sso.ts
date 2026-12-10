@@ -49,6 +49,22 @@ export const OrgSamlIdp = z.strictObject({
 });
 export type OrgSamlIdp = z.infer<typeof OrgSamlIdp>;
 
+/**
+ * An org owner and what their own account has for signing in without the provider (REQ-736,
+ * D-2402). `ready` owners keep a password and authenticator sign-in while SSO is enforced, so
+ * an outage at the provider can't lock the org out; enforcing needs at least one.
+ */
+export const BreakGlassOwner = z.strictObject({
+  user_id: z.string(),
+  email: z.string(),
+  display_name: z.string().nullable(),
+  has_password: z.boolean(),
+  has_totp: z.boolean(),
+  /** Also needs a verified email and an account that isn't disabled. */
+  ready: z.boolean(),
+});
+export type BreakGlassOwner = z.infer<typeof BreakGlassOwner>;
+
 /** `GET /orgs/{slug}/sso`: `provider` is `none` until the owner sets one. */
 export const OrgSso = z.strictObject({
   provider: z.enum(['none', 'oidc', 'saml']),
@@ -64,6 +80,8 @@ export const OrgSso = z.strictObject({
   join_role: SsoJoinRole,
   mfa: SsoMfa,
   enforced: z.boolean(),
+  /** Every owner of the org, ready ones first. */
+  break_glass: z.array(BreakGlassOwner),
   domains: z.array(OrgDomain),
   updated_at: Timestamp.nullable(),
 });

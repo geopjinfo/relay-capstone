@@ -65932,6 +65932,29 @@
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "mfa": { "type": "string", "enum": ["amr", "idp"] },
                     "enforced": { "type": "boolean" },
+                    "break_glass": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "user_id": { "type": "string" },
+                          "email": { "type": "string" },
+                          "display_name": { "type": ["string", "null"] },
+                          "has_password": { "type": "boolean" },
+                          "has_totp": { "type": "boolean" },
+                          "ready": { "type": "boolean" }
+                        },
+                        "required": [
+                          "user_id",
+                          "email",
+                          "display_name",
+                          "has_password",
+                          "has_totp",
+                          "ready"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "domains": {
                       "type": "array",
                       "items": {
@@ -65977,6 +66000,7 @@
                     "join_role",
                     "mfa",
                     "enforced",
+                    "break_glass",
                     "domains",
                     "updated_at"
                   ],
@@ -67015,6 +67039,29 @@
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "mfa": { "type": "string", "enum": ["amr", "idp"] },
                     "enforced": { "type": "boolean" },
+                    "break_glass": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "user_id": { "type": "string" },
+                          "email": { "type": "string" },
+                          "display_name": { "type": ["string", "null"] },
+                          "has_password": { "type": "boolean" },
+                          "has_totp": { "type": "boolean" },
+                          "ready": { "type": "boolean" }
+                        },
+                        "required": [
+                          "user_id",
+                          "email",
+                          "display_name",
+                          "has_password",
+                          "has_totp",
+                          "ready"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "domains": {
                       "type": "array",
                       "items": {
@@ -67060,6 +67107,7 @@
                     "join_role",
                     "mfa",
                     "enforced",
+                    "break_glass",
                     "domains",
                     "updated_at"
                   ],
@@ -68785,6 +68833,29 @@
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "mfa": { "type": "string", "enum": ["amr", "idp"] },
                     "enforced": { "type": "boolean" },
+                    "break_glass": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "user_id": { "type": "string" },
+                          "email": { "type": "string" },
+                          "display_name": { "type": ["string", "null"] },
+                          "has_password": { "type": "boolean" },
+                          "has_totp": { "type": "boolean" },
+                          "ready": { "type": "boolean" }
+                        },
+                        "required": [
+                          "user_id",
+                          "email",
+                          "display_name",
+                          "has_password",
+                          "has_totp",
+                          "ready"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "domains": {
                       "type": "array",
                       "items": {
@@ -68830,6 +68901,7 @@
                     "join_role",
                     "mfa",
                     "enforced",
+                    "break_glass",
                     "domains",
                     "updated_at"
                   ],

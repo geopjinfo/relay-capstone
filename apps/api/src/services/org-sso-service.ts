@@ -77,6 +77,11 @@ function refused<T>(res: Exclude<SsoWrite, 'done'>): Result<T> {
       return fail('invalid_request', 'Set up an SSO provider first');
     case 'no_verified_domain':
       return fail('invalid_request', 'Verify at least one domain before enforcing SSO');
+    case 'no_break_glass':
+      return fail(
+        'invalid_request',
+        'Before enforcing SSO, an owner needs a password, an authenticator app and a verified email, so the org can still sign in if the provider fails',
+      );
     case 'verified':
       return fail('invalid_request', 'This domain is already verified');
     case 'taken':
@@ -116,9 +121,10 @@ export function createOrgSsoService(deps: {
   }
 
   async function view(user: OrgUser, orgId: string): Promise<Result<OrgSso>> {
-    const [sso, domains] = await Promise.all([
+    const [sso, domains, owners] = await Promise.all([
       deps.sso.sso(user.id, orgId),
       deps.sso.domains(user.id, orgId),
+      deps.sso.breakGlass(user.id, orgId),
     ]);
     const sp = deps.samlSp(orgId);
     const saml = sso?.saml ?? null;
@@ -135,6 +141,16 @@ export function createOrgSsoService(deps: {
       join_role: sso?.joinRole ?? 'viewer',
       mfa: sso?.mfa ?? 'amr',
       enforced: sso?.enforced ?? false,
+      break_glass: [...owners]
+        .sort((a, b) => Number(b.ready) - Number(a.ready))
+        .map((o) => ({
+          user_id: o.userId,
+          email: o.email,
+          display_name: o.displayName,
+          has_password: o.hasPassword,
+          has_totp: o.hasTotp,
+          ready: o.ready,
+        })),
       domains: domains.map(domainOut),
       updated_at: sso?.updatedAt.toISOString() ?? null,
     });
