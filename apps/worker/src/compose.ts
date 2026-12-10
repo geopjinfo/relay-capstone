@@ -1155,7 +1155,8 @@ export function operatorUsageBooker(
     const uow = createUnitOfWork(
       db,
       (ex) => ({ books: createOperatorUsageRepository(ex, { workspaceId }) }),
-      hooks,
+      // The row's workspace names the transaction, so the worker's RLS rule (0178) lets it in.
+      { ...hooks, workspaceId },
     );
     await uow.transaction(async ({ books }) => {
       await books.book(usage);
