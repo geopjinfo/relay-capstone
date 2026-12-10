@@ -5463,6 +5463,15 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
 
+### REQ-762 Side-channel leak suite (v3 Must, T6)
+Part one (D-2170) covers the channels that carry run events, in multi mode on one api, with two tenants in their own orgs (REQ-704).
+- While B triggers runs before and after A's, A's SSE stream (`GET /events`) carries A's runs and no frame with any of B's ids.
+- A stream filtered on B's run or B's workflow carries nothing, and a stream resumed from just before B's first event replays A's events only.
+- With one change-feed webhook endpoint per tenant, the webhook deriver (REQ-237) derives deliveries for exactly that tenant's runs, and each delivery's payload names its endpoint's workspace.
+- Every api log line written for A's workspace carries none of B's ids.
+- Removing the SSE tail's workspace routing fails the suite.
+- Part two covers error messages, autocomplete and search, exports and the api's caches.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 
