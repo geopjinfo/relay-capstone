@@ -196,6 +196,32 @@ describe('Admin org SSO (REQ-736)', () => {
     expect(await screen.findByText('Provider saved.')).toBeInTheDocument();
   });
 
+  it('REQ-736: a typed client secret is sent once and never kept in the query cache', async () => {
+    const user = userEvent.setup();
+    const view = open({
+      'GET /orgs/acme/sso': () => json(200, OIDC_SSO),
+      'PUT /orgs/acme/sso': () => json(200, OIDC_SSO),
+    });
+    await pageHeading('Single sign-on');
+    await user.type(await screen.findByLabelText('Client secret'), 'placeholder-client-secret');
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('Provider saved.')).toBeInTheDocument();
+    expect(sentBody(view.calls, 'PUT')).toMatchObject({
+      client_secret: 'placeholder-client-secret',
+    });
+    const kept = JSON.stringify([
+      view.queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => [m.state.variables, m.state.data]),
+      view.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    ]);
+    expect(kept).not.toContain('placeholder-client-secret');
+  });
+
   it('REQ-736: a SAML provider shows what to give the IdP', async () => {
     open({ 'GET /orgs/acme/sso': () => json(200, SAML_SSO) });
     await pageHeading('Single sign-on');

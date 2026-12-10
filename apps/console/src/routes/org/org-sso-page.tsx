@@ -125,11 +125,12 @@ type Protocol = 'oidc' | 'saml';
 
 function ProviderForm({
   sso,
-  change,
+  saveProvider,
 }: {
   sso: OrgSso;
-  change: ReturnType<typeof useOrgSso>['change'];
+  saveProvider: ReturnType<typeof useOrgSso>['saveProvider'];
 }) {
+  const [saving, setSaving] = useState(false);
   const ids = {
     protocol: useId(),
     issuer: useId(),
@@ -173,20 +174,21 @@ function ProviderForm({
             idp_certs: certs,
             ...base,
           };
-    change.mutate(
-      { kind: 'put-provider', body },
-      {
-        onSuccess: () => {
-          setSecret('');
-          setStatus('Provider saved.');
-        },
-        onError: (error) => {
-          setStatus(
-            `Couldn't save provider. ${apiMessage(error, 'Check the fields and try again.')}`,
-          );
-        },
-      },
-    );
+    if (saving) return;
+    setSaving(true);
+    saveProvider(body)
+      .then(() => {
+        setSecret('');
+        setStatus('Provider saved.');
+      })
+      .catch((error: unknown) => {
+        setStatus(
+          `Couldn't save provider. ${apiMessage(error, 'Check the fields and try again.')}`,
+        );
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   };
 
   return (
@@ -340,8 +342,8 @@ function ProviderForm({
         </select>
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={change.isPending}>
-          {change.isPending ? 'Saving...' : 'Save provider'}
+        <Button type="submit" variant="primary" disabled={saving}>
+          {saving ? 'Saving...' : 'Save provider'}
         </Button>
       </div>
       <p className="m-0" aria-live="polite">
@@ -355,11 +357,13 @@ function ProviderPanel({
   sso,
   owner,
   change,
+  saveProvider,
   onConfirm,
 }: {
   sso: OrgSso;
   owner: boolean;
   change: ReturnType<typeof useOrgSso>['change'];
+  saveProvider: ReturnType<typeof useOrgSso>['saveProvider'];
   onConfirm: (copy: ConfirmCopy, action: OrgSsoChange) => void;
 }): JSX.Element {
   const titleId = useId();
@@ -367,7 +371,7 @@ function ProviderPanel({
     <Panel titleId={titleId} title="Provider">
       <Summary sso={sso} />
       <SamlServiceProvider sso={sso} />
-      {owner && <ProviderForm sso={sso} change={change} />}
+      {owner && <ProviderForm sso={sso} saveProvider={saveProvider} />}
       {owner && sso.provider !== 'none' && (
         <div>
           <Button
@@ -610,8 +614,11 @@ function DomainsPanel({
           ))}
         </ul>
       )}
-      {owner && sso.domains.length < 20 && <AddDomainForm change={change} />}
-      <p className="m-0 text-sm text-fg-muted">20 domains at most.</p>
+      {owner && sso.domains.length < 20 ? (
+        <AddDomainForm change={change} />
+      ) : (
+        <p className="m-0 text-sm text-fg-muted">20 domains at most.</p>
+      )}
     </Panel>
   );
 }
@@ -679,10 +686,19 @@ function EnforcePanel({
           )}
         </div>
       )}
-      {change.error !== null && <ErrorBanner error={change.error} />}
+      {change.error !== null && confirmedKinds.has(change.variables.kind) && (
+        <ErrorBanner error={change.error} />
+      )}
     </Panel>
   );
 }
+
+// Verify and add show their own errors beside the field; only confirmed actions land here.
+const confirmedKinds = new Set<OrgSsoChange['kind']>([
+  'set-enforced',
+  'remove-domain',
+  'remove-provider',
+]);
 
 function runConfirmed(change: ReturnType<typeof useOrgSso>['change'], action: OrgSsoChange): void {
   change.mutate(action);
@@ -696,7 +712,7 @@ export function OrgSsoPage(): JSX.Element {
   const current = orgs.data ? currentSpace(orgs.data, active) : null;
   const ownerOrg = orgs.data?.orgs.find((org) => org.slug === slug) ?? current?.org ?? null;
   const owner = ownerOrg?.role === 'owner';
-  const { sso, change } = useOrgSso(slug, true);
+  const { sso, change, saveProvider } = useOrgSso(slug, true);
   const [confirm, setConfirm] = useState<{ copy: ConfirmCopy; action: OrgSsoChange } | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
@@ -715,7 +731,13 @@ export function OrgSsoPage(): JSX.Element {
   return (
     <div ref={top} className="grid gap-3">
       {!owner && <p className="m-0">Only org owners can change single sign-on.</p>}
-      <ProviderPanel sso={sso.data} owner={owner} change={change} onConfirm={ask} />
+      <ProviderPanel
+        sso={sso.data}
+        owner={owner}
+        change={change}
+        saveProvider={saveProvider}
+        onConfirm={ask}
+      />
       <DomainsPanel sso={sso.data} owner={owner} change={change} onConfirm={ask} />
       <EnforcePanel sso={sso.data} owner={owner} change={change} onConfirm={ask} />
       <ConfirmDialog

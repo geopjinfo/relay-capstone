@@ -236,8 +236,8 @@ export function useOrgWorkspaces(orgSlug: string | null) {
   return { workspaces, change };
 }
 
+/** Every org SSO change except setting the provider, which can carry a client secret. */
 export type OrgSsoChange =
-  | { kind: 'put-provider'; body: OrgSsoWrite }
   | { kind: 'remove-provider' }
   | { kind: 'set-enforced'; enforced: boolean }
   | { kind: 'add-domain'; domain: string }
@@ -258,9 +258,6 @@ export function useOrgSso(orgSlug: string | null, enabled: boolean) {
   const change = useMutation({
     mutationFn: async (c: OrgSsoChange): Promise<void> => {
       switch (c.kind) {
-        case 'put-provider':
-          await putOrgSso(client, org, c.body);
-          return;
         case 'remove-provider':
           return deleteOrgSso(client, org);
         case 'set-enforced':
@@ -280,7 +277,13 @@ export function useOrgSso(orgSlug: string | null, enabled: boolean) {
       await cache.invalidateQueries({ queryKey: key });
     },
   });
-  return { sso, change };
+  // A plain call, not a mutation: the client secret must never sit in mutation variables or
+  // devtools (as with secrets, use-secrets.ts). Resolves once the page reads the provider again.
+  const saveProvider = async (body: OrgSsoWrite): Promise<void> => {
+    await putOrgSso(client, org, body);
+    await cache.invalidateQueries({ queryKey: key });
+  };
+  return { sso, change, saveProvider };
 }
 
 export function useCreateWorkspace(orgSlug: string | null) {
