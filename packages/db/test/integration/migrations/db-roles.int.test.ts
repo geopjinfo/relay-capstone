@@ -389,6 +389,7 @@ describe('database roles', () => {
     for (const fn of [
       'relay_plan_member_counted(text)',
       'relay_org_anchor_workspace(text, text)',
+      'relay_plan_storage()',
     ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
@@ -427,6 +428,22 @@ describe('database roles', () => {
 
   it('REQ-752: only the worker role may run relay_plan_ai_spend, a definer function with a pinned path', async () => {
     const fn = 'relay_plan_ai_spend(text, text, integer, integer)';
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES, 'public'], fn],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_worker');
+    const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+      [fn],
+    );
+    expect(def.rows[0]?.definer).toBe(true);
+    expect(def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+  });
+
+  it('REQ-744: only the worker role may run relay_org_running_caps, a definer function with a pinned path', async () => {
+    const fn = 'relay_org_running_caps()';
     const res = await db.pool.query<{ role: string; ok: boolean }>(
       `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
        FROM unnest($1::text[]) r ORDER BY 1`,

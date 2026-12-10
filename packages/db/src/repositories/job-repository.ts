@@ -20,6 +20,8 @@ export type ClaimOutcome = {
   readonly waitedMs: number;
   /** The run's workspace, which the worker acts in for this lease (REQ-714 part two). */
   readonly workspaceId: string;
+  /** The job's org, which picks the org egress exception for its calls (REQ-719); null if unset. */
+  readonly orgId: string | null;
 };
 
 /**
@@ -163,6 +165,8 @@ export interface JobRepository {
    * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
    * The cap is soft: claims racing in one org each count committed leases only.
    * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
+   * With `planCaps` (multi mode, REQ-744) an org is also skipped at its plan's `running_jobs`
+   * live leases: an implicit org-wide concurrency key. A reclaim ignores both caps.
    * A suspended org is dropped from the org list, so it is never probed (REQ-780, D-2265).
    */
   claimFair(
@@ -171,6 +175,7 @@ export interface JobRepository {
     orgCap: number | null,
     features?: readonly string[],
     filter?: ClaimFilter,
+    planCaps?: boolean,
   ): Promise<ClaimOutcome | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
@@ -297,6 +302,29 @@ const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | und
     ? sql<boolean>`
              AND ${column === 'j.org_id' ? sql`j.org_id` : sql`o.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
     : sql``;
+
+/**
+ * The fair claim's plan running cap (REQ-744, D-2024): an org at its plan's `running_jobs` live
+ * leases is skipped. Sent only in multi mode, so a single-mode statement is the one it was. The
+ * caps come through a definer function (migration 0193), read once per claim, as the worker has
+ * no grant on the plans.
+ */
+const planRunningCap = (planCaps: boolean) =>
+  planCaps
+    ? sql<boolean>`
+             AND coalesce(l.n, 0) < coalesce(pc.cap, 'Infinity'::numeric)`
+    : sql``;
+
+/** Joins each candidate org to its plan cap, from the caps read once per claim (REQ-744). */
+const planCapsJoin = (planCaps: boolean) =>
+  planCaps
+    ? sql`
+            LEFT JOIN caps pc ON pc.org_id = o.org_id`
+    : sql``;
+
+/** The plan caps, read once per fair claim with plan caps on (REQ-744). */
+const planCapsCte = (planCaps: boolean) =>
+  planCaps ? sql`, caps AS MATERIALIZED (SELECT org_id, cap FROM relay_org_running_caps())` : sql``;
 
 /**
  * The multi-mode queue depth's condition (REQ-780, D-2269): a suspended org's jobs are left out,
@@ -461,7 +489,12 @@ export function createJobRepository(
         reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
       })
       .where('id', '=', row.run_id)
-      .returning(['reclaim_count', 'workspace_id'])
+      // The job row this transaction just leased, so the org costs no extra statement.
+      .returning([
+        'reclaim_count',
+        'workspace_id',
+        sql<string | null>`(SELECT j.org_id FROM jobs j WHERE j.run_id = runs.id)`.as('org_id'),
+      ])
       .executeTakeFirst();
     if (run === undefined) {
       throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
@@ -479,6 +512,7 @@ export function createJobRepository(
       lastError: row.last_error,
       waitedMs: row.waited_ms,
       workspaceId: run.workspace_id,
+      orgId: run.org_id,
     };
   }
 
@@ -760,7 +794,7 @@ export function createJobRepository(
       );
     },
 
-    async claimFair(owner, leaseMs, orgCap, features = [], filter) {
+    async claimFair(owner, leaseMs, orgCap, features = [], filter, planCaps = false) {
       if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
         throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
       }
@@ -801,13 +835,13 @@ export function createJobRepository(
           SELECT org_id, count(*)::int AS n FROM jobs
            WHERE state = 'leased' AND lease_expires_at >= now()
            GROUP BY org_id
-        ), order_by AS MATERIALIZED (
+        )${planCapsCte(planCaps)}, order_by AS MATERIALIZED (
           SELECT o.org_id
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
-            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
+            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id${planCapsJoin(planCaps)}
            WHERE o.org_id IS NOT NULL
-             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}
+             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}${planRunningCap(planCaps)}
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id
@@ -912,6 +946,7 @@ export function createJobRepository(
         id: string;
         reclaim_count: number;
         workspace_id: string;
+        org_id: string | null;
       }>`
         UPDATE runs r
            SET status = 'running',
@@ -925,7 +960,8 @@ export function createJobRepository(
                FOR NO KEY UPDATE OF r
           ) AS locked
          WHERE r.id = locked.id
-        RETURNING r.id, r.reclaim_count, r.workspace_id`.execute(db);
+        RETURNING r.id, r.reclaim_count, r.workspace_id,
+                  (SELECT j.org_id FROM jobs j WHERE j.run_id = r.id) AS org_id`.execute(db);
       const started = new Map(runs.map((run) => [run.id, run]));
       return rows.map((row) => {
         const run = started.get(row.run_id);
@@ -945,6 +981,7 @@ export function createJobRepository(
           lastError: row.last_error,
           waitedMs: row.waited_ms,
           workspaceId: run.workspace_id,
+          orgId: run.org_id,
         };
       });
     },

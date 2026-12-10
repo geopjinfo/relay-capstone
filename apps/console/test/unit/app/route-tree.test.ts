@@ -3,7 +3,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { routeFromState, version } from '../../../src/app/current-route.js';
 import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
-import { sectionOf, titleFor } from '../../../src/app/page-title.js';
+import { barTitleFor, sectionOf, titleFor } from '../../../src/app/page-title.js';
 import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
 
 /** The route the console router resolves an address to, as the shell sees it. */
@@ -399,5 +399,14 @@ describe('console router', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('top bar page name', () => {
+  it('REQ-241: names the section, never a raw id, on id-bearing pages (D-2282)', () => {
+    expect(barTitleFor(parseHash('#/runs/run_1'))).toBe('Runs');
+    expect(barTitleFor(parseHash('#/workflows/wf_a'))).toBe('Workflows');
+    expect(barTitleFor(parseHash('#/approvals'))).toBe('Approvals');
+    expect(barTitleFor({ name: 'overview' })).toBe('Overview');
   });
 });

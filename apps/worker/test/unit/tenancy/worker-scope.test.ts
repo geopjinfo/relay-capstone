@@ -3,8 +3,10 @@ import {
   acrossWorkspaces,
   ALL_WORKSPACES,
   evalRunKeysOf,
+  inLease,
   inNamedWorkspace,
   inWorkspace,
+  leaseOrg,
   UnscopedWorkerError,
   workerScope,
 } from '../../../src/tenancy/worker-scope.js';
@@ -42,5 +44,26 @@ describe('worker scope (REQ-714 part two)', () => {
       open: (ws) => Promise.resolve({ ok: true, apiKey: `${ws}:${workerScope()}` }),
     });
     await expect(keys.open('ws_b')).resolves.toEqual({ ok: true, apiKey: 'ws_b:ws_b' });
+  });
+});
+
+describe('lease org (REQ-719 part two)', () => {
+  it("REQ-719: a lease's org is read under it and its timers, and nowhere else", async () => {
+    const lease = { workspaceId: 'ws_trial', orgId: 'org_trial' };
+    const seen = await inLease(lease, async () => {
+      const later = await new Promise<string | undefined>((resolve) => {
+        setTimeout(() => {
+          resolve(leaseOrg());
+        }, 1);
+      });
+      return [workerScope(), leaseOrg(), later, acrossWorkspaces(() => leaseOrg())];
+    });
+    expect(seen).toEqual(['ws_trial', 'org_trial', 'org_trial', undefined]);
+    expect(leaseOrg()).toBeUndefined();
+    expect(inWorkspace('ws_b', () => leaseOrg())).toBeUndefined();
+    expect(inLease({ workspaceId: 'ws_b', orgId: null }, () => leaseOrg())).toBeUndefined();
+    expect(() => inLease({ workspaceId: ALL_WORKSPACES, orgId: 'org_trial' }, () => 1)).toThrow(
+      UnscopedWorkerError,
+    );
   });
 });

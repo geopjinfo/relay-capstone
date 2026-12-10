@@ -114,3 +114,22 @@ it('REQ-780: multi mode adds the suspended-org filter to every claim, on the fai
   expect(fair).toMatch(/o\.org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)/);
   expect(fair).toMatch(/FOR UPDATE OF j SKIP LOCKED[\s\S]*FOR UPDATE OF j SKIP LOCKED/);
 });
+
+it('REQ-744: plan caps add the running cap to the fair claim once, and to nothing else', async () => {
+  const [fair] = await statementsOf((repo) => repo.claimFair('w1', 20_000, null, []));
+  const [capped] = await statementsOf((repo) =>
+    repo.claimFair('w1', 20_000, null, [], undefined, true),
+  );
+  const [off] = await statementsOf((repo) =>
+    repo.claimFair('w1', 20_000, null, [], undefined, false),
+  );
+  expect(off).toBe(fair);
+  const [next] = await statementsOf((repo) => repo.claimNext('w1', 20_000, []));
+  const [batch] = await statementsOf((repo) => repo.claimBatch('w1', 20_000, 4, []));
+  const [keyed] = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, []));
+  for (const statement of [fair, next, batch, keyed]) {
+    expect(statement).not.toMatch(/relay_org_running_caps/);
+  }
+  expect(capped?.match(/relay_org_running_caps\(\)/g)).toHaveLength(1);
+  expect(capped).toMatch(/FOR UPDATE OF j SKIP LOCKED[\s\S]*FOR UPDATE OF j SKIP LOCKED/);
+});

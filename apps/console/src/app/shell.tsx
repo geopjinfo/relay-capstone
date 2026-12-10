@@ -60,8 +60,9 @@ import { ViewShortcut } from './view-shortcut.js';
 import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { clearFreshSignIn } from './fresh-sign-in.js';
+import { takePendingInvite } from './pending-invite.js';
 import { moveCacheToWorkspace } from './query-client.js';
-import { sectionOf, titleFor } from './page-title.js';
+import { barTitleFor, sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 import {
   confirmLeavingDuringKeyCreation,
@@ -201,7 +202,7 @@ export function Shell(): JSX.Element {
     };
   }, [router]);
   useEffect(() => {
-    if (inConsole && route.name === 'sign_in') {
+    if (inConsole && route.name === 'sign_in' && !window.location.hash.startsWith('#/invite/')) {
       // A session lands on its overview (REQ-248); a token tab on v1's list.
       void router.navigate({ to: signedIn ? '/' : '/workflows', replace: true });
     }
@@ -227,13 +228,19 @@ export function Shell(): JSX.Element {
           ended={!enrolmentRefused && session.status === 'signed_out' && session.ended}
           error={route.name === 'sign_in' ? route.error : null}
           onSignedIn={(view, runEventSession) => {
+            // An invite waiting on this sign-in opens next (D-2127). It lives outside the
+            // router, so the address moves first and the sign-in redirect below stands aside.
+            const invite = takePendingInvite();
+            if (invite !== null) window.location.hash = `#/invite/${encodeURIComponent(invite)}`;
             sessions.set({
               status: 'signed_in',
               methods: session.methods,
               session: view,
               runEventSession,
             });
-            if (route.name === 'sign_in') void router.navigate({ to: '/', replace: true });
+            if (invite === null && route.name === 'sign_in') {
+              void router.navigate({ to: '/', replace: true });
+            }
           }}
           onUseToken={() => {
             sessions.set({ status: 'token_only' });
@@ -476,6 +483,8 @@ export function Shell(): JSX.Element {
         ) : null
       }
       user={user}
+      // The top bar names the page for a session; a token tab keeps v1's bar (D-2282).
+      title={signedIn ? barTitleFor(route) : undefined}
       // Only a session gets the builder; a token tab's notice keeps the frame (REQ-315).
       focus={signedIn && route.name === 'builder'}
     >

@@ -206,5 +206,23 @@ export const Limit = z.object({
   editable: z.boolean(),
 });
 export type Limit = z.infer<typeof Limit>;
-export const LimitsList = z.object({ limits: z.array(Limit) });
+
+const requestCount = z.int().check(z.minimum(quotaBounds.min), z.maximum(quotaBounds.max));
+// A signed-in user's requests a window, set only in env (REQ-787).
+export const SessionRequestLimit = z.object({
+  value: requestCount,
+  unit: z.literal('requests'),
+  env: z.literal('RELAY_RATE_SESSION'),
+});
+// The request workspace's org: its bucket's limit and each key's, as the limiter holds them (REQ-756, REQ-780).
+export const OrgRequestLimits = z.object({
+  requests_per_window: requestCount,
+  api_key_requests_per_window: requestCount,
+});
+// `session` and `org` are there only in multi mode with RELAY_RATE_LIMITS on, where they apply.
+export const LimitsList = z.object({
+  limits: z.array(Limit),
+  session: z.optional(SessionRequestLimit),
+  org: z.optional(OrgRequestLimits),
+});
 export type LimitsList = z.infer<typeof LimitsList>;

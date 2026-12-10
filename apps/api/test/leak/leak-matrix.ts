@@ -55,6 +55,8 @@ const CATALOG =
   "The template catalog is checked in and the same for every workspace; instantiating one acts in the caller's own.";
 const GATEWAY =
   'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
+const OPERATOR_ONLY =
+  "Only a listed platform operator's session reaches the operator routes; A's owner session hears the not-found answer (REQ-780).";
 
 /**
  * Tenant B's value for a path parameter, or undefined when nothing of B's is seeded for it.
@@ -145,6 +147,12 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return under('/orgs/') ? b.ssoDomain : undefined;
     case 'inviteId':
       return under('/orgs/') ? b.inviteId : undefined;
+    case 'orgId':
+      return under('/operator/') ? b.orgId : undefined;
+    case 'workspaceId':
+      return under('/operator/') ? b.workspaceId : undefined;
+    case 'grantId':
+      return under('/support-access/') ? b.supportGrantId : undefined;
     default:
       return undefined;
   }
@@ -298,6 +306,20 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /orgs/{slug}/sso/domains': probe({ body: { domain: 'leak-probe.example' } }),
   'POST /orgs/{slug}/sso/domains/{domain}/verify': probe(),
   'DELETE /orgs/{slug}/sso/domains/{domain}': probe(),
+  // Multi mode only, as this suite runs; its env lists an operator that neither tenant is.
+  'GET /operator/orgs': list({ status: [404], reason: OPERATOR_ONLY }),
+  'GET /operator/orgs/{orgId}': probe(),
+  'GET /operator/orgs/{orgId}/support/grants': probe(),
+  'PUT /operator/orgs/{orgId}/limits': probe(),
+  'POST /operator/orgs/{orgId}/suspend': probe(),
+  'POST /operator/orgs/{orgId}/unsuspend': probe(),
+  'GET /operator/orgs/{orgId}/support/workflows': probe(),
+  'GET /operator/orgs/{orgId}/support/runs': probe(),
+  'GET /operator/orgs/{orgId}/support/workspaces/{workspaceId}/runs/{runId}': probe(),
+  // The session's own org's grants (REQ-781), read from the session, never the request.
+  'GET /support-access': list(),
+  'POST /support-access': write(),
+  'POST /support-access/{grantId}/revoke': probe(),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),

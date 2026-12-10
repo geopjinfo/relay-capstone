@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
 import { hostname } from 'node:os';
-import { parseDenyEntry, REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
+import {
+  embeddedV4Address,
+  isMetadataAddress,
+  parseDenyEntry,
+  REASONING_EFFORTS,
+  type ReasoningEffort,
+} from '@relay/clients';
 import { z } from 'zod';
 import {
   allowKey,
@@ -49,6 +56,28 @@ function isHostPort(entry: string): boolean {
   // here, as a config error naming the variable, rather than thrown later as a TypeError.
   return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
 }
+
+const ORG_ID = /^org_[a-z0-9_]{1,40}$/;
+
+/** `org_<id>=host:port,host:port`: exact pairs, no wildcards or ranges (REQ-719). */
+const ORG_EGRESS = z.string().transform((value, ctx) => {
+  const at = value.indexOf('=');
+  const orgId = value.slice(0, Math.max(at, 0)).trim();
+  const entries = value
+    .slice(at + 1)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s !== '');
+  if (at === -1 || !ORG_ID.test(orgId) || entries.length === 0 || !entries.every(isHostPort)) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'must be an org id, =, then comma-separated host:port pairs, e.g. org_demo=world.internal:8080',
+    });
+    return z.NEVER;
+  }
+  return { orgId, entries };
+});
 
 // OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
 const PROVIDER_ROUTING = z.strictObject({
@@ -331,6 +360,9 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every((entry) => parseDenyEntry(entry) !== undefined),
         'must be comma-separated host names, addresses or CIDRs, e.g. db.internal,203.0.113.9,10.8.0.0/16',
       ),
+    // REQ-719 part two: one org whose runs may reach these host:port pairs past the multi-mode
+    // guard, as the demo org reaches the stack's own mocks. Multi mode only.
+    RELAY_ORG_EGRESS_ALLOW: z.preprocess(blankIsUnset, ORG_EGRESS.optional()),
     // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
     ...EMBEDDINGS_ENV_SHAPE,
   })
@@ -541,6 +573,16 @@ export interface WorkerConfig {
     readonly allow: readonly string[];
     readonly deny: readonly string[];
   };
+  /**
+   * REQ-719 part two: the one org whose runs reach `allow` (host:port keys, as the guard spells
+   * them) past the multi-mode guard. Null unless RELAY_ORG_EGRESS_ALLOW is set in multi mode.
+   */
+  readonly orgEgress: {
+    readonly orgId: string;
+    readonly allow: readonly string[];
+    /** The deployment's services as host:port; the exception refuses what they resolve to. */
+    readonly services: readonly string[];
+  } | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** RELAY_EMAIL_APPROVALS (REQ-464): signs Approve and Reject links into approval emails. */
@@ -583,7 +625,7 @@ export interface WorkerConfig {
   /** RELAY_THROTTLE_KEYS: the keyed claim also holds each throttle key to its starts per window (REQ-266). */
   readonly throttleKeys: boolean;
   /** RELAY_FAIR_CLAIM on: the claim shares workers across orgs (REQ-742); null claims as before. */
-  readonly fairClaim: { readonly orgCap: number | null } | null;
+  readonly fairClaim: { readonly orgCap: number | null; readonly planCaps: boolean } | null;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -771,6 +813,10 @@ export function loadWorkerConfig(
     ...(multi && parsed.success && parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
       ? [{ path: 'RELAY_SSRF_ALLOWLIST', message: 'must be empty with RELAY_TENANCY=multi' }]
       : []),
+    // REQ-719: the org exception is multi mode's; single mode has RELAY_SSRF_ALLOWLIST.
+    ...(parsed.success && profile.ok && parsed.data.RELAY_ORG_EGRESS_ALLOW !== undefined
+      ? orgEgressIssues(parsed.data, profile.profile, multi)
+      : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
@@ -889,7 +935,8 @@ export function loadWorkerConfig(
     concurrencyKeys: flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS'),
     throttleKeys: flagOn(profile.flags, 'RELAY_THROTTLE_KEYS'),
     fairClaim: flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
-      ? { orgCap: e.RELAY_FAIR_ORG_CAP ?? null }
+      ? // Plan limits hold only in multi mode (REQ-752), so only there is the plan's cap read.
+        { orgCap: e.RELAY_FAIR_ORG_CAP ?? null, planCaps: multi }
       : null,
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
@@ -979,18 +1026,19 @@ export function loadWorkerConfig(
             e.NOTIFY_EMAIL_URL,
           ),
       deny: ssrfDenylist(multi ? 'multi' : 'single', e.RELAY_SSRF_DENY, [
-        e.DATABASE_URL,
-        e.DATABASE_LISTEN_URL,
         e.MOCK_WORLD_URL,
         e.NOTIFY_EMAIL_URL,
-        e.AI_BASE_URL,
-        e.AI_TENANT_MOCK_URL,
-        e.RELAY_SMTP_URL,
-        e.OTEL_EXPORTER_OTLP_ENDPOINT,
-        e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,
-        `http://${e.METRICS_HOST.includes(':') ? `[${e.METRICS_HOST}]` : e.METRICS_HOST}`,
+        ...protectedServiceUrls(e),
       ]),
     },
+    orgEgress:
+      multi && e.RELAY_ORG_EGRESS_ALLOW !== undefined
+        ? {
+            orgId: e.RELAY_ORG_EGRESS_ALLOW.orgId,
+            allow: hostPortKeys(e.RELAY_ORG_EGRESS_ALLOW.entries),
+            services: serviceKeys(e),
+          }
+        : null,
     secrets: keks?.ok === true ? keks.keks : null,
     email: {
       transport: e.RELAY_EMAIL_TRANSPORT,
@@ -1097,6 +1145,121 @@ export function ssrfDenylist(
     }
   }
   return [...new Set(entries)].sort();
+}
+
+/**
+ * The deployment's own services that multi mode denies (REQ-764) and an org's egress exception
+ * may never name (REQ-719). The mock world and the email relay are left out: they are the stack's
+ * mocks, which the exception exists to reach, and multi mode denies them by name anyway.
+ */
+function protectedServiceUrls(e: WorkerEnv): readonly (string | undefined)[] {
+  return [
+    e.DATABASE_URL,
+    e.DATABASE_LISTEN_URL,
+    e.AI_BASE_URL,
+    e.AI_TENANT_MOCK_URL,
+    e.RELAY_SMTP_URL,
+    e.OTEL_EXPORTER_OTLP_ENDPOINT,
+    e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,
+    `http://${e.METRICS_HOST.includes(':') ? `[${e.METRICS_HOST}]` : e.METRICS_HOST}`,
+  ];
+}
+
+// Ports a service URL leaves out, by scheme; a scheme not here keeps only an explicit port.
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  'postgres:': '5432',
+  'postgresql:': '5432',
+  'http:': '80',
+  'https:': '443',
+  // nodemailer's default for smtp:// without a port.
+  'smtp:': '587',
+  'smtps:': '465',
+  'grpc:': '4317',
+};
+
+/** The protected services as `host:port`, for the exception to refuse by address (REQ-719). */
+function serviceKeys(e: WorkerEnv): readonly string[] {
+  const keys = new Set<string>();
+  const add = (host: string, port: string | undefined) => {
+    const h = host
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+      .toLowerCase();
+    // A wildcard bind isn't an address anything connects to.
+    if (port !== undefined && h !== '' && h !== '0.0.0.0' && h !== '::') keys.add(`${h}:${port}`);
+  };
+  for (const raw of protectedServiceUrls(e)) {
+    if (raw === undefined) continue;
+    const scheme = /^([a-z][a-z0-9+.-]*:)\/\//i.exec(raw)?.[1]?.toLowerCase();
+    if (scheme === undefined) continue;
+    const fallback = DEFAULT_PORTS[scheme];
+    // libpq lets one URL name several hosts (`db1:5433,db2`), which URL can't parse: split the
+    // authority by hand so each host keeps its own port.
+    const authority = raw.slice(scheme.length + 2).split(/[/?#]/)[0] ?? '';
+    const hosts = authority.slice(authority.lastIndexOf('@') + 1);
+    for (const part of hosts.split(',')) {
+      const v6 = /^(\[[^\]]+\])(?::(\d+))?$/.exec(part);
+      if (v6 !== null) add(v6[1] ?? '', v6[2] ?? fallback);
+      else {
+        const at = part.lastIndexOf(':');
+        add(at < 0 ? part : part.slice(0, at), at < 0 ? fallback : part.slice(at + 1));
+      }
+    }
+  }
+  // The worker's own metrics listener on its real port; a wildcard bind answers on this
+  // container's own name and on loopback.
+  const metricsPort = String(e.WORKER_METRICS_PORT);
+  const metrics = e.METRICS_HOST.toLowerCase();
+  if (metrics === '0.0.0.0' || metrics === '::')
+    for (const h of [hostname(), 'localhost', '127.0.0.1', '::1']) add(h, metricsPort);
+  else add(metrics, metricsPort);
+  return [...keys].sort();
+}
+
+/** host:port entries in the guard's key spelling, as the allowlist builds them; sorted, unique. */
+function hostPortKeys(entries: readonly string[]): readonly string[] {
+  const keys = entries.map((entry) => {
+    const u = new URL(`http://${entry}`);
+    return allowKey(u.hostname, u.port, u.protocol);
+  });
+  return [...new Set(keys)].sort();
+}
+
+/**
+ * REQ-719: RELAY_ORG_EGRESS_ALLOW only in multi mode, never under graded, and never naming a host
+ * the guard protects: a service host, a metadata name or address, or an operator deny entry.
+ */
+function orgEgressIssues(
+  e: WorkerEnv,
+  profile: RelayProfile,
+  multi: boolean,
+): { path: string; message: string }[] {
+  const path = 'RELAY_ORG_EGRESS_ALLOW';
+  if (profile === 'graded') return [{ path, message: 'is refused under the graded profile' }];
+  if (!multi) return [{ path, message: 'needs RELAY_TENANCY=multi' }];
+  const allow = e.RELAY_ORG_EGRESS_ALLOW;
+  if (allow === undefined) return [];
+  const names = new Set<string>();
+  const nets = new BlockList();
+  for (const entry of ssrfDenylist('multi', e.RELAY_SSRF_DENY, protectedServiceUrls(e))) {
+    const parsed = parseDenyEntry(entry);
+    if (parsed?.kind === 'host') names.add(parsed.host);
+    else if (parsed?.kind === 'net') nets.addSubnet(parsed.net, parsed.prefix, parsed.family);
+  }
+  const isProtected = (key: string): boolean => {
+    const host = key.slice(0, key.lastIndexOf(':')).replace(/\.$/, '');
+    const family = isIP(host);
+    if (family === 0) return names.has(host);
+    if (isMetadataAddress(host)) return true;
+    // Match the guard: a mapped or NAT64 address is checked as the IPv4 address it carries.
+    const v4 = embeddedV4Address(host);
+    return v4 !== undefined
+      ? nets.check(v4, 'ipv4')
+      : nets.check(host, family === 4 ? 'ipv4' : 'ipv6');
+  };
+  return hostPortKeys(allow.entries).some(isProtected)
+    ? [{ path, message: 'must not name a host the SSRF guard protects (REQ-764)' }]
+    : [];
 }
 
 function toTarget(value: string | undefined): WorkerConfig['loopbackTarget'] {

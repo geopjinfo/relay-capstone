@@ -1,8 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Repositories, SampleCaptureRow, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+import { countingStorage, storageBusy, type StorageGate } from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
-import { SAMPLE_CAP, SAMPLE_TTL_DAYS } from './sample-service.js';
+import {
+  SAMPLE_CAP,
+  SAMPLE_TTL_DAYS,
+  sampleStorageHeld,
+  type SampleRepos,
+} from './sample-service.js';
 
 /** A capture URL works for this long after it is opened (REQ-336). */
 export const CAPTURE_TTL_SECONDS = 10 * 60;
@@ -47,10 +53,12 @@ export function statusOf(row: SampleCaptureRow, now: Date): CaptureStatus {
 }
 
 export function createSampleCaptureService(deps: {
-  readonly uow: UnitOfWork<Pick<Repositories, 'workflows' | 'samples' | 'sampleCaptures'>>;
+  readonly uow: UnitOfWork<Pick<Repositories, 'sampleCaptures'> & SampleRepos>;
   readonly now?: () => Date;
+  /** Multi mode (REQ-752 part four, D-2322): a captured sample counts against storage_bytes. */
+  readonly planStorage?: StorageGate;
 }): SampleCaptureService {
-  const { uow } = deps;
+  const { uow, planStorage } = deps;
   const now = deps.now ?? (() => new Date());
   const view = (row: SampleCaptureRow): CaptureView => ({ ...row, status: statusOf(row, now()) });
   return {
@@ -88,32 +96,51 @@ export function createSampleCaptureService(deps: {
     receive: async (token, body) => {
       if (!TOKEN.test(token)) return noCapture<null>();
       const sampleId = `smp_${randomBytes(12).toString('hex')}`;
-      return uow.transaction(async (repos) => {
-        const spent = await repos.sampleCaptures.spend(hashOf(token), sampleId);
-        if (spent === null) return noCapture<null>();
-        await repos.samples.purgeExpired(spent.workflowId);
-        // A failure rolls the spend back too, so the URL still works once there's room.
-        if ((await repos.samples.count(spent.workflowId)) >= SAMPLE_CAP) {
-          return fail<null>(
-            'sample_limit_reached',
-            `This workflow already has ${String(SAMPLE_CAP)} samples and pins`,
+      return countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<null>> => {
+          // The spend stays ahead of the storage scan: only the token names the workflow and org.
+          const spent = await repos.sampleCaptures.spend(hashOf(token), sampleId);
+          if (spent === null) return noCapture<null>();
+          // The sender holds only the URL, so it learns that storage is full but not the org's
+          // numbers; the builder sees those on the usage page. No warning header for the same reason.
+          const held = await sampleStorageHeld(repos, planStorage, body, undefined, admitted);
+          if (!held.ok) {
+            return fail<null>(
+              'plan_limit_reached',
+              "This organization's plan has no storage left for this sample; the address works again once there is room",
+              [
+                {
+                  code: 'plan_limit_reached',
+                  path: 'plan.limits.storage_bytes',
+                  message: 'storage limit reached',
+                },
+              ],
+            );
+          }
+          await repos.samples.purgeExpired(spent.workflowId);
+          // A failure rolls the spend back too, so the URL still works once there's room.
+          if ((await repos.samples.count(spent.workflowId)) >= SAMPLE_CAP) {
+            return fail<null>(
+              'sample_limit_reached',
+              `This workflow already has ${String(SAMPLE_CAP)} samples and pins`,
+            );
+          }
+          await repos.samples.create(
+            spent.workflowId,
+            {
+              id: sampleId,
+              name: spent.name,
+              data: body,
+              // A real request is personal data until someone says otherwise.
+              containsPersonalData: true,
+              sourceRunId: null,
+              createdBy: spent.createdBy,
+            },
+            SAMPLE_TTL_DAYS,
           );
-        }
-        await repos.samples.create(
-          spent.workflowId,
-          {
-            id: sampleId,
-            name: spent.name,
-            data: body,
-            // A real request is personal data until someone says otherwise.
-            containsPersonalData: true,
-            sourceRunId: null,
-            createdBy: spent.createdBy,
-          },
-          SAMPLE_TTL_DAYS,
-        );
-        return ok(null);
-      });
+          return ok(null);
+        }),
+      ).catch((err: unknown) => storageBusy<null>(err));
     },
   };
 }

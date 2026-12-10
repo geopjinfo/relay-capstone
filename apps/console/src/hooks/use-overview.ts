@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import type { ApprovalPage, RunList, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { acknowledgeRun, getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
-import { OVERVIEW_RANGES, overviewFrom, type OverviewRange } from '../app/overview-range.js';
+import {
+  OVERVIEW_RANGES,
+  overviewFrom,
+  previousWindow,
+  type OverviewRange,
+} from '../app/overview-range.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
@@ -43,6 +48,24 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
+    retry: false,
+  });
+}
+
+/**
+ * The window before the range's, for the tiles' change against it (D-2285). Read once per
+ * range and kept for ten minutes, since it no longer moves much; a failed read just hides the
+ * changes, so it never retries or shows an error.
+ */
+export function usePreviousStats(range: OverviewRange): UseQueryResult<Stats | null> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.overviewPrevious(range),
+    queryFn: async ({ signal }) => {
+      const { from, to } = previousWindow(range, Date.now());
+      return getStats(client, from, signal, OVERVIEW_RANGES[range].bucket, to).catch(() => null);
+    },
+    staleTime: 600_000,
     retry: false,
   });
 }

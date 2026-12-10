@@ -58,7 +58,7 @@ export interface OrgInviteRepository {
   /**
    * Joins the user to the invite's org with its roles; with `join` false only takes the locks and
    * checks (`ok`), so a plan check can run before the write. The caller holds `lockFor` first;
-   * see `relay_accept_org_invite` (0195) for the answers.
+   * see `relay_accept_org_invite` (0196) for the answers.
    */
   accept(userId: string, inviteId: string, join: boolean): Promise<InviteAccept>;
 }

@@ -8,6 +8,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
+import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import type * as FreshSignIn from '../../src/app/fresh-sign-in.js';
+
+// Watched, not replaced: Link must not count as a new sign-in for the org picker.
+vi.mock('../../src/app/fresh-sign-in.js', async (importOriginal) => {
+  const real = await importOriginal<typeof FreshSignIn>();
+  return { ...real, markFreshSignIn: vi.fn(real.markFreshSignIn) };
+});
 
 const AT = '2026-12-01T10:00:00.000Z';
 // The run event session renderSignedIn's session probe answers with.
@@ -460,6 +468,161 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     expect(await screen.findByRole('link', { name: 'Open your account page' })).toHaveAttribute(
       'href',
       '#/settings/account',
+    );
+  });
+});
+
+const AUTH_OPTIONS = {
+  tenancy: 'multi',
+  local: true,
+  oidc: false,
+  providers: ['google', 'github'],
+  signup: true,
+  password_reset: true,
+  captcha_site_key: null,
+  terms_version: '2026-12-01',
+};
+
+function openLinks(
+  account: Account = ACCOUNT,
+  routes: Record<string, Responder> = {},
+  hash = '#/settings/account',
+) {
+  return renderSignedIn({
+    hash,
+    routes: {
+      'GET /account': () => json(200, account),
+      'GET /auth/options': () => json(200, AUTH_OPTIONS),
+      ...routes,
+    },
+  });
+}
+
+const methods = () => screen.findByRole('region', { name: 'Sign-in methods' });
+
+describe('v3 linked sign-in providers on Account (REQ-722)', () => {
+  it('REQ-722: a linked provider offers Unlink, an offered one Link through its start route', async () => {
+    openLinks();
+    const card = within(await methods());
+    expect(await card.findByRole('link', { name: 'Link Google' })).toHaveAttribute(
+      'href',
+      '/auth/google/start?intent=link',
+    );
+    expect(card.getByText('GitHub: ops@users.example.com')).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Unlink GitHub' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(card.getByText('Linking needs a sign-in from the last 10 minutes.')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-722: Link Google shows a spinner and is no new sign-in for the org picker', async () => {
+    const user = userEvent.setup();
+    openLinks();
+    const link = await within(await methods()).findByRole('link', { name: 'Link Google' });
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+    });
+    await user.click(link);
+    expect(link).toHaveAttribute('aria-disabled', 'true');
+    expect(markFreshSignIn).not.toHaveBeenCalled();
+  });
+
+  it('REQ-722: unlinking asks first, then re-reads the account and says other sessions ended', async () => {
+    const user = userEvent.setup();
+    let linked = true;
+    const view = openLinks(ACCOUNT, {
+      'GET /account': () => json(200, linked ? ACCOUNT : { ...ACCOUNT, identities: [] }),
+      'DELETE /account/identities/github': () => {
+        linked = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+    await user.click(await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unlink GitHub?' });
+    expect(dialog).toHaveTextContent(/Every other session of this account is signed out/);
+    await user.click(within(dialog).getByRole('button', { name: 'Unlink GitHub' }));
+    expect(await screen.findByText(/GitHub is unlinked/)).toBeInTheDocument();
+    expect(view.calls.some((c) => c.method === 'DELETE')).toBe(true);
+    expect(
+      await within(await methods()).findByRole('link', { name: 'Link GitHub' }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-722: the only way left to sign in can’t be unlinked, and the api refusals say why', async () => {
+    const user = userEvent.setup();
+    const providerOnly = { ...ACCOUNT, has_password: false };
+    openLinks(providerOnly);
+    const unlink = await within(await methods()).findByRole('button', { name: 'Unlink GitHub' });
+    expect(unlink).toHaveAttribute('aria-disabled', 'true');
+    expect(unlink).toHaveAccessibleDescription(/The only way to sign in/);
+    await user.click(unlink);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('REQ-722: a stale session’s 403 asks for a new sign-in; another 403 shows the api’s words', async () => {
+    const user = userEvent.setup();
+    let refusal = apiError(403, 'forbidden', 'Sign in again, then unlink within 10 minutes');
+    openLinks(ACCOUNT, { 'DELETE /account/identities/github': () => refusal });
+    const unlink = async () => {
+      await user.click(
+        await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }),
+      );
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Unlink GitHub',
+        }),
+      );
+    };
+    await unlink();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unlinking needs a sign-in from the last 10 minutes',
+    );
+    refusal = apiError(403, 'totp_enrolment_required', 'Turn on TOTP on your account page first.');
+    await unlink();
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Turn on TOTP on your account page first.',
+      );
+    });
+  });
+
+  it('REQ-722: a 409 last_sign_in_method says it is the only way left', async () => {
+    const user = userEvent.setup();
+    openLinks(ACCOUNT, {
+      'DELETE /account/identities/github': () =>
+        apiError(409, 'last_sign_in_method', 'Add a password or link another provider'),
+    });
+    await user.click(await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unlink GitHub' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This is the only way left to sign in.',
+    );
+  });
+
+  it('REQ-722: a link that came back says how it went once, then leaves the address clean', async () => {
+    openLinks(ACCOUNT, {}, '#/settings/account?linked=google');
+    expect(await screen.findByText(/Google is linked/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/settings/account');
+    });
+    expect(screen.getByText(/Google is linked/)).toBeInTheDocument();
+  });
+
+  it('REQ-722: a link refused for an old sign-in says to sign in again', async () => {
+    openLinks(ACCOUNT, {}, '#/settings/account?error=reauth_required');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Linking needs a sign-in from the last 10 minutes',
+    );
+  });
+
+  it('REQ-722: a link to an identity of another account says so', async () => {
+    openLinks(ACCOUNT, {}, '#/settings/account?error=identity_taken');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /already linked to a different Relay account/,
     );
   });
 });

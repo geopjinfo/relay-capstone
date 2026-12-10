@@ -151,7 +151,96 @@ describe('overview (signed in, REQ-248)', () => {
   it('REQ-303: KPI tiles lift with the card elevation', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
-    expect(await waitFor(() => tile('Runs'))).toHaveClass('shadow-card');
+    // One joined strip, as in the app preview (D-2283): the strip lifts, not each tile.
+    expect((await waitFor(() => tile('Runs'))).closest('dl')).toHaveClass('shadow-card');
+  });
+
+  it('REQ-302: the KPIs are one joined strip with trend lines, the lists sit in panels (D-2283)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    const strip = (await waitFor(() => tile('Runs'))).closest('dl');
+    expect(strip).toHaveClass('rounded-control', 'border', 'overflow-hidden');
+    expect(tile('Runs')).toHaveClass('border-t', 'border-l');
+    expect(tile('Runs').querySelector('svg[data-spark]')).toHaveAttribute('aria-hidden', 'true');
+    expect(tile('Failed').querySelector('svg[data-spark]')).not.toBeNull();
+    const attention = await screen.findByRole('heading', { level: 2, name: 'Needs attention' });
+    expect(attention.closest('[data-panel]')).toHaveClass('border', 'bg-surface');
+    const recent = await screen.findByRole('heading', { level: 2, name: 'Recent runs' });
+    expect(recent.closest('[data-panel]')).not.toBeNull();
+  });
+
+  it('REQ-248: tiles show the change against the window before, in words as well as colour (D-2285)', async () => {
+    const previous = `/stats?from=${enc('2026-11-29T13:00:00.000Z')}&to=${enc(FROM_24H)}&bucket=hour`;
+    renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${previous}`]: () =>
+          json(
+            200,
+            stats({
+              runs: {
+                total: 1000,
+                by_status: { ...zero, succeeded: 900, failed: 20, cancelled: 2 },
+                by_trigger: { manual: 0, webhook: 1000 },
+              },
+              success_rate: 0.99,
+            }),
+          ),
+      }),
+    });
+    const runsTile = await waitFor(() => {
+      const box = tile('Runs');
+      expect(box.querySelector('[data-change]')).not.toBeNull();
+      return box;
+    });
+    // 1234 against 1000: up 23.4%, the good way for runs.
+    expect(runsTile).toHaveTextContent(/up 23\.4% vs prior 24h/);
+    expect(runsTile.querySelector('[data-change]')).toHaveAttribute('data-change', 'good');
+    // 30 failures against 20: up 50%, the bad way.
+    const failedChange = tile('Failed').querySelector('[data-change]');
+    expect(failedChange).toHaveAttribute('data-change', 'bad');
+    expect(failedChange).toHaveClass('text-danger-text');
+    expect(failedChange).toHaveTextContent(/up 50%/);
+    expect(tile('Success rate').querySelector('[data-change]')).toHaveAttribute(
+      'data-change',
+      'bad',
+    );
+    expect(tile('Success rate').querySelector('svg[data-spark]')).toHaveClass('text-success-solid');
+  });
+
+  it('REQ-248: without the window before, the tiles show no change and nothing breaks (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    await waitFor(() => tile('Runs'));
+    expect(document.querySelector('[data-change]')).toBeNull();
+  });
+
+  it('REQ-248: a headline says what waits on people and what failed, in status colours (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const lead = await waitFor(() => {
+      const p = document.querySelector<HTMLElement>('[data-lead]');
+      if (p === null) throw new Error('no headline yet');
+      return p;
+    });
+    expect(lead).toHaveTextContent(
+      '3 approvals wait for a decision. 30 runs failed in the last 24 hours.',
+    );
+    expect(within(lead).getByText('30 runs failed')).toHaveClass('text-danger-text');
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+  });
+
+  it('REQ-248: Needs attention rows carry a status-coloured icon square beside the chip (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const attention = await screen.findByRole('heading', { level: 2, name: 'Needs attention' });
+    const panel = attention.closest<HTMLElement>('[data-panel]');
+    if (panel === null) throw new Error('no panel');
+    const failedRow = await waitFor(() => {
+      const link = within(panel).getByRole('link', { name: /Expense approval|wf_|Run/ });
+      return link.closest('[data-row]');
+    });
+    expect(failedRow).not.toBeNull();
+    const squares = panel.querySelectorAll('[data-row] > span[aria-hidden="true"]');
+    expect(squares.length).toBeGreaterThan(0);
+    expect([...squares].some((sq) => sq.classList.contains('bg-status-failed-bg'))).toBe(true);
   });
 
   it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
@@ -245,9 +334,13 @@ describe('overview (signed in, REQ-248)', () => {
     // The tallest column holds 10 runs, so the axis tops out at 10 and that column fills it.
     expect(svg.getAttribute('viewBox')).toBe('0 0 240 100');
     const failed = svg.querySelectorAll('rect[data-series="failed"]');
+    const succeeded = svg.querySelectorAll('rect[data-series="succeeded"]');
     const other = svg.querySelectorAll('rect[data-series="other"]');
     expect(failed).toHaveLength(1);
-    expect(other).toHaveLength(2);
+    // Stacked by status (D-2286): the 8 successes above the failures, the last hour's 4 other runs.
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0]).toHaveClass('chart-succeeded');
+    expect(other).toHaveLength(1);
     const [bar] = failed;
     expect(bar?.getAttribute('y')).toBe('80');
     expect(bar?.getAttribute('height')).toBe('20');
@@ -255,13 +348,46 @@ describe('overview (signed in, REQ-248)', () => {
     expect(
       svg.querySelector(`pattern[id="${(bar?.getAttribute('fill') ?? '').slice(5, -1)}"]`),
     ).not.toBeNull();
-    // 79 tall: the 8 other runs above the failed segment, less a 1-unit gap.
-    expect(other[0]?.getAttribute('y')).toBe('0');
-    expect(other[0]?.getAttribute('height')).toBe('79');
+    // 79 tall: the 8 successes above the failed segment, less a 1-unit gap.
+    expect(succeeded[0]?.getAttribute('y')).toBe('0');
+    expect(succeeded[0]?.getAttribute('height')).toBe('79');
     // The last hour: 4 runs, none failed, 40% of the plot.
-    expect(other[1]?.getAttribute('y')).toBe('60');
-    expect(other[1]?.getAttribute('x')).toBe('232');
+    expect(other[0]?.getAttribute('y')).toBe('60');
+    expect(other[0]?.getAttribute('x')).toBe('232');
     expect(screen.getByText('10', { selector: 'figure span' })).toBeDefined();
+  });
+
+  it('REQ-248: a column stacks failed, needs approval, succeeded, then the rest, from the baseline up (D-2286)', async () => {
+    const mixed = {
+      ...zero,
+      failed: 1,
+      waiting_approval: 2,
+      succeeded: 5,
+      running: 1,
+      cancelled: 1,
+    };
+    const { container } = renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () =>
+          json(200, stats({ series: [{ start: '2026-12-01T12:00:00.000Z', by_status: mixed }] })),
+      }),
+    });
+    await screen.findByRole('list', { name: /Runs created/ });
+    const rects = [
+      ...(container.querySelector('figure svg')?.querySelectorAll('rect[data-series]') ?? []),
+    ].filter((r) => r.getAttribute('data-series') !== 'empty');
+    expect(rects.map((r) => r.getAttribute('data-series'))).toEqual([
+      'failed',
+      'waiting',
+      'succeeded',
+      'other',
+    ]);
+    const ys = rects.map((r) => Number(r.getAttribute('y')));
+    expect(ys).toEqual([...ys].sort((a, b) => b - a));
+    expect(rects[1]).toHaveClass('chart-waiting');
+    expect(screen.getByText('Needs approval', { selector: 'figcaption span' })).toBeDefined();
+    expect(screen.getByText('Succeeded', { selector: 'figcaption span' })).toBeDefined();
   });
 
   it('REQ-248: hovering or focusing a column shows its numbers; arrow keys, Home and End move', async () => {

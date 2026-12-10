@@ -56,8 +56,11 @@
   --status-cancelled-fg: #414245;
   --status-cancelled-bg: #f3f3f4;
   --status-cancelled-dot: #8a8c90;
-  /* The overview's runs chart (REQ-248, D-412): two series, checked for colour-vision deficiency. */
-  --chart-other: #017a9b;
+  /* The overview's runs chart (REQ-248, D-412, D-2286): four stacked series in this order from the
+     baseline, each next pair checked for colour-vision deficiency and 3:1 on the surface. */
+  --chart-other: #878b93;
+  --chart-succeeded: #1f6e44;
+  --chart-waiting: #b58114;
   --chart-failed: #c52b30;
 
   /* Builder step categories (REQ-510, D-830): muted hues kept 30 degrees or more off ultraviolet. */
@@ -181,7 +184,9 @@
     --status-cancelled-fg: #d3d4d7;
     --status-cancelled-bg: #18181a;
     --status-cancelled-dot: #b1b3b6;
-    --chart-other: #3aa5cb;
+    --chart-other: #80858e;
+    --chart-succeeded: #4cb57c;
+    --chart-waiting: #a06c12;
     --chart-failed: #e8746f;
     --cat-trigger-fg: #b3e6db;
     --cat-trigger-bg: #162d28;
@@ -256,7 +261,9 @@
   --status-cancelled-fg: #d3d4d7;
   --status-cancelled-bg: #18181a;
   --status-cancelled-dot: #b1b3b6;
-  --chart-other: #3aa5cb;
+  --chart-other: #80858e;
+  --chart-succeeded: #4cb57c;
+  --chart-waiting: #a06c12;
   --chart-failed: #e8746f;
   --cat-trigger-fg: #b3e6db;
   --cat-trigger-bg: #162d28;
