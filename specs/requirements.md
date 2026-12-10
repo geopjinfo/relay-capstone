@@ -5470,7 +5470,10 @@ Part one (D-2170) covers the channels that carry run events, in multi mode on on
 - With one change-feed webhook endpoint per tenant, the webhook deriver (REQ-237) derives deliveries for exactly that tenant's runs, and each delivery's payload names its endpoint's workspace.
 - Every api log line written for A's workspace carries none of B's ids.
 - Removing the SSE tail's workspace routing fails the suite; this was checked by hand when the suite was written (D-2170).
-- Part two covers error messages, autocomplete and search, exports and the api's caches.
+Part two (D-2171) covers what the api's answers say beyond their rows, in the API leak suite's file and setup.
+- Every GET probe answers B's id exactly as it answers an id of the same format that no tenant holds: same status, and the same body once the id is put back, so an error never tells A that B's row exists. A control shows the check tells a found row from a missing one.
+- Every GET list that filters by an id (workflow, run, run id prefix, actor, target, decider, project), exports included, given B's value as A, answers 200 or 400 and shows none of B.
+- After A reads every GET list twice, filling any cache on the way, B's reads of the same lists show none of A's ids.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
