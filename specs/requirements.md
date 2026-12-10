@@ -1164,6 +1164,7 @@ Depends on REQ-237. Decision D-1140.
 - `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
 - Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
 - The primitives together have no axe violations.
+- The runs and workflows lists load in the shape of their tables (D-2278): the real column heads over six pulsing rows (still under cut motion), hidden from assistive tech, with one "Loading..." status. A phone shows the first two columns.
 
 ### REQ-243 TanStack Router (v2 Must, G4a)
 - The console routes with TanStack Router over hash history. Every v1 address opens the same page as before, and `hrefFor` addresses still round-trip, reserved characters included. A test holds the router to `parseHash` for each address.
@@ -1876,6 +1877,7 @@ Depends on REQ-301. Decision D-1508.
 - On the runs and workflows lists, the first load after the page opens staggers its first 16 rows in: each fades up 4 px at `--dur-watch`, 20 ms after the one above (D-2156, ADR-0013). Rows past 16, Load more, polls, filters and sorts never stagger, and cut motion (REQ-348) shows every row at once. Loading still shows the skeleton (REQ-242), never a spinner.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
+- A status chip whose status changes while shown cross-fades (D-2279): its colours ease over the watched step and its icon and words fade in; its first draw is still, and cut motion swaps at once.
 
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.

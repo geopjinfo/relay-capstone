@@ -7466,3 +7466,21 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:** a leaked data key still needs the full re-seal, which this doesn't do. TOTP secrets stay under the install KEK, so `--org` leaves them alone. A workspace moved to another org keeps its old org's KEK until a write or a rewrap moves it. An org id in the file that no org has is accepted, so a typo leaves that org on the install KEK; the RUNBOOK check query shows where each org's keys are.
 - **Review:** one cold round, no blockers, SQL signed off. Its should-fixes added a test on the api's own login (the org read under row-level security) and stopped the boot error from echoing a bad JSON key.
 
+## D-2278 Lists load as a skeleton of their own table
+- **Date:** 2026-12-10
+- **Decision:** `TableSkeleton` renders an `aria-hidden` table with the list's column heads and six rows of pulsing bars inside one `role=status` "Loading...", using the global table styles, so it lines up with the table that replaces it. The runs and workflows lists use it in place of `Loading`.
+- **Why:** the app preview audit's Runs list row asks for skeleton rows on first load. Three short bars and then a full table made the page jump; the same heads and row height keep the layout still.
+- **Trade-off:** the column names live twice (the skeleton list and the real `<th>`s); a test pins both lists so a renamed column shows up.
+
+## D-2279 Status chips cross-fade on a status change
+- **Date:** 2026-12-10
+- **Decision:** `.status-badge` transitions `color` and `background-color` over `--dur-watch`, and `StatusChip` keys its icon and label by status, fading them in with `chip-swap` only when the status changed after the chip first rendered (derived state during render, no effect). Cut motion drops both.
+- **Why:** the app preview audit's Runs list row asks the chip to cross-fade when a run finishes. The row flash (REQ-352) says something changed; the chip easing to its new colour says what.
+- **Trade-off:** the chip gains one inner span; tests that read its text are unaffected. A chip remounted by its list (a new page) draws still, which is the point: only a change seen in place fades.
+
+## D-2291 The billing screen reads the api's billing contract
+- **Date:** 2026-12-10
+- **Decision:** REQ-774's screen (built in D-2097 and D-2098 before the routes existed) now types `GET /billing`, `POST /billing/checkout` and `POST /billing/portal` with `BillingState`, `BillingCheckoutRequest` and `BillingRedirect` from `@relay/contract` (types only), and its read uses `queryKeys.billing()` instead of a literal key. With REQ-771's routes on main, the screen's acceptance criteria are all met and the trace row moves to done.
+- **Why:** the console's own copy of the shapes could drift from the api without a type error; a type-only import costs no bundle bytes. One key table keeps invalidation by prefix honest (REQ-036).
+- **Trade-off:** the plan's `#/org/:slug/billing` address waits for workspace slugs in the URL (T1); the screen stays at Admin > Limits > Plan and billing.
+
