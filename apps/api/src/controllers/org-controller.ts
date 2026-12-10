@@ -1,5 +1,6 @@
 import type {
   ErrorBody,
+  InvitePreview,
   MyOrgs,
   OrgCreate,
   OrgInvite,
@@ -81,6 +82,9 @@ export interface OrgController {
     orgSlug: string,
     inviteId: string,
   ): Promise<HttpResult<null | ErrorBody>>;
+  /** No session needed: the link itself is the secret (REQ-732). */
+  invitePreview(inviteToken: string): Promise<HttpResult<InvitePreview | ErrorBody>>;
+  acceptInvite(token: string | null, inviteToken: string): Promise<HttpResult<null | ErrorBody>>;
   getUsage(token: string | null, orgSlug: string): Promise<HttpResult<OrgUsage | ErrorBody>>;
 }
 
@@ -202,6 +206,22 @@ export function createOrgController(deps: {
         SUCCESS_STATUS.createOrgInvite,
         await deps.invites.invite(who.user, orgSlug, body),
       );
+    },
+    async invitePreview(inviteToken) {
+      if (deps.invites === undefined) return NO_INVITES;
+      return answer(SUCCESS_STATUS.invitePreview, await deps.invites.preview(inviteToken));
+    },
+    async acceptInvite(token, inviteToken) {
+      if (deps.invites === undefined) return NO_INVITES;
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      const res = await deps.invites.accept(who.user, inviteToken);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.acceptOrgInvite,
+        body: null,
+        headers: res.value === null ? PRIVATE : { ...PRIVATE, ...planWarningHeader(res.value) },
+      };
     },
     async revokeInvite(token, orgSlug, inviteId) {
       // Before the session check: where invites aren't offered the route is simply absent.

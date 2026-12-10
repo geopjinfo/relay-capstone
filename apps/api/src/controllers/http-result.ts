@@ -90,6 +90,8 @@ export const SUCCESS_STATUS = {
   transferOrg: 204,
   createOrgInvite: 201,
   revokeOrgInvite: 204,
+  invitePreview: 200,
+  acceptOrgInvite: 204,
   getOrgUsage: 200,
   getOrgSso: 200,
   putOrgSso: 200,
