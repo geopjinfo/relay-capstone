@@ -5600,6 +5600,11 @@ Part one (D-2174) is the data: the org column, its backfill and the org read and
 
 - Part two (D-2175): `GET /org/audit-events` and `GET /org/audit-events/export` (production only, scope `audit:read`) answer the org of the request's workspace across its workspaces, each event with its `workspace_id`, filtered like the workspace list plus `workspaceId`, paged by a cursor the workspace list doesn't accept. Only a signed-in person who is an owner or admin of that org, and an owner or admin of the request's workspace (the `audit:read` gate), may call them: a workspace owner who is a plain org member, an API key and the demo token get 403 `forbidden`. The export answers JSON Lines or CSV (the workspace columns plus `workspace_id`) and records `org_audit_exported` in the caller's workspace.
 
+Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test for the worker's workspace policies (REQ-714 part two).
+- The suite is one module, `tenant-leak-suite.ts`, run once per role. A role may list exceptions, each a table, the commands it may use across workspaces and the reason; an exception naming a command the role doesn't hold on that table fails as stale.
+- The worker has no exception: the claim runs as every workspace (`'*'`, REQ-714), which a scoped transaction never is. An exception, where a role needs one, must name a command the role holds on that table. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
+- The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 
