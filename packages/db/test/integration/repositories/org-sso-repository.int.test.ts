@@ -106,12 +106,39 @@ describe('org SSO settings (REQ-736)', () => {
     expect(await sso.addDomain(OWNER, 'org_sso', 'acme.example', challenge())).toBe('verified');
   });
 
+  it('REQ-736: owners and admins see each owner with what they have for signing in; others see none', async () => {
+    expect(await sso.breakGlass(OTHER, 'org_sso')).toEqual([]);
+    const before = await sso.breakGlass(ADMIN, 'org_sso');
+    expect(before).toEqual([
+      {
+        userId: OWNER,
+        email: 'o@example.com',
+        displayName: null,
+        hasPassword: false,
+        hasTotp: false,
+        ready: false,
+      },
+    ]);
+  });
+
   it('REQ-736: enforcing needs a provider and a verified domain, and ends with the last verified domain', async () => {
     expect(await sso.enforce(OTHER, 'org_sso2', true)).toBe('not_configured');
     expect(await sso.putSso(OTHER, 'org_sso2', settings)).toBe('done');
     expect(await sso.enforce(OTHER, 'org_sso2', true)).toBe('no_verified_domain');
     expect(await sso.enforce(ADMIN, 'org_sso', true)).toBe('denied');
+    // No owner could sign in without the provider yet (D-2402).
+    expect(await sso.enforce(OWNER, 'org_sso', true)).toBe('no_break_glass');
+    await db.pool.query(
+      `UPDATE users SET email_verified_at = now() WHERE id = '${OWNER}';
+       INSERT INTO user_credentials (user_id, password_hash, totp_secret)
+       VALUES ('${OWNER}', '$argon2id$v=19$x', '\\x0101010101010101010101010101010101010101')`,
+    );
     expect(await sso.enforce(OWNER, 'org_sso', true)).toBe('done');
+    expect((await sso.breakGlass(OWNER, 'org_sso'))[0]).toMatchObject({
+      hasPassword: true,
+      hasTotp: true,
+      ready: true,
+    });
     expect((await sso.sso(OWNER, 'org_sso'))?.enforced).toBe(true);
     expect(await sso.removeDomain(OWNER, 'org_sso', 'nope.example')).toBe('not_found');
     expect(await sso.removeDomain(OWNER, 'org_sso', 'acme.example')).toBe('done');

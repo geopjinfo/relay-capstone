@@ -1,6 +1,13 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { OrgAccess, OrgDomainRow, OrgSsoRepository, OrgSsoRow, SsoWrite } from '@relay/db';
+import type {
+  BreakGlassOwnerRow,
+  OrgAccess,
+  OrgDomainRow,
+  OrgSsoRepository,
+  OrgSsoRow,
+  SsoWrite,
+} from '@relay/db';
 import { orgSamlSp } from '../../../src/lib/saml-client.js';
 import {
   createOrgSsoService,
@@ -27,6 +34,7 @@ function setup(
     dns?: Awaited<ReturnType<TxtResolver['txt']>>;
     row?: OrgSsoRow;
     publicUrl?: string | null;
+    owners?: BreakGlassOwnerRow[];
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -43,6 +51,7 @@ function setup(
       return Promise.resolve(over.write ?? 'done');
     },
     enforce: () => Promise.resolve(over.write ?? 'done'),
+    breakGlass: () => Promise.resolve(over.owners ?? []),
     deleteSso: () => Promise.resolve(over.write ?? 'done'),
     addDomain: (...args) => {
       calls.push(['addDomain', ...args]);
@@ -214,6 +223,28 @@ describe('org SSO service (REQ-736)', () => {
       ok: false,
       error: { message: 'Verify at least one domain before enforcing SSO' },
     });
+    expect(
+      await setup({ write: 'no_break_glass' }).service.enforce(ANA, 'acme', { enforced: true }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid_request', message: /an owner needs/ } });
+  });
+
+  it('REQ-736: the read lists every owner with what they have for signing in, ready ones first', async () => {
+    const owner = (email: string, ready: boolean): BreakGlassOwnerRow => ({
+      userId: `usr_${email}`,
+      email,
+      displayName: null,
+      hasPassword: true,
+      hasTotp: ready,
+      ready,
+    });
+    const read = await setup({
+      owners: [owner('a@acme.example', false), owner('b@acme.example', true)],
+    }).service.get(ANA, 'acme');
+    if (!read.ok) throw new Error(read.error.message);
+    expect(read.value.break_glass.map((o) => [o.email, o.ready, o.has_totp])).toEqual([
+      ['b@acme.example', true, true],
+      ['a@acme.example', false, false],
+    ]);
   });
 });
 
@@ -304,6 +335,7 @@ describe('org SAML settings (REQ-737 part two)', () => {
         join_role: 'editor',
         mfa: 'idp',
         enforced: false,
+        break_glass: [],
         domains: [],
         updated_at: new Date(0).toISOString(),
       },

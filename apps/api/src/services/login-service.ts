@@ -237,6 +237,11 @@ export function createLoginService(deps: {
    * domain's enforcement is public through /auth/sso/start, so asking first reveals no account.
    */
   readonly ssoRequired?: (email: string) => Promise<boolean>;
+  /**
+   * Whether this user is a break-glass owner of the org enforcing SSO on `email` (D-2402): they
+   * still sign in with password and code. Absent, enforcement refuses every password.
+   */
+  readonly breakGlass?: (userId: string, email: string) => Promise<boolean>;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -311,13 +316,20 @@ export function createLoginService(deps: {
       };
       // Lowercased here as the account lookup does, so a database collation can't read the
       // domain differently from the lookup.
-      if (
-        deps.ssoRequired !== undefined &&
-        (await deps.ssoRequired(attempt.email.trim().toLowerCase()))
-      ) {
-        return ssoRequired();
+      // Under enforcement only a break-glass owner gets past, and only with password and code.
+      // Every other attempt reads sso_required, after the same password check, so neither the
+      // answer nor its timing says who is a break-glass owner.
+      let enforcedEmail: string | null = null;
+      const typed = attempt.email.trim().toLowerCase();
+      if (deps.ssoRequired !== undefined && (await deps.ssoRequired(typed))) {
+        if (deps.breakGlass === undefined) return ssoRequired();
+        enforcedEmail = typed;
       }
-      const refuse = async (reason: string, userId?: string): Promise<LoginOutcome> => {
+      const refuse = async (
+        reason: string,
+        userId?: string,
+        answer: 'unauthorized' | 'sso_required' = 'unauthorized',
+      ): Promise<LoginOutcome> => {
         const locked = await deps.uow.transaction(async ({ throttle }) => ({
           ok: true,
           locked: await throttle.recordFailure(account, policy),
@@ -339,7 +351,11 @@ export function createLoginService(deps: {
         );
         const notes: LoginSecurityNote[] = [{ event: 'login_failed', reason, ...who }];
         if (locked.locked) notes.push({ event: 'login_locked', reason: 'max_failures', ...who });
-        return { ok: false, error: { code: 'unauthorized', message: WRONG }, accountRef, notes };
+        const error =
+          answer === 'sso_required'
+            ? { code: 'sso_required' as const, message: SSO_REQUIRED }
+            : { code: 'unauthorized' as const, message: WRONG };
+        return { ok: false, error, accountRef, notes };
       };
 
       const read = await deps.uow.transaction(async ({ users }) => ({
@@ -351,11 +367,13 @@ export function createLoginService(deps: {
       // case or Unicode folding, so this asks again only then.
       if (
         candidate !== null &&
+        enforcedEmail === null &&
         deps.ssoRequired !== undefined &&
-        candidate.email.toLowerCase() !== attempt.email.trim().toLowerCase() &&
+        candidate.email.toLowerCase() !== typed &&
         (await deps.ssoRequired(candidate.email.toLowerCase()))
       ) {
-        return ssoRequired(candidate.id);
+        if (deps.breakGlass === undefined) return ssoRequired(candidate.id);
+        enforcedEmail = candidate.email.toLowerCase();
       }
       /** `step` null: a password-only sign-in, which records no TOTP step; `mfa` says why. */
       const signIn = async (
@@ -363,6 +381,7 @@ export function createLoginService(deps: {
         totpStep: number | null,
         mfa: 'demo_account' | 'not_enrolled' = 'demo_account',
       ): Promise<Result<SignedIn>> => {
+        const glass = enforcedEmail === null ? {} : { break_glass: true };
         const lifetimes = await lifetimesFor();
         return deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
           if (totpStep !== null && !(await users.acceptTotpStep(user.id, totpStep))) {
@@ -378,6 +397,7 @@ export function createLoginService(deps: {
             method: 'local',
             session_id: opened.sessionId,
             ...(totpStep === null ? { mfa } : {}),
+            ...glass,
           });
           return ok(opened);
         });
@@ -405,6 +425,17 @@ export function createLoginService(deps: {
           accountRef,
           notes: [{ event: 'login_failed', reason: 'hash_check_failed' }],
         };
+      }
+      if (enforcedEmail !== null) {
+        if (candidate === null) return ssoRequired();
+        // Fed to the lockout like any wrong password, since this account may be a way in.
+        if (!passwordOk) return refuse('wrong_password', candidate.id, 'sso_required');
+        if (
+          deps.breakGlass === undefined ||
+          !(await deps.breakGlass(candidate.id, enforcedEmail))
+        ) {
+          return ssoRequired(candidate.id);
+        }
       }
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
@@ -438,7 +469,9 @@ export function createLoginService(deps: {
           : refuse('reused_code', candidate.id);
       }
       if (candidate.totp === null) {
-        if (deps.totpOptional !== true) return refuse('totp_not_enrolled', candidate.id);
+        if (deps.totpOptional !== true || enforcedEmail !== null) {
+          return refuse('totp_not_enrolled', candidate.id);
+        }
         // A null step records nothing, so this sign-in can't lose a race and always opens.
         const opened = await signIn(candidate, null, 'not_enrolled');
         if (!opened.ok) throw new Error('a password-only sign-in has no step to lose');
