@@ -1,12 +1,15 @@
 import type { AccountDelete } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { use } from 'react';
+import { use, useCallback } from 'react';
 import { useApi } from '../api/api-context.js';
 import { queryKeys } from './query-keys.js';
 import { SessionsContext } from '../app/shell.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import {
+  beginTotp,
   changePassword,
+  confirmTotp,
+  disableTotp,
   deleteAccount,
   getAccount,
   renameAccount,
@@ -63,4 +66,30 @@ export function useDeleteAccount() {
       notifyRunEventSignOut(now.runEventSession);
     },
   });
+}
+
+/**
+ * TOTP set-up and turn-off (REQ-725). `begin` is a plain call, not a mutation, so the new secret
+ * and the password never sit in the mutation cache: the secret lives only in the set-up form's
+ * state and is gone once it resets or unmounts. The code mutations keep nothing after they
+ * settle either.
+ */
+export function useTotp() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const refresh = async (): Promise<void> => {
+    await cache.invalidateQueries({ queryKey: queryKeys.account() });
+  };
+  const begin = useCallback((password: string) => beginTotp(client, password), [client]);
+  const confirm = useMutation({
+    mutationFn: (code: string) => confirmTotp(client, code),
+    onSuccess: refresh,
+    gcTime: 0,
+  });
+  const disable = useMutation({
+    mutationFn: (code: string) => disableTotp(client, code),
+    onSuccess: refresh,
+    gcTime: 0,
+  });
+  return { begin, confirm, disable, refresh };
 }

@@ -4,7 +4,7 @@ import type { FlagName, FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
 import { Button } from '../components/button.js';
-import { ErrorBanner } from '../components/error-banner.js';
+import { ErrorBanner, needsAccountTotp } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
 import { aiGatewayEnabled } from '../hooks/use-profile.js';
@@ -388,7 +388,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         </h1>
         {graded && <p>Admin is read-only in the graded profile.</p>}
         {settings.isError &&
-          (features && settings.error instanceof ApiError ? (
+          ((features || needsAccountTotp(settings.error)) && settings.error instanceof ApiError ? (
             <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
           ) : (
             <div role="alert">
