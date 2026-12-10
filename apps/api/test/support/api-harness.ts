@@ -257,6 +257,7 @@ export async function startApi(
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
     termsVersion: config.termsVersion,
+    accessPolicy: config.accessPolicy,
     signup: { mode: config.signup.mode, captcha: opts.signupCaptcha ?? null },
     environment: config.environment,
     demo: config.demo,
@@ -274,6 +275,7 @@ export async function startApi(
       : {
           oidcRequireMfa: config.oidc.mfa === 'amr',
           oidcPolicy: {
+            issuer: config.oidc.issuer.href,
             ...(opts.oidcHostedDomain === undefined ? {} : { hostedDomain: opts.oidcHostedDomain }),
             ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
           },

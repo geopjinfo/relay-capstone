@@ -89,6 +89,7 @@ import {
   createOrgRepository,
   createOrgInviteRepository,
   createOrgSsoRepository,
+  createAccessPolicyRepository,
   createOrgUsageRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
@@ -127,6 +128,7 @@ import {
   REVIEW_COMMENTS_MAX,
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
+  type AccessPolicyWrite,
   type ApiKeyEnv,
   type Environment,
   type FlagsResponse,
@@ -319,6 +321,9 @@ import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import { orgRoutes } from './routes/org-routes.js';
 import { orgSsoRoutes } from './routes/org-sso-routes.js';
+import { installAccessRoutes, orgAccessRoutes } from './routes/access-policy-routes.js';
+import { createAccessPolicyController } from './controllers/access-policy-controller.js';
+import { createAccessPolicyService } from './services/access-policy-service.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -744,6 +749,8 @@ export interface Wiring {
   readonly signInProviders?: readonly SignInProviderClient[];
   /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
   readonly termsVersion?: string;
+  /** RELAY_ACCESS_MODE's policy, which pins single mode's who-may-join (REQ-729). */
+  readonly accessPolicy?: AccessPolicyWrite | null;
   /** Public sign-up (REQ-720, REQ-724): RELAY_SIGNUP and the Turnstile check main.ts builds. */
   readonly signup?: {
     readonly mode: 'open' | 'invite_only';
@@ -2829,6 +2836,35 @@ export function wireApi(w: Wiring): WiredApi {
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
           log: w.logger,
         });
+  // Who may join (REQ-729, D-2400): the install's policy in single mode, each org's in multi.
+  const accessPolicyController = createAccessPolicyController({
+    sessions: loginService,
+    policies: createAccessPolicyService({
+      multi: () => tenancyMode() === 'multi',
+      orgs: orgStore,
+      policies: guardDatabase(createAccessPolicyRepository(w.db), 'access policy lookup failed'),
+      sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
+      installUow: createUnitOfWork(
+        w.db,
+        (ex) => ({
+          policies: createAccessPolicyRepository(ex),
+          audit: createAuditRepository(ex, currentScope()),
+        }),
+        hooks,
+      ),
+      installSso: () => ({
+        provider: oidcOn ? 'oidc' : samlOn ? 'saml' : 'none',
+        issuer: oidcOn
+          ? (w.oidcPolicy?.issuer ?? null)
+          : samlOn
+            ? (w.saml?.idpIssuer ?? null)
+            : null,
+        // With local passwords off, everyone signs in through the provider.
+        enforced: (oidcOn || samlOn) && !localOn,
+      }),
+      envPolicy: w.accessPolicy ?? null,
+    }),
+  });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -3091,6 +3127,8 @@ export function wireApi(w: Wiring): WiredApi {
                   ),
                 ),
               ]),
+          // Who may join the install (REQ-729): registered in both modes; multi mode answers 404.
+          installAccessRoutes(accessPolicyController),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -3361,6 +3399,10 @@ export function wireApi(w: Wiring): WiredApi {
               { ...eventsDep, invites: orgInvites !== undefined },
             ),
           ]
+        : []),
+      // An org's who-may-join policy (REQ-729): both modes, single mode answers 404.
+      ...(production && loginRoutes.length > 0
+        ? [orgAccessRoutes(accessPolicyController, eventsDep)]
         : []),
       // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
       // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.

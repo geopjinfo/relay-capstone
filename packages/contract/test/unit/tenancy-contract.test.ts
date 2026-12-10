@@ -155,6 +155,7 @@ describe('v3 access policy contract (REQ-729)', () => {
     const policy = {
       mode: 'allowed_domains',
       domains: ['acme.io'],
+      domain_status: [{ domain: 'acme.io', state: 'not_needed', txt_name: null, txt_value: null }],
       default_role: 'viewer',
       locked_by_env: true,
       sso: { provider: 'oidc', issuer: 'https://id.acme.io', enforced: false },

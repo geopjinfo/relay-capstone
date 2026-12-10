@@ -488,6 +488,15 @@ export {
   type OrgInviteRow,
 } from './repositories/org-invite-repository.js';
 export {
+  createAccessPolicyRepository,
+  type AccessPolicyRepository,
+  type AccessPolicyRow,
+  type AccessPolicyWriteRow,
+  type JoinModeColumn,
+  type JoinRoleColumn,
+  type OrgAccessPolicyRead,
+} from './repositories/access-policy-repository.js';
+export {
   createOrgSsoRepository,
   type OrgDomainRow,
   type OrgSamlSettings,
