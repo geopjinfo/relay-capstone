@@ -51,8 +51,6 @@ function offWhen(boot: FlagsResponse | undefined, on: (boot: FlagsResponse) => b
   return boot !== undefined && !on(boot);
 }
 
-const ORG_PAGES = new Set(['organization', 'org-members', 'workspaces']);
-
 /**
  * The main nav (D-2350), grouped and ordered as the app preview: the everyday sections, then
  * Build, AI and Admin. A feature that is off still shows, marked Off, and its page says what
@@ -177,7 +175,7 @@ export function mainNav(input: {
         settingsPage !== null &&
         settingsPage !== 'appearance' &&
         settingsPage !== 'account' &&
-        !ORG_PAGES.has(settingsPage),
+        settingsPage !== 'organization',
       icon: Settings,
       group: 'Admin',
     },
@@ -185,7 +183,7 @@ export function mainNav(input: {
     {
       label: 'Organization',
       href: hrefFor({ name: 'settings', page: 'organization' }),
-      current: settingsPage !== null && ORG_PAGES.has(settingsPage),
+      current: settingsPage === 'organization',
       icon: Users,
       group: 'Admin',
       off: offWhen(boot, workspaceProjectsEnabled),

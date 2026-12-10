@@ -3225,7 +3225,7 @@ Depends on REQ-340, REQ-313 and REQ-334. Decision D-1423.
 
 Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 
-- `#/templates` is a signed-in session's page. The main nav links it only in production with `RELAY_TEMPLATES` on; elsewhere the page says templates are off and calls nothing. A token tab gets no link and no page.
+- `#/templates` is a signed-in session's page. The main nav always links it as "Templates"; outside production with `RELAY_TEMPLATES` on the link is marked Off (D-2350) and the page says templates are off and calls nothing. A token tab gets no link and no page.
 - Cards come in categories by how the workflow starts ("Start from a webhook", "Start by hand", "Run on a schedule", then any other trigger), each card showing the template's checked-in SVG thumbnail from `GET /templates/{id}/thumbnail`, its name, description, step count and trigger. The gallery's chunk never imports the lazy builder chunk.
 - Search (name or description, case ignored), a "Starts" filter and a "Uses step" filter (each offering only the triggers and step types the templates use) narrow the cards together, with a live count. When nothing matches, the page says so and offers Clear filters, which puts focus back on the search box.
 - A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled` and looks disabled, and the card states which types are missing. If the catalog can't be read, no card is disabled and the page says it couldn't check.
@@ -4659,7 +4659,7 @@ Part four, the api route (D-814):
 
 Part five, the console page (D-1187):
 
-- A signed-in session in production with `RELAY_AI_GATEWAY` on gets an "AI requests" nav link and the page `#/ai/requests`. With the flag off or under graded there is no link, and the page says the log is off and calls nothing. Until the flags are read there is no link and the page shows it is loading, calling nothing else. A token tab gets no link, and the page asks for a session and calls nothing, so a token tab's calls stay v1's.
+- A signed-in session in production with `RELAY_AI_GATEWAY` on gets the page `#/ai/requests`, linked in the main nav as "Request log". With the flag off or under graded the link is marked Off (D-2350), and the page says the log is off and calls nothing. Until the flags are read the link carries no mark and the page shows it is loading, calling nothing else. A token tab gets no link, and the page asks for a session and calls nothing, so a token tab's calls stay v1's.
 - The page lists the gateway's calls newest first: time, route (with the route reason when the gateway chose it), connection, model, status with its error code, tokens, cost in dollars from `cost_micros` without losing digits, fallback with attempts, cache, latency, and the run step. The run step links to `#/runs/{run_id}?step={step_seq}`, and the trace id links to every call in that trace.
 - Filters live in the URL: route, connection, model, status, fallback, a time range, run id, step and trace. A value in the URL that the api would refuse is dropped, as is a step without a run. In the form, a status outside 100 to 599 or a malformed run id is refused before any call. The trace link keeps only the time range. "Clear filters" drops them all.
 - Load more follows `next_cursor` with the same filters and the same window start. A failed page says so and keeps the loaded rows.
@@ -4697,7 +4697,7 @@ Dependencies REQ-126, REQ-281 and REQ-248. Decisions D-1380 onward. Console "AI 
 
 Part one, the page (D-1380):
 
-- A signed-in session opens `#/ai/usage`, titled "AI usage". A token tab gets a line asking for a session and makes no call. The main nav shows an "AI usage" link only in production with `RELAY_COST_LEDGER` on, read from the flags the shell already fetched; anywhere else the page says the usage page is off and calls nothing.
+- A signed-in session opens `#/ai/usage`, titled "AI usage". A token tab gets a line asking for a session and makes no call. The main nav always links it as "Usage and cost", marked Off outside production with `RELAY_COST_LEDGER` on (D-2350), read from the flags the shell already fetched; there the page says the usage page is off and calls nothing.
 - The page reads `GET /stats/ai-spend` once for the chosen window: the last hour, 24 hours, 7 days or 30 days (30 days by default, inside the api's 31-day cap). The window sits in the URL as `?range=`; an unknown value falls back to the default.
 - It shows the window's total cost, calls, prompt and completion tokens and unpriced calls; a table of workflows, dearest first, with calls, tokens, cost and share of the total, each linking to its workflow; and a table of the dearest runs, each linking to its run. When the api cut a list at 100 the page says the list is cut and the rows may not add up to the total. Costs are shown from the api's micro-dollar digits with no floating point.
 - "Download CSV" saves both tables as one CSV file named for the window, with cost as exact dollars. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a workflow id can't run as a spreadsheet formula.
@@ -5021,7 +5021,7 @@ Part two (b), the worker that runs the cases (D-1673):
 
 Part three, the console page (D-1674):
 
-- `#/ai/evals` is a signed-in session's page. With the production profile and `RELAY_EVAL_SUITES` on, the main nav links it as "AI evals"; otherwise the page says it is off and calls nothing, and a token tab is asked to sign in.
+- `#/ai/evals` is a signed-in session's page. The main nav links it as "Evals", marked Off unless the production profile has `RELAY_EVAL_SUITES` on (D-2350); then the page says it is off and calls nothing, and a token tab is asked to sign in.
 - It lists the workspace's suites (name, newest version, model or "default", case count, saved). With none, it says how to save one through the api.
 - `?suite=` opens a suite: its newest version, model and prompt, its runs newest first, and a button that runs the newest version and opens the new run. A refused start (such as `eval_run_limit_reached`) shows the api's error.
 - `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends (not after a failed read), and can be cancelled from the page. A run opened under another suite links to its own suite instead of showing it. Pass rates round down to one decimal, so a near-pass never reads as 100%.
