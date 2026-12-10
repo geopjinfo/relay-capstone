@@ -5423,6 +5423,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
 - Console `#/settings/account`, from the user menu (D-2096): email and whether it is verified; display name; change password with the current one, or set one on a provider-only account, at least 12 characters and different from the current; sign-in methods with linked providers and two-step state, warning when an org will require it; Delete account lists the orgs the user solely owns and stays off until they're handed over, otherwise asks for the email (any case) and a 6-digit code when two-step is on, then returns to sign-in. An api without `/account` says so.
 - A saved display name shows in the user menu at once. Deleting leaves the way sign-out does: polls stop and the session's other tabs are told to leave; a refused deletion keeps the dialog open with the api's words (D-2122).
+- A deletion refused with 409 `sole_org_owner` (an org or workspace the user now owns alone) says so in the dialog with a link to Organization members, and the account is read again so the card lists what blocks it (D-2128).
 
 ### REQ-729 Access policy: who may join (v3 Must, T2)
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.

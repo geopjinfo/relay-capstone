@@ -2,6 +2,7 @@ import type { AccountDelete } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { use, useCallback } from 'react';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import { queryKeys } from './query-keys.js';
 import { SessionsContext } from '../app/shell.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
@@ -58,6 +59,12 @@ export function useDeleteAccount() {
   const sessions = use(SessionsContext);
   return useMutation({
     mutationFn: (body: AccountDelete) => deleteAccount(client, body),
+    onError: async (error) => {
+      // The account's owned orgs changed since it was read; re-read so the card lists them.
+      if (error instanceof ApiError && error.code === 'sole_org_owner') {
+        await cache.invalidateQueries({ queryKey: queryKeys.account() });
+      }
+    },
     onSuccess: async () => {
       const now = sessions?.get();
       if (now?.status !== 'signed_in') return;

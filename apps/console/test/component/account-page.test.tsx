@@ -154,6 +154,39 @@ describe('v3 account settings (REQ-726)', () => {
     expect(screen.queryByRole('button', { name: /Sign in/ })).toBeNull();
   });
 
+  it('REQ-726: an ownership that appeared since the page loaded points to Organization members', async () => {
+    const user = userEvent.setup();
+    let owns = false;
+    open(ACCOUNT, {
+      'GET /account': () =>
+        json(
+          200,
+          owns ? { ...ACCOUNT, sole_owner_of: [{ org_id: 'org_1', name: 'Acme' }] } : ACCOUNT,
+        ),
+      'DELETE /account': () => {
+        owns = true;
+        return apiError(
+          409,
+          'sole_org_owner',
+          'Make someone else an owner of each org and workspace you own alone, then delete the account',
+        );
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete your account?' }));
+    await user.type(dialog.getByLabelText('Email'), 'ops@example.com');
+    await user.click(dialog.getByRole('button', { name: 'Delete account' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/still the only owner/);
+    expect(dialog.getByRole('link', { name: 'Organization members' })).toHaveAttribute(
+      'href',
+      '/#/settings/admin/org-members',
+    );
+    // The account is re-read, so the card behind the dialog lists the org and blocks deletion.
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete account' })).toBeDisabled();
+  });
+
   it('REQ-726: a refusal shows the api words; an older api says accounts are needed', async () => {
     const user = userEvent.setup();
     const view = open(ACCOUNT, {

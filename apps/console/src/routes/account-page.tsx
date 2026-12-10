@@ -2,6 +2,7 @@ import type { Account } from '@relay/contract';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
 import { Link } from '@tanstack/react-router';
 import { useId, useState, type JSX } from 'react';
+import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
@@ -203,6 +204,8 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const blocked = account.sole_owner_of.length > 0;
+  // Ownership can change after the page loaded; the api's 409 says so (REQ-726).
+  const soleOwner = remove.error instanceof ApiError && remove.error.code === 'sole_org_owner';
   const ready =
     email.trim().toLowerCase() === account.email.toLowerCase() &&
     (!account.totp_enabled || /^[0-9]{6}$/.test(code)) &&
@@ -296,7 +299,18 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
             />
           </label>
         )}
-        {remove.error !== null && <ErrorBanner error={remove.error} />}
+        {soleOwner ? (
+          <p role="alert" className="m-0">
+            You&apos;re still the only owner of an organization or workspace. Make someone else an
+            owner in{' '}
+            <Link to="/settings/admin/$page" params={{ page: 'org-members' }} onClick={close}>
+              Organization members
+            </Link>
+            , then delete the account.
+          </p>
+        ) : (
+          remove.error !== null && <ErrorBanner error={remove.error} />
+        )}
       </FormDialog>
     </section>
   );
