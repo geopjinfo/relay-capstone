@@ -1164,6 +1164,7 @@ Depends on REQ-237. Decision D-1140.
 - `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
 - Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
 - The primitives together have no axe violations.
+- The runs and workflows lists load in the shape of their tables (D-2278): the real column heads over six pulsing rows (still under cut motion), hidden from assistive tech, with one "Loading..." status. A phone shows the first two columns.
 
 ### REQ-243 TanStack Router (v2 Must, G4a)
 - The console routes with TanStack Router over hash history. Every v1 address opens the same page as before, and `hrefFor` addresses still round-trip, reserved characters included. A test holds the router to `parseHash` for each address.
@@ -1876,6 +1877,7 @@ Depends on REQ-301. Decision D-1508.
 - On the runs and workflows lists, the first load after the page opens staggers its first 16 rows in: each fades up 4 px at `--dur-watch`, 20 ms after the one above (D-2156, ADR-0013). Rows past 16, Load more, polls, filters and sorts never stagger, and cut motion (REQ-348) shows every row at once. Loading still shows the skeleton (REQ-242), never a spinner.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
+- A status chip whose status changes while shown cross-fades (D-2279): its colours ease over the watched step and its icon and words fade in; its first draw is still, and cut motion swaps at once.
 
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
@@ -1939,6 +1941,8 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
+- Tab lists (Fields and JSON, a step's details) draw one underline that slides to the picked tab (D-2280): Base UI's tab indicator places it from the active tab's box, the move eases over the base step, and cut motion jumps.
+- Rows stack the label over the value once their own column is under 22rem (D-2281), so a group nested in a narrow pane, like the step inspector's, never squeezes its values to one character per line.
 
 ### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
 Decision D-1484.
@@ -5483,7 +5487,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-722 Sign in with Google or GitHub (v3 Must, T2)
 - Production, multi mode, each provider on when its client id and secret are set and `RELAY_PUBLIC_URL` is https; the callback is `RELAY_PUBLIC_URL/auth/{provider}/callback`. A provider not set up answers 404, as does the graded api.
 - `GET /auth/{provider}/start?intent=signin|signup|link&invite=rly_inv_…` redirects to the provider with state and a PKCE S256 challenge kept in a 10-minute `__Host-` cookie; Google also checks the ID token's nonce. GitHub reads the numeric user id and the primary email only when GitHub marks it verified.
-- The callback signs in the Relay account already linked to the provider account. Otherwise it links by email only when the provider still vouches for the address (Google: a Gmail or Workspace address; GitHub: the verified primary), Relay verified the account's email, and the account has no TOTP; any of those missing is `link_required`, and the person signs in as before and links from the account page. No match is `no_account` (sign-up from a provider comes with REQ-720). Provider sign-in can't be turned on alongside an install-wide OIDC sign-in through Google.
+- The callback signs in the Relay account already linked to the provider account. Otherwise it links by email only when the provider still vouches for the address (Google: a Gmail or Workspace address; GitHub: the verified primary), Relay verified the account's email, and the account has no TOTP; any of those missing is `link_required`, and the person signs in as before and links from the account page. No match is `no_account` from the sign-in page. Provider sign-in can't be turned on alongside an install-wide OIDC sign-in through Google.
+- Sign-up with a provider (REQ-720, D-2202): `intent=signup&terms=<version>` with no matching account and no account for the address creates one, verified, with no password, linked to the provider account, with a personal org unless an invite is in the flow, the terms acceptance and an audit row, and signs it in. It needs sign-up open (`RELAY_SIGNUP=open`, else `no_account`), the current terms version (else `terms_outdated`), the provider vouching for the address today and the REQ-724 address, network and throwaway-domain checks without the captcha (else `signup_refused`). An address that already has an account follows the linking rules above.
 - An invite in the flow is carried through: a signed-in callback lands on `#/invite/{token}`, a refused one keeps `invite` on the sign-in or sign-up page.
 - `intent=link` needs a session signed in within the last 10 minutes (`reauth_required` otherwise), checked at start and at the callback, and links the provider account to it; one linked to another user, or a second account at the same provider, is `identity_taken`. A callback with a forged state, at the other provider's path, or after the 10-minute flow is `sso_failed` and clears the flow cookie; the provider refuses a code used twice. The code, state and invite are kept out of the request log.
 - `DELETE /account/identities/{provider}` needs a sign-in within the last 10 minutes, unlinks and ends every other session of the account; it is refused with 409 `last_sign_in_method` when the account has no password and no other link, and two unlinks at once can't both pass.
@@ -5557,6 +5562,7 @@ Part three (D-2215) makes enforcement bite and lets orgs whose provider enforces
 - `PUT /orgs/{slug}/sso` takes `mfa` (like every field of the PUT, left out means the default): `amr` (default) needs the ID token to show a second factor; `idp` says the org's provider enforces MFA itself (Google Workspace sends no `amr`), so the token's `amr` isn't checked. `GET` returns it.
 - While an org enforces SSO, a password sign-in (`POST /auth/login`) for an email in one of its verified domains answers 403 `sso_required` before any password check, and the install-wide OIDC sign-in refuses such a user with `sso_required` on the sign-in page. The address is lowercased as the account lookup does, and the stored address is checked too. Other domains keep their sign-in. Enforcement applies only where the org's own sign-in is wired: multi mode, `RELAY_ORG_SSO`, sealed secrets and a public URL; elsewhere turning it on changes no sign-in, so no one is locked out.
 - While an org enforces SSO, a user with a password whose verified email is in the org's domain is linked to the org's provider on first SSO sign-in, since their password no longer works there. Without enforcement the D-289 rule stands.
+- While an org enforces SSO, an email in one of its verified domains gets no password account and no new provider account either (D-2204): `POST /signup` and `POST /auth/reset` answer 403 `sso_required` and queue nothing, a reset link sent before enforcement answers `sso_required` at `POST /auth/reset/confirm` and leaves the password as it was, and a Google or GitHub sign-up lands on the sign-up page with `sso_required`. The same wiring rule applies: only where the org's own sign-in is wired.
 
 ### REQ-737 SAML 2.0 sign-in (v3 Could, T3)
 Part one (D-2218) adds install-wide SAML sign-in beside OIDC, in either mode; part two (D-2219) adds per-org SAML in multi mode. Off unless `RELAY_SAML_LOGIN` is on (production profile only), which needs `RELAY_SAML_ENTRY_POINT`, `RELAY_SAML_IDP_ISSUER`, `RELAY_SAML_IDP_CERT` (one to four PEM certificates or public keys that parse) and `RELAY_PUBLIC_URL`; the api refuses to start without them.
@@ -5638,6 +5644,16 @@ Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test fo
 - The suite is one module, `tenant-leak-suite.ts`, run once per role. A role may list exceptions, each a table, the commands it may use across workspaces and the reason; an exception naming a command the role doesn't hold on that table fails as stale.
 - The worker has no exception: the claim runs as every workspace (`'*'`, REQ-714), which a scoped transaction never is. An exception, where a role needs one, must name a command the role holds on that table. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
 - The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
+
+### REQ-735 Org audit page (v3 Should, T6)
+The console's read of the org audit routes (REQ-767 part two, D-2220): Admin > Org audit.
+- An owner or admin reads `GET /org/audit-events` in the table the workspace audit page uses, newest first, with a Workspace column showing the workspace's name from `GET /me/orgs`, or its id when the name isn't known.
+- A Workspace filter (all, or one of the org's active workspaces) sends `workspaceId`; the area, outcome, channel and actor facets, the time range and the target id are sent as on the workspace audit page.
+- "Load more" sends the response's `next_cursor` as `cursor`.
+- Export CSV and Export JSONL are links to `GET /org/audit-events/export` carrying the same filters and `format`.
+- A 403 says only org owners and admins can see the org audit; a 404 says the org audit isn't available on this install; no match says "No org events match these filters".
+- With a filter set, a refusal shows in place of the table and the filters stay, so they can be cleared; a workspace picked in one org is dropped on switching org.
+- The page is listed under Admin only on a multi-tenant install, for a session that can read the workspace audit; a deep link on a single-mode install says it isn't available and calls nothing.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
@@ -5856,6 +5872,12 @@ Part two, first slice (D-2267): the operator's org detail shows the active grant
 - The grant is read in the same statement as the org, through `relay_operator_active_grant` (migration 0185), a definer function only the api role may run. An expired or revoked grant shows as null, and one org's grant never shows on another's detail.
 - `GET /operator/orgs` stays a summary without the grant, and is already paged (REQ-780). A non-operator still gets 404 for the detail.
 
+Part two, second slice (D-2340): the operator sees the grant history and which orgs have access now.
+- `GET /operator/orgs/{orgId}/support/grants` (`limit` 1 to 100, default 50; anything else is 400) answers `{"grants": [...]}`, the org's grants newest first (by creation time, then id), each with `id`, `granted_by`, `scope` (`org_read_only`), `created_at`, `expires_at`, `revoked_at` (null unless revoked) and `state`: `revoked` once revoked, else `expired` from its expiry on, else `active`, on the database's clock. Never a token, a secret or the revoker. It reads no tenant data, so it needs no active grant and writes no audit row. A non-operator and an unknown org get 404.
+- Each row of `GET /operator/orgs` carries `support_active`, true only while the org has an unexpired, unrevoked grant; the page is still one statement. The detail is unchanged.
+- The api role reads these only through `relay_operator_grant_history(org, limit)` (newest first, the limit held to 1 to 100) and `relay_operator_grant_active(org ids)` (the ids among them with an active grant), definer functions in migration 0188 that only it may run; it still reads no `support_grants` row outside its own org.
+- Console: on `#/operator/orgs` a row whose org has an active grant shows a "Support access" badge. On `#/operator/orgs/:id` an "Active support grant" panel shows who granted it, since when and until when, or "No active grant", and a "Grant history" table shows each grant's state, granter, creation, expiry and revocation time, or "No grants yet". The history is read when the page opens; the support workflow and run reads still wait for the operator to ask.
+
 ### REQ-782 Multi-mode deploy and two-org restore (v3 Must, T8)
 Part one (D-2105) is the deploy files and the restore drill; part two, restoring one org from its export, waits on REQ-769 (org export).
 - `compose.multi.yaml`, loaded over `compose.yaml`, runs migrate, the api and the worker with `RELAY_PROFILE=production` and `RELAY_TENANCY=multi`. The api and worker connect as `relay_api` and `relay_worker`, so row-level security holds them; the api has no demo or run token and the demo token is disabled; the worker has the SSRF guard on, an empty `RELAY_SSRF_ALLOWLIST`, no loopback forwarder and an SMTP sender. The KEK, SMTP URL and password, sender and `RELAY_SSRF_DENY` are required `${VAR:?}` placeholders, so compose refuses to start without them. Migrate seeds no pack demo workflows. `compose.yaml` itself never names `RELAY_TENANCY`, so graded stays single.
@@ -5925,6 +5947,14 @@ Part one (D-2010): api log lines.
 - In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
 - Single mode's lines are unchanged.
 - Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.
+
+### REQ-718 Console tenancy (v3 Must, T1)
+D-2290.
+- The console's api client sends the tab's picked workspace as `X-Relay-Workspace` (REQ-710, REQ-731); with no pick it sends none and the api serves its last used workspace.
+- Every query's cache identity includes that workspace: the same query key read in two workspaces is two cache entries. The operator's reads (REQ-781) are install-wide and keep one identity.
+- Switching moves every shown page onto its entry in the new workspace and reads it there, one read per page; nothing is re-read under the old workspace. The old workspace's entries are dropped, so a read that answers after the switch never shows, and coming back reads afresh.
+- An answer from the old workspace never lands in the new one: a save that answers after a switch doesn't write the cache, a page that keeps its previous answer while the next loads never keeps one from the old workspace, and the switcher leaves the page it was on before the cache moves.
+- Switching closes the run event stream and opens one for the new workspace (D-2099). Signing out drops the pick and the cache.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
 Part one (D-2011): the api's caches.

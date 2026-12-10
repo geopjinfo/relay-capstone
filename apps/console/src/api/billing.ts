@@ -1,12 +1,5 @@
+import type { BillingCheckoutRequest, BillingRedirect, BillingState } from '@relay/contract';
 import { ApiError, type ApiClient } from './api-fetch.js';
-
-// The billing contract lands with its routes (REQ-771); the console keeps its own copy of the
-// shapes it reads, as it bundles no contract Zod.
-export interface BillingState {
-  status: 'none' | 'active' | 'past_due' | 'canceled';
-  past_due_since: string | null;
-  has_customer: boolean;
-}
 
 /** `GET /billing`; null where billing isn't on (the route is absent). */
 export async function getBilling(
@@ -23,11 +16,12 @@ export async function getBilling(
 
 /** A Stripe-hosted page to send the browser to. */
 export async function startCheckout(client: ApiClient): Promise<string> {
-  const init = { method: 'POST', body: { plan_key: 'team' }, cookieOnly: true } as const;
-  return (await client.request<{ url: string }>('/billing/checkout', init)).body.url;
+  const body: BillingCheckoutRequest = { plan_key: 'team' };
+  const init = { method: 'POST', body, cookieOnly: true } as const;
+  return (await client.request<BillingRedirect>('/billing/checkout', init)).body.url;
 }
 
 export async function openPortal(client: ApiClient): Promise<string> {
   const init = { method: 'POST', cookieOnly: true } as const;
-  return (await client.request<{ url: string }>('/billing/portal', init)).body.url;
+  return (await client.request<BillingRedirect>('/billing/portal', init)).body.url;
 }

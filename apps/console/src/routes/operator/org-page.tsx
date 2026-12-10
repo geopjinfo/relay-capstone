@@ -10,6 +10,7 @@ import { Time } from '../../components/time.js';
 import { useOperatorOrg } from '../../hooks/use-operator.js';
 import { formatUsage } from '../org/usage-page.js';
 import { LimitsSection } from './limits-editor.js';
+import { ActiveGrantPanel, GrantHistorySection } from './support-grants.js';
 import { SupportSection, type OpenRun } from './support-reads.js';
 import { operatorRefusal, SuspendControl } from './suspend-control.js';
 
@@ -97,6 +98,8 @@ export function OperatorOrgPage(props: { orgId: string; run: OpenRun | null }): 
       </div>
       <Usage org={data} />
       <LimitsSection org={data} />
+      <ActiveGrantPanel grant={data.active_grant} />
+      <GrantHistorySection orgId={data.id} />
       {reading ? (
         <SupportSection orgId={data.id} run={props.run} />
       ) : (

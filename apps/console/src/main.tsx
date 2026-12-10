@@ -47,7 +47,7 @@ createRoot(root).render(
   <StrictMode>
     <App
       services={{ client, tokens, sessions, demo, workspace }}
-      queryClient={createQueryClient()}
+      queryClient={createQueryClient(workspace.get())}
     />
   </StrictMode>,
 );

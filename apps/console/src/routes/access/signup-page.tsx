@@ -2,6 +2,7 @@ import type { SignInOptions, SignupRequest } from '@relay/contract';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
 import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
+import { providerError } from '../sign-in-page.js';
 import { Button } from '../../components/button.js';
 import { ProviderLink } from '../../components/provider-link.js';
 import { nudge } from '../../motion/nudge.js';
@@ -9,6 +10,28 @@ import { AccessLayout, Field, failureText, PASSWORD_HINT, FailureLine } from './
 import { PasswordStrength } from './password-strength.js';
 
 const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' } as const;
+
+/** Why a provider sign-up came back here (REQ-720, REQ-722), in the sign-up page's words. */
+export function signupProviderError(code: string | null): string | null {
+  if (code === 'no_account') {
+    return "We couldn't sign you up with that account. Check its email is verified there, or sign up with your email.";
+  }
+  if (code === 'link_required') {
+    return 'An account with this email already exists. Sign in, or reset your password from the sign-in page, then link this provider from your account page.';
+  }
+  return providerError(code);
+}
+
+/** The provider start link: continuing there accepts the terms this page shows (REQ-727). */
+export function providerSignupHref(
+  provider: keyof typeof PROVIDER_NAMES,
+  termsVersion: string,
+  inviteToken: string | null,
+): string {
+  const query = new URLSearchParams({ intent: 'signup', terms: termsVersion });
+  if (inviteToken !== null) query.set('invite', inviteToken);
+  return `/auth/${provider}/start?${query.toString()}`;
+}
 
 type SignupForm = { email: string; password: string; name: string };
 export type SignupErrors = Partial<Record<keyof SignupForm | 'terms', string>>;
@@ -29,13 +52,6 @@ export function signupErrors(form: SignupForm, terms: boolean): SignupErrors {
   return errors;
 }
 
-/** The provider's start route; an invite rides along so the callback can land on it (REQ-722). */
-function providerStart(provider: string, invite: string | null): string {
-  const query = new URLSearchParams({ intent: 'signup' });
-  if (invite !== null) query.set('invite', invite);
-  return `/auth/${provider}/start?${query.toString()}`;
-}
-
 const FIELD_ORDER = ['name', 'email', 'password', 'terms'] as const;
 
 /**
@@ -47,7 +63,7 @@ const FIELD_ORDER = ['name', 'email', 'password', 'terms'] as const;
 export function SignupPage(props: {
   options: SignInOptions;
   inviteToken: string | null;
-  /** Why a provider sign-up sent the browser back, if it did. */
+  /** A refused provider sign-up's message, from the address's `error`. */
   providerFailure?: string | null;
   onSent: (email: string) => void;
 }): JSX.Element {
@@ -66,6 +82,8 @@ export function SignupPage(props: {
   const termsInput = useRef<HTMLInputElement>(null);
   const termsRow = useRef<HTMLLabelElement>(null);
   const { options } = props;
+  // On an invite-only install an invite opens the form, but a provider can't sign up yet.
+  const providerSignup = options.signup && options.providers.length > 0;
   const errors = tried ? signupErrors(form, terms) : {};
 
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
@@ -113,19 +131,25 @@ export function SignupPage(props: {
       {props.inviteToken !== null && (
         <p>You&apos;re joining from an invite, so no new organization is made for you.</p>
       )}
-      {props.providerFailure != null && <p role="alert">{props.providerFailure}</p>}
-      {options.providers.length > 0 && (
+      <FailureLine text={props.providerFailure ?? null} />
+      {providerSignup && (
         <ul className="grid gap-2" aria-label="Sign up with a provider">
           {options.providers.map((provider) => (
             <li key={provider}>
               <ProviderLink
                 provider={PROVIDER_NAMES[provider]}
-                href={providerStart(provider, props.inviteToken)}
+                href={providerSignupHref(provider, options.terms_version, props.inviteToken)}
                 label={`Continue with ${PROVIDER_NAMES[provider]}`}
               />
             </li>
           ))}
         </ul>
+      )}
+      {providerSignup && (
+        <p className="text-sm text-fg-muted">
+          Continuing with a provider accepts the <a href="/legal/terms">terms</a> and the{' '}
+          <a href="/legal/privacy">privacy notice</a>.
+        </p>
       )}
       {options.local && (
         <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Sign up with email">
