@@ -132,7 +132,7 @@ import { startWorker, workerRetryPolicy } from './worker.js';
 import {
   acrossWorkspaces,
   ALL_WORKSPACES,
-  inNamedWorkspace,
+  evalRunKeysOf,
   workerScope,
 } from './tenancy/worker-scope.js';
 
@@ -789,8 +789,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
   // Eval runs aren't leases, so their run-key reads take the eval run's workspace by name.
-  const evalRunKeys =
-    runKeys === null ? null : { open: inNamedWorkspace((ws) => runKeys.open(ws)) };
+  const evalRunKeys = runKeys === null ? null : evalRunKeysOf(runKeys);
   const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, evalRunKeys);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),

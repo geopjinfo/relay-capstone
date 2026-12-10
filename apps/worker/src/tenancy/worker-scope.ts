@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { RunKeyResolver } from '../services/run-key-resolver.js';
 
 /**
  * The value of `relay.workspace_id` for a worker transaction that spans workspaces: the claim,
@@ -48,4 +49,9 @@ export function inNamedWorkspace<T>(
   fn: (workspaceId: string) => Promise<T>,
 ): (workspaceId: string) => Promise<T> {
   return (workspaceId) => inWorkspace(workspaceId, () => fn(workspaceId));
+}
+
+/** The eval runner's run keys: eval runs aren't leases, so each read takes its run's workspace. */
+export function evalRunKeysOf(runKeys: RunKeyResolver): RunKeyResolver {
+  return { open: inNamedWorkspace((ws) => runKeys.open(ws)) };
 }

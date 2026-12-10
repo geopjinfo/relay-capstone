@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   acrossWorkspaces,
   ALL_WORKSPACES,
+  evalRunKeysOf,
   inNamedWorkspace,
   inWorkspace,
   UnscopedWorkerError,
@@ -34,5 +35,12 @@ describe('worker scope (REQ-714 part two)', () => {
   it('REQ-714: a call outside a lease that names its workspace runs in it (eval run keys)', async () => {
     const open = inNamedWorkspace((ws) => Promise.resolve(`${ws}:${workerScope()}`));
     await expect(open('ws_b')).resolves.toBe('ws_b:ws_b');
+  });
+
+  it("REQ-714: the eval runner's run-key reads run in the eval run's workspace", async () => {
+    const keys = evalRunKeysOf({
+      open: (ws) => Promise.resolve({ ok: true, apiKey: `${ws}:${workerScope()}` }),
+    });
+    await expect(keys.open('ws_b')).resolves.toEqual({ ok: true, apiKey: 'ws_b:ws_b' });
   });
 });
