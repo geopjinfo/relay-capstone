@@ -5305,3 +5305,9 @@ Part one (D-2006): webhooks.
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
 
+### REQ-717 Tenant ids in logs and spans (v3 Must, T1)
+Part one (D-2010): api log lines.
+- In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
+- Single mode's lines are unchanged.
+- Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.
+

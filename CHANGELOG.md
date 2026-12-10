@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Tenant on api log lines (v3, REQ-717 part one, D-2010): in multi mode every api log line inside a request or a per-workspace task names its `workspace_id`. Single mode's lines are unchanged.
 - Multi mode holds the worker back until it scopes jobs per workspace (v3, D-2007): the worker refuses `RELAY_TENANCY=multi`, and the api's login and background loops act in the default workspace.
 - Webhooks in multi mode (v3, REQ-713 part one, D-2006): `POST /hooks/{workflowId}` and the Postmark inbound route find the workflow's workspace through an owner's function before anything else runs. Migration 0131 adds `relay_workflow_workspace` and makes the `workspace_id` default of workflows, runs, steps, approvals and jobs follow the transaction's workspace (still `ws_default` when none is set). Single mode is unchanged.
 - Multi-mode routing for keys and sessions (v3, REQ-710 part two, REQ-711 part three, D-2005): with `RELAY_TENANCY=multi` an API key acts in its own workspace and a signed-in request names its workspace in `X-Relay-Workspace`; a workspace the caller isn't a member of answers 404. A test keeps `DEFAULT_SCOPE` to the composition root. Single mode is unchanged.
