@@ -192,6 +192,7 @@ describe('initial migration', () => {
       '0151_archived_workspaces',
       '0152_email_verification',
       '0153_org_members',
+      '0154_run_runtime_limits',
     ]);
   });
 
