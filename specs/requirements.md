@@ -1792,7 +1792,7 @@ Depends on REQ-301. Decision D-1508.
 - Two sets of `.svg` files in `apps/console/src/illustrations/`: a schematic Developer set (thin 1.5 px square-cut lines, boxes and timelines, no rounding) and a friendlier Simple set (2 px rounded lines, recognisable outcomes: a checklist card, a path to a finish flag, a request card with an approve button), one drawing per subject (workflows, runs, approvals) in each.
 - Each file is plain SVG with a `<title>`, an `ink` layer and an `accent` layer, every paint `currentColor` or `none`, and no `<style>`, `style=`, script, link, image, `url(...)` reference, DOCTYPE or entity, or hex colour, and no group nested inside a layer. The console draws both layers through `<use>` from the file's own URL and passes the colours in (`border-strong` for ink, the ultraviolet `accent` for the accent), so the drawing follows light, dark and more contrast with one accent hue and no CSP change.
 - The teaching empty states (REQ-366) show the drawing for their subject above the concept: the Developer set in the Developer view, the Simple set in the Simple view (REQ-359). The Simple view adds a sentence-case caption in the sans face under the drawing; the drawing itself is hidden from assistive tech, the Developer view (no caption) wraps it in a plain element so no empty figure is announced, and the empty state's text and links are unchanged.
-- The drawings are static in every motion setting: nothing in the files or the component animates (ADR-0005 rule 1).
+- The files stay static: nothing in them animates. Every shape has `pathLength="1"`, so when a drawing mounts the page plots its lines once in the Trace's pen steps, the ink layer and then the accent, over twice `--dur-watch` each (ADR-0013, D-2157, which supersedes this bullet's earlier "static in every motion setting"). Under cut motion (REQ-348) it is simply drawn.
 
 ### REQ-307 Voice and copy system (v2 Must, G7a)
 - One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
@@ -2144,6 +2144,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 
 ### REQ-399 Landing motion (v2 Must, G7h)
 - Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
+- As the hero scrolls out, its Trace mark drifts up against the scroll on the hero's own view timeline, by at most 12 px (ADR-0013's parallax cap, D-2158). It's scroll-linked, so it never plays by itself, and it stays put under reduced motion or without scroll timelines.
 - Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
 - When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
 

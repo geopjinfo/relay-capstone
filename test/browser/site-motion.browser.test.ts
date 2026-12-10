@@ -75,6 +75,36 @@ describe('landing motion (REQ-399)', () => {
     await page.close();
   }, 60_000);
 
+  // The Trace mark's vertical offset from its laid-out place, in px (transform only).
+  const lift = (page: Page): Promise<number> =>
+    page
+      .locator('.hero .trace')
+      .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42);
+
+  it('REQ-399: the hero mark drifts against the scroll, by at most 12 px, as the hero leaves', async () => {
+    const page = await open('no-preference');
+    expect(await lift(page)).toBe(0);
+    const height = await page.locator('.hero').evaluate((el) => el.getBoundingClientRect().height);
+    await page.evaluate((h) => {
+      window.scrollTo(0, h / 2);
+    }, height);
+    await expect.poll(() => lift(page)).toBeLessThan(-2);
+    await page.evaluate(() => {
+      window.scrollTo(0, 4000);
+    });
+    await expect.poll(() => lift(page)).toBe(-12);
+    await page.close();
+  }, 60_000);
+
+  it('REQ-399: under reduced motion the hero mark stays where it is', async () => {
+    const page = await open('reduce');
+    await page.evaluate(() => {
+      window.scrollTo(0, 300);
+    });
+    expect(await lift(page)).toBe(0);
+    await page.close();
+  }, 60_000);
+
   it('REQ-399: no animation on the page repeats, and the page loads only the demo script', async () => {
     const page = await open('no-preference');
     const timings = await page.evaluate(() =>
