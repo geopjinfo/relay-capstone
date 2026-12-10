@@ -23,7 +23,7 @@ export interface SamlAccount {
   readonly email?: string | null;
   readonly name?: string;
   /** AuthnContextClassRef; PasswordProtectedTransport unless given. */
-  readonly context?: string;
+  readonly context?: string | undefined;
   readonly inResponseTo?: string | null;
   readonly audience?: string;
   readonly signWith?: string;
