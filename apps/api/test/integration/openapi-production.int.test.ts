@@ -23,8 +23,11 @@ beforeAll(async () => {
   let multiDoc: unknown;
   try {
     const multi = await startApi({ env: FULL_PRODUCTION_MULTI });
-    multiDoc = structuredClone(multi.app.swagger());
-    await multi.close();
+    try {
+      multiDoc = structuredClone(multi.app.swagger());
+    } finally {
+      await multi.close();
+    }
   } finally {
     setTenancyMode('single');
   }

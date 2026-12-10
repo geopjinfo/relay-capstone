@@ -1576,7 +1576,17 @@ export function wireApi(w: Wiring): WiredApi {
       // Where the session and org buckets apply: the same reader the limiter uses (REQ-787).
       ...(orgRates === null
         ? {}
-        : { requests: { session: ratePolicy.limits.session, org: () => orgRates.current() } }),
+        : {
+            requests: {
+              session: ratePolicy.limits.session,
+              // A failed plan read leaves `org` out rather than failing the whole list.
+              org: () =>
+                orgRates.current().catch((err: unknown) => {
+                  w.logger.warn({ err }, 'org request limits unavailable for the limits list');
+                  return null;
+                }),
+            },
+          }),
     },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
