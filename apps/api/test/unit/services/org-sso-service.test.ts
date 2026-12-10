@@ -107,6 +107,7 @@ describe('org SSO service (REQ-736)', () => {
         issuer: 'https://idp.example',
         client_id: 'x',
         join_role: 'viewer',
+        mfa: 'amr',
       }),
     ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(admin.calls).toEqual([]);
@@ -119,6 +120,7 @@ describe('org SSO service (REQ-736)', () => {
       client_id: 'relay',
       client_secret: 's3cret',
       join_role: 'editor',
+      mfa: 'amr',
     });
     expect(res.ok).toBe(true);
     expect(calls[0]).toEqual(['seal', 's3cret', ssoSecretAad('org_acme')]);
