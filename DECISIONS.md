@@ -6789,7 +6789,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 
 ## D-2210 Global names are checked from the catalog, with a reviewed list of global keys
 - **Date:** 2026-12-10
-- **Decision:** REQ-706 is a `db:int` check over every unique index, like the REQ-703 RLS lint. A key passes if it holds `workspace_id` or `org_id`; otherwise it must be in `GLOBAL_KEYS` with a kind (server id, child key, secret hash, account, external id, operator, workflow id). Unreviewed and stale entries both fail. No migration: the audit found every tenant-written name already keyed by workspace once REQ-705 landed.
+- **Decision:** REQ-706 is a `db:int` check over every unique index, like the REQ-703 RLS lint. A key passes if it holds `workspace_id` or `org_id`; otherwise it must be in `GLOBAL_KEYS` with a kind (server id, child key, secret hash, account, external id, operator, workflow id). Unreviewed and stale entries both fail. No migration: every tenant-written name was already keyed by workspace once REQ-705 landed, except a promotion that creates a workflow, which in multi mode now gets a server id and keeps the bundle id as its slug.
 - **Why:** a hand-written audit goes stale with the next migration. Reading the catalog makes each new global key a review decision in the PR that adds it.
 - **Trade-off:** the list is long (77 keys) and names indexes, so a rename touches it; the stale check makes that loud rather than silent. Email and SSO identities stay global, which per-org SSO (REQ-736) must revisit.
 

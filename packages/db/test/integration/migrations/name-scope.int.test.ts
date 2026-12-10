@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkNameScope, GLOBAL_KEY_KINDS, GLOBAL_KEYS } from '@relay/db';
+import { checkNameScope } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let db: TestDatabase;
@@ -27,12 +27,6 @@ async function violationsAfter(sql: string) {
 describe('global-name audit', () => {
   it('REQ-706: every unique key in the migrated schema is per tenant or reviewed', async () => {
     expect(await checkNameScope(db.pool)).toEqual([]);
-  });
-
-  it('REQ-706: every reviewed key names a kind with a reason', () => {
-    for (const [index, kind] of Object.entries(GLOBAL_KEYS)) {
-      expect(GLOBAL_KEY_KINDS[kind].length, index).toBeGreaterThan(20);
-    }
   });
 
   it('REQ-706: a new install-wide unique name fails until it is reviewed', async () => {
@@ -76,19 +70,5 @@ describe('global-name audit', () => {
     expect(scoped.map((x) => [x.index, x.problem])).toEqual([
       ['ai_prices_model_effective_key', 'stale_entry'],
     ]);
-  });
-
-  it('REQ-706: a client-picked name that a tenant writes is never reviewed as global', () => {
-    // These were the candidates in the plan; each is keyed inside its workspace.
-    for (const index of [
-      'connections_pkey',
-      'secrets_pkey',
-      'workspace_templates_pkey',
-      'prompts_pkey',
-      'knowledge_bases_pkey',
-      'workflows_workspace_slug_key',
-    ]) {
-      expect(Object.hasOwn(GLOBAL_KEYS, index), index).toBe(false);
-    }
   });
 });

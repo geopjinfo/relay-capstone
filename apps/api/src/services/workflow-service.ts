@@ -1126,12 +1126,19 @@ export function createWorkflowService(deps: {
           : // REDACTED keeps the stored secret, as an edit read back from a GET does.
             { ...definition.trigger, secret: opts.webhookSecret ?? REDACTED };
         const next = { ...definition, trigger };
+        // Multi mode never lets a promoted bundle pick an install-wide id (REQ-705, REQ-706): a new
+        // workflow gets a server id and keeps the bundle's id as its slug in this workspace.
+        const slug = stored === null && deps.newWorkflowId !== undefined ? id : undefined;
+        const promotedId =
+          slug === undefined || deps.newWorkflowId === undefined ? id : deps.newWorkflowId();
         if (stored === null) {
           const fresh = deps.defaultRedaction;
+          const named = { ...next, id: promotedId };
           const res = await repos.workflows.create(
-            fresh === undefined || next.redaction !== undefined
-              ? next
-              : { ...next, redaction: { patterns: [...fresh.patterns] } },
+            fresh === undefined || named.redaction !== undefined
+              ? named
+              : { ...named, redaction: { patterns: [...fresh.patterns] } },
+            slug,
           );
           if (res.kind === 'duplicate')
             // No row by that id means another workflow here holds it as a slug (multi mode).
@@ -1155,7 +1162,7 @@ export function createWorkflowService(deps: {
         }
         const published = await publishIn(
           repos,
-          id,
+          promotedId,
           opts.log,
           source,
           opts.actor,
