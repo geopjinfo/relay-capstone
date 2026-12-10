@@ -7830,3 +7830,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2386 Setup wizard step strip and forward slide
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks the first-run wizard to keep typed values when going back, check the slug live, slide steps in the direction of travel and fill a progress bar.
+- **Decision:** add a four-step strip (an ordered list, current step marked, done steps filled, the current bar filling once) and slide each step 16 px in from the right. The wizard has no Back: the api owns the step (`PUT /workspace/setup` moves it forward only), so travel is always forward, and the name field already keeps the saved name. There is no slug on this wizard (the workspace name is free text), so there is nothing to check live.
+- **Trade-off:** the slide also plays when the wizard first opens, since each step remounts the wizard; it is one 240 ms entrance.

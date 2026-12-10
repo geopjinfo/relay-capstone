@@ -581,6 +581,40 @@
 }
 
 /*
+ * Setup steps (D-2386): the new step slides 16 px in from the direction of travel, which is
+ * always forward, and the current step's bar fills from the left. Both cut with motion.
+ */
+.step-slide {
+  animation: step-slide var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes step-slide {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.step-fill {
+  transform-origin: 0 50%;
+  animation: step-fill calc(var(--dur-watch) * 2) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes step-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/*
  * The line under a toast with Undo runs down over the toast's 8 s (TOAST_TIMEOUT.withAction,
  * which a test keeps equal), so people can see how long Undo lasts (D-2154). Base UI pauses the
  * timer while the stack is hovered or focused, and marks the viewport expanded; the line waits
