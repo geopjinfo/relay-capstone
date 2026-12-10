@@ -185,30 +185,16 @@ describe('v3 sign-in and access policy (REQ-729)', () => {
     const allowed = await screen.findByRole('radio', { name: /Allowed email domains/ });
     const allowedCard = allowed.closest('label');
     if (allowedCard === null) throw new Error('allowed_domains radio has no label');
-    expect(allowedCard).toHaveClass(
-      'grid',
-      'grid-cols-[auto_1fr]',
-      'rounded-control',
-      'border',
-      'border-border',
-      'p-3',
-      'cursor-pointer',
-      'has-[:checked]:border-accent',
-      'has-[:checked]:bg-accent/5',
-      'has-[:focus-visible]:outline-2',
-    );
-    await user.click(allowed);
+    // The whole card is the radio's label, so a click anywhere on it picks the mode.
+    expect(allowedCard).toHaveTextContent(/verified email or sign-in provider/);
+    await user.click(allowedCard);
+    expect(allowed).toBeChecked();
     await user.type(screen.getByLabelText('Domains'), 'Acme.io, acme.co.uk');
     const chips = within(screen.getByRole('list', { name: 'Domains that can join' }));
-    expect(chips.getByText('acme.io')).toHaveClass(
-      'rounded-control',
-      'border',
-      'border-border',
-      'px-2',
-      'py-0.5',
-      'text-sm',
-      'font-mono',
-    );
+    expect(chips.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
+      'acme.io',
+      'acme.co.uk',
+    ]);
     expect(chips.getByText('acme.co.uk')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Domains'));
     await user.type(screen.getByLabelText('Domains'), 'https://acme.io');
