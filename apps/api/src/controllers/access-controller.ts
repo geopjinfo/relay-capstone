@@ -62,8 +62,8 @@ export function createAccessController(deps: {
     async signUp(request, ip, trail) {
       const signup = deps.signup;
       if (signup === undefined) return notOffered('Sign-up');
-      // TODO: take invite-only sign-ups once REQ-732 can check the invite; an unchecked token
-      // would let anyone through.
+      // TODO(REQ-732): take invite-only sign-ups once invites can be checked; an unchecked
+      // token would let anyone through.
       if (signup.inviteOnly) return notOffered('Sign-up');
       const res = await signup.service.signUp(request, ip, trail);
       if (!res.ok) return toErrorResult(res.error);
