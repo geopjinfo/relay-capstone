@@ -819,9 +819,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Changed
 - Sign-in lists Google and GitHub first with company SSO as a quieter option; password reset shows its three steps (D-2293).
 - Invite links work end to end on the invite-accept API: provider sign-up from an invite on invite-only installs, clear accept failures, and workspace roles in words (REQ-732, D-2294).
+- Sign-in and access in multi mode reads and saves the current org's policy (REQ-729, D-2441): "Anyone" is hidden for an org, each allowed domain shows Verified, Waiting for DNS or Not claimed, and domains not proved yet list their TXT record or where to claim them. The SSO line names SAML too.
 - The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
 - Org admin: the create dialogs offer a free slug in one click, who-may-join options are cards with the allowed domains as chips, and the usage page says what happens at each limit (REQ-729, REQ-730, REQ-755, D-2296).
 - Pending org invites show how much of their week is left as a small meter that turns amber in the last quarter (REQ-732, D-2297).
+- Motion on the v3 pages: a confirmed email and a joined invite draw their check, usage meters fill once, and workspace counts count up, all off under Reduced motion (REQ-721, REQ-730, REQ-732, REQ-755, D-2298).
 - Plan and billing screen on the api's billing contract (v3, REQ-774, D-2291): the console reads `GET /billing` and the Checkout and Portal answers with the shapes REQ-771 shipped, and the billing read joins the shared query keys.
 - `POST /auth/reset` answers 403 `sso_required` instead of 202 for an email whose org enforces its own provider, and a reset link mailed before enforcement no longer sets a password (REQ-736, REQ-723, D-2204).
 - Tenancy docs (REQ-786, D-2197): the README gains a Tenancy section, the SAD a "Tenancy in multi mode" subsection, the RUNBOOK "Multi-mode operations" (settings, startup refusals, roles, backups, limits, troubleshooting and upgrade notes for the v3 migrations) and CAPACITY.md per-tenant numbers from E-031 to E-034. Features still in review or planned are listed with their REQ ids, not described as built.
@@ -882,6 +884,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Admin > Single sign-on (REQ-736, D-2443): switching between OIDC and SAML clears a typed client secret, and the secret field asks password managers for a new value instead of filling a saved password.
 - The REQ-215 audit role test passes the worker sealer again while another test file's open transaction holds the cluster-wide snapshot xmin back, as the other seal tests already do; it failed in CI with zero events sealed.
 - Switcher and org admin review follow-ups (REQ-730, REQ-731, D-2299): New workspace and New organization open their dialog only after the switcher list has closed, the list no longer runs the built-in filter on ids, and the slug suggestion counts long numbers exactly and hides itself when no valid slug fits.
 - A suspended org's eval runs and backlog no longer run or count in multi mode (REQ-780, D-2268, D-2269): the eval claim passes over its queued runs and expired leases, which wait untouched until the suspension is lifted, and `/ops/health`'s leases check, `relay_queue_depth`, `relay_jobs_due_or_leased` (the Prometheus KEDA trigger) and `relay_org_jobs_due` leave out its work except a lease a worker still holds. Migrations 0190 and 0191; single mode is unchanged.

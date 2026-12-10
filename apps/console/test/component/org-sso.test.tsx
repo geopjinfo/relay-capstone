@@ -223,6 +223,18 @@ describe('Admin org SSO (REQ-736)', () => {
     expect(kept).not.toContain('placeholder-client-secret');
   });
 
+  it('REQ-736: switching protocol clears a typed client secret', async () => {
+    const user = userEvent.setup();
+    open({ 'GET /orgs/acme/sso': () => json(200, OIDC_SSO) });
+    await pageHeading('Single sign-on');
+    const secret = await screen.findByLabelText('Client secret');
+    expect(secret).toHaveAttribute('autocomplete', 'new-password');
+    await user.type(secret, 'placeholder-client-secret');
+    await user.click(screen.getByRole('radio', { name: 'SAML' }));
+    await user.click(screen.getByRole('radio', { name: 'OIDC' }));
+    expect(screen.getByLabelText('Client secret')).toHaveValue('');
+  });
+
   it('REQ-736: a SAML provider shows what to give the IdP', async () => {
     open({ 'GET /orgs/acme/sso': () => json(200, SAML_SSO) });
     await pageHeading('Single sign-on');

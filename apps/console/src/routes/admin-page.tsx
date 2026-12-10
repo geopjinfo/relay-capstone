@@ -342,7 +342,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         return <BillingPage />;
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
-        return <AccessPolicyPage writable={writable} />;
+        return <AccessPolicyPage writable={writable} multi={multiTenancyEnabled(verified?.boot)} />;
       case 'sso':
         if (graded) return <p>Single sign-on is available in production.</p>;
         if (!orgSsoEnabled(verified?.boot))

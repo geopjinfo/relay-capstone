@@ -7799,3 +7799,21 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** George delegated the hand read of SQL and lock changes (D-641), so this sign-off for `0199_member_removal_undo.sql` (REQ-733 part two, D-2404) is made on his behalf, not by him. A separate reviewer who didn't build it read every statement over three rounds. Round one found one blocker (an older removal could be undone after the member rejoined and left on their own); every removal now closes the person's open removals. Round two found none in the SQL and asked that the impact function return nothing to callers who may not ask, which it now does. Round three granted the sign-off: the undo takes the per-target advisory lock, the org's workspace member locks in id order, the users rows in id order, the org rows, the org, then the removal row, as every member change and account deletion do (D-2212); two concurrent undos serialize on the first lock and the second sees the removal closed; keys come back only in the org's workspaces and only if still revoked at the removal's time.
 - **Why:** the project rule is that a person reads every SQL statement and lock change; George handed that read to a cold reviewer rather than hold the work.
 - **Trade-off:** no person read this SQL. The impact function counts approvals with correlated subqueries over the org's pending gates, unmeasured on an org with thousands of waiting approvals.
+
+## D-2443 The SSO client secret field holds one provider's secret only
+- **Date:** 2026-12-10
+- **Decision:** switching the protocol radio clears a typed client secret, and the field sets `autoComplete="new-password"`.
+- **Why:** cold review of #1133: a secret typed for one OIDC client stayed in state across a SAML round trip and could be saved against a different issuer, and browsers offered the admin's own saved password for the field.
+- **Trade-off:** someone who flips the radio by mistake retypes the secret.
+
+## D-2298 v3 pages move only through the motion wrappers
+- **Date:** 2026-12-10
+- **Decision:** a confirmed email and a joined invite draw a check (`DrawnCheck`, stroke-dashoffset) and rise in (`useEntrance`); usage meters fill once from `scaleX(0)`; workspace member and run counts use `CountUp` on first mount. All of it goes through `animate`/`CountUp`, so the Motion setting, Reduced motion and a hidden tab cut every effect, and nothing about the text or state depends on it.
+- **Why:** App Preview audit P2 motion rows; George asked for more motion.
+- **Trade-off:** parallax art, the envelope flap and the switcher spring are left out: the art isn't in the console, and the switcher is being rebuilt in #1121.
+
+## D-2441 The access page follows the org in multi mode and shows domain proof
+- **Date:** 2026-12-10
+- **Decision:** in multi mode Admin > Sign-in and access reads and writes `/orgs/{slug}/access` for the shown workspace's org (query key `['orgs', slug, 'access']`), and only that org's owners and admins get the form. The "Anyone" card is left out for an org. Each domain chip carries its saved `domain_status`, and a "Domains not proved yet" panel gives a pending domain's TXT record and tells an unclaimed one to be claimed under Single sign-on. Single mode is unchanged.
+- **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
+- **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.

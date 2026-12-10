@@ -38,19 +38,25 @@ export function getOrgUsage(
 }
 
 /** Single mode's install-wide policy (REQ-729); multi mode reads the org's instead. */
+/** Single mode's policy is the install's; in multi mode each org has its own (REQ-729, D-2441). */
+const accessPath = (orgSlug: string | null): string =>
+  orgSlug === null ? '/settings/access' : `/orgs/${encodeURIComponent(orgSlug)}/access`;
+
 export function getAccessPolicy(
   client: ApiClient,
+  orgSlug: string | null,
   signal: AbortSignal,
 ): Promise<AccessPolicy | null> {
-  return orNull(client.request<AccessPolicy>('/settings/access', { signal }));
+  return orNull(client.request<AccessPolicy>(accessPath(orgSlug), { signal }));
 }
 
 export async function putAccessPolicy(
   client: ApiClient,
+  orgSlug: string | null,
   write: AccessPolicyWrite,
 ): Promise<AccessPolicy> {
   const init = { method: 'PUT', body: write } as const;
-  return (await client.request<AccessPolicy>('/settings/access', init)).body;
+  return (await client.request<AccessPolicy>(accessPath(orgSlug), init)).body;
 }
 
 /** `PATCH /orgs/{slug}/members/{userId}`: the contract's body as a type (its schema is Zod). */

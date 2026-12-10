@@ -142,18 +142,20 @@ export function useOrgUsage(orgSlug: string | null) {
   });
 }
 
-export function useAccessPolicy() {
+/** The join policy: the install's in single mode (`orgSlug` null), the org's in multi mode. */
+export function useAccessPolicy(orgSlug: string | null = null) {
   const { client } = useApi();
   const cache = useQueryClient();
+  const key = orgSlug === null ? queryKeys.accessPolicy() : queryKeys.orgAccessPolicy(orgSlug);
   const policy = useQuery({
-    queryKey: queryKeys.accessPolicy(),
-    queryFn: ({ signal }) => getAccessPolicy(client, signal),
+    queryKey: key,
+    queryFn: ({ signal }) => getAccessPolicy(client, orgSlug, signal),
     retry: false,
   });
   const save = useMutation({
-    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
+    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, orgSlug, write),
     onSuccess: async (saved) => {
-      cache.setQueryData(queryKeys.accessPolicy(), saved);
+      cache.setQueryData(key, saved);
       // The change is an audit event, so an open audit log shows it.
       await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
