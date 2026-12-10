@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useId, type JSX } from 'react';
 import type { AiSpendForecast } from '@relay/contract';
 import { formatDay } from '../app/ai-forecast.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -12,7 +12,7 @@ export interface MeterGeometry {
   high: number | null;
   /** The workspace budget, or null when there is none. */
   budget: number | null;
-  /** The projection (or the spend) goes past the budget. */
+  /** The spend or the projection reaches the budget; equal counts, as it does for the api. */
   over: boolean;
 }
 
@@ -36,14 +36,14 @@ export function meterGeometry(f: AiSpendForecast): MeterGeometry | null {
   for (const v of [projected, high, budget]) if (v !== null && v > top) top = v;
   if (top === 0n) return null;
   const scale = top + top / 10n;
-  const reach = projected ?? spent;
+  const reach = projected !== null && projected > spent ? projected : spent;
   return {
     spent: pct(spent, scale),
     projected: projected === null ? null : pct(projected, scale),
     low: low === null ? null : pct(low, scale),
     high: high === null ? null : pct(high, scale),
     budget: budget === null ? null : pct(budget, scale),
-    over: budget !== null && reach > budget,
+    over: budget !== null && reach >= budget,
   };
 }
 
@@ -56,7 +56,15 @@ export function meterText(f: AiSpendForecast): string {
     parts.push(`${formatMicros(t.projected_micros)} projected by ${formatDay(f.month_end)}`);
   }
   if (ws !== undefined) parts.push(`against a ${formatMicros(ws.limit_micros)} budget`);
-  return `${parts.join(', ')}.`;
+  const line = `${parts.join(', ')}.`;
+  if (ws === undefined) return line;
+  // Colour and the pulse say it to the eye; the words have to say it too (motion may be cut).
+  const limit = BigInt(ws.limit_micros);
+  if (BigInt(t.month_to_date_micros) >= limit) return `${line} Budget reached.`;
+  if (t.projected_micros !== null && BigInt(t.projected_micros) >= limit) {
+    return `${line} Projected to reach the budget.`;
+  }
+  return line;
 }
 
 /**
@@ -65,6 +73,7 @@ export function meterText(f: AiSpendForecast): string {
  * it. All three are CSS that `motion-cut` turns off; the numbers are in the totals beside it.
  */
 export function MonthMeter(props: { forecast: AiSpendForecast }): JSX.Element | null {
+  const captionId = useId();
   const g = meterGeometry(props.forecast);
   if (g === null) return null;
   const text = meterText(props.forecast);
@@ -72,7 +81,7 @@ export function MonthMeter(props: { forecast: AiSpendForecast }): JSX.Element | 
     <figure className="m-0 grid gap-1" data-month-meter="">
       <svg
         role="img"
-        aria-label={text}
+        aria-labelledby={captionId}
         className="block h-6 w-full"
         viewBox="0 0 100 24"
         preserveAspectRatio="none"
@@ -88,18 +97,19 @@ export function MonthMeter(props: { forecast: AiSpendForecast }): JSX.Element | 
               className="fill-chart-other"
               opacity="0.35"
             />
-            {g.low !== null && g.high !== null && (
-              <line
-                x1={g.low}
-                x2={g.high}
-                y1="20"
-                y2="20"
-                className="stroke-fg-muted"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
           </g>
+        )}
+        {g.low !== null && g.high !== null && (
+          <line
+            x1={g.low}
+            x2={g.high}
+            y1="20"
+            y2="20"
+            className="meter-later stroke-fg-muted"
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+            data-meter="range"
+          />
         )}
         <rect
           x="0"
@@ -122,7 +132,9 @@ export function MonthMeter(props: { forecast: AiSpendForecast }): JSX.Element | 
           />
         )}
       </svg>
-      <figcaption className="text-xs text-fg-muted">{text}</figcaption>
+      <figcaption id={captionId} className="text-xs text-fg-muted">
+        {text}
+      </figcaption>
     </figure>
   );
 }

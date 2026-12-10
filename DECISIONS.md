@@ -7268,3 +7268,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a shared `SavedMark` (check icon drawn with `pathLength=1` and the illustrations' dash stroke at `--dur-slow`, then "Saved" in `--success-text`). Appearance fields show it beside the select after each change, as their own `role="status"`, remounted per change so the check draws again. Runtime settings show it beside the Save of the setting that just saved, `aria-hidden` because the page's "Setting saved." line already announces it.
 - **Why:** the app preview audit's settings P1: every change shows Saved inline on the control, with a check that draws. Appearance applied instantly with no feedback at all, and on the runtime pages the page-level line didn't say which setting it meant.
 - **Trade-off:** the mark stays until the field changes again or the page is left, rather than fading on a timer; a timer would hide it before a slow reader looks. Undo toasts for role changes and deletes, the rest of that audit row, are left to the members pages, which already confirm removals.
+
+## D-2273 The month meter counts reaching the budget as over, and says so in words
+- **Date:** 2026-12-10
+- **Decision:** the meter marks the budget when the spend or the projection is greater than or equal to the limit, and its caption ends "Budget reached." or "Projected to reach the budget.". The SVG takes its name from the caption with `aria-labelledby`, and the likely-range line draws even when the projection equals the spend.
+- **Why:** review of D-2271: the forecast API counts equal as reached, so at exactly the limit the meter disagreed with the Budgets list; and the over state was colour plus a pulse that Reduced motion removes, so nothing said it in words. The same sentence as label and caption was read twice.
+- **Trade-off:** none worth noting; the caption gets one more sentence when a budget is at risk.
