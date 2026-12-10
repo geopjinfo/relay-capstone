@@ -9,16 +9,20 @@ import { runOf } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 import type { Timing } from '../../src/motion/animate.js';
 
-const controls = () => ({
-  stop: vi.fn(),
-  then: (done: () => void) => {
-    done();
-  },
+// Hoisted: the app shell imports the motion wrapper up front, before this file's body runs.
+const { animate } = vi.hoisted(() => {
+  const controls = () => ({
+    stop: vi.fn(),
+    then: (done: () => void) => {
+      done();
+    },
+  });
+  const animate =
+    vi.fn<
+      (el: Element, frames: Record<string, unknown>, timing: Timing) => ReturnType<typeof controls>
+    >(controls);
+  return { controls, animate };
 });
-const animate =
-  vi.fn<
-    (el: Element, frames: Record<string, unknown>, timing: Timing) => ReturnType<typeof controls>
-  >(controls);
 vi.mock('motion/mini', () => ({ animate }));
 
 function systemReduced(matches: boolean): void {

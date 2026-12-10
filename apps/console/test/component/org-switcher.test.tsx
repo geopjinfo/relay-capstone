@@ -62,7 +62,9 @@ function open(routes: Record<string, Responder> = {}) {
   });
 }
 
-const switcher = (name: RegExp) => screen.findByRole('button', { name });
+// A closing dialog or menu keeps the page inert for its exit animation, which can outlast
+// findByRole's default second on a busy run.
+const switcher = (name: RegExp) => screen.findByRole('button', { name }, { timeout: 3_000 });
 const workspaceOf = (calls: Recorded[], path: string): string | null =>
   calls.findLast((c) => c.path === path)?.headers.get('x-relay-workspace') ?? null;
 
@@ -162,18 +164,22 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     markFreshSignIn();
     const view = open();
     const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
-    await user.keyboard('{Enter}');
-    const trigger = await switcher(/Acme \/ Production/);
+    // Enter before the dialog has taken focus goes to the page behind it on a busy run.
     await waitFor(() => {
-      expect(trigger).toHaveFocus();
+      expect(dialog.contains(document.activeElement)).toBe(true);
     });
-    // Dialogs fade out on close, so this one leaves a moment after the key.
+    await user.keyboard('{Enter}');
+    // Dialogs fade out on close and the trigger is inert until this one has left.
     await waitFor(
       () => {
         expect(dialog).not.toBeInTheDocument();
       },
       { timeout: 3_000 },
     );
+    const trigger = await switcher(/Acme \/ Production/);
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
     expect(workspaceOf(view.calls, '/runs')).toBeNull();
   });
 
