@@ -12,6 +12,12 @@ export interface TenantLookupRepository {
   workspaceIds(): Promise<readonly string[]>;
   /** The same without archived workspaces, for loops that start new work (D-2143). */
   activeWorkspaceIds(): Promise<readonly string[]>;
+  /** A Slack or Teams approval press names its run (REQ-713 part two). */
+  workspaceOfRun(runId: string): Promise<string | null>;
+  /** A sample capture URL's token, as its SHA-256. */
+  workspaceOfCapture(tokenHash: Buffer): Promise<string | null>;
+  /** An invitation's token, as its SHA-256. */
+  workspaceOfInvite(tokenSha256: Buffer): Promise<string | null>;
 }
 
 export function createTenantLookupRepository(db: Kysely<Database>): TenantLookupRepository {
@@ -29,6 +35,24 @@ export function createTenantLookupRepository(db: Kysely<Database>): TenantLookup
     async activeWorkspaceIds() {
       const res = await sql<{ id: string }>`SELECT relay_active_workspace_ids() AS id`.execute(db);
       return res.rows.map((r) => r.id);
+    },
+    async workspaceOfRun(runId) {
+      const res = await sql<{
+        ws: string | null;
+      }>`SELECT relay_run_workspace(${runId}) AS ws`.execute(db);
+      return res.rows[0]?.ws ?? null;
+    },
+    async workspaceOfCapture(tokenHash) {
+      const res = await sql<{
+        ws: string | null;
+      }>`SELECT relay_capture_workspace(${tokenHash}) AS ws`.execute(db);
+      return res.rows[0]?.ws ?? null;
+    },
+    async workspaceOfInvite(tokenSha256) {
+      const res = await sql<{
+        ws: string | null;
+      }>`SELECT relay_invite_workspace(${tokenSha256}) AS ws`.execute(db);
+      return res.rows[0]?.ws ?? null;
     },
   };
 }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
@@ -115,5 +116,69 @@ describe('tenant lookups (0135)', () => {
     expect(await read()).toEqual({ key: 0, ws: null, active: false, all: true });
     await db.pool.query(`UPDATE workspaces SET archived_at = NULL WHERE id = 'ws_lk'`);
     expect(await read()).toEqual({ key: 1, ws: 'ws_lk', active: true, all: true });
+  });
+});
+
+describe('inbound lookups (0158)', () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest();
+
+  it('REQ-713: the api role learns the workspace of a run, a capture token and an invite token, and nothing else', async () => {
+    const run = 'run_lk_inbound';
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         workspace_id)
+       SELECT $1, w.id, w.definition, 'queued', 'manual', '{}', 't', 'ws_lk' FROM workflows w
+        WHERE w.id = $2`,
+      [run, wfB],
+    );
+    await db.pool.query(
+      `INSERT INTO sample_captures (workspace_id, workflow_id, id, token_hash, name, expires_at)
+       VALUES ('ws_lk', $1, 'cap_${'a'.repeat(24)}', $2, 'cap', now() + interval '10 minutes')`,
+      [wfB, sha('capture-token')],
+    );
+    await db.pool.query(
+      `INSERT INTO workspace_invites (workspace_id, id, email, role, token_sha256, expires_at)
+       VALUES ('ws_lk', 'inv_1', 'a@example.com', 'viewer', $1, now() + interval '1 day')`,
+      [sha('invite-token')],
+    );
+    const found = await asApi('ws_default', async (c) => {
+      const one = async (q: string, v: unknown) =>
+        (await c.query<{ ws: string | null }>(`SELECT ${q}($1) AS ws`, [v])).rows[0]?.ws;
+      return {
+        run: await one('relay_run_workspace', run),
+        capture: await one('relay_capture_workspace', sha('capture-token')),
+        invite: await one('relay_invite_workspace', sha('invite-token')),
+        none: await one('relay_run_workspace', 'run_none'),
+        // Acting in another workspace, the rows themselves stay hidden.
+        visible: (await c.query('SELECT 1 FROM sample_captures')).rowCount,
+      };
+    });
+    expect(found).toEqual({
+      run: 'ws_lk',
+      capture: 'ws_lk',
+      invite: 'ws_lk',
+      none: null,
+      visible: 0,
+    });
+  });
+
+  it('REQ-713: an invite token that matches in two workspaces names neither', async () => {
+    for (const ws of ['ws_lk', 'ws_default']) {
+      await db.pool.query(
+        `INSERT INTO workspace_invites (workspace_id, id, email, role, token_sha256, expires_at)
+         VALUES ($1, 'inv_dup', 'dup@example.com', 'viewer', $2, now() + interval '1 day')`,
+        [ws, sha('dup-token')],
+      );
+    }
+    const ws = await asApi(
+      null,
+      async (c) =>
+        (
+          await c.query<{ ws: string | null }>('SELECT relay_invite_workspace($1) AS ws', [
+            sha('dup-token'),
+          ])
+        ).rows[0]?.ws,
+    );
+    expect(ws).toBeNull();
   });
 });

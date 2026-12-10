@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -242,9 +242,15 @@ import { slackInteractionRoutes, type SlackResponder } from './routes/slack-inte
 import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
 import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
 import { createStripeWebhookService } from './services/stripe-webhook-service.js';
-import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import {
+  createSlackInteractionService,
+  type SlackClick,
+} from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
-import { createTeamsPressService } from './services/teams-press-service.js';
+import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
+import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
+import { fail } from './services/result.js';
+import type { AuthTrail } from './lib/audit-source.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
@@ -411,7 +417,7 @@ import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { createOrgController } from './controllers/org-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
-import { createMembersService } from './services/members-service.js';
+import { createMembersService, type MembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -2159,7 +2165,9 @@ export function wireApi(w: Wiring): WiredApi {
       })
     : undefined;
   const membersController =
-    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
+    members === undefined
+      ? undefined
+      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -2918,7 +2926,15 @@ export function wireApi(w: Wiring): WiredApi {
       ...demo,
       ...(sampleCaptures === undefined
         ? []
-        : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),
+        : [
+            captureRoutes(sampleCaptures, {
+              limiter: rateLimiter ?? null,
+              ...(tenancyMode() === 'multi'
+                ? { tenantOf: (token: string) => tenantLookup.workspaceOfCapture(sha256(token)) }
+                : {}),
+              ...eventsDep,
+            }),
+          ]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -3301,9 +3317,26 @@ function teamsRoutesFor(
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
   const logger = w.logger;
+  // Multi mode (REQ-713 part two): a press acts in its run's workspace. Installs and removals
+  // name no workspace yet, so they act in the default one until bots are bound per workspace.
+  const multi = tenancyMode() === 'multi';
+  const lookup = createTenantLookupRepository(w.db);
   const open = [
     teamsActivityRoutes({
-      controller: createTeamsActivityController(service, w.teams.tenantId, presses),
+      controller: createTeamsActivityController(
+        multi
+          ? { receive: inDefaultWorkspace((e, log, source) => service.receive(e, log, source)) }
+          : service,
+        w.teams.tenantId,
+        multi
+          ? {
+              press: inWorkspaceOf(
+                ([p]) => lookup.workspaceOfRun(p.runId),
+                (p: TeamsPress, log: Logger) => presses.press(p, log),
+              ),
+            }
+          : presses,
+      ),
       verifier:
         w.teams.verifier ??
         createBotFrameworkVerifier({
@@ -3459,11 +3492,22 @@ function slackRoutesFor(
     publicUrl: w.slack.publicUrl,
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
+  const runLookup = createTenantLookupRepository(w.db);
   return {
     platform: [slackLinkRoutes(createSlackLinkController(links))],
     open: [
       slackInteractionRoutes({
-        controller: createSlackInteractionController(service),
+        // Multi mode (REQ-713 part two): a press acts in its run's workspace.
+        controller: createSlackInteractionController(
+          tenancyMode() === 'multi'
+            ? {
+                press: inWorkspaceOf(
+                  ([c]) => runLookup.workspaceOfRun(c.runId),
+                  (c: SlackClick, log: Logger) => service.press(c, log),
+                ),
+              }
+            : service,
+        ),
         signingSecret: w.slack.signingSecret,
         respond: w.slack.respond ?? createSlackResponder(createSsrfGuardedAgent({ allow: [] })),
       }),
@@ -3553,4 +3597,24 @@ function guardDatabase<T extends object>(target: T, message: string): T {
       };
     },
   });
+}
+
+const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
+
+/**
+ * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
+ * isn't a member yet, so the route can't take the workspace from their session.
+ */
+function inboundInvites(service: MembersService, db: Kysely<Database>): MembersService {
+  if (tenancyMode() !== 'multi') return service;
+  const lookup = createTenantLookupRepository(db);
+  return {
+    ...service,
+    accept: inWorkspaceOf(
+      ([, token]) => lookup.workspaceOfInvite(sha256(token)),
+      (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
+      // A token found in no workspace, or in two, names neither: refuse it rather than guess.
+      () => fail('not_found', 'Invitation is invalid or expired'),
+    ),
+  };
 }
