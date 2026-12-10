@@ -82,8 +82,10 @@ function Tile(props: {
       ref={ref}
       className="grid content-start gap-1 rounded-control border border-border bg-surface p-3"
     >
-      <dt className="text-sm text-fg-muted">{props.label}</dt>
-      <dd className="m-0 text-2xl font-medium tabular-nums">{props.children}</dd>
+      <dt className="label-caps text-fg-muted">{props.label}</dt>
+      <dd className="m-0 font-mono text-2xl font-medium tabular-nums [&_a]:text-fg">
+        {props.children}
+      </dd>
       {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
     </div>

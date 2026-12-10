@@ -19,7 +19,8 @@ import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
 
 // 24 by 24 CSS px at least, for WCAG 2.5.8.
 export const TARGET = 'min-h-6 min-w-6';
-const ADD = `${TARGET} rounded-control border px-2 text-xs`;
+// Quiet dashed adds, as in builder-preview: the step rows are the content, not the add buttons.
+const ADD = `${TARGET} rounded-control border border-dashed border-border-strong bg-transparent px-2 text-xs font-normal text-fg-muted hover:bg-hover hover:text-fg`;
 // Literal class names, so Tailwind finds them; deeper nesting stops indenting.
 const INDENT = ['pl-0', 'pl-4', 'pl-8', 'pl-12', 'pl-16', 'pl-20'] as const;
 const KEYS: readonly (readonly [string, string])[] = [
@@ -205,6 +206,10 @@ const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
   const { row, node, titleId } = props;
   const id = plainText(row.id);
   const name = props.name;
+  // Built once: the pane clamps it to two lines and the title holds the whole of it.
+  const said = row.repeated
+    ? ''
+    : `${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`;
   return (
     <li className={`grid gap-1 ${INDENT[Math.min(row.depth, INDENT.length - 1)] ?? ''}`}>
       {props.neverHeading && <h3 className="m-0 mt-1 text-sm">Never runs</h3>}
@@ -234,8 +239,13 @@ const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
             <code className="font-mono">{id}</code>
             <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
           </button>
-          <p id={`${titleId}-${String(row.index)}`} className="m-0 text-xs text-fg-muted">
-            {`${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`}
+          {/* Two lines in the pane; the full sentence is the button's description either way. */}
+          <p
+            id={`${titleId}-${String(row.index)}`}
+            className="m-0 line-clamp-2 text-xs text-fg-muted"
+            title={said}
+          >
+            {said}
           </p>
           <div className="flex flex-wrap gap-1">
             {row.ways.map((way) => (
