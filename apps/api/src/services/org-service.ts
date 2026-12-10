@@ -21,12 +21,14 @@ import type {
   OrgMemberRow,
   OrgPlanRepository,
   OrgRepository,
+  OrgUsageCount,
   OrgUsageRepository,
+  OrgUsageTimeoutError,
   OrgWorkspaceRow,
   SpaceWrite,
   UnitOfWork,
 } from '@relay/db';
-import { UNLIMITED_PLAN, type PlanLimitKey } from '@relay/engine';
+import { DatabaseFailureError, UNLIMITED_PLAN, type PlanLimitKey } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
@@ -99,6 +101,10 @@ const USAGE_LIMIT: Record<UsageMetric, PlanLimitKey> = {
 };
 // Multi mode's org with no plan row has no limits (REQ-752); the page still names a plan.
 const NO_PLAN_KEY = 'none';
+// The usage read past its statement timeout (D-2321); services see db errors by type only.
+const USAGE_TIMEOUT: OrgUsageTimeoutError['code'] = 'org_usage_timeout';
+// A count that ran past its timeout won't be quicker a second later.
+const USAGE_RETRY_SECONDS = 30;
 
 // An org the caller isn't in reads as missing, never as forbidden (D-V3-8).
 const NO_ORG = 'Organization not found';
@@ -447,11 +453,25 @@ export function createOrgService(deps: {
       return deps.usage.uow(anchor).transaction(async (repos) => {
         // Single mode never reads the plan, as it is never held to one (REQ-752).
         const plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
-        // The plan's AI limit caps the operator's key (D-2261); single mode has no operator.
-        const counts = await repos.usage.usage(
-          user.id,
-          multi ? 'ai_operator_spend_micros' : 'ai_spend_micros',
-        );
+        let counts: readonly OrgUsageCount[];
+        try {
+          // The plan's AI limit caps the operator's key (D-2261); single mode has no operator.
+          counts = await repos.usage.usage(
+            user.id,
+            multi ? 'ai_operator_spend_micros' : 'ai_spend_micros',
+          );
+        } catch (err) {
+          if (!(err instanceof DatabaseFailureError) || err.code !== USAGE_TIMEOUT) throw err;
+          const busy: Result<OrgUsage> = {
+            ok: false,
+            error: {
+              code: 'database_busy',
+              message: "Counting the organization's usage took too long; try again shortly",
+              retryAfterSeconds: USAGE_RETRY_SECONDS,
+            },
+          };
+          return busy;
+        }
         const period = await repos.usage.period();
         return ok({
           plan: plan?.planKey ?? NO_PLAN_KEY,

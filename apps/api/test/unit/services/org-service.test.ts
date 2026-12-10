@@ -9,7 +9,9 @@ import type {
   OrgUsageCount,
   SpaceWrite,
 } from '@relay/db';
-import { UNLIMITED_PLAN, type OrgPlan } from '@relay/engine';
+import { OrgUsageTimeoutError } from '@relay/db';
+import { DatabaseFailureError, UNLIMITED_PLAN, type OrgPlan } from '@relay/engine';
+import { toErrorResult } from '../../../src/controllers/http-result.js';
 import { pino } from 'pino';
 import {
   createOrgService,
@@ -515,6 +517,7 @@ describe('org usage (REQ-755)', () => {
     plan?: OrgPlan | null;
     countedAt?: Date | null;
     anchor?: string | null;
+    fails?: Error;
   }) {
     const r = repo({ access: opts.role === null ? null : access(opts.role ?? 'owner') });
     const anchors: string[] = [];
@@ -534,7 +537,7 @@ describe('org usage (REQ-755)', () => {
       usage: {
         usage: (...args) => {
           reads.push(args);
-          return Promise.resolve(COUNTS);
+          return opts.fails === undefined ? Promise.resolve(COUNTS) : Promise.reject(opts.fails);
         },
         period: () =>
           Promise.resolve({
@@ -649,6 +652,22 @@ describe('org usage (REQ-755)', () => {
     const res = await u.service.usage(ANA, 'acme');
     expect(res.ok ? null : res.error.code).toBe('internal_error');
     expect(u.reads).toEqual([]);
+  });
+
+  it('REQ-755: a usage read past its timeout answers 503 database_busy with a Retry-After', async () => {
+    const pgTimeout = Object.assign(new Error('canceling statement due to statement timeout'), {
+      code: '57014',
+    });
+    const timedOut = new OrgUsageTimeoutError(5_000, { cause: pgTimeout });
+    const res = await usageService({ plan: TEAM, fails: timedOut }).service.usage(ANA, 'acme');
+    expect(res.ok ? null : res.error.code).toBe('database_busy');
+    const http = toErrorResult(res.ok ? { code: 'internal_error', message: '' } : res.error);
+    expect(http.status).toBe(503);
+    expect(http.headers?.['retry-after']).toBe('30');
+    // Any other database failure is not the usage timeout and passes up as it was.
+    const down = new DatabaseFailureError('database failure: Connection terminated');
+    const failing = usageService({ plan: TEAM, fails: down }).service.usage(ANA, 'acme');
+    await expect(failing).rejects.toBe(down);
   });
 
   it('REQ-755: an api built without the usage read answers not_found, as one without the route', async () => {
