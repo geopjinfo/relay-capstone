@@ -190,8 +190,11 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     steps: ['SELECT', 'UPDATE'],
     // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
     trigger_idempotency_keys: ['INSERT', 'SELECT', 'UPDATE'],
-    // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
+    // UPDATE only on totp_last_step and updated_at, a column grant (checked below); TOTP is
+    // turned on and off through owner's functions (REQ-725).
     user_credentials: ['SELECT'],
+    // A TOTP set-up waiting for its first code (REQ-725): replaced, confirmed or dropped.
+    totp_enrolments: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
     user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
@@ -314,6 +317,57 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
+  it('REQ-726, REQ-722: only the api role may run the account functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_set_password(text, text, text)',
+      'relay_user_sole_owner_orgs(text)',
+      'relay_unlink_identity(text, text)',
+      'relay_delete_account(text)',
+    ]) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+         FROM unnest($1::text[]) r ORDER BY 1`,
+        [[...ROLES, 'public'], fn],
+      );
+      for (const row of res.rows)
+        expect(row.ok, `${row.role} ${fn}`).toBe(row.role === 'relay_api');
+      const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+        `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(
+        def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
+    }
+  });
+
+  it('REQ-725: only the api role may run the TOTP functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_totp_enable(text, bytea, bytea, text, bigint)',
+      'relay_totp_disable(text, bytea, bytea, text, bigint)',
+      'relay_user_in_shared_org(text)',
+    ]) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+         FROM unnest($1::text[]) r ORDER BY 1`,
+        [[...ROLES, 'public'], fn],
+      );
+      for (const row of res.rows)
+        expect(row.ok, `${row.role} ${fn}`).toBe(row.role === 'relay_api');
+      const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+        `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(
+        def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
+    }
+  });
+
   it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
     const res = await db.pool.query<{ role: string; ok: boolean }>(
       `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
@@ -388,7 +442,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'users', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -447,6 +501,9 @@ describe('database roles', () => {
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'users', column_name: 'display_name', privilege_type: 'UPDATE' },
+      // A spent verify or reset link marks the address verified (REQ-721, REQ-723).
+      { table_name: 'users', column_name: 'email_verified_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },
@@ -693,6 +750,7 @@ describe('database roles', () => {
       'rate_limit_buckets',
       'user_credentials',
       'user_identities',
+      'totp_enrolments',
     ]) {
       await denied('relay_worker', `SELECT 1 FROM ${table} LIMIT 1`);
     }

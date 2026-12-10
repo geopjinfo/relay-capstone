@@ -99,7 +99,9 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
     case 'keyId':
       return under('/api-keys/') ? b.apiKeyId : undefined;
     case 'userId':
-      return under('/workspace/members/') || under('/projects/') ? b.userId : undefined;
+      return under('/workspace/members/') || under('/projects/') || under('/orgs/')
+        ? b.userId
+        : undefined;
     case 'templateId':
       // The /templates catalog is checked in and shared by every workspace.
       return under('/workspace-templates/') ? b.workspaceTemplateId : undefined;
@@ -135,6 +137,10 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return b.webhookId;
     case 'deliveryId':
       return b.deliveryId;
+    case 'slug':
+      return under('/orgs/') ? b.orgSlug : undefined;
+    case 'workspaceSlug':
+      return b.workspaceSlug;
     default:
       return undefined;
   }
@@ -166,6 +172,27 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /auth/logout': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
   ),
+  'DELETE /account/identities/{provider}': exempt(
+    'Account routes act on the signed-in person, not on a tenant.',
+  ),
+  'GET /auth/{provider}/start': exempt('Sign-in starts before any tenant is known.'),
+  'GET /auth/{provider}/callback': exempt('Sign-in finishes before any tenant is known.'),
+  'GET /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'DELETE /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'GET /auth/options': exempt(
+    "Sign-in options are the install's, shown before any tenant is known.",
+  ),
+  'POST /auth/reset': exempt('A reset is asked for before anyone is signed in.'),
+  'POST /auth/reset/confirm': exempt('A reset link is spent before anyone is signed in.'),
+  'POST /signup/verify': exempt('A verify link is spent before anyone is signed in.'),
+  'POST /signup/resend': exempt('A verify link is asked for before anyone is signed in.'),
+  'PATCH /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'POST /account/password': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'POST /account/totp': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'POST /account/totp/confirm': exempt(
+    'Account routes act on the signed-in person, not on a tenant.',
+  ),
+  'DELETE /account/totp': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'POST /integrations/slack/interactions': exempt(
     'Inbound vendor callback authenticated by the vendor signature, not a tenant token.',
   ),
@@ -218,6 +245,24 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     'Inbound vendor callback authenticated by the Stripe signature, not a tenant token (REQ-771).',
   ),
   'GET /billing': list(),
+  // The switcher's reads act on the session's user, never a workspace header (REQ-731).
+  'GET /me/orgs': list(),
+  // An org slug is unique install-wide, so whether one is taken is public; a workspace slug in
+  // an org the caller isn't in is a 404 (org-switcher.int.test.ts, REQ-730).
+  'GET /slugs/check': list({ query: { kind: 'org', slug: 'leak-probe' } }),
+  // Org routes name an org by its slug; B's reads as missing to A (REQ-730).
+  'POST /orgs': write(),
+  'PATCH /orgs/{slug}': probe({ body: { name: 'Leak probe' } }),
+  'GET /orgs/{slug}/workspaces': probe(),
+  'POST /orgs/{slug}/workspaces': probe(),
+  'PATCH /orgs/{slug}/workspaces/{workspaceSlug}': probe({ body: { name: 'Leak probe' } }),
+  'POST /orgs/{slug}/workspaces/{workspaceSlug}/archive': probe(),
+  'POST /orgs/{slug}/workspaces/{workspaceSlug}/unarchive': probe(),
+  // Members of B's org, named by B's slug and B's user: missing to A (REQ-733).
+  'GET /orgs/{slug}/members': probe(),
+  'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
+  'DELETE /orgs/{slug}/members/{userId}': probe(),
+  'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),
