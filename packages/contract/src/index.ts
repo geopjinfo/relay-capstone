@@ -814,6 +814,8 @@ export {
   ApprovalStatsQuery,
   ApprovalStatsResponse,
   PendingApprovalSla,
+  SlaApprover,
+  SlaPolicy,
   WorkflowApprovalStats,
 } from './approval-sla.js';
 export {

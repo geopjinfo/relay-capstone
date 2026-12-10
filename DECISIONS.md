@@ -7818,6 +7818,13 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
+## D-2463 The approval SLA read names each gate's pinned policy
+- **Date:** 2026-12-10
+- **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
+- **Why:** the inbox and the phone card (D-2460, D-2461) left out the preview's due time, approver group and policy line because no read returned them. Due and expiry were already here; who may decide and how many it takes were not. One list read gives the inbox all of it without a call per gate.
+- **Trade-off:** an approver who left the workspace shows as a bare id, not a name, so the console can say "someone no longer here" without the read reaching another workspace's members. Escalation approvers stay ids, as `escalated_to` already was. The assignee is shown as its input path, not resolved to a person, since that needs the run's input per gate; the decision path still resolves it.
+- **SQL sign-off:** signed off on George's standing delegation (2026-12-03) after a separate cold read of the statement: read-only, takes no locks and writes nothing; the two new laterals run only for the returned gates (at most 200), the vote count uses `approval_votes`' primary key, and an email comes back only through a membership of this workspace. The review's two test gaps (a real user outside the workspace, test cleanup) were fixed before merge.
+
 ## D-2370 The retry policy test reads each stored delay against the clock around its write
 - **Date:** 2026-12-10
 - **Decision:** REQ-584 test fix. `retry-policy.int.test.ts` read each retry's delay as `next_attempt_at - now()` after the attempt committed, then checked it against a range (more than 200 ms and at most 400 ms for a 400 ms base). Now `drive` takes `clock_timestamp()` before the attempt and again after its commit, and keeps the window `[next_attempt_at - after, next_attempt_at - before]`. The tests check that the exact delay the pinned jitter gives (`random` is fixed at the top of the range: 399 ms, 499 ms, and v1's 1,999 ms) lies inside that window.
@@ -7848,3 +7855,20 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the App Preview audit's P2 for the mobile card. Keeping the confirm means a swipe can't decide by accident, the same two-step rule REQ-363 sets for a tap.
 - **Trade-off:** the swipe opens the confirm rather than approving in one gesture, as the preview implies. Mouse drags are left alone so text stays selectable. The haptic snap is `navigator.vibrate(10)` where it exists and the page has had a tap (Chromium refuses it before); iOS Safari has none.
 
+## D-2354 Lay the workflows list and page out as the app preview does
+- **Date:** 2026-12-10
+- **Context:** the list had text-link actions, project chips above a loose filter and table, and an "All projects" eyebrow; the workflow page showed its graph and nodes as bare sections with the description above the facts. The preview (wave6 app-preview, workflows and workflow pages) frames them as panels with a project tree beside the list.
+- **Decision:** reuse the Runs port's parts: a container query switches the project folders to a column at 64rem of page, and Panel holds the filter, table and Load more with an "N shown" count. The eyebrow counts loaded workflows and published ones, with "+" while pages remain. From a template links the templates page whatever its flag, since the nav rule (D-2350) gives an off feature a page that says how to turn it on. On the workflow page the graph and nodes move into Panels; v1's token page keeps its bare markup through a split NodesTable/NodesGrid.
+- **Trade-off:** the preview's per-workflow 24-hour bars, p95, owner avatars, version numbers and the Recent runs and Trigger panels need data the list and detail reads do not return, so they are left out. The count covers loaded pages only, which the "+" says.
+
+## D-2445 The org access policy stays with owners and admins, one org at a time
+- **Date:** 2026-12-10
+- **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
+- **Why:** cold review of #1128 (D-2441): a member saw the disabled form, the domains and the DNS challenges whenever the api answered 200; a draft could outlive an org change; and a legacy `anyone` left no radio checked and saved into a 400.
+- **Trade-off:** picking a workspace in the switcher already navigates home, so the key is a guard for other ways the shown org can change, not a fix seen today.
+
+## D-2442 The SSO page shows break-glass owners from the api
+- **Date:** 2026-12-10
+- **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
+- **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
+- **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.

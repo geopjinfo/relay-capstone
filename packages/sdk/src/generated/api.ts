@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source c7f002fbf760d0fac64d3a467e4f6ebb0e4484ad31e9769a36e5196781d4ff32, body 2608ea56801ac946763f00319f9c542d2641e442f649e294d91c32bd834b9dc4.
+// Stamp: source 492747019e12aba92d50f04b76af2d2c11eb2962ff4a2c23c3deb5104dd267da, body 2cf6cdf47e636bafe2fe2437d71c22b4839a44f999695a06e198fc51eaec2dd0.
 
 export interface paths {
   '/account': {
@@ -87433,6 +87433,22 @@ export interface paths {
                 opened_at: string;
                 /** @description Past due_at: escalated, or past expiry and waiting for the sweep when the policy does not escalate */
                 overdue: boolean;
+                /** @description The pinned policy version: newest created no later than the run. Null when there is none, or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies */
+                policy: {
+                  /** @description Approve votes counted so far */
+                  approvals: number;
+                  /** @description The policy's named approvers in its order; empty means any approver may decide */
+                  approvers: {
+                    /** @description Null once the person is no longer a member of this workspace */
+                    email: string | null;
+                    user_id: string;
+                  }[];
+                  /** @description The run input path whose email also names an approver; null for none */
+                  assignee_input_path: string | null;
+                  remind_every_seconds: number | null;
+                  required_approvals: number;
+                  version: number;
+                } | null;
                 run_id: string;
                 waiting_seconds: number;
                 workflow_id: string;
