@@ -272,6 +272,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
+  // B's usage, named by B's slug: missing to A, as its members are (REQ-755).
+  'GET /orgs/{slug}/usage': probe(),
   'GET /orgs/{slug}/sso': probe(),
   'PUT /orgs/{slug}/sso': probe({
     body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },

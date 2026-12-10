@@ -11,17 +11,22 @@ import {
   type SlugCheck,
   type SlugCheckQuery,
   type SwitcherOrg,
+  type OrgUsage,
+  type UsageMetric,
   type WorkspaceCreate,
 } from '@relay/contract';
 import type {
   MemberWrite,
   OrgAccess,
   OrgMemberRow,
+  OrgPlanRepository,
   OrgRepository,
+  OrgUsageRepository,
   OrgWorkspaceRow,
   SpaceWrite,
   UnitOfWork,
 } from '@relay/db';
+import { UNLIMITED_PLAN, type PlanLimitKey } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
@@ -33,6 +38,12 @@ export type CreatedWorkspace = OrgWorkspace & { readonly planWarning?: PlanWarni
 export type PlannedWorkspaceRepos = PlanRepositories & {
   readonly orgs: Pick<OrgRepository, 'createWorkspace'>;
 };
+
+/** What the usage read touches, in one of the org's workspaces (REQ-755). */
+export interface OrgUsageRepos {
+  readonly plans: Pick<OrgPlanRepository, 'current'>;
+  readonly usage: OrgUsageRepository;
+}
 
 /** The signed-in person an org route acts for; org routes need no workspace (REQ-730). */
 export interface OrgUser {
@@ -72,7 +83,22 @@ export interface OrgService {
   removeMember(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
   /** Hands the org to another member; only its owner may. */
   transferOrg(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
+  /** This month's use against the org's plan, for its owners and admins (REQ-755). */
+  usage(user: OrgUser, orgSlug: string): Promise<Result<OrgUsage>>;
 }
+
+// Each usage line's plan limit (REQ-750).
+const USAGE_LIMIT: Record<UsageMetric, PlanLimitKey> = {
+  runs: 'runs_per_month',
+  steps: 'steps_per_month',
+  ai_spend_micros: 'ai_spend_micros_per_month',
+  members: 'members',
+  workspaces: 'workspaces',
+  workflows: 'workflows',
+  storage_bytes: 'storage_bytes',
+};
+// Multi mode's org with no plan row has no limits (REQ-752); the page still names a plan.
+const NO_PLAN_KEY = 'none';
 
 // An org the caller isn't in reads as missing, never as forbidden (D-V3-8).
 const NO_ORG = 'Organization not found';
@@ -163,6 +189,13 @@ export function createOrgService(deps: {
   readonly planLimits?: {
     readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
     readonly log: Logger;
+  };
+  /**
+   * The usage page's read (REQ-755), in one of the org's workspaces since the plan and the counts
+   * are read through a workspace's org. Without it the route answers not_found.
+   */
+  readonly usage?: {
+    readonly uow: (workspaceId: string) => UnitOfWork<OrgUsageRepos>;
   };
 }): OrgService {
   /** The org a slug names for any of its members; a stranger's is missing. */
@@ -398,6 +431,41 @@ export function createOrgService(deps: {
       // denied here means someone moved ownership on while this ran.
       if (res === 'denied') return fail('forbidden', OWNER_ONLY);
       return memberRefused(res, OWNER_ONLY);
+    },
+
+    async usage(user, orgSlug) {
+      const org = await deps.orgs.orgBySlug(user.id, orgSlug);
+      if (org === null) return fail('not_found', NO_ORG);
+      if (org.role === 'member') {
+        return fail('forbidden', "Only org owners and admins see the organization's usage");
+      }
+      if (deps.usage === undefined) return fail('not_found', 'This api has no usage page');
+      const anchor = await deps.orgs.anchorWorkspace(user.id, org.orgId);
+      // As for a workspace create: the role check passed and every org keeps a workspace.
+      if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
+      const multi = deps.multi();
+      return deps.usage.uow(anchor).transaction(async (repos) => {
+        // Single mode never reads the plan, as it is never held to one (REQ-752).
+        const plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
+        // The plan's AI limit caps the operator's key (D-2261); single mode has no operator.
+        const counts = await repos.usage.usage(
+          user.id,
+          multi ? 'ai_operator_spend_micros' : 'ai_spend_micros',
+        );
+        const period = await repos.usage.period();
+        return ok({
+          plan: plan?.planKey ?? NO_PLAN_KEY,
+          period_start: period.start.toISOString(),
+          period_end: period.end.toISOString(),
+          counted_at: period.countedAt?.toISOString() ?? null,
+          lines: counts.map((c) => ({
+            metric: c.metric,
+            used: c.used,
+            limit: plan?.limits[USAGE_LIMIT[c.metric]] ?? null,
+            by_workspace: c.byWorkspace.map((w) => ({ workspace_id: w.workspaceId, used: w.used })),
+          })),
+        });
+      });
     },
   };
 }

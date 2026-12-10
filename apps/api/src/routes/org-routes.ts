@@ -9,6 +9,7 @@ import {
   OrgMembers,
   OrgMemberUpdate,
   OrgUpdate,
+  OrgUsage,
   OwnershipTransfer,
   OrgWorkspace,
   OrgWorkspaces,
@@ -208,6 +209,13 @@ export function orgRoutes(
             reply,
             await controller.removeMember(token(req), req.params.slug, req.params.userId),
           ),
+      );
+      // This month's use against the plan, for owners and admins (REQ-755).
+      app.get(
+        '/orgs/:slug/usage',
+        { schema: { tags: ['orgs'], params: OrgParams, response: { 200: OrgUsage, ...reads } } },
+        async (req, reply) =>
+          sendResult(reply, await controller.getUsage(token(req), req.params.slug)),
       );
       app.post(
         '/orgs/:slug/transfer',

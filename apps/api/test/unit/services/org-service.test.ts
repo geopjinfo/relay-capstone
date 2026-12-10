@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { OrgUsage, usageLevel } from '@relay/contract';
 import type {
   MemberWrite,
   MyOrg,
   OrgAccess,
   OrgMemberRow,
   OrgRepository,
+  OrgUsageCount,
   SpaceWrite,
 } from '@relay/db';
-import { UNLIMITED_PLAN } from '@relay/engine';
+import { UNLIMITED_PLAN, type OrgPlan } from '@relay/engine';
 import { pino } from 'pino';
-import { createOrgService, type PlannedWorkspaceRepos } from '../../../src/services/org-service.js';
+import {
+  createOrgService,
+  type OrgUsageRepos,
+  type PlannedWorkspaceRepos,
+} from '../../../src/services/org-service.js';
 
 const ANA = { id: 'usr_ana' };
 const newId = (prefix: 'org' | 'ws') => `${prefix}_TEST`;
@@ -475,5 +481,182 @@ describe('plan workspace limits (REQ-752)', () => {
     );
     expect(res.ok && res.value.planWarning).toBeUndefined();
     expect(res.ok).toBe(true);
+  });
+});
+
+describe('org usage (REQ-755)', () => {
+  const access = (role: OrgAccess['role']): OrgAccess => ({
+    orgId: 'org_a',
+    slug: 'acme',
+    name: 'A',
+    role,
+    personal: false,
+  });
+  const START = new Date('2026-12-01T00:00:00.000Z');
+  const END = new Date('2027-01-01T00:00:00.000Z');
+  const COUNTED = new Date('2026-12-09T22:00:00.000Z');
+  const two = (a: number, b: number) => [
+    { workspaceId: 'ws_one', used: a },
+    { workspaceId: 'ws_two', used: b },
+  ];
+  const COUNTS: OrgUsageCount[] = [
+    { metric: 'runs', used: 80, byWorkspace: two(60, 20) },
+    { metric: 'steps', used: 400, byWorkspace: two(300, 100) },
+    { metric: 'ai_spend_micros', used: 12_000_000, byWorkspace: two(12_000_000, 0) },
+    { metric: 'members', used: 4, byWorkspace: two(3, 2) },
+    { metric: 'workspaces', used: 2, byWorkspace: [] },
+    { metric: 'workflows', used: 3, byWorkspace: two(2, 1) },
+    { metric: 'storage_bytes', used: 5_000, byWorkspace: two(4_000, 1_000) },
+  ];
+
+  function usageService(opts: {
+    role?: OrgAccess['role'] | null;
+    multi?: boolean;
+    plan?: OrgPlan | null;
+    countedAt?: Date | null;
+    anchor?: string | null;
+  }) {
+    const r = repo({ access: opts.role === null ? null : access(opts.role ?? 'owner') });
+    const anchors: string[] = [];
+    const reads: unknown[][] = [];
+    let planReads = 0;
+    const orgs: OrgRepository = {
+      ...r.orgs,
+      anchorWorkspace: () => Promise.resolve(opts.anchor === undefined ? 'ws_one' : opts.anchor),
+    };
+    const repos: OrgUsageRepos = {
+      plans: {
+        current: () => {
+          planReads += 1;
+          return Promise.resolve(opts.plan === undefined ? null : opts.plan);
+        },
+      },
+      usage: {
+        usage: (...args) => {
+          reads.push(args);
+          return Promise.resolve(COUNTS);
+        },
+        period: () =>
+          Promise.resolve({
+            start: START,
+            end: END,
+            countedAt: opts.countedAt === undefined ? COUNTED : opts.countedAt,
+          }),
+      },
+    };
+    const service = createOrgService({
+      orgs,
+      multi: () => opts.multi ?? true,
+      newId,
+      usage: {
+        uow: (workspaceId) => {
+          anchors.push(workspaceId);
+          return { transaction: (fn) => fn(repos) };
+        },
+      },
+    });
+    return { service, anchors, reads, planReads: () => planReads };
+  }
+
+  const TEAM: OrgPlan = {
+    planKey: 'team',
+    limits: {
+      ...UNLIMITED_PLAN.limits,
+      runs_per_month: 100,
+      steps_per_month: 10_000,
+      ai_spend_micros_per_month: 10_000_000,
+      members: 10,
+      workspaces: 5,
+      workflows: 3,
+      storage_bytes: null,
+    },
+  };
+
+  it("REQ-755: each metric's use, its plan limit and its use by workspace, in the contract's shape and order", async () => {
+    const u = usageService({ plan: TEAM });
+    const res = await u.service.usage(ANA, 'acme');
+    const body = OrgUsage.parse(res.ok ? res.value : null);
+    expect(body.plan).toBe('team');
+    expect(body.period_start).toBe('2026-12-01T00:00:00.000Z');
+    expect(body.period_end).toBe('2027-01-01T00:00:00.000Z');
+    expect(body.counted_at).toBe('2026-12-09T22:00:00.000Z');
+    expect(body.lines.map((l) => [l.metric, l.used, l.limit])).toEqual([
+      ['runs', 80, 100],
+      ['steps', 400, 10_000],
+      ['ai_spend_micros', 12_000_000, 10_000_000],
+      ['members', 4, 10],
+      ['workspaces', 2, 5],
+      ['workflows', 3, 3],
+      ['storage_bytes', 5_000, null],
+    ]);
+    expect(body.lines[0]?.by_workspace).toEqual([
+      { workspace_id: 'ws_one', used: 60 },
+      { workspace_id: 'ws_two', used: 20 },
+    ]);
+    expect(body.lines.find((l) => l.metric === 'workspaces')?.by_workspace).toEqual([]);
+    // Read in one of the org's workspaces, for the caller, with the operator's AI spend.
+    expect(u.anchors).toEqual(['ws_one']);
+    expect(u.reads).toEqual([['usr_ana', 'ai_operator_spend_micros']]);
+  });
+
+  it('REQ-755: usageLevel reads each line as ok, warning from 80% and over at the limit', async () => {
+    const res = await usageService({ plan: TEAM }).service.usage(ANA, 'acme');
+    const levels = Object.fromEntries(
+      (res.ok ? res.value.lines : []).map((l) => [l.metric, usageLevel(l.used, l.limit)]),
+    );
+    expect(levels).toEqual({
+      runs: 'warning',
+      steps: 'ok',
+      ai_spend_micros: 'over',
+      members: 'ok',
+      workspaces: 'ok',
+      workflows: 'over',
+      storage_bytes: 'ok',
+    });
+  });
+
+  it('REQ-755: an org with no plan row has no limits; the rollup never having run reads counted_at null', async () => {
+    const res = await usageService({ plan: null, countedAt: null }).service.usage(ANA, 'acme');
+    expect(res.ok && res.value.plan).toBe('none');
+    expect(res.ok && res.value.lines.every((l) => l.limit === null)).toBe(true);
+    expect(res.ok && res.value.counted_at).toBeNull();
+  });
+
+  it('REQ-755: single mode shows the unlimited plan with no limits, reads no plan and counts all AI spend', async () => {
+    const u = usageService({ multi: false, plan: TEAM });
+    const res = await u.service.usage(ANA, 'default');
+    expect(res.ok && res.value.plan).toBe('unlimited');
+    expect(res.ok && res.value.lines.map((l) => l.limit)).toEqual(Array(7).fill(null));
+    expect(res.ok && res.value.lines.every((l) => usageLevel(l.used, l.limit) === 'ok')).toBe(true);
+    expect(u.planReads()).toBe(0);
+    expect(u.reads).toEqual([['usr_ana', 'ai_spend_micros']]);
+  });
+
+  it('REQ-755: a plain member is refused, a stranger reads it as missing, and neither reads usage', async () => {
+    const member = usageService({ role: 'member' });
+    const refused = await member.service.usage(ANA, 'acme');
+    expect(refused.ok ? null : refused.error.code).toBe('forbidden');
+    const stranger = usageService({ role: null });
+    const missing = await stranger.service.usage(ANA, 'other-org');
+    expect(missing.ok ? null : missing.error.code).toBe('not_found');
+    expect([...member.anchors, ...stranger.anchors, ...member.reads, ...stranger.reads]).toEqual(
+      [],
+    );
+  });
+
+  it('REQ-755: an admin whose org gives no workspace to read in gets an internal error', async () => {
+    const u = usageService({ role: 'admin', anchor: null });
+    const res = await u.service.usage(ANA, 'acme');
+    expect(res.ok ? null : res.error.code).toBe('internal_error');
+    expect(u.reads).toEqual([]);
+  });
+
+  it('REQ-755: an api built without the usage read answers not_found, as one without the route', async () => {
+    const r = repo({ access: access('owner') });
+    const res = await createOrgService({ orgs: r.orgs, multi: () => true, newId }).usage(
+      ANA,
+      'acme',
+    );
+    expect(res.ok ? null : res.error.code).toBe('not_found');
   });
 });

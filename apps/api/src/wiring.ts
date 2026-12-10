@@ -88,6 +88,7 @@ import {
   createOrgPlanRepository,
   createOrgRepository,
   createOrgSsoRepository,
+  createOrgUsageRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
   createPlanUsageRepository,
@@ -3219,6 +3220,18 @@ export function wireApi(w: Wiring): WiredApi {
                         },
                       }
                     : {}),
+                  // The usage page (REQ-755) in both modes, read in one of the org's workspaces.
+                  usage: {
+                    uow: (workspaceId: string) =>
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          plans: createOrgPlanRepository(ex, { workspaceId }),
+                          usage: createOrgUsageRepository(ex, { counters: planCounters }),
+                        }),
+                        { ...hooks, workspaceId },
+                      ),
+                  },
                 }),
               }),
               eventsDep,
