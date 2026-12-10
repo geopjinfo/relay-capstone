@@ -1,6 +1,7 @@
 -- Up Migration
 -- REQ-730 part 3b (D-2143). An archived workspace takes no new work: its API keys stop matching,
--- its webhooks read as unknown and multi mode's schedule loop skips it. Sessions are refused by
+-- its webhooks read as unknown and multi mode's loops that start work or tell people (schedules,
+-- reminders, digests) skip it. Sessions are refused by
 -- the api's membership read, which joins the workspace row. Runs already queued finish, and the
 -- other per-workspace loops (retention, approval expiry, child runs) keep visiting it so nothing
 -- in flight is left half done. Restoring the workspace brings all of it back unchanged.
@@ -31,7 +32,7 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- The schedule loop's list: every workspace that isn't archived.
+  -- The list those loops visit: every workspace that isn't archived.
   EXECUTE format($f$
     CREATE FUNCTION relay_active_workspace_ids() RETURNS SETOF text
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
@@ -39,7 +40,19 @@ BEGIN
       SELECT id FROM workspaces WHERE archived_at IS NULL ORDER BY id
     $body$
   $f$, current_schema());
+
+  -- The worker can't read workspaces (no grant, and its policies are the api's), so its eval
+  -- schedule claim asks for the archived ids through this owner's function.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_archived_workspace_ids() RETURNS SETOF text
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+      SELECT id FROM workspaces WHERE archived_at IS NOT NULL
+    $body$
+  $f$, current_schema());
 END
 $$;
+REVOKE ALL ON FUNCTION relay_archived_workspace_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_archived_workspace_ids() TO relay_worker;
 REVOKE ALL ON FUNCTION relay_active_workspace_ids() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_active_workspace_ids() TO relay_api;

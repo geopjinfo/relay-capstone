@@ -54,7 +54,7 @@ import {
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
-import { perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
+import { loopWorkspaces, perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
 import { perWorkspace } from './tenancy/per-workspace.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
@@ -543,8 +543,7 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     const visit = (l: LoopSpec) =>
       perWorkspace({
         ...l,
-        workspaces: () =>
-          l.activeOnly === true ? workspaces.activeWorkspaceIds() : workspaces.workspaceIds(),
+        workspaces: loopWorkspaces(l, workspaces),
         log: logger,
       });
     if (wired.scheduler !== undefined) {

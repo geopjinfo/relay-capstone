@@ -21,6 +21,17 @@ const ACTIVE_ONLY: ReadonlySet<string> = new Set([
   'insight_digests',
 ]);
 
+/** The workspaces a loop visits on a pass: active ones only when the loop starts work. */
+export function loopWorkspaces(
+  loop: Pick<LoopSpec, 'activeOnly'>,
+  lookup: {
+    workspaceIds(): Promise<readonly string[]>;
+    activeWorkspaceIds(): Promise<readonly string[]>;
+  },
+): () => Promise<readonly string[]> {
+  return loop.activeOnly === true ? () => lookup.activeWorkspaceIds() : () => lookup.workspaceIds();
+}
+
 export interface LoopSpec {
   readonly name: string;
   readonly everyMs: number;
