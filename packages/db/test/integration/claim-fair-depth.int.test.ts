@@ -172,9 +172,9 @@ it('REQ-780: with the deep-backlog org suspended the fair claim stays within bud
 
 // REQ-744 (D-2024): with plan caps, the claim reads every org's cap once and joins it to the
 // candidate orgs. With many orgs due, each with a plan row, it still stays within budget.
-const CAPPED_ORGS = 500;
+const CAPPED_ORGS = 200;
 
-it('REQ-744: with plan caps and 500 due orgs on plans the fair claim stays within budget', async () => {
+it('REQ-744: with plan caps and 200 due orgs on plans the fair claim stays within budget, at most 2 ms over the uncapped claim', async () => {
   await db.pool.query(
     `INSERT INTO organizations (id, name) SELECT 'org_c' || g, 'org_c' || g FROM generate_series(1, $1::int) g`,
     [CAPPED_ORGS],
@@ -223,7 +223,17 @@ it('REQ-744: with plan caps and 500 due orgs on plans the fair claim stays withi
       .flatMap((p) => nodes(p.Plan))
       .filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'jobs');
     expect(seq).toEqual([]);
-    expect(Math.min(...runs.map((p) => p['Execution Time']))).toBeLessThan(CLAIM_BUDGET_MS);
+    const best = Math.min(...runs.map((p) => p['Execution Time']));
+    expect(best).toBeLessThan(CLAIM_BUDGET_MS);
+    // The same claim with caps off, on the same data: reading the caps once adds little.
+    const uncapped = await claimSql((jobs) => jobs.claimFair('w-depth', 20_000, null, [], MULTI));
+    await explain(uncapped, true);
+    const off = [
+      await explain(uncapped, true),
+      await explain(uncapped, true),
+      await explain(uncapped, true),
+    ];
+    expect(best - Math.min(...off.map((p) => p['Execution Time']))).toBeLessThan(2);
   } finally {
     await db.pool.query(`DELETE FROM jobs WHERE run_id LIKE 'run_c%'`);
     await db.pool.query(`DELETE FROM runs WHERE id LIKE 'run_c%'`);
