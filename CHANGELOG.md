@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Hosted trial demo org's mock calls, REQ-719 part two (D-2324, D-2325): the worker's `RELAY_ORG_EGRESS_ALLOW` (multi mode only) lets one org's runs reach exact `host:port` pairs past the SSRF guard, and `compose.trial-org.yaml` sets it so the demo org's showcase email and refund steps reach the shared stack's mock world; every other org still gets `destination_blocked` there. A database, model, mail, trace, metrics or metadata host stops the worker.
 - Per-org KEKs (REQ-763 part two, D-2178): `RELAY_SECRETS_ORG_KEKS_FILE` gives an org its own key-encryption key for its workspaces' data keys, `secrets-rewrap --org` rotates one org, and dropping an org's KEK leaves only that org's secrets unreadable, backups included.
 - Per-org admission (v3, REQ-743, D-2023): in multi mode, a manual run, re-run or webhook is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0186 adds `relay_org_queued_jobs`.
 - Per-org SAML sign-in (v3, REQ-737 part two, D-2219): in multi mode an org owner can set a SAML IdP instead of an OIDC provider (`PUT /orgs/{slug}/sso` with `protocol: saml`), and its people sign in through it from Sign in with SSO, back at `POST /auth/sso/saml/acs`. Migration 0187 adds the protocol and SAML columns to `org_sso`. Off unless `RELAY_ORG_SSO` is on.
