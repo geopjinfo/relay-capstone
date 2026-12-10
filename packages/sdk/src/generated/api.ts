@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 30c04b2d8f2c0f0f16361f7362c15d2276d4d755e6b91fd90a8675a990db4d78, body eb725fb05c4cdb2f5cf4b41b94e2875c36c18aa42e8e29da5c75d370ebe702c5.
+// Stamp: source d2ec4febbcc7da52bad7e2ef9366c12cee04676150400780fd46c937e24c2611, body 11123ee50f91a3b3d740077883d1d20f0ffe223ad0b6b812ceb9be2f6bd0290e.
 
 export interface paths {
   '/account': {
@@ -213666,6 +213666,14 @@ export interface paths {
           };
           content: {
             'application/json': {
+              break_glass: {
+                display_name: string | null;
+                email: string;
+                has_password: boolean;
+                has_totp: boolean;
+                ready: boolean;
+                user_id: string;
+              }[];
               client_id: string | null;
               domains: {
                 domain: string;
@@ -214569,6 +214577,14 @@ export interface paths {
           };
           content: {
             'application/json': {
+              break_glass: {
+                display_name: string | null;
+                email: string;
+                has_password: boolean;
+                has_totp: boolean;
+                ready: boolean;
+                user_id: string;
+              }[];
               client_id: string | null;
               domains: {
                 domain: string;
@@ -217584,6 +217600,14 @@ export interface paths {
           };
           content: {
             'application/json': {
+              break_glass: {
+                display_name: string | null;
+                email: string;
+                has_password: boolean;
+                has_totp: boolean;
+                ready: boolean;
+                user_id: string;
+              }[];
               client_id: string | null;
               domains: {
                 domain: string;
