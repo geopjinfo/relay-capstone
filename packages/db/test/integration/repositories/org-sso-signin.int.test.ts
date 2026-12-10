@@ -92,6 +92,14 @@ describe('org SSO sign-in data (REQ-736 part two)', () => {
     // An existing member's roles are never touched; an owner or admin is named as one.
     expect(await signIn.join('usr_si_owner', 'org_si', 'acme.test')).toBe('manager');
     expect((await rolesOf('usr_si_owner')).org).toEqual([{ org_id: 'org_si', role: 'owner' }]);
+    // A plain org member who administers one of its workspaces counts as a manager too.
+    await db.pool.query(
+      `UPDATE workspace_memberships SET role = 'admin' WHERE user_id = 'usr_si_ana' AND workspace_id = 'ws_si_main'`,
+    );
+    expect(await signIn.join('usr_si_ana', 'org_si', 'acme.test')).toBe('manager');
+    await db.pool.query(
+      `UPDATE workspace_memberships SET role = 'editor' WHERE user_id = 'usr_si_ana' AND workspace_id = 'ws_si_main'`,
+    );
   });
 
   it('REQ-736: no one joins through an unverified domain, another org, or an org with no active workspace', async () => {

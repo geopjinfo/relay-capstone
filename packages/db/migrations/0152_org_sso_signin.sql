@@ -87,8 +87,9 @@ BEGIN
 
   -- Adds an existing person to the org on an SSO sign-in: a plain org member with the join role
   -- in the SSO workspace, which becomes their last one. 'joined', 'member' or 'manager' (already
-  -- in the org, nothing changes; 'manager' is an owner or admin), 'not_configured' (the domain or
-  -- provider went) or 'no_workspace'.
+  -- in the org, nothing changes; 'manager' is an owner or admin of the org or of any of its
+  -- workspaces, whom the TOTP rule for admins covers), 'not_configured' (the domain or provider
+  -- went) or 'no_workspace'.
   EXECUTE format($f$
     CREATE FUNCTION relay_sso_join(p_user text, p_org_id text, p_domain text) RETURNS text
       LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
@@ -109,8 +110,15 @@ BEGIN
       IF v_role IS NULL THEN
         RETURN 'not_configured';
       END IF;
+      IF v_org_role IN ('owner', 'admin') OR EXISTS (
+        SELECT 1 FROM workspace_memberships m
+          JOIN workspaces w ON w.id = m.workspace_id AND w.org_id = p_org_id
+         WHERE m.user_id = p_user AND m.role IN ('owner', 'admin')
+      ) THEN
+        RETURN 'manager';
+      END IF;
       IF v_org_role IS NOT NULL THEN
-        RETURN CASE WHEN v_org_role IN ('owner', 'admin') THEN 'manager' ELSE 'member' END;
+        RETURN 'member';
       END IF;
       IF NOT relay_sso_workspace_locked(v_ws) THEN
         RETURN 'no_workspace';

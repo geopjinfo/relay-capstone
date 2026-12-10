@@ -1,5 +1,6 @@
 import type { SignInError } from '@relay/contract';
 import { clearedSsoFlowCookie, ssoFlowCookie, ssoFlowFrom } from '../lib/oidc-flow.js';
+import { addressBucket } from '../lib/rate-limiter.js';
 import { sessionCookie, sessionTokenFrom } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type { AuthTrail } from '../services/auth-audit.js';
@@ -55,11 +56,17 @@ export function createOrgSsoLoginController(
   const starts = new Map<string, { count: number; resetAt: number }>();
   const startAllowed = (ip: string): boolean => {
     const t = now();
-    const seen = starts.get(ip);
+    // An IPv6 client is its /64, so rotating addresses inside it doesn't dodge the limit.
+    const bucket = addressBucket(ip);
+    const seen = starts.get(bucket);
     if (seen === undefined || seen.resetAt <= t) {
-      // Forgetting everyone at once is fine here: the window is a minute.
-      if (starts.size >= TRACKED_ADDRESSES) starts.clear();
-      starts.set(ip, { count: 1, resetAt: t + 60_000 });
+      starts.delete(bucket);
+      if (starts.size >= TRACKED_ADDRESSES) {
+        for (const [key, entry] of starts) if (entry.resetAt <= t) starts.delete(key);
+      }
+      // Full of live windows: new addresses wait, so a flood can't reset anyone else's count.
+      if (starts.size >= TRACKED_ADDRESSES) return false;
+      starts.set(bucket, { count: 1, resetAt: t + 60_000 });
       return true;
     }
     seen.count += 1;
