@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
+import { createDb, createRepositories } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let db: TestDatabase;
@@ -33,5 +34,16 @@ describe('workflow slugs (0132)', () => {
     await insert('wf_SLUGA', 'ws_default');
     await insert('wf_SLUGB', 'ws_sl');
     await expect(insert('wf_SLUGC', 'ws_sl')).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('REQ-705: a trigger target is found by its slug inside the scoped workspace only', async () => {
+    const id = await insertWorkflow(db.pool, { workspaceId: 'ws_sl' });
+    await db.pool.query(`UPDATE workflows SET slug = 'billing-flow' WHERE id = $1`, [id]);
+    const kdb = createDb(db.pool);
+    const inB = createRepositories(kdb, { workspaceId: 'ws_sl' }).workflows;
+    const inDefault = createRepositories(kdb, { workspaceId: 'ws_default' }).workflows;
+    expect((await inB.getTriggerTarget('billing-flow', 'slug'))?.id).toBe(id);
+    expect(await inB.getTriggerTarget('billing-flow')).toBeNull();
+    expect(await inDefault.getTriggerTarget('billing-flow', 'slug')).toBeNull();
   });
 });

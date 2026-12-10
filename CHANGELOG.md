@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workflow references by slug (v3, REQ-705 part two, D-2016): a `call_workflow` step and `on_failure` find the other workflow by its slug in the run's workspace, so in multi mode authors use the names they chose. Single mode is unchanged, since there the slug is the id.
 - Workflow ids in multi mode (v3, REQ-705 part one, D-2009): with `RELAY_TENANCY=multi` the server picks `wf_<ulid>` ids and the id the client sent becomes a slug unique per workspace, so tenants can't squat or probe each other's workflow names. Migration 0132 adds `workflows.slug`. Single mode keeps client ids exactly.
 - Worker tenancy (v3, REQ-714 part one, D-2008): the statement that fences a job's lease (and the keyed claim's lease) also sets the transaction's workspace to the job's, so everything the worker writes in that checkpoint lands in the right workspace. The worker now starts with `RELAY_TENANCY=multi`. Single mode writes the same rows; the fence costs about 0.03 ms more (E-031).
 - Multi mode holds the worker back until it scopes jobs per workspace (v3, D-2007): the worker refuses `RELAY_TENANCY=multi`, and the api's login and background loops act in the default workspace.

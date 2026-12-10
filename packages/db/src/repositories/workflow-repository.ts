@@ -120,8 +120,12 @@ export interface WorkflowRepository {
   get(id: string): Promise<WorkflowRecord | null>;
   /** `get` with the row locked FOR UPDATE: an api edit that reads stored values before it writes. */
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
-  /** The definition a trigger would run, read with the workflow (REQ-220). */
-  getTriggerTarget(id: string): Promise<TriggerTarget | null>;
+  /**
+   * The definition a trigger would run, read with the workflow (REQ-220). `slug` finds it by its
+   * slug in the workspace, as a definition names another workflow (REQ-705); in single mode a
+   * workflow's slug is its id, so both find the same row.
+   */
+  getTriggerTarget(id: string, by?: 'id' | 'slug'): Promise<TriggerTarget | null>;
   /** A workflow's versions, newest first, keyset on the number (REQ-221). */
   listVersions(workflowId: string, query: VersionPageQuery): Promise<VersionPage>;
   /** One version, or null when the workflow has no such version (REQ-221). */
@@ -323,7 +327,7 @@ export function createWorkflowRepository(
       return row === undefined ? null : toWorkflow(row);
     },
 
-    async getTriggerTarget(id) {
+    async getTriggerTarget(id, by = 'id') {
       const row = await db
         .selectFrom('workflows as w')
         .leftJoin('workflow_versions as v', (join) =>
@@ -339,7 +343,7 @@ export function createWorkflowRepository(
           'w.published_version',
           'v.definition as version_definition',
         ])
-        .where('w.id', '=', id)
+        .where(by === 'slug' ? 'w.slug' : 'w.id', '=', id)
         .where((eb) => (ws === undefined ? eb.lit(true) : eb('w.workspace_id', '=', ws)))
         .executeTakeFirst();
       if (row === undefined) return null;
@@ -348,14 +352,14 @@ export function createWorkflowRepository(
           id: row.id,
           status: row.status,
           version: null,
-          definition: parsed(id, 'workflows.definition', row.definition),
+          definition: parsed(row.id, 'workflows.definition', row.definition),
         };
       }
       return {
         id: row.id,
         status: row.status,
         version: row.published_version,
-        definition: parsed(id, 'workflow_versions.definition', row.version_definition),
+        definition: parsed(row.id, 'workflow_versions.definition', row.version_definition),
       };
     },
 
