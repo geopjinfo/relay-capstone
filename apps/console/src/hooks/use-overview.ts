@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { ApprovalPage, RunList, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { acknowledgeRun, getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
@@ -15,6 +9,7 @@ import {
   type OverviewRange,
 } from '../app/overview-range.js';
 import { POLLED, useLive } from '../app/live.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import {
   COUNTS_POLL_MS,
   focusRefetch,
@@ -39,6 +34,7 @@ export interface OverviewStats {
  */
 export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewStats> {
   const { client } = useApi();
+  const cache = useQueryClient();
   const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewStats(range),
@@ -52,7 +48,7 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
       );
       return { stats, range, now };
     },
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => (fromThisWorkspace(cache, query) ? previous : undefined),
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
