@@ -1935,6 +1935,7 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
+- Rows stack the label over the value once their own column is under 22rem (D-2281), so a group nested in a narrow pane, like the step inspector's, never squeezes its values to one character per line.
 
 ### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
 Decision D-1484.
