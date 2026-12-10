@@ -301,8 +301,10 @@ describe('v3 sign-up (REQ-720)', () => {
       'POST /signup': () => json(202, { status: 'verification_sent' }),
     });
     await screen.findByText(/no new organization is made/);
-    // A provider can't sign up on an invite-only install until invites are checked.
-    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
     await user.type(screen.getByLabelText('Your name'), 'Grace');
     await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
     await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
@@ -313,6 +315,23 @@ describe('v3 sign-up (REQ-720)', () => {
       invite_token: INVITE,
     });
     expect(window.location.href).not.toContain(INVITE);
+  });
+
+  it('REQ-732: a password sign-up from an invite says to open the link again after verifying', async () => {
+    const user = userEvent.setup();
+    await open(`#/signup?invite=${INVITE}`, {
+      'GET /auth/options': () => json(200, OPTIONS),
+      'POST /signup': () => json(202, { status: 'verification_sent' }),
+    });
+    await user.type(await screen.findByLabelText('Your name'), 'Grace');
+    await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
+    await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your inbox' });
+    expect(
+      screen.getByText('After verifying, open the invite link from your email again to join.'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -441,6 +460,23 @@ describe('v3 password reset (REQ-723)', () => {
 describe('v3 accept invite (REQ-732)', () => {
   const path = `/invites/${INVITE}`;
 
+  it('REQ-732: an invite opens provider sign-up on an invite-only install', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false }),
+    });
+    await user.click(await screen.findByRole('link', { name: 'Create an account to join' }));
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
+    expect(screen.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute(
+      'href',
+      `/auth/github/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
+  });
+
   it('REQ-732: shows the org, inviter and roles, and joins on accept', async () => {
     const user = userEvent.setup();
     const view = await open(`#/invite/${INVITE}`, {
@@ -470,6 +506,80 @@ describe('v3 accept invite (REQ-732)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign in as grace@acme.io first');
     // Held for after sign-in, so the person needn't find the email again (D-2127).
     expect(takePendingInvite()).toBe(INVITE);
+  });
+
+  it('REQ-732: accepting before verifying says to verify first', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () =>
+        apiError(403, 'email_unverified', 'Verify your email before accepting'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Verify grace@acme.io first. The link is in the email Relay sent when the account was made.',
+    );
+    expect(screen.getByRole('link', { name: 'Resend verification email' })).toHaveAttribute(
+      'href',
+      '#/verify?email=grace%40acme.io',
+    );
+  });
+
+  it('REQ-732: accepting as another address names the invited one', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () => apiError(403, 'forbidden', 'Wrong address'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This invite went to grace@acme.io. Sign in as that address to accept it.',
+    );
+    await user.click(screen.getByRole('link', { name: 'Sign in' }));
+    expect(takePendingInvite()).toBe(INVITE);
+  });
+
+  it('REQ-732: accepting when already a member says so', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () => apiError(409, 'already_member', 'Already a member'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('heading', { name: "You're already in Acme" })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Open Relay' })).toHaveAttribute('href', '#/');
+  });
+
+  it('REQ-732: the invite says in words what each workspace role can do', async () => {
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () =>
+        json(200, {
+          ...PREVIEW,
+          workspaces: [
+            { name: 'View', role: 'viewer' },
+            { name: 'Approve', role: 'approver' },
+            { name: 'Edit', role: 'editor' },
+            { name: 'Admin', role: 'admin' },
+            { name: 'Own', role: 'owner' },
+          ],
+        }),
+    });
+    await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    expect(
+      screen.getByRole('cell', { name: 'Viewer: sees workflows and runs' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('cell', { name: 'Approver: decides approvals' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('cell', { name: 'Editor: builds and runs workflows' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('cell', { name: 'Admin: manages the workspace and its members' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('cell', { name: 'Owner: everything, including deleting the workspace' }),
+    ).toBeInTheDocument();
   });
 
   it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {

@@ -1,19 +1,52 @@
-import { useEffect, useState, type JSX } from 'react';
+import type { InvitePreview, WorkspaceRole } from '@relay/contract';
+import { useEffect, useId, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button, buttonClass } from '../../components/button.js';
 import { Loading } from '../../components/loading.js';
+import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
 import { rememberInvite } from '../../app/pending-invite.js';
-import {
-  AccessLayout,
-  failureText,
-  forgetToken,
-  holdInvite,
-  FailureLine,
-} from './access-shared.js';
+import { AccessLayout, failureText, forgetToken, holdInvite } from './access-shared.js';
 
 const ORG_ROLE_NAMES = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
+const WORKSPACE_ROLE_WORDS: Record<WorkspaceRole, string> = {
+  viewer: 'Viewer: sees workflows and runs',
+  approver: 'Approver: decides approvals',
+  editor: 'Editor: builds and runs workflows',
+  admin: 'Admin: manages the workspace and its members',
+  owner: 'Owner: everything, including deleting the workspace',
+};
+
+type AcceptFailure =
+  | { kind: 'line'; text: string }
+  | { kind: 'member' }
+  | { kind: 'sign_in' };
+
+export function acceptFailure(error: unknown, invite: InvitePreview): AcceptFailure {
+  if (error instanceof ApiError) {
+    if (error.status === 403 && error.code === 'email_unverified') {
+      return {
+        kind: 'line',
+        text: `Verify ${invite.email} first. The link is in the email Relay sent when the account was made.`,
+      };
+    }
+    if (error.status === 403) return { kind: 'sign_in' };
+    if (error.status === 409) return { kind: 'member' };
+  }
+  return { kind: 'line', text: failureText(error) };
+}
+
+function AlreadyMember(props: { orgName: string }): JSX.Element {
+  return (
+    <AccessLayout title={`You're already in ${props.orgName}`}>
+      <p role="status">Open Relay to use this organization.</p>
+      <p>
+        <a href="#/">Open Relay</a>
+      </p>
+    </AccessLayout>
+  );
+}
 
 /**
  * `#/invite/{token}` (REQ-732): who invited you, to which org and with which roles. An existing
@@ -22,8 +55,11 @@ const ORG_ROLE_NAMES = { owner: 'Owner', admin: 'Admin', member: 'Member' } as c
 export function InvitePage(props: { token: string }): JSX.Element {
   const actions = useAccessActions();
   const preview = useInvitePreview(props.token);
-  const [state, setState] = useState<'idle' | 'busy' | 'joined' | 'needs_sign_in'>('idle');
-  const [failure, setFailure] = useState<string | null>(null);
+  const detailsTitleId = useId();
+  const [state, setState] = useState<'idle' | 'busy' | 'joined' | 'needs_sign_in' | 'member'>(
+    'idle',
+  );
+  const [failure, setFailure] = useState<AcceptFailure | null>(null);
 
   // The token stays in this page's memory; the address bar and history keep only #/invite.
   useEffect(() => {
@@ -60,7 +96,12 @@ export function InvitePage(props: { token: string }): JSX.Element {
           setState('needs_sign_in');
           return;
         }
-        setFailure(failureText(error));
+        const refused = acceptFailure(error, invite);
+        if (refused.kind === 'member') {
+          setState('member');
+          return;
+        }
+        setFailure(refused);
         setState('idle');
       });
   };
@@ -75,36 +116,63 @@ export function InvitePage(props: { token: string }): JSX.Element {
       </AccessLayout>
     );
   }
+  if (state === 'member') return <AlreadyMember orgName={invite.org_name} />;
+
+  const verifyHref = `#/verify?email=${encodeURIComponent(invite.email)}`;
+  const signInFailure = failure?.kind === 'sign_in';
 
   return (
     <AccessLayout title={`Join ${invite.org_name} on Relay`}>
-      <p>
-        {invite.invited_by} invited {invite.email} as{' '}
-        {ORG_ROLE_NAMES[invite.org_role].toLowerCase()}.
-      </p>
-      {invite.workspaces.length > 0 && (
-        <table>
-          <caption className="text-left">Workspaces</caption>
-          <thead>
-            <tr>
-              <th scope="col">Workspace</th>
-              <th scope="col">Role</th>
-            </tr>
-          </thead>
-          <tbody>
-            {invite.workspaces.map((ws) => (
-              <tr key={ws.name}>
-                <td>{ws.name}</td>
-                <td>{ws.role}</td>
+      <Panel titleId={detailsTitleId} title="Invitation">
+        <p>
+          {invite.invited_by} invited {invite.email} as{' '}
+          {ORG_ROLE_NAMES[invite.org_role].toLowerCase()}.
+        </p>
+        {invite.workspaces.length > 0 && (
+          <table>
+            <caption className="text-left">Workspaces</caption>
+            <thead>
+              <tr>
+                <th scope="col">Workspace</th>
+                <th scope="col">Role</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {invite.workspaces.map((ws) => (
+                <tr key={ws.name}>
+                  <td>{ws.name}</td>
+                  <td>{WORKSPACE_ROLE_WORDS[ws.role]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="text-sm text-fg-muted">
+          This invite expires on <Time value={invite.expires_at} />.
+        </p>
+      </Panel>
+      {failure?.kind === 'line' && (
+        <p role="alert">
+          {failure.text}{' '}
+          {failure.text.startsWith('Verify ') && (
+            <a href={verifyHref}>Resend verification email</a>
+          )}
+        </p>
       )}
-      <p className="text-sm text-fg-muted">
-        This invite expires on <Time value={invite.expires_at} />.
-      </p>
-      <FailureLine text={failure} />
+      {signInFailure && (
+        <p role="alert">
+          This invite went to {invite.email}.{' '}
+          <a
+            href="#/sign-in"
+            onClick={() => {
+              rememberInvite(props.token);
+            }}
+          >
+            Sign in
+          </a>{' '}
+          as that address to accept it.
+        </p>
+      )}
       {state === 'needs_sign_in' && (
         <p role="alert">
           Sign in as {invite.email} first. After signing in, this invite opens again.
@@ -125,17 +193,19 @@ export function InvitePage(props: { token: string }): JSX.Element {
           Create an account to join
         </a>
       </div>
-      <p className="text-sm text-fg-muted">
-        Accepting needs you signed in as {invite.email}.{' '}
-        <a
-          href="#/sign-in"
-          onClick={() => {
-            rememberInvite(props.token);
-          }}
-        >
-          Sign in
-        </a>
-      </p>
+      {!signInFailure && (
+        <p className="text-sm text-fg-muted">
+          Accepting needs you signed in as {invite.email}.{' '}
+          <a
+            href="#/sign-in"
+            onClick={() => {
+              rememberInvite(props.token);
+            }}
+          >
+            Sign in
+          </a>
+        </p>
+      )}
     </AccessLayout>
   );
 }

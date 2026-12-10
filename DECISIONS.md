@@ -7604,3 +7604,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the colour comes from tokens the console already had (status `-fg/-bg/-dot`, success/danger text, accent), which hold the preview's exact values. A second, unpolled `GET /stats` for the window before (same length, `to` = this window's start, cached ten minutes, errors read as no change) feeds the tiles' changes. The headline is a paragraph under the h1, not the h1 itself as in the preview.
 - **Why:** George found the port right in layout but greyer than the preview: its colour is in the trend lines, the up/down changes, the status squares on each list row and the headline counts.
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
+
+## D-2294 The invite page explains each refused accept
+- **Date:** 2026-12-10
+- **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
+- **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
+- **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
