@@ -4,6 +4,7 @@ import type {
   AccountTokenRepository,
   AuditRepository,
   EmailOutboxRepository,
+  OrgSsoSignInRepository,
   UnitOfWork,
   UserRepository,
 } from '@relay/db';
@@ -23,6 +24,8 @@ export interface AccountEmailRepositories {
     'profile' | 'setPassword' | 'markEmailVerified' | 'endAllSessions'
   >;
   readonly audit: Pick<AuditRepository, 'append'>;
+  /** Present when org SSO is on (REQ-736): asked inside the reset's own transaction. */
+  readonly orgSso?: Pick<OrgSsoSignInRepository, 'enforcedOrgFor'>;
 }
 
 /**
@@ -89,9 +92,15 @@ export async function queueFollowUpLink(
   return queueAccountLink(repos, links, 'reset_password', user, resendPolicy);
 }
 
+const SSO_REQUIRED =
+  'Your organization signs you in through its own provider. Use Sign in with SSO.';
+
 export interface AccountEmailService {
-  /** `POST /auth/reset`: queues a reset link when the address has an account; silent either way. */
-  requestReset(email: string): Promise<void>;
+  /**
+   * `POST /auth/reset`: queues a reset link when the address has an account; silent either way,
+   * except for an address whose org enforces its own provider, which is `sso_required`.
+   */
+  requestReset(email: string): Promise<Result<null>>;
   confirmReset(token: string, password: string, trail?: AuthTrail): Promise<Result<null>>;
   verifyEmail(token: string, trail?: AuthTrail): Promise<Result<null>>;
   /** `POST /signup/resend`: queues a new link when the account's email isn't verified yet. */
@@ -114,8 +123,15 @@ export function createAccountEmailService(deps: {
   readonly publicUrl: string;
   readonly product?: string;
   readonly resendPolicy?: ResendPolicy;
+  /**
+   * Whether an org enforces its own provider for this email's domain (REQ-736, D-2215, D-2204);
+   * such an address gets no password. Public through /auth/sso/start, so it reveals no account.
+   */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
 }): AccountEmailService {
   const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
+  const enforced = async (email: string): Promise<boolean> =>
+    deps.ssoRequired !== undefined && (await deps.ssoRequired(email.trim().toLowerCase()));
 
   /** Issues a link of `purpose` to the user and queues its email, unless the throttle says no. */
   const send = (purpose: 'verify_email' | 'reset_password', rawEmail: string) =>
@@ -140,7 +156,9 @@ export function createAccountEmailService(deps: {
 
   return {
     async requestReset(email) {
+      if (await enforced(email)) return fail<null>('sso_required', SSO_REQUIRED);
       await send('reset_password', email);
+      return ok(null);
     },
 
     async resendVerification(email) {
@@ -148,7 +166,7 @@ export function createAccountEmailService(deps: {
     },
 
     async confirmReset(token, password, trail = NO_TRAIL) {
-      return deps.uow.transaction(async ({ tokens, account, audit }) => {
+      return deps.uow.transaction(async ({ tokens, account, audit, orgSso }) => {
         const spent = await accountTokens.spend(tokens, token, 'reset_password');
         if (!spent.ok) return fail<null>(spent.reason, 'This reset link can no longer be used');
         const userId = spent.token.subject;
@@ -156,6 +174,13 @@ export function createAccountEmailService(deps: {
         // Disabled since the link went out, or the address changed: the link proves neither.
         if (profile === null || profile.email.toLowerCase() !== spent.token.email.toLowerCase()) {
           return fail<null>('token_invalid', 'This reset link can no longer be used');
+        }
+        // A link sent before the org turned enforcement on can't set a password now either.
+        if (
+          orgSso !== undefined &&
+          (await orgSso.enforcedOrgFor(profile.email.toLowerCase())) !== null
+        ) {
+          return fail<null>('sso_required', SSO_REQUIRED);
         }
         // The word itself isn't echoed: it may be part of the password.
         if (passwordContextWord(password, profile.email) !== null) {

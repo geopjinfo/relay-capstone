@@ -2318,6 +2318,7 @@ export function wireApi(w: Wiring): WiredApi {
               buckets: rateLimitBucketsFor(w),
               disposableDomains: loadDisposableDomains(),
             }),
+            ...ssoEnforcement,
           },
         })
       : undefined;
@@ -2368,11 +2369,13 @@ export function wireApi(w: Wiring): WiredApi {
               users: createUserRepository(ex),
               account: createAccountRepository(ex),
               audit: createAuditRepository(ex),
+              ...(orgSsoEnforcement() ? { orgSso: createOrgSsoSignInRepository(ex) } : {}),
             }),
             { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
           ),
           hasher: w.passwords ?? createArgon2Hasher(),
           publicUrl: w.publicUrl ?? '',
+          ...ssoEnforcement,
         })
       : null;
   // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
@@ -2403,6 +2406,7 @@ export function wireApi(w: Wiring): WiredApi {
           }),
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
+          ...ssoEnforcement,
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
