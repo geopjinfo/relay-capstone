@@ -1,0 +1,170 @@
+import type {
+  ErrorBody,
+  MyOrgs,
+  OrgCreate,
+  OrgMember,
+  OrgMembers,
+  OrgMemberUpdate,
+  OrgUpdate,
+  OrgWorkspace,
+  OrgWorkspaces,
+  SlugCheck,
+  SlugCheckQuery,
+  SwitcherOrg,
+  WorkspaceCreate,
+  WorkspaceUpdate,
+} from '@relay/contract';
+import type { LoginService } from '../services/login-service.js';
+import type { OrgService, OrgUser } from '../services/org-service.js';
+import type { Result } from '../services/result.js';
+import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+
+// The answers name the caller's orgs: private to them, never kept by a shared cache.
+const PRIVATE = { 'cache-control': 'private, no-store' };
+
+export interface OrgController {
+  myOrgs(token: string | null): Promise<HttpResult<MyOrgs | ErrorBody>>;
+  checkSlug(
+    token: string | null,
+    query: SlugCheckQuery,
+  ): Promise<HttpResult<SlugCheck | ErrorBody>>;
+  createOrg(token: string | null, body: OrgCreate): Promise<HttpResult<SwitcherOrg | ErrorBody>>;
+  updateOrg(
+    token: string | null,
+    orgSlug: string,
+    body: OrgUpdate,
+  ): Promise<HttpResult<null | ErrorBody>>;
+  listWorkspaces(
+    token: string | null,
+    orgSlug: string,
+  ): Promise<HttpResult<OrgWorkspaces | ErrorBody>>;
+  createWorkspace(
+    token: string | null,
+    orgSlug: string,
+    body: WorkspaceCreate,
+  ): Promise<HttpResult<OrgWorkspace | ErrorBody>>;
+  updateWorkspace(
+    token: string | null,
+    orgSlug: string,
+    workspaceSlug: string,
+    body: WorkspaceUpdate | { archived: boolean },
+  ): Promise<HttpResult<null | ErrorBody>>;
+  listMembers(token: string | null, orgSlug: string): Promise<HttpResult<OrgMembers | ErrorBody>>;
+  updateMember(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+    body: OrgMemberUpdate,
+  ): Promise<HttpResult<OrgMember | ErrorBody>>;
+  removeMember(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+  ): Promise<HttpResult<null | ErrorBody>>;
+  transferOrg(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+  ): Promise<HttpResult<null | ErrorBody>>;
+}
+
+/**
+ * Org routes act on the signed-in person, not on a workspace (REQ-730, REQ-731): they read the
+ * session cookie themselves, as the account routes do, so the switcher can ask before the tab
+ * has picked a workspace.
+ */
+export function createOrgController(deps: {
+  readonly sessions: Pick<LoginService, 'current'>;
+  readonly orgs: OrgService;
+}): OrgController {
+  async function signedIn(
+    token: string | null,
+  ): Promise<{ ok: true; user: OrgUser } | { ok: false; result: HttpResult<ErrorBody> }> {
+    if (token === null) {
+      return { ok: false, result: toErrorResult({ code: 'unauthorized', message: 'Sign in' }) };
+    }
+    const found = await deps.sessions.current(token);
+    if (!found.ok) return { ok: false, result: toErrorResult(found.error) };
+    return { ok: true, user: { id: found.value.user.id } };
+  }
+
+  function answer<T>(status: number, res: Result<T>): HttpResult<T | ErrorBody> {
+    return res.ok ? { status, body: res.value, headers: PRIVATE } : toErrorResult(res.error);
+  }
+
+  return {
+    async myOrgs(token) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.getMyOrgs, await deps.orgs.myOrgs(who.user));
+    },
+    async checkSlug(token, query) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.checkSlug, await deps.orgs.checkSlug(who.user, query));
+    },
+    async createOrg(token, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.createOrg, await deps.orgs.createOrg(who.user, body));
+    },
+    async updateOrg(token, orgSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.updateOrg, await deps.orgs.updateOrg(who.user, orgSlug, body));
+    },
+    async listWorkspaces(token, orgSlug) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.listOrgWorkspaces,
+        await deps.orgs.listWorkspaces(who.user, orgSlug),
+      );
+    },
+    async createWorkspace(token, orgSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.createWorkspace,
+        await deps.orgs.createWorkspace(who.user, orgSlug, body),
+      );
+    },
+    async updateWorkspace(token, orgSlug, workspaceSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.updateWorkspace,
+        await deps.orgs.updateWorkspace(who.user, orgSlug, workspaceSlug, body),
+      );
+    },
+    async listMembers(token, orgSlug) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.listOrgMembers, await deps.orgs.listMembers(who.user, orgSlug));
+    },
+    async updateMember(token, orgSlug, userId, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.updateOrgMember,
+        await deps.orgs.updateMember(who.user, orgSlug, userId, body),
+      );
+    },
+    async removeMember(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.removeOrgMember,
+        await deps.orgs.removeMember(who.user, orgSlug, userId),
+      );
+    },
+    async transferOrg(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.transferOrg,
+        await deps.orgs.transferOrg(who.user, orgSlug, userId),
+      );
+    },
+  };
+}

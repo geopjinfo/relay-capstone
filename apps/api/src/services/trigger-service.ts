@@ -1077,7 +1077,8 @@ export function createTriggerService(deps: {
       within(runTrace(failed.handlerId), async (trace) => {
         const existing = await repos.runs.findFailureHandlerRunId(failed.runId);
         if (existing !== null) return ok({ runId: existing, replayed: true });
-        const wf = await repos.workflows.getTriggerTarget(failed.handlerId);
+        // A definition names another workflow by slug (REQ-705): the id in single mode.
+        const wf = await repos.workflows.getTriggerTarget(failed.handlerId, 'slug');
         if (wf === null) {
           return fail('workflow_not_published', `Workflow ${failed.handlerId} does not exist`);
         }
@@ -1111,7 +1112,7 @@ export function createTriggerService(deps: {
       within(runTrace(call.workflowId), async (trace) => {
         const existing = await repos.runs.findChildRunId(call.parentRunId, call.stepSeq);
         if (existing !== null) return ok({ runId: existing, replayed: true });
-        const wf = await repos.workflows.getTriggerTarget(call.workflowId);
+        const wf = await repos.workflows.getTriggerTarget(call.workflowId, 'slug');
         if (wf === null) return fail('not_found', `Workflow ${call.workflowId} not found`);
         // A handler runs only for a failed run, never as a step's child.
         const refused = checkManual(wf);

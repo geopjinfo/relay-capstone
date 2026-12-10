@@ -93,6 +93,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   output_mismatch: 'permanent',
   // REQ-475: a missing base or one filled by another model needs a person, not another try.
   knowledge_base_unavailable: 'permanent',
+  // REQ-765: the org's plan leaves the step's type out; only a plan change helps.
+  not_in_plan: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

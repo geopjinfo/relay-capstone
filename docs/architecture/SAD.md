@@ -2333,6 +2333,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Ready jobs | `RELAY_MAX_READY_JOBS` (10,000) due ready jobs; a new run past it is 503 `queue_full` | 13.1.4, REQ-261, D-400 | Built behind `RELAY_QUEUE_ADMISSION` (production, on by default) |
 | Webhook request rate | `RELAY_RATE_HOOK_IP` (300) per address and `RELAY_RATE_HOOK_WORKFLOW` (600) accepted per workflow, per `RELAY_RATE_WINDOW_SECONDS` (60) | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` (production, on by default) |
 | API key request rate | `RELAY_RATE_API_KEY` (600) per key per window | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` |
+| Signed-in request rate (multi mode) | `RELAY_RATE_SESSION` (1200) per user per window, all their sessions together | Section 11, REQ-787 | Built behind `RELAY_RATE_LIMITS`, `RELAY_TENANCY=multi` only |
 | Sign-in attempts | `RELAY_LOGIN_MAX_ATTEMPTS` (10) per account per `RELAY_LOGIN_WINDOW_MINUTES` (15); 5 failures lock it for 15 minutes | Section 11, REQ-216 | Built behind `RELAY_LOCAL_LOGIN` |
 | OpenAPI spec import | 32 MiB route body, 16 Mi characters of spec; a spec URL fetch: 16 MiB, 15 s, no redirects, 2 at once per process; 1 import per api process (429 past it), 15 s and a 192 MB heap for the import thread; the importer's own caps (16 MB JSON, 5 MB YAML, 2,000 operations, 24 MB output), measured in E-023 | REQ-493, REQ-496, D-1290, D-1293, D-1297 | Built behind `RELAY_OPENAPI_IMPORT` (production) |
 

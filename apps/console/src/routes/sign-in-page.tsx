@@ -1,7 +1,9 @@
 import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay/contract';
 import { useId, useState, type JSX, type SyntheticEvent } from 'react';
 import { ApiError } from '../api/api-fetch.js';
+import { markFreshSignIn } from '../app/fresh-sign-in.js';
 import { Button, buttonClass } from '../components/button.js';
+import { ProviderLink } from '../components/provider-link.js';
 import { useSignInExtras } from '../hooks/use-access.js';
 import { useSignIn } from '../hooks/use-sign-in.js';
 
@@ -16,6 +18,10 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'Your provider signed you in with one factor. Turn on two-step sign-in there, then start again.',
   totp_enrolment_required:
     'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
+  link_required:
+    'An account with this email already exists. Sign in with your password, then link this provider from your account page.',
+  identity_taken: 'That provider account is already linked to another Relay account.',
+  reauth_required: 'For your safety, sign in again before linking a provider.',
 };
 
 function providerError(code: string | null): string | null {
@@ -62,6 +68,7 @@ export function SignInPage(props: {
     };
     signIn(body)
       .then(({ session, runEventSession }) => {
+        markFreshSignIn();
         props.onSignedIn(session, runEventSession);
       })
       .catch((err: unknown) => {
@@ -85,18 +92,29 @@ export function SignInPage(props: {
       {notice !== null && <p role="alert">{notice}</p>}
       {props.methods.oidc && (
         <p>
-          <a className={buttonClass('primary')} href={OIDC_START_PATH}>
+          <a
+            className={buttonClass('primary')}
+            href={OIDC_START_PATH}
+            onClick={() => {
+              markFreshSignIn(true);
+            }}
+          >
             Sign in with SSO
           </a>
         </p>
       )}
       {extra !== null && extra.providers.length > 0 && (
-        <ul className="m-0 grid list-none gap-2 p-0" aria-label="Sign in with a provider">
+        <ul
+          className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
+          aria-label="Sign in with a provider"
+        >
           {extra.providers.map((provider) => (
             <li key={provider}>
-              <a className={buttonClass('secondary')} href={`/auth/${provider}/start`}>
-                Continue with {provider === 'google' ? 'Google' : 'GitHub'}
-              </a>
+              <ProviderLink
+                provider={provider === 'google' ? 'Google' : 'GitHub'}
+                href={`/auth/${provider}/start`}
+                label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`}
+              />
             </li>
           ))}
         </ul>

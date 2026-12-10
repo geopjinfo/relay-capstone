@@ -58,6 +58,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   comment_limit_reached: 409,
   test_case_limit_reached: 409,
   template_exists: 409,
+  slug_taken: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -129,6 +130,14 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   token_invalid: 400,
   token_expired: 400,
   token_used: 400,
+  totp_code_invalid: 400,
+  totp_already_enabled: 409,
+  totp_required: 409,
+  password_required: 409,
+  password_incorrect: 400,
+  totp_enrolment_required: 403,
+  last_sign_in_method: 409,
+  sole_org_owner: 409,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -197,6 +206,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
   template_exists:
     'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  slug_taken:
+    'Creating or renaming an org or workspace with an address another one already has; pick another (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:
@@ -343,6 +354,17 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   token_invalid: 'An emailed sign-up or reset link is not one Relay sent',
   token_expired: 'An emailed sign-up or reset link is past its expiry',
   token_used: 'An emailed sign-up or reset link was already used',
+  totp_code_invalid: 'A TOTP code is wrong, already used, or its set-up has lapsed',
+  totp_already_enabled: 'TOTP is already on for this account',
+  totp_required: 'TOTP stays on: single mode or a shared org requires it',
+  password_required: 'TOTP protects a password, and this account signs in through a provider',
+  password_incorrect: 'The current password given to confirm an account change is wrong',
+  totp_enrolment_required:
+    'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
+  last_sign_in_method:
+    'This provider is the only way to sign in to the account; add a password or link another first',
+  sole_org_owner:
+    'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };
 
 /**
@@ -350,6 +372,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
  * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
  */
 export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  rate_limited:
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks, API keys and, with RELAY_TENANCY=multi, each signed-in user (REQ-787); simulations running at once)',
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
   plan_limit_reached:
