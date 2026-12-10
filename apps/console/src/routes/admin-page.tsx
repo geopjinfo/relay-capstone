@@ -323,7 +323,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         return <BillingPage />;
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
-        return <AccessPolicyPage writable={writable} />;
+        return <AccessPolicyPage writable={writable} multi={multiTenancyEnabled(verified?.boot)} />;
       case 'support-access':
         if (graded) return <p>Support access is available in production.</p>;
         // A single-org install has no support access routes, so it isn't asked (REQ-781).
