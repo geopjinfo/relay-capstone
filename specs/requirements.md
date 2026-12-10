@@ -5268,7 +5268,7 @@ Part two (D-1601) is the panel on the Try page.
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
-The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-031.
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
 - `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
 - The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
 - Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
