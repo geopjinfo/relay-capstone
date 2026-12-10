@@ -487,6 +487,7 @@ export {
 } from './repositories/org-invite-repository.js';
 export {
   createOrgSsoRepository,
+  type BreakGlassOwnerRow,
   type OrgDomainRow,
   type OrgSamlSettings,
   type OrgSsoRepository,
