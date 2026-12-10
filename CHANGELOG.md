@@ -799,6 +799,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
+- Org admin: the create dialogs offer a free slug in one click, who-may-join options are cards with the allowed domains as chips, and the usage page says what happens at each limit (REQ-729, REQ-730, REQ-755, D-2296).
 - Plan and billing screen on the api's billing contract (v3, REQ-774, D-2291): the console reads `GET /billing` and the Checkout and Portal answers with the shapes REQ-771 shipped, and the billing read joins the shared query keys.
 - `POST /auth/reset` answers 403 `sso_required` instead of 202 for an email whose org enforces its own provider, and a reset link mailed before enforcement no longer sets a password (REQ-736, REQ-723, D-2204).
 - Tenancy docs (REQ-786, D-2197): the README gains a Tenancy section, the SAD a "Tenancy in multi mode" subsection, the RUNBOOK "Multi-mode operations" (settings, startup refusals, roles, backups, limits, troubleshooting and upgrade notes for the v3 migrations) and CAPACITY.md per-tenant numbers from E-031 to E-034. Features still in review or planned are listed with their REQ ids, not described as built.
