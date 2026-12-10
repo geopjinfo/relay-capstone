@@ -25,6 +25,7 @@ describe('plan limits (REQ-750)', () => {
         ...PLAN_LIMIT_KEYS,
         'code_step_time_ms',
         'code_step_memory_bytes',
+        'agent_turns',
         'extension_nodes',
         'requests_per_window',
         'api_key_requests_per_window',
