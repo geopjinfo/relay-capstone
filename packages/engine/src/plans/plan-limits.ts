@@ -20,6 +20,10 @@ export const planLimitsSchema = z.strictObject({
   retention_days: z.number().int().min(1).max(3650).nullable().default(null),
   running_jobs: count,
   queued_jobs: count,
+  // Platform requests per rate window (REQ-756): the org's sessions and keys together, and the
+  // per-key default. Unset takes the operator's value: the org bucket can't be switched off.
+  requests_per_window: count,
+  api_key_requests_per_window: count,
 });
 
 export type PlanLimits = z.infer<typeof planLimitsSchema>;

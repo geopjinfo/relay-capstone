@@ -53,4 +53,16 @@ describe('plan catalog (REQ-770)', () => {
     expect(catalogPlan('free').limits.runs_per_month).toBe(1_000);
     expect(Object.isFrozen(PLAN_CATALOG[0]?.limits)).toBe(true);
   });
+
+  it('REQ-756: free and team set an org request limit and a per-key default; contact leaves both to the operator', () => {
+    const free = catalogPlan('free').limits;
+    const team = catalogPlan('team').limits;
+    expect([free.requests_per_window, free.api_key_requests_per_window]).toEqual([1_200, 300]);
+    expect([team.requests_per_window, team.api_key_requests_per_window]).toEqual([6_000, 600]);
+    const contact = catalogPlan('contact').limits;
+    expect([contact.requests_per_window, contact.api_key_requests_per_window]).toEqual([
+      null,
+      null,
+    ]);
+  });
 });

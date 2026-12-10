@@ -283,12 +283,23 @@ describe('api config', () => {
     }
   });
 
+  it("REQ-756: RELAY_RATE_ORG sets an org's request limit where its plan sets none, 6000 by default", () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).rateLimits?.limits.org).toBe(6_000);
+    const set = loadApiConfig({ ...prod, RELAY_RATE_ORG: '40' });
+    expect(set.rateLimits?.limits.org).toBe(40);
+    expect(set.settingsEnv.overrides).toEqual({});
+    for (const bad of ['0', '1000001', 'lots']) {
+      expect(errorFor({ ...prod, RELAY_RATE_ORG: bad }).variables).toEqual(['RELAY_RATE_ORG']);
+    }
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig(prod).rateLimits).toEqual({
       windowSeconds: 60,
-      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200 },
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200, org: 6_000 },
     });
     expect(
       loadApiConfig({
@@ -300,7 +311,7 @@ describe('api config', () => {
       }).rateLimits,
     ).toEqual({
       windowSeconds: 10,
-      limits: { hook_ip: 5, hook_workflow: 50, api_key: 20, session: 1_200 },
+      limits: { hook_ip: 5, hook_workflow: 50, api_key: 20, session: 1_200, org: 6_000 },
     });
     expect(loadApiConfig({ ...prod, RELAY_RATE_LIMITS: 'false' }).rateLimits).toBeNull();
     expect(

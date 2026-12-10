@@ -182,6 +182,7 @@ describe('initial migration', () => {
       '0141_workspace_list',
       '0142_role_statement_timeouts',
       '0143_session_rate_scope',
+      '0164_org_rate_scope',
     ]);
   });
 

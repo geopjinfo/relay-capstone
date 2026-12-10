@@ -294,7 +294,7 @@ describe('rate limits (production)', () => {
           repo: createRateLimitRepository(db),
           policy: {
             windowSeconds: 60,
-            limits: { hook_ip: 2, hook_workflow: 2, api_key: 2, session: 2 },
+            limits: { hook_ip: 2, hook_workflow: 2, api_key: 2, session: 2, org: 2 },
           },
         });
       return {

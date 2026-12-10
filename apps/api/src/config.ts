@@ -15,7 +15,11 @@ import {
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
-import { DEFAULT_SESSION_RATE_LIMIT, type RateLimitPolicy } from './lib/rate-limiter.js';
+import {
+  DEFAULT_ORG_RATE_LIMIT,
+  DEFAULT_SESSION_RATE_LIMIT,
+  type RateLimitPolicy,
+} from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
@@ -163,6 +167,8 @@ export const API_ENV_SCHEMA = z
     // Each signed-in user's requests in multi mode (REQ-787, D-2111); not a runtime setting, so a
     // tenant admin can't raise the limit that protects the other tenants.
     RELAY_RATE_SESSION: int(1, 1_000_000).default(DEFAULT_SESSION_RATE_LIMIT),
+    // Each org's platform requests in multi mode when its plan sets none (REQ-756, D-2189).
+    RELAY_RATE_ORG: int(1, 1_000_000).default(DEFAULT_ORG_RATE_LIMIT),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -1074,6 +1080,7 @@ export function loadApiConfig(
             hook_workflow: e.RELAY_RATE_HOOK_WORKFLOW,
             api_key: e.RELAY_RATE_API_KEY,
             session: e.RELAY_RATE_SESSION,
+            org: e.RELAY_RATE_ORG,
           },
         }
       : null,

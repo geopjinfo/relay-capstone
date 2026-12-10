@@ -117,6 +117,39 @@ describe('org plans (REQ-750)', () => {
     }
   });
 
+  it("REQ-756: the api login reads its workspace's org and raw plan limits, null limits with no plan row", async () => {
+    const login = `relay_api_orglim_${randomBytes(4).toString('hex')}`;
+    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_api`);
+    const url = new URL(db.url);
+    url.username = login;
+    url.password = PASSWORD;
+    const pool = createPool(
+      {
+        connectionString: url.toString(),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const read = (workspaceId: string) =>
+        createUnitOfWork(createDb(pool), (ex) => createOrgPlanRepository(ex, { workspaceId }), {
+          workspaceId,
+        }).transaction(async (repo) => ({ ok: true, found: await repo.orgLimits() }));
+      expect((await read('ws_team_b')).found).toEqual({
+        orgId: 'org_team',
+        limits: { runs_per_month: 5000, retention_days: 30 },
+      });
+      expect((await read('ws_none')).found).toEqual({ orgId: 'org_none', limits: null });
+      expect((await read('ws_missing')).found).toBeNull();
+    } finally {
+      await pool.end();
+      await db.pool.query(`DROP ROLE IF EXISTS ${login}`);
+    }
+  });
+
   it('REQ-750: plan keys and limits shapes are checked by the table too', async () => {
     await expect(
       db.pool.query(`INSERT INTO org_plans (org_id, plan_key) VALUES ('org_none', 'Bad Key')`),
