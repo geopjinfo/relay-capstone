@@ -388,7 +388,7 @@ describe('REQ-283: AI evals page', () => {
     if (largestCell === undefined || zeroCell === undefined)
       throw new Error('Missing billing cells');
     expect(largestCell).toHaveClass('cell-fade');
-    expect(largestCell).toHaveStyle({ '--fade-rank': '0' });
+    expect(largestCell).toHaveAttribute('data-fade-rank', '0');
     expect(zeroCell).not.toHaveClass('cell-fade');
   });
 

@@ -729,11 +729,59 @@
 /* Confusion counts arrive largest first, so a good run's diagonal reads before noise. */
 .cell-fade {
   animation: fade-in var(--dur-base) var(--ease) both;
-  animation-delay: calc(var(--fade-rank, 0) * 40ms);
 
   @variant motion-cut {
     animation: none;
   }
+}
+
+/* Larger counts first, 40 ms apart; ranks stop at 12 (ai-evals-page.tsx). */
+.cell-fade[data-fade-rank='1'] {
+  animation-delay: 40ms;
+}
+
+.cell-fade[data-fade-rank='2'] {
+  animation-delay: 80ms;
+}
+
+.cell-fade[data-fade-rank='3'] {
+  animation-delay: 120ms;
+}
+
+.cell-fade[data-fade-rank='4'] {
+  animation-delay: 160ms;
+}
+
+.cell-fade[data-fade-rank='5'] {
+  animation-delay: 200ms;
+}
+
+.cell-fade[data-fade-rank='6'] {
+  animation-delay: 240ms;
+}
+
+.cell-fade[data-fade-rank='7'] {
+  animation-delay: 280ms;
+}
+
+.cell-fade[data-fade-rank='8'] {
+  animation-delay: 320ms;
+}
+
+.cell-fade[data-fade-rank='9'] {
+  animation-delay: 360ms;
+}
+
+.cell-fade[data-fade-rank='10'] {
+  animation-delay: 400ms;
+}
+
+.cell-fade[data-fade-rank='11'] {
+  animation-delay: 440ms;
+}
+
+.cell-fade[data-fade-rank='12'] {
+  animation-delay: 480ms;
 }
 
 @keyframes fade-in {

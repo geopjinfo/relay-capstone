@@ -1,5 +1,5 @@
 import { FeatureOff } from '../components/feature-off.js';
-import { useState, type CSSProperties, type JSX, type ReactNode } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import type {
   EvalCaseChange,
   EvalRun,
@@ -261,8 +261,6 @@ function SuitePanel(props: {
 
 const MAX_CONFUSION_FADE_RANK = 12;
 
-type FadeRankStyle = CSSProperties & { '--fade-rank': number };
-
 function confusionFadeRanks(counts: readonly (readonly number[])[]): Map<string, number> {
   const cells = counts.flatMap((row, i) =>
     row.map((value, j) => ({ key: `${String(i)}:${String(j)}`, value })),
@@ -299,14 +297,13 @@ function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.
           </th>
           {(matrix.counts[i] ?? []).map((n, j) => {
             const rank = ranks.get(`${String(i)}:${String(j)}`);
-            const style: FadeRankStyle | undefined =
-              rank === undefined ? undefined : { '--fade-rank': rank };
             return (
               <td
                 role="cell"
                 key={label(matrix.labels[j] ?? null)}
                 className={rank === undefined ? 'tabular-nums' : 'tabular-nums cell-fade'}
-                style={style}
+                // A data attribute, not a style prop: the CSP allows no inline style (REQ-083).
+                data-fade-rank={rank}
               >
                 {count(n)}
               </td>
