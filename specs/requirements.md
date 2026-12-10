@@ -5365,18 +5365,23 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
 - `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
 - `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
+- Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
+- Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
 
 ### REQ-721 Email verification (v3 Must, T2)
 - `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
 - A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
+- Console `#/verify?token=…` spends the token once (one POST even when React mounts twice), drops it from the address bar, and shows confirmed or the one line for the refusal; `#/verify?email=…` offers a resend on a 60 s cooldown.
 
 ### REQ-723 Password reset by email (v3 Must, T2)
 - `POST /auth/reset` takes an email and answers 202 every time.
 - `POST /auth/reset/confirm` takes a 43-character base64url token and a new password of 12 to 256 characters; a refused token is `token_invalid`, `token_expired` or `token_used`.
+- Console `#/reset` asks for a link and answers the same whatever the address; `#/reset?token=…` drops the token from the address bar, checks the two passwords match and are long enough, and says every session ended and API keys still work.
 
 ### REQ-726 Account and org lifecycle (v3 Must, T2)
 - `GET /account` lists the account, its linked Google and GitHub identities, whether TOTP is on or will be required, and the orgs the user is the only owner of.
 - `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
+- Console `#/settings/account`, from the user menu (D-2096): email and whether it is verified; display name; change password with the current one, or set one on a provider-only account, at least 12 characters and different from the current; sign-in methods with linked providers and two-step state, warning when an org will require it; Delete account lists the orgs the user solely owns and stays off until they're handed over, otherwise asks for the email (any case) and a 6-digit code when two-step is on, then returns to sign-in. An api without `/account` says so.
 
 ### REQ-729 Access policy: who may join (v3 Must, T2)
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
@@ -5388,14 +5393,17 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
 - `slugify` suggests a valid slug from a name, or null when the name gives none, which the create dialogs pre-fill; `localSlugProblem` answers `reserved` or `invalid` before the api is asked, and `GET /slugs/check` adds `taken`. Both are in the plain-TypeScript `@relay/contract/tenancy-rules` entry, so the console imports them by value.
 - Create and rename bodies for orgs and workspaces; a rename must change at least one field. Archiving a workspace is its own bodiless action (`POST …/archive`, `…/unarchive`). The org workspaces list carries member and run counts.
+- Console Admin > Workspace > Workspaces (D-2094): the org's workspaces with members and runs this period, archived ones marked; New workspace suggests an address from the name and shows available, taken, reserved or invalid as typed, and creates only when available; rename in place; Archive asks first and says triggers stop; Restore brings it back. A member without the right sees why; an api without the route says so.
 
 ### REQ-731 Console org and workspace switcher (v3 Must, T3)
 - `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
+- Console header menu (D-2095): the current org and workspace as the button label; every org (personal marked) with its active workspaces, the current one checked; New workspace for org owners and admins and New organization when the user may create one, each through the create dialog, moving into what was made. Picking a workspace makes the tab send `X-Relay-Workspace` on every call, resets cached reads and opens the overview. The current workspace is the one this tab picked, else the last used, else the first active one; archived workspaces are never current. Shown only when `/ops/flags` reports `RELAY_TENANCY` on (multi mode), so single installs never ask for `/me/orgs`; hidden too when the api has no `/me/orgs`. The picked workspace is forgotten on sign-out or any end of the credential, and when the list no longer has it as active, so the header never names a workspace the menu doesn't show. A refused create shows in its dialog. The workspace slug in the route and the deep-link prompt come with tenant routing (T1).
 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
 - `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
 - Console Admin > Access > Organization members (D-2093): an invite form with email, org role (member or admin) and a role per active workspace (or no access); pending invites listed with who sent them and when they expire, each with Revoke.
+- Console `#/invite/{token}` shows the org, inviter, org role and workspace roles and the expiry, and offers Accept (signed in) and Create an account (`#/signup?invite=…`); a 401 on accept asks to sign in as the invited email, a 404 says the invite expired, was revoked or was used.
 
 ### REQ-733 Membership management (v3 Must, T3)
 - A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
@@ -5406,6 +5414,11 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
 - Console Admin > Limits > Usage and limits (D-2092): the plan and period, one card per metric with its use against its limit on a native meter (high mark at 80%), the 80% warning and the at-limit line, use by workspace when there is more than one, AI spend in dollars and storage in MB or GB. An api without org plans says so.
+
+### REQ-774 Plan and billing screen (v3 Could, T7)
+- Console Admin > Limits > Plan and billing (D-2097), listed only when `RELAY_BILLING` is on: reads `GET /billing` on the signed-in session (never the token). No subscription or a canceled one shows the free plan with Upgrade to Team (`POST /billing/checkout` with `team`); active shows the Team plan with Manage billing (`POST /billing/portal`); past due says when the payment failed, the date the org turns read-only (7 days later, REQ-773) and Update payment method; a canceled plan with a customer keeps Past invoices. Each button sends the browser to the Stripe URL the api answers.
+- Stripe's return `#/billing?checkout=done|cancelled` opens the page with a line saying the payment was taken or nothing was charged; after a paid Checkout it re-reads every 5 s, for a minute at most, until the plan is active.
+- A 403 says only a signed-in org owner can manage billing; a 404 says billing isn't on; a refusal (a live subscription) shows the api's words.
 
 ## v3 T6 isolation and the leak suite
 

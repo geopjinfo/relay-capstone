@@ -3,6 +3,7 @@ import type { ApiClient } from './api-fetch.js';
 import type { VisitorStore } from './demo-visitor-store.js';
 import type { SessionStore } from './session-store.js';
 import type { TokenStore } from './token-store.js';
+import type { WorkspaceStore } from './workspace-store.js';
 
 export interface ApiServices {
   client: ApiClient;
@@ -14,6 +15,8 @@ export interface ApiServices {
    * `#/try`; without it that page says the trial isn't available.
    */
   demo?: { client: ApiClient; visitors: VisitorStore };
+  /** The tab's chosen workspace (REQ-731); without it the switcher only lists. */
+  workspace?: WorkspaceStore;
 }
 
 const ApiContext = createContext<ApiServices | null>(null);
