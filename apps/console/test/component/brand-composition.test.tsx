@@ -53,4 +53,10 @@ describe('brand C composition (D-1980)', () => {
   it('REQ-303: the main nav links carry no underline', () => {
     expect(ruleOf("  nav[aria-label='Main'] a")).toMatch(/text-decoration:\s*none/);
   });
+
+  it('REQ-302: tables set 13/18 text, a step denser than the body', () => {
+    const table = ruleOf('  table');
+    expect(table).toMatch(/font-size:\s*0\.8125rem/);
+    expect(table).toMatch(/line-height:\s*1\.125rem/);
+  });
 });

@@ -1737,7 +1737,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
 - Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
 - Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
-- Body text is Plex Sans 14/20. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
+- Body text is Plex Sans 14/20 and table text 13/18. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
 
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.

@@ -32,7 +32,7 @@ import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempot
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
 import { TestRunContext } from './test-run-overlay.js';
 import { CanvasMap, CanvasToolbar, type ViewKeyHandler } from './canvas-toolbar.js';
-import { viewDuration } from './canvas-view.js';
+import { FIT_PADDING, viewDuration } from './canvas-view.js';
 import { StepSearch, type FindableStep } from './step-search.js';
 import { collapse, foldGroups, groupOfFoldKey, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
@@ -131,7 +131,7 @@ function ariaLabelOf(
   return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
-const OPENING_FIT = { minZoom: 0.8, maxZoom: 1 } as const;
+const OPENING_FIT = { minZoom: 0.85, maxZoom: 1, padding: FIT_PADDING } as const;
 
 export type { CardPosition } from './card-position.js';
 
@@ -965,9 +965,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
             preventScrolling={false}
             ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
             fitView
-            // Open readable: a fit below 0.8 shrinks card text under 10 px, so a large flow opens
+            // Open readable: a fit below 0.85 shrinks card text under 10 px, so a large flow opens
             // part-shown instead and the map or Fit shows the rest. Never above 100%, as in the mock.
             fitViewOptions={OPENING_FIT}
+            attributionPosition="bottom-left"
             minZoom={0.2}
             maxZoom={1.5}
           >

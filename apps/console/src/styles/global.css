@@ -288,8 +288,11 @@
   }
 
   /* Tabular figures, so counts, durations and times line up down a column (REQ-302). */
+  /* Tables run a step denser than body text, 13/18, so rows don't wrap at 1440 px. */
   table {
     border-collapse: collapse;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
     font-variant-numeric: tabular-nums;
   }
 

@@ -206,6 +206,10 @@ const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
   const { row, node, titleId } = props;
   const id = plainText(row.id);
   const name = props.name;
+  // Built once: the pane clamps it to two lines and the title holds the whole of it.
+  const said = row.repeated
+    ? ''
+    : `${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`;
   return (
     <li className={`grid gap-1 ${INDENT[Math.min(row.depth, INDENT.length - 1)] ?? ''}`}>
       {props.neverHeading && <h3 className="m-0 mt-1 text-sm">Never runs</h3>}
@@ -235,8 +239,13 @@ const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
             <code className="font-mono">{id}</code>
             <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
           </button>
-          <p id={`${titleId}-${String(row.index)}`} className="m-0 text-xs text-fg-muted">
-            {`${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`}
+          {/* Two lines in the pane; the full sentence is the button's description either way. */}
+          <p
+            id={`${titleId}-${String(row.index)}`}
+            className="m-0 line-clamp-2 text-xs text-fg-muted"
+            title={said}
+          >
+            {said}
           </p>
           <div className="flex flex-wrap gap-1">
             {row.ways.map((way) => (

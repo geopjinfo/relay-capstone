@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import { MiniMap, Panel, useReactFlow } from '@xyflow/react';
 import { Button } from '../components/button.js';
-import { VIEW_KEYS, viewActionFor, viewDuration, type ViewAction } from './canvas-view.js';
+import {
+  FIT_PADDING,
+  VIEW_KEYS,
+  viewActionFor,
+  viewDuration,
+  type ViewAction,
+} from './canvas-view.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
 
@@ -29,7 +35,7 @@ export function CanvasToolbar(props: {
     if (action === 'in') void flow.zoomIn({ duration });
     else if (action === 'out') void flow.zoomOut({ duration });
     else if (action === 'actual') void flow.zoomTo(1, { duration });
-    else void flow.fitView({ duration });
+    else void flow.fitView({ duration, padding: FIT_PADDING });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const text = `Zoom ${String(Math.round(flow.getZoom() * 100))}%`;
@@ -120,7 +126,7 @@ export function CanvasMap(): JSX.Element {
   const flow = useReactFlow();
   return (
     <MiniMap
-      position="bottom-left"
+      position="bottom-right"
       pannable
       ariaLabel="Map of the whole workflow"
       onClick={(_event, at) => {
