@@ -9,7 +9,11 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import { renderAccountEmail } from './account-email-templates.js';
-import { accountTokens, type ResendPolicy } from './account-token-service.js';
+import {
+  ACCOUNT_TOKEN_TTL_SECONDS,
+  accountTokens,
+  type ResendPolicy,
+} from './account-token-service.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface OrgInviteRepositories {
@@ -56,7 +60,9 @@ export function createOrgInviteService(deps: {
   readonly newInviteId?: () => string;
   /** Per invited address, across orgs: the account links' limits (D-2050). */
   readonly resendPolicy?: ResendPolicy;
+  readonly now?: () => number;
 }): OrgInviteService {
+  const now = deps.now ?? Date.now;
   const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
   const newInviteId = deps.newInviteId ?? (() => `inv_${randomUUID().replaceAll('-', '')}`);
 
@@ -74,8 +80,36 @@ export function createOrgInviteService(deps: {
       const id = newInviteId();
       // The contract lowercases it; trimmed again so every limit and lookup sees one spelling.
       const email = body.email.trim().toLowerCase();
-      // A refusal below returns ok: false, which rolls back the link issued before it.
+      // A refusal below returns ok: false, which rolls back everything written before it.
       return deps.uow.transaction(async ({ invites, tokens, outbox }) => {
+        await invites.lockFor(org.value.orgId, email);
+        // The org's own answers (role, workspaces, membership, its limits) come before the
+        // address's link limit, so an existing member is already_member, not rate_limited.
+        const written = await invites.create(user.id, org.value.orgId, {
+          id,
+          email,
+          orgRole: body.org_role,
+          workspaces: body.workspaces.map((w) => ({ workspaceId: w.workspace_id, role: w.role })),
+          expiresAt: new Date(now() + ACCOUNT_TOKEN_TTL_SECONDS.invite * 1_000),
+        });
+        switch (written) {
+          case 'denied':
+            return fail('forbidden', ADMINS_ONLY);
+          case 'member':
+            return fail('already_member', 'That email already belongs to someone in the org');
+          case 'invalid_workspace':
+            return fail(
+              'invalid_request',
+              "workspaces: each must be one of the org's active workspaces, named once",
+            );
+          case 'too_many':
+            return fail(
+              'invite_limit_reached',
+              'The org has too many open or recent invites; revoke some or try later',
+            );
+          case 'done':
+            break;
+        }
         const allowed = await accountTokens.mayResend(
           tokens,
           { purpose: 'invite', subject: id, email },
@@ -96,31 +130,6 @@ export function createOrgInviteService(deps: {
           subject: id,
           email,
         });
-        const written = await invites.create(user.id, org.value.orgId, {
-          id,
-          email,
-          orgRole: body.org_role,
-          workspaces: body.workspaces.map((w) => ({ workspaceId: w.workspace_id, role: w.role })),
-          expiresAt: minted.expiresAt,
-        });
-        switch (written) {
-          case 'denied':
-            return fail('forbidden', ADMINS_ONLY);
-          case 'member':
-            return fail('already_member', 'That email already belongs to someone in the org');
-          case 'invalid_workspace':
-            return fail(
-              'invalid_request',
-              "workspaces: each must be one of the org's active workspaces, named once",
-            );
-          case 'too_many':
-            return fail(
-              'invite_limit_reached',
-              'The org has too many open or recent invites; revoke some or try later',
-            );
-          case 'done':
-            break;
-        }
         const row = (await invites.pending(user.id, org.value.orgId)).find((i) => i.id === id);
         if (row === undefined) throw new Error('a new invite is missing from its own org');
         const mail = renderAccountEmail(

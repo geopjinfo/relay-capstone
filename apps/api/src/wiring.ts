@@ -3248,7 +3248,7 @@ export function wireApi(w: Wiring): WiredApi {
                     : {}),
                 }),
               }),
-              eventsDep,
+              { ...eventsDep, invites: orgInvites !== undefined },
             ),
           ]
         : []),

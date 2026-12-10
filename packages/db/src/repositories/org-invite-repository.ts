@@ -44,6 +44,12 @@ export interface OrgInviteRepository {
       readonly expiresAt: Date;
     },
   ): Promise<InviteWrite>;
+  /**
+   * The invite transaction's first statement: one invite write per address, then per org, at a
+   * time. Advisory locks before any row, as D-2212 orders them; the function takes the org one
+   * again, which is a no-op inside the same transaction.
+   */
+  lockFor(orgId: string, email: string): Promise<void>;
   /** Open, unexpired invites, newest first, for the org's owners and admins; empty otherwise. */
   pending(userId: string, orgId: string): Promise<OrgInviteRow[]>;
   revoke(userId: string, orgId: string, inviteId: string): Promise<'done' | 'denied' | 'not_found'>;
@@ -91,6 +97,15 @@ export function createOrgInviteRepository(db: Kysely<Database>): OrgInviteReposi
         db,
       );
       return oneOf(WRITES, res.rows[0]?.result);
+    },
+    async lockFor(orgId, email) {
+      // Two statements, so the address lock is always taken first.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.invite_address:${email}`}, 0))`.execute(
+        db,
+      );
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.org_invites:${orgId}`}, 0))`.execute(
+        db,
+      );
     },
     async pending(userId, orgId) {
       const res = await sql<{

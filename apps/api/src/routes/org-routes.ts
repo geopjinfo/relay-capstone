@@ -20,7 +20,7 @@ import {
   WorkspaceCreate,
   WorkspaceUpdate,
 } from '@relay/contract';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { OrgController } from '../controllers/org-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -46,7 +46,11 @@ const InviteParams = OrgParams.extend({ inviteId: z.string().min(1).max(64) });
  */
 export function orgRoutes(
   controller: OrgController,
-  opts: { readonly events?: SecurityEventSink } = {},
+  opts: {
+    readonly events?: SecurityEventSink;
+    /** False where invites aren't offered: their routes answer 404 before reading the body. */
+    readonly invites?: boolean;
+  } = {},
 ): RouteRegistrar {
   return (root) => {
     void root.register((app: RelayFastify, _opts, done) => {
@@ -213,9 +217,21 @@ export function orgRoutes(
           ),
       );
       // Invites (REQ-732): the link goes by email only, never in the answer.
+      const invitesAbsent = async (_req: FastifyRequest, reply: FastifyReply) => {
+        if (opts.invites === true) return;
+        await reply
+          .code(ERROR_STATUS.not_found)
+          .send(
+            errorBody({
+              code: 'not_found',
+              message: 'Invites need multi mode and RELAY_PUBLIC_URL',
+            }),
+          );
+      };
       app.post(
         '/orgs/:slug/invites',
         {
+          preValidation: invitesAbsent,
           bodyLimit: SMALL_BODY_BYTES,
           schema: {
             tags: ['orgs'],
@@ -230,6 +246,7 @@ export function orgRoutes(
       app.delete(
         '/orgs/:slug/invites/:inviteId',
         {
+          preValidation: invitesAbsent,
           bodyLimit: EMPTY_BODY_BYTES,
           schema: { tags: ['orgs'], params: InviteParams, response: { 204: NoBody, ...writes } },
         },

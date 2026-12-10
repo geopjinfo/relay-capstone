@@ -186,6 +186,8 @@ describe('org invite repository (REQ-732, D-2205)', () => {
     expect((await invites.pending(OUTSIDER, 'org_other')).map((i) => i.id)).not.toContain(
       'inv_gone',
     );
+    // An expired invite is no longer open, so there is nothing to revoke.
+    expect(await invites.revoke(OUTSIDER, 'org_other', 'inv_gone')).toBe('not_found');
     const make = (email: string) =>
       invites.create(OUTSIDER, 'org_other', {
         id: nextId(),

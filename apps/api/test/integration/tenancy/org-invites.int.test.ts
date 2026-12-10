@@ -241,13 +241,51 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(sixth.headers['retry-after']).toBe('3600');
     expect(await mailTo(email)).toHaveLength(5);
   });
+
+  it('REQ-732: the five-an-hour limit is per address across orgs, and an existing member is already_member first', async () => {
+    const other = SwitcherOrg.parse(
+      JSON.parse(
+        (await send(ana, 'POST', '/orgs', { name: 'Second', slug: `second-${slug}` })).body,
+      ),
+    );
+    const email = `${randomUUID().slice(0, 8)}@person.test`;
+    const body = { email, org_role: 'member', workspaces: [] };
+    for (let i = 0; i < 5; i += 1) {
+      const at = i % 2 === 0 ? slug : other.slug;
+      expect((await send(ana, 'POST', `/orgs/${at}/invites`, body)).statusCode).toBe(201);
+    }
+    expect((await send(ana, 'POST', `/orgs/${other.slug}/invites`, body)).statusCode).toBe(429);
+    // A member's address answers already_member even while its link limit is spent.
+    await owner.db
+      .insertInto('users')
+      .values({ id: `usr_${randomUUID()}`, email })
+      .execute();
+    const user = await owner.db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', email)
+      .executeTakeFirstOrThrow();
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: user.id, org_id: other.id, role: 'member' })
+      .execute();
+    const member = await send(ana, 'POST', `/orgs/${other.slug}/invites`, body);
+    expect(member.statusCode).toBe(409);
+    expect(codeOf(member.body)).toBe('already_member');
+  });
 });
 
-describe('org invites need multi mode and a public URL (REQ-732, D-2205)', () => {
+describe.each([
+  ['multi mode without RELAY_PUBLIC_URL', 'multi' as const],
+  ['single mode', 'single' as const],
+])('org invites in %s (REQ-732, D-2205)', (_label, mode) => {
   let bare: ApiHarness;
   beforeAll(async () => {
-    setTenancyMode('multi');
-    const env = Object.fromEntries(Object.entries(ENV).filter(([k]) => k !== 'RELAY_PUBLIC_URL'));
+    setTenancyMode(mode);
+    const env =
+      mode === 'multi'
+        ? Object.fromEntries(Object.entries(ENV).filter(([k]) => k !== 'RELAY_PUBLIC_URL'))
+        : { ...ENV, RELAY_TENANCY: 'single' };
     bare = await startApi({ env });
   });
   afterAll(async () => {
@@ -255,7 +293,7 @@ describe('org invites need multi mode and a public URL (REQ-732, D-2205)', () =>
     await bare.close();
   });
 
-  it('REQ-732: without RELAY_PUBLIC_URL the invite routes answer 404, signed in or not', async () => {
+  it('REQ-732: the invite routes answer 404, signed in or not', async () => {
     for (const headers of [{ 'x-relay-csrf': '1' }, ana.headers]) {
       const created = await bare.app.inject({
         method: 'POST',
@@ -264,6 +302,14 @@ describe('org invites need multi mode and a public URL (REQ-732, D-2205)', () =>
         payload: JSON.stringify({ email: 'x@person.test', org_role: 'member', workspaces: [] }),
       });
       expect(created.statusCode).toBe(404);
+      // Before the body is read, so a bad body says nothing about the route either.
+      const junk = await bare.app.inject({
+        method: 'POST',
+        url: `/orgs/${slug}/invites`,
+        headers: { ...headers, ...JSON_TYPE },
+        payload: '{}',
+      });
+      expect(junk.statusCode).toBe(404);
       const revoked = await bare.app.inject({
         method: 'DELETE',
         url: `/orgs/${slug}/invites/inv_nothing`,

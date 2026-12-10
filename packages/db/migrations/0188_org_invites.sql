@@ -146,8 +146,8 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- Revokes an open invite. Answers 'done', 'denied' or 'not_found' (no open invite by that id
-  -- in the org).
+  -- Revokes an open, unexpired invite. Answers 'done', 'denied' or 'not_found' (no open invite by
+  -- that id in the org).
   EXECUTE format($f$
     CREATE FUNCTION relay_revoke_org_invite(p_user text, p_org_id text, p_id text) RETURNS text
       LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
@@ -161,7 +161,8 @@ BEGIN
         RETURN 'denied';
       END IF;
       UPDATE org_invites SET revoked_at = now()
-       WHERE id = p_id AND org_id = p_org_id AND accepted_at IS NULL AND revoked_at IS NULL;
+       WHERE id = p_id AND org_id = p_org_id AND accepted_at IS NULL AND revoked_at IS NULL
+         AND expires_at > now();
       RETURN CASE WHEN FOUND THEN 'done' ELSE 'not_found' END;
     END
     $body$
