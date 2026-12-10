@@ -1,5 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { OrgAccess, OrgDomainRow, OrgSsoRepository, SsoWrite } from '@relay/db';
+import type { OrgAccess, OrgDomainRow, OrgSsoRepository, OrgSsoRow, SsoWrite } from '@relay/db';
+import { orgSamlSp } from '../../../src/lib/saml-client.js';
 import {
   createOrgSsoService,
   ssoSecretAad,
@@ -23,15 +25,21 @@ function setup(
     domains?: OrgDomainRow[];
     write?: SsoWrite;
     dns?: Awaited<ReturnType<TxtResolver['txt']>>;
+    row?: OrgSsoRow;
+    publicUrl?: string | null;
   } = {},
 ) {
   const calls: unknown[][] = [];
   let domains = over.domains ?? [];
   const sso: OrgSsoRepository = {
-    sso: () => Promise.resolve(null),
+    sso: () => Promise.resolve(over.row ?? null),
     domains: () => Promise.resolve(domains),
     putSso: (...args) => {
       calls.push(['putSso', ...args]);
+      return Promise.resolve(over.write ?? 'done');
+    },
+    putSaml: (...args) => {
+      calls.push(['putSaml', ...args]);
       return Promise.resolve(over.write ?? 'done');
     },
     enforce: () => Promise.resolve(over.write ?? 'done'),
@@ -55,6 +63,10 @@ function setup(
         Promise.resolve(over.role === null ? null : { ...ORG, role: over.role ?? 'owner' }),
     },
     multi: () => over.multi ?? true,
+    samlSp: (orgId) => {
+      const url = over.publicUrl === undefined ? 'https://relay.example' : over.publicUrl;
+      return url === null ? null : orgSamlSp(url, orgId);
+    },
     sso,
     sealer: {
       seal: (plaintext, aad) => {
@@ -201,6 +213,100 @@ describe('org SSO service (REQ-736)', () => {
     ).toMatchObject({
       ok: false,
       error: { message: 'Verify at least one domain before enforcing SSO' },
+    });
+  });
+});
+
+const pem = (): string =>
+  generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .publicKey.export({ type: 'spki', format: 'pem' })
+    .trim();
+
+const SAML = {
+  protocol: 'saml',
+  entry_point: 'https://idp.example/sso',
+  idp_issuer: 'http://www.okta.com/exk1',
+  join_role: 'viewer',
+  mfa: 'amr',
+} as const;
+
+describe('org SAML settings (REQ-737 part two)', () => {
+  it('REQ-737: an owner stores a SAML IdP with its parsed keys, and nothing is sealed', async () => {
+    const a = pem();
+    const b = pem();
+    const { service, calls } = setup();
+    const res = await service.put(ANA, 'acme', { ...SAML, idp_certs: `junk before\n${a}\n\n${b}` });
+    expect(res.ok).toBe(true);
+    expect(calls).toEqual([
+      [
+        'putSaml',
+        'usr_ana',
+        'org_acme',
+        {
+          entryPoint: 'https://idp.example/sso',
+          idpIssuer: 'http://www.okta.com/exk1',
+          idpCerts: `${a}\n${b}`,
+          joinRole: 'viewer',
+          mfa: 'amr',
+        },
+      ],
+    ]);
+  });
+
+  it('REQ-737: keys that are missing, unparseable or more than four are refused', async () => {
+    const broken = '-----BEGIN PUBLIC KEY-----\nnot base64\n-----END PUBLIC KEY-----';
+    for (const idp_certs of ['no pem here', broken, [1, 2, 3, 4, 5].map(pem).join('\n')]) {
+      const { service, calls } = setup();
+      expect(await service.put(ANA, 'acme', { ...SAML, idp_certs })).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_request' },
+      });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('REQ-737: without a public URL there is no SAML service provider to set up', async () => {
+    const { service, calls } = setup({ publicUrl: null });
+    expect(await service.get(ANA, 'acme')).toMatchObject({ ok: true, value: { saml_sp: null } });
+    expect(await service.put(ANA, 'acme', { ...SAML, idp_certs: pem() })).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('REQ-737: the settings show the IdP and the entity ID and ACS URL to give it', async () => {
+    const certs = pem();
+    const { service } = setup({
+      row: {
+        protocol: 'saml',
+        issuer: null,
+        clientId: null,
+        saml: { entryPoint: SAML.entry_point, idpIssuer: SAML.idp_issuer, idpCerts: certs },
+        joinRole: 'editor',
+        mfa: 'idp',
+        enforced: false,
+        updatedAt: new Date(0),
+      },
+    });
+    expect(await service.get(ANA, 'acme')).toEqual({
+      ok: true,
+      value: {
+        provider: 'saml',
+        issuer: null,
+        client_id: null,
+        secret_set: false,
+        saml: { entry_point: SAML.entry_point, idp_issuer: SAML.idp_issuer, idp_certs: certs },
+        saml_sp: {
+          entity_id: 'https://relay.example/auth/sso/saml/org_acme',
+          acs_url: 'https://relay.example/auth/sso/saml/acs',
+        },
+        join_role: 'editor',
+        mfa: 'idp',
+        enforced: false,
+        domains: [],
+        updated_at: new Date(0).toISOString(),
+      },
     });
   });
 });

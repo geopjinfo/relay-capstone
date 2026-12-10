@@ -75,8 +75,9 @@ export function clearedSsoFlowCookie(): string {
 export function ssoFlowFrom(
   cookieHeader: string | undefined,
   nowMs: number,
+  name: string = SSO_FLOW_COOKIE,
 ): { readonly orgId: string; readonly flow: OidcFlow } | null {
-  const raw = cookieFrom(cookieHeader, SSO_FLOW_COOKIE);
+  const raw = cookieFrom(cookieHeader, name);
   const dot = raw?.indexOf('.') ?? -1;
   if (raw === null || dot === -1) return null;
   const orgId = orgIdPart.safeParse(raw.slice(0, dot));
@@ -106,4 +107,28 @@ export function clearedSamlFlowCookie(): string {
 export function samlFlowFrom(cookieHeader: string | undefined, nowMs: number): OidcFlow | null {
   const raw = cookieFrom(cookieHeader, SAML_FLOW_COOKIE);
   return raw === null ? null : flowFrom(`${OIDC_FLOW_COOKIE}=${raw}`, nowMs);
+}
+
+/**
+ * An org's SAML IdP (REQ-737 part two): the SSO cookie's value, SameSite=None for the IdP's
+ * cross-site POST as SAML_FLOW_COOKIE is, under its own name so an OIDC flow never reads it.
+ */
+export const ORG_SAML_FLOW_COOKIE = '__Host-relay_sso_saml';
+
+export function orgSamlFlowCookie(orgId: string, flow: OidcFlow, nowMs: number): string {
+  const value = ssoFlowCookie(orgId, flow, nowMs)
+    .slice(SSO_FLOW_COOKIE.length + 1)
+    .replace('SameSite=Lax', 'SameSite=None');
+  return `${ORG_SAML_FLOW_COOKIE}=${value}`;
+}
+
+export function clearedOrgSamlFlowCookie(): string {
+  return `${ORG_SAML_FLOW_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None`;
+}
+
+export function orgSamlFlowFrom(
+  cookieHeader: string | undefined,
+  nowMs: number,
+): { readonly orgId: string; readonly flow: OidcFlow } | null {
+  return ssoFlowFrom(cookieHeader, nowMs, ORG_SAML_FLOW_COOKIE);
 }

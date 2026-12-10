@@ -77,8 +77,9 @@ describe('org SSO sign-in data (REQ-736 part two)', () => {
     expect(await signIn.orgForDomain('nowhere.test')).toBeNull();
     const provider = await signIn.provider('org_si');
     expect(provider).toMatchObject({ issuer: 'https://idp.acme.test', clientId: 'relay' });
-    expect(provider?.secret.sealed.equals(SEALED)).toBe(true);
-    expect(provider?.secret.kekId).toBe('kek_a');
+    if (provider?.protocol !== 'oidc') throw new Error('expected the OIDC provider');
+    expect(provider.secret.sealed.equals(SEALED)).toBe(true);
+    expect(provider.secret.kekId).toBe('kek_a');
     expect(await signIn.provider('org_si_none')).toBeNull();
   });
 
@@ -190,5 +191,27 @@ describe('org SSO enforcement data (REQ-736 part three)', () => {
     expect(await signIn.enforcedOrgFor('a@bare.test')).toBeNull();
     expect(await signIn.provider('org_si')).toMatchObject({ mfa: 'idp', enforced: true });
     await db.pool.query(`UPDATE org_sso SET enforced = false, mfa = 'amr' WHERE org_id = 'org_si'`);
+  });
+});
+
+describe('org SAML sign-in data (REQ-737 part two)', () => {
+  it("REQ-737: a SAML org's provider comes back with its IdP settings and no secret", async () => {
+    const cert = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+    await db.pool.query(
+      `INSERT INTO organizations (id, name, slug) VALUES ('org_si_saml', 'Saml', 'saml-si');
+       INSERT INTO org_sso (org_id, protocol, saml_entry_point, saml_idp_issuer, saml_idp_certs,
+                            mfa, enforced)
+       VALUES ('org_si_saml', 'saml', 'https://idp.saml.test/sso', 'urn:idp:saml', $1, 'idp', true);
+       INSERT INTO org_domains (org_id, domain, challenge, verified_at)
+       VALUES ('org_si_saml', 'saml.test', '${'e'.repeat(32)}', now());`.replace('$1', `'${cert}'`),
+    );
+    expect(await signIn.orgForDomain('saml.test')).toBe('org_si_saml');
+    expect(await signIn.provider('org_si_saml')).toEqual({
+      protocol: 'saml',
+      saml: { entryPoint: 'https://idp.saml.test/sso', idpIssuer: 'urn:idp:saml', idpCerts: cert },
+      mfa: 'idp',
+      enforced: true,
+    });
+    expect(await signIn.enforcedOrgFor('ana@saml.test')).toBe('org_si_saml');
   });
 });
