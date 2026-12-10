@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Fixed
+- Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
+
 ### Added
 - Org invites, part two (REQ-732, D-2207): `GET /invites/{token}` previews an invite without a session, `POST /invites/{token}/accept` joins the org and its named workspaces as the verified invited address, inside the plan's members limit (a full org can't send invites either), and sign-up by email or Google/GitHub from an invite link checks the invite and makes no personal org. `RELAY_SIGNUP=invite_only` now takes sign-ups from a live invite. Migration 0196 adds the preview and accept functions.
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
