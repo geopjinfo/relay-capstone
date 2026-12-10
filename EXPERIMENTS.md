@@ -580,6 +580,31 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** about 0.1 ms at the median; the tails overlap and swap order between runs, so the policy cost there is below the host's noise.
 - **Decision:** ship it (D-2019).
 
+## E-037 Noisy-neighbour drill with the fair claim on (REQ-742 part three, REQ-740)
+- **Question:** with org A holding 10,000 due runs and org B triggering one a second, does `RELAY_FAIR_CLAIM` keep B's p95 queue wait within 2x its value on a near-idle queue at 1 and 3 workers (the T4 exit row), with 0 duplicates after a kill -9, and what does it cost A?
+- **Setup:** `feature/fair-claim-drill` on the fair-claim stack (`c429c0912`, REQ-742 parts one and two, main merged in). A fresh Postgres 16.16 (`pgvector/pgvector:0.8.7-pg16`, default settings) in Docker, migrated with `pnpm db:migrate`; 4 vCPU Xeon at 2.1 GHz, nothing else running. Workers are `apps/worker/src/main.ts` processes from source with the compose defaults (concurrency 1, claim batch 1, poll 500 ms). The fair claim is forced off under graded, so both arms run with `RELAY_PROFILE=production` (new `--profile`); the fair arm adds `RELAY_FAIR_CLAIM=true` (new `--claim fair`), with no org cap. Each tenant is its own org and workspace. `--kill` crashes worker 1 with SIGKILL a third of the way into each flood, starts a replacement, and runs `pack/scripts/duplication_check.py` against the mock world at the end; for that, each run's notify message now names its workflow and input, since the check groups side effects by payload.
+- **Command:** `DATABASE_URL=postgres://relay:relay@127.0.0.1:55480/relay pnpm drill:noisy-neighbour --profile production [--claim fair] [--kill]` (defaults `--runs 10000 --workers 1,3 --b-interval-ms 1000 --batch 1000`), about 5.5 min per command. Near-idle reference: the same with `--claim fair --runs 30 --b-interval-ms 97`.
+- **Result:** every run of both tenants succeeded in every command. The kill -9 command crashed one worker at about 3,340 of A's runs ended in each phase: `duplication_check` passed (20,000+ side effects, every one executed once, 0 duplicates).
+
+  | Claim | Run | Workers | B runs | B p50 | B p95 | B max | A drain | A runs/s |
+  |---|---|---|---|---|---|---|---|---|
+  | shipped | 1 | 1 | 222 | 112.1 s | 210.2 s | 221.0 s | 222.6 s | 44.9 |
+  | shipped | 1 | 3 | 71 | 35.7 s | 67.5 s | 70.4 s | 71.7 s | 139.5 |
+  | shipped | 2 | 1 | 205 | 104.5 s | 194.6 s | 204.4 s | 205.7 s | 48.6 |
+  | shipped | 2 | 3 | 69 | 34.1 s | 64.9 s | 67.9 s | 69.2 s | 144.5 |
+  | fair | 1 | 1 | 254 | 11 ms | 24 ms | 48 ms | 254.7 s | 39.3 |
+  | fair | 1 | 3 | 89 | 8 ms | 22 ms | 52 ms | 89.7 s | 111.4 |
+  | fair | 2 | 1 | 218 | 11 ms | 21 ms | 31 ms | 219.1 s | 45.6 |
+  | fair | 2 | 3 | 76 | 6 ms | 21 ms | 24 ms | 77.1 s | 129.7 |
+  | fair, kill -9 | 1 | 1 | 229 | 9 ms | 23 ms | 70 ms | 229.5 s | 43.6 |
+  | fair, kill -9 | 1 | 3 | 78 | 5 ms | 22 ms | 31 ms | 78.7 s | 127.1 |
+  | fair, near idle (30 A runs) | 1 | 1 | 18 | 21 ms | 152 ms | 152 ms | 1.8 s | 17.1 |
+  | fair, near idle (30 A runs) | 1 | 3 | 10 | 9 ms | 42 ms | 42 ms | 0.8 s | 37.3 |
+
+  Run 1 of each arm sent the same message for every run; the message change for `--kill` came after, and the drill's timing doesn't depend on it.
+- **What the numbers say:** the shipped claim serves the oldest due job first, so B waits behind the whole flood: its p95 is A's drain time, 3 to 3.5 minutes at 1 worker and over a minute at 3, as in E-033 and E-034. The fair claim takes B's run at the next claim: p95 21 to 24 ms under the flood, below the near-idle 42 to 152 ms (an idle worker waits out its 500 ms poll, a busy one claims back to back), so the 2x bound holds with room. A pays for the per-org ordering: about 7% at 1 worker (mean 42.8 vs 46.8 runs/s) and 13% at 3 (122.7 vs 142.0) across these runs, with up to 15% between runs of one arm. The kill -9 leaves the lease to expire (10 s) and the reclaim goes through the same fence, so the crash shows only in A's drain.
+- **Decision:** the T4 drill passes (D-2022). `RELAY_FAIR_CLAIM` stays off by default, since a single-org install gains nothing from it and pays the per-claim cost; multi-mode operators turn it on, and the RUNBOOK says so. REQ-744's org-wide key is where a hard cap would go if a tenant needs one.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
