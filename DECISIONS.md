@@ -7234,3 +7234,21 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
+
+## D-2164 The overview puts Needs attention beside the chart and Getting started below it
+- **Date:** 2026-12-10
+- **Decision:** on the overview, the runs chart and Needs attention share one row at `xl` (1.6 : 1), Getting started moves from above the tiles to below that row, and Recent runs takes the full width at the end. Below `xl` it is one column in the same order.
+- **Why:** the design re-score found Getting started pushing the numbers down for every team that had already started, and the attention list far from the failures the chart shows. Beside the chart, the list names the runs behind the chart's red column. A new workspace still sees Getting started on the first screen at 1440, under the tiles and chart.
+- **Trade-off:** Getting started no longer opens the page; it keeps its own Hide, and collapsing it once one item is done is left for later.
+
+## D-2165 The approvals detail pane offers the oldest approval instead of opening it
+- **Date:** 2026-12-10
+- **Decision:** with nothing open, the approvals detail pane shows a dashed, full-column prompt. On Pending it adds the count waiting, when the oldest came in, and an Open the oldest link to it. Nothing opens by itself.
+- **Why:** the design re-score found the list narrow and left with an empty half at 1440. Opening the oldest on arrival would fill it too, but the detail pane moves focus to its heading when it opens (REQ-247), so arriving on the page would drop keyboard and screen reader users into the middle of it, and the URL would change without a click. A prompt fills the space and keeps the one-click path to the approval that has waited longest.
+- **Trade-off:** one more click than auto-opening. The Decided tab keeps the plain prompt, since there is no single obvious decided approval to offer.
+
+## D-2166 The builder minimap gets smaller and quieter; the attribution stays
+- **Date:** 2026-12-10
+- **Decision:** the builder's minimap is 120 × 80 px (was 160 × 108), with nodes in `--border`, a 4% ink wash outside the visible area and a `--border-strong` outline around it, in a 2 px cornered hairline frame. The React Flow attribution link stays bottom left.
+- **Why:** the design re-score found the map heavy next to the cards: dark node blocks under an accent wash read as a second canvas. The outlined view is how builder-preview draws it. Hiding the attribution with `proOptions.hideAttribution` is technically allowed by the MIT licence, but React Flow's policy asks projects to keep it unless they hold a Pro subscription, and this project doesn't.
+- **Trade-off:** a smaller map shows less detail on a large flow; it still pans by drag and centres on click (REQ-515), and the 30rem hide rule is unchanged.
