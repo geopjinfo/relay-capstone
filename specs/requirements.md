@@ -5844,3 +5844,12 @@ Part one (D-2012): the api's loops.
 - Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
 - With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
+
+### REQ-742 Fair claim (v3 Must, T4, GR)
+Part one (D-2014): the claim statement, not yet used by the worker.
+- `claimFair` reclaims an expired lease first, as `claimNext` does. Otherwise it takes the oldest due ready job of the org with the fewest live leases; among those, the org served longest ago (`org_claim_marks`, migration 0173, one row per org made by a trigger on `organizations`); then by org id.
+- `org_claim_marks` is an org table under REQ-703: RLS on, a permissive policy lets the worker read and stamp every org's row, and the restrictive api org policy holds any later api grant to its org (D-2021).
+- An org with `orgCap` live leases is skipped; null means no cap. The cap is soft: claimers racing in one org each see committed leases only, and a reclaim ignores it. With one org it takes the job `claimNext` would.
+- It keeps `FOR UPDATE SKIP LOCKED`, the eligibility rules (`claimableRun`, the priority credit) and the lease write, locks only the job it takes, and updates its org's mark with `SKIP LOCKED` after the run lock, so claimers in one org never wait on each other.
+- It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
+- Part two: the worker uses it behind `RELAY_FAIR_CLAIM`, off by default, and the REQ-740 drill is re-run with it on.

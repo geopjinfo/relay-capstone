@@ -209,6 +209,7 @@ describe('initial migration', () => {
       '0170_run_agent_turns',
       '0171_sign_up',
       '0172_org_sso_signin',
+      '0173_org_claim_marks',
     ]);
   });
 

@@ -112,6 +112,19 @@ export interface JobRepository {
     leaseMs: number,
     features?: readonly string[],
   ): Promise<ClaimOutcome | ClaimContended | null>;
+  /**
+   * claimNext for a worker with RELAY_FAIR_CLAIM (REQ-742, D-2014): an expired lease first, as
+   * claimNext; otherwise the oldest due ready job of the org that has the fewest live leases and,
+   * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
+   * The cap is soft: claims racing in one org each count committed leases only.
+   * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
+   */
+  claimFair(
+    owner: string,
+    leaseMs: number,
+    orgCap: number | null,
+    features?: readonly string[],
+  ): Promise<ClaimOutcome | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
     owner: string,
@@ -617,6 +630,101 @@ export function createJobRepository(
         owner,
         leaseMs,
       );
+    },
+
+    async claimFair(owner, leaseMs, orgCap, features = []) {
+      if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
+        throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
+      }
+      const feats = [...features];
+      // org_ids walks the (org_id, run_at) ready index one org at a time (a loose index scan),
+      // so a backlog of one org costs one probe, not a scan. The lateral probe runs in a lazy
+      // nested loop over order_by's rows, in the order they were stored, and the outer LIMIT 1
+      // stops at the first org that yields a lockable job: only that job row is locked. Don't add
+      // an outer ORDER BY: it would run every org's probe first and lock one job in each.
+      // The cap counts committed leases, so claimers racing in one org can pass it by a few.
+      const claimed = await sql<{
+        run_id: string;
+        lease_version: string;
+        reclaimed: boolean;
+        last_error: string | null;
+        waited_ms: number;
+        org_id: string;
+      }>`
+        WITH RECURSIVE expired AS (
+          SELECT j.run_id, true AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+           ORDER BY j.lease_expires_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        ), org_ids(org_id) AS (
+          (SELECT org_id FROM jobs WHERE state = 'ready' ORDER BY org_id LIMIT 1)
+          UNION ALL
+          SELECT (SELECT j.org_id FROM jobs j
+                   WHERE j.state = 'ready' AND j.org_id > o.org_id
+                   ORDER BY j.org_id LIMIT 1)
+            FROM org_ids o WHERE o.org_id IS NOT NULL
+        ), live AS MATERIALIZED (
+          SELECT org_id, count(*)::int AS n FROM jobs
+           WHERE state = 'leased' AND lease_expires_at >= now()
+           GROUP BY org_id
+        ), order_by AS MATERIALIZED (
+          SELECT o.org_id
+            FROM org_ids o
+            LEFT JOIN live l ON l.org_id = o.org_id
+            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
+           WHERE o.org_id IS NOT NULL
+             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)
+             AND (SELECT min(j.run_at) FROM jobs j
+                   WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
+           ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id
+        ), ready AS (
+          SELECT c.run_id, false AS reclaimed, c.waited_ms
+            FROM order_by q
+           CROSS JOIN LATERAL (
+             SELECT j.run_id,
+                    greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                      AS waited_ms
+               FROM jobs j
+              WHERE j.state = 'ready' AND j.org_id = q.org_id AND j.run_at <= now()
+                AND ${dueWithCredit}
+                AND ${claimableRun(feats)}
+              ORDER BY j.run_at
+              LIMIT 1
+                FOR UPDATE OF j SKIP LOCKED
+           ) c
+           WHERE NOT EXISTS (SELECT 1 FROM expired)
+           LIMIT 1
+        ), next AS (
+          SELECT * FROM expired UNION ALL SELECT * FROM ready
+        )
+        UPDATE jobs j
+           SET state = 'leased',
+               lease_owner = ${owner},
+               lease_expires_at = now() + ${leaseMs} * interval '1 millisecond',
+               lease_version = j.lease_version + 1,
+               claims = j.claims + 1,
+               updated_at = now()
+          FROM next
+         WHERE j.run_id = next.run_id
+        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms,
+                  j.org_id`.execute(db);
+      const row = claimed.rows[0];
+      if (row === undefined) return null;
+      const outcome = await startRun(row, owner, leaseMs);
+      // Last, after the run lock. A worker serving the same org right now holds the row and is
+      // writing about the same time, so skip it rather than wait.
+      await sql`
+        UPDATE org_claim_marks m SET served_at = now()
+          FROM (SELECT org_id FROM org_claim_marks WHERE org_id = ${row.org_id}
+                   FOR UPDATE SKIP LOCKED) s
+         WHERE m.org_id = s.org_id`.execute(db);
+      return outcome;
     },
 
     async claimBatch(owner, leaseMs, limit, features = []) {

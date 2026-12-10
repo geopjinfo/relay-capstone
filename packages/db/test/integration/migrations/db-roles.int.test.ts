@@ -278,6 +278,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
     connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
+    // The fair claim's last-served time per org (REQ-742); served_at is a column grant.
+    org_claim_marks: ['SELECT'],
     // Read in the result checkpoint of a failed attempt (REQ-584).
     retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
