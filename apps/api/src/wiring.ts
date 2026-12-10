@@ -1541,6 +1541,28 @@ export function wireApi(w: Wiring): WiredApi {
         }),
   });
   const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
+  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
+  const planUow = createUnitOfWork(
+    w.db,
+    (ex) => createOrgPlanRepository(ex, currentScope()),
+    hooks,
+  );
+  const orgRates =
+    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
+      ? createOrgRatePlans({
+          read: async () =>
+            (
+              await planUow.transaction(async (plans) => ({
+                ok: true,
+                found: await plans.orgLimits(),
+              }))
+            ).found,
+          workspaceId: currentWorkspaceId,
+          defaultRequests: ratePolicy.limits.org,
+          cache: createMemoryCache(),
+          log: w.logger,
+        })
+      : null;
   const settings = createSettingsService({
     profile: flags.profile,
     workspaceId: currentWorkspaceId,
@@ -1551,6 +1573,10 @@ export function wireApi(w: Wiring): WiredApi {
       // Admission's own cap; with the flag off, config passes none, so show the env value it would use.
       maxReadyJobs: w.maxReadyJobs ?? w.settingsEnv?.maxReadyJobsOverride ?? DEFAULT_MAX_READY_JOBS,
       maxBodyBytes: BODY_LIMIT_BYTES,
+      // Where the session and org buckets apply: the same reader the limiter uses (REQ-787).
+      ...(orgRates === null
+        ? {}
+        : { requests: { session: ratePolicy.limits.session, org: () => orgRates.current() } }),
     },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
@@ -1579,28 +1605,6 @@ export function wireApi(w: Wiring): WiredApi {
       hooks,
     ),
   });
-  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
-  const planUow = createUnitOfWork(
-    w.db,
-    (ex) => createOrgPlanRepository(ex, currentScope()),
-    hooks,
-  );
-  const orgRates =
-    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
-      ? createOrgRatePlans({
-          read: async () =>
-            (
-              await planUow.transaction(async (plans) => ({
-                ok: true,
-                found: await plans.orgLimits(),
-              }))
-            ).found,
-          workspaceId: currentWorkspaceId,
-          defaultRequests: ratePolicy.limits.org,
-          cache: createMemoryCache(),
-          log: w.logger,
-        })
-      : null;
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({

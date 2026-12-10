@@ -103229,6 +103229,33 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "value": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+                        "unit": { "type": "string", "enum": ["requests"] },
+                        "env": { "type": "string", "enum": ["RELAY_RATE_SESSION"] }
+                      },
+                      "required": ["value", "unit", "env"],
+                      "additionalProperties": false
+                    },
+                    "org": {
+                      "type": "object",
+                      "properties": {
+                        "requests_per_window": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "api_key_requests_per_window": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": ["requests_per_window", "api_key_requests_per_window"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["limits"],

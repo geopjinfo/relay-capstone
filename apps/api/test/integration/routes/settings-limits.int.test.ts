@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ErrorBody, LimitsList, SettingsList, type ApiKeyScope } from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -116,6 +117,15 @@ describe('limits in production', () => {
     // The three rate limits and their window are in both lists.
     expect(compared).toHaveLength(4);
     for (const [limit, setting] of compared) expect(limit).toEqual(setting);
+  });
+
+  it('REQ-787: single mode limits no session and has no org request limit, so the list carries neither', async () => {
+    const headers = await keyWith(h, 'settings:manage');
+    const response = await h.app.inject({ method: 'GET', url, headers });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(Object.keys(z.record(z.string(), z.unknown()).parse(response.json()))).toEqual([
+      'limits',
+    ]);
   });
 
   it('REQ-442: a key without settings:manage is refused', async () => {

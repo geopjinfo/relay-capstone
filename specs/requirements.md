@@ -5462,6 +5462,10 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 - Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
 - The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
 
+Follow-up (D-2327):
+- `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
+- With the limit in force (multi mode, `RELAY_RATE_LIMITS` on), `GET /settings/limits` adds `session` (`value` from `RELAY_RATE_SESSION`, `unit: requests`, `env: RELAY_RATE_SESSION`) and `org`: the request workspace's org bucket limit (`requests_per_window`: the operator's override, else the plan, else `RELAY_RATE_ORG`; REQ-756, REQ-780) and the limit each of its API keys gets (`api_key_requests_per_window`, picked as the limiter picks it). Both fields are optional in the contract. Single mode, and multi mode with rate limits off, answer as before. The graded OpenAPI document doesn't change; the production document and the SDK show the two optional fields.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
