@@ -3,8 +3,8 @@
 -- workspace of an org, which the api role's one-workspace row policies don't allow, so each is
 -- an owner's function that checks the caller's org role itself and touches only that org's rows.
 --
--- Lock order, the same in every function here: the caller's and the target's org_memberships
--- rows together in user id order, then a per-org, per-target advisory lock, then the workspace
+-- Lock order, the same in every function here: a per-org, per-target advisory lock, then the
+-- caller's and the target's org_memberships rows together in user id order, then the workspace
 -- member advisory locks in workspace id order
 -- (the ones 0043's trigger tries), then workspace_memberships, api_keys and users rows. Taking
 -- the advisory locks before any workspace_memberships row lock is what 0043 asks of writers.
@@ -83,14 +83,14 @@ BEGIN
       IF p_org_role IS NOT NULL AND p_org_role NOT IN ('admin', 'member') THEN
         RAISE EXCEPTION 'org role %% can not be granted here', p_org_role USING ERRCODE = '22023';
       END IF;
+      -- First, before any row is read: every change to one person in one org queues here, a
+      -- workspace-only member (no org row to lock) included, so the roles read next are current.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       SELECT max(role) FILTER (WHERE user_id = p_user), max(role) FILTER (WHERE user_id = p_target)
         INTO v_caller, v_target
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
-      -- A workspace-only member has no org row to lock, so changes to one person in one org
-      -- queue on this lock too; the check that they belong comes after it.
-      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_caller IS NULL OR v_caller NOT IN ('owner', 'admin') THEN
         RETURN 'denied';
       END IF;
@@ -185,14 +185,14 @@ BEGIN
       v_owner text;
       v_ws text;
     BEGIN
+      -- First, before any row is read: every change to one person in one org queues here, a
+      -- workspace-only member (no org row to lock) included, so the roles read next are current.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       SELECT max(role) FILTER (WHERE user_id = p_user), max(role) FILTER (WHERE user_id = p_target)
         INTO v_caller, v_target
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
-      -- A workspace-only member has no org row to lock, so changes to one person in one org
-      -- queue on this lock too; the check that they belong comes after it.
-      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_target IS NULL AND EXISTS (
         SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id = m.workspace_id
          WHERE w.org_id = p_org_id AND m.user_id = p_target)
@@ -279,14 +279,14 @@ BEGIN
       IF p_target = p_user THEN
         RETURN 'protected';
       END IF;
+      -- First, before any row is read: every change to one person in one org queues here, a
+      -- workspace-only member (no org row to lock) included, so the roles read next are current.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       SELECT max(role) FILTER (WHERE user_id = p_user), max(role) FILTER (WHERE user_id = p_target)
         INTO v_caller, v_target
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
-      -- A workspace-only member has no org row to lock, so changes to one person in one org
-      -- queue on this lock too; the check that they belong comes after it.
-      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_caller IS DISTINCT FROM 'owner' THEN
         RETURN 'denied';
       END IF;
