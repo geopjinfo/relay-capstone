@@ -7016,3 +7016,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** on the overview, the runs chart and Needs attention share one row at `xl` (1.6 : 1), Getting started moves from above the tiles to below that row, and Recent runs takes the full width at the end. Below `xl` it is one column in the same order.
 - **Why:** the design re-score found Getting started pushing the numbers down for every team that had already started, and the attention list far from the failures the chart shows. Beside the chart, the list names the runs behind the chart's red column. A new workspace still sees Getting started on the first screen at 1440, under the tiles and chart.
 - **Trade-off:** Getting started no longer opens the page; it keeps its own Hide, and collapsing it once one item is done is left for later.
+
+## D-2165 The approvals detail pane offers the oldest approval instead of opening it
+- **Date:** 2026-12-10
+- **Decision:** with nothing open, the approvals detail pane shows a dashed, full-column prompt. On Pending it adds the count waiting, when the oldest came in, and an Open the oldest link to it. Nothing opens by itself.
+- **Why:** the design re-score found the list narrow and left with an empty half at 1440. Opening the oldest on arrival would fill it too, but the detail pane moves focus to its heading when it opens (REQ-247), so arriving on the page would drop keyboard and screen reader users into the middle of it, and the URL would change without a click. A prompt fills the space and keeps the one-click path to the approval that has waited longest.
+- **Trade-off:** one more click than auto-opening. The Decided tab keeps the plain prompt, since there is no single obvious decided approval to offer.
