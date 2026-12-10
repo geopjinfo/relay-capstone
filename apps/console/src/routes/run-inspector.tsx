@@ -316,7 +316,8 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
         }
         help={
           run.data === undefined ? undefined : (
-            <span className="flex flex-wrap items-center gap-2">
+            // The chips keep their words whole; on a phone the long id wraps instead.
+            <span className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
               <LiveStatusChip status={run.data.status} labelled />
               <WaitReasonChip run={run.data} polledAt={now} enabled={waitReasonOn} />
             </span>
