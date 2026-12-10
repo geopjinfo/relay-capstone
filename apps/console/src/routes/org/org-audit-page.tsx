@@ -34,7 +34,9 @@ const NO_FILTER: AuditFilter = {
  */
 export function OrgAuditPage(): JSX.Element {
   const [filter, setFilter] = useState<AuditFilter>(NO_FILTER);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  // Held with the org it was picked in, so switching org drops it instead of sending a workspace
+  // of the old org.
+  const [pick, setPick] = useState<{ readonly orgId: string; readonly id: string } | null>(null);
   // The window's start is fixed when the range is picked, so paging reads one query.
   const [from, setFrom] = useState<string | null>(null);
   const [target, setTarget] = useState('');
@@ -42,6 +44,7 @@ export function OrgAuditPage(): JSX.Element {
   const active = useActiveWorkspace();
   const org = orgs.data ? (currentSpace(orgs.data, active)?.org ?? null) : null;
   const names = useMemo(() => new Map((org?.workspaces ?? []).map((w) => [w.id, w.name])), [org]);
+  const workspaceId = pick !== null && pick.orgId === org?.id ? pick.id : null;
 
   const query: OrgAuditQuery = {
     from,
@@ -65,8 +68,14 @@ export function OrgAuditPage(): JSX.Element {
   };
 
   const status = history.error instanceof ApiError ? history.error.status : null;
-  if (status === 403) return <p>Only org owners and admins can see the org audit.</p>;
-  if (status === 404) return <p>{ORG_AUDIT_UNAVAILABLE}</p>;
+  const refusal =
+    status === 403
+      ? 'Only org owners and admins can see the org audit.'
+      : status === 404
+        ? ORG_AUDIT_UNAVAILABLE
+        : null;
+  // Unfiltered, a refusal is the whole page; filtered, the filters stay so they can be cleared.
+  if (refusal !== null && !filtered) return <p>{refusal}</p>;
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -83,7 +92,8 @@ export function OrgAuditPage(): JSX.Element {
             className={CONTROL}
             value={workspaceId ?? ''}
             onChange={(e) => {
-              setWorkspaceId(e.currentTarget.value === '' ? null : e.currentTarget.value);
+              const id = e.currentTarget.value;
+              setPick(id === '' || org === null ? null : { orgId: org.id, id });
             }}
           >
             <option value="">All workspaces</option>
@@ -135,7 +145,7 @@ export function OrgAuditPage(): JSX.Element {
             variant="link"
             onClick={() => {
               setFilter(NO_FILTER);
-              setWorkspaceId(null);
+              setPick(null);
               setFrom(null);
               setTarget('');
             }}
@@ -163,7 +173,8 @@ export function OrgAuditPage(): JSX.Element {
         )}
       </form>
       {history.isPending && <Loading />}
-      {history.error !== null && <ErrorBanner error={history.error} />}
+      {refusal !== null && <p>{refusal}</p>}
+      {history.error !== null && refusal === null && <ErrorBanner error={history.error} />}
       {history.isSuccess && history.events.length === 0 && (
         <EmptyState title="No org events match these filters">
           {filtered

@@ -143,16 +143,45 @@ describe('org audit page (REQ-735)', () => {
     open({
       'GET /org/audit-events': () => json(200, list([newer])),
       'GET /org/audit-events?workspaceId=ws_2': () => json(200, list([newer])),
+      'GET /org/audit-events?outcome=denied&workspaceId=ws_2': () => json(200, list([older])),
+      'GET /org/audit-events?outcome=denied&targetId=wf_x&workspaceId=ws_2': () =>
+        json(200, list([older])),
     });
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Workspace' }), 'ws_2');
-    expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute(
-      'href',
-      '/org/audit-events/export?workspaceId=ws_2&format=csv',
-    );
+    const filters = screen.getByRole('complementary', { name: 'Filters' });
+    await user.click(within(filters).getByRole('radio', { name: 'denied' }));
+    await user.type(screen.getByLabelText('Target id'), 'wf_x');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const params = 'outcome=denied&targetId=wf_x&workspaceId=ws_2';
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute(
+        'href',
+        `/org/audit-events/export?${params}&format=csv`,
+      );
+    });
     expect(screen.getByRole('link', { name: 'Export JSONL' })).toHaveAttribute(
       'href',
-      '/org/audit-events/export?workspaceId=ws_2&format=jsonl',
+      `/org/audit-events/export?${params}&format=jsonl`,
     );
+  });
+
+  it('REQ-735: a refusal on a filtered view keeps the filters so they can be cleared', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /org/audit-events': () => json(200, list([newer])),
+      'GET /org/audit-events?workspaceId=ws_2': () =>
+        apiError(403, 'forbidden', 'Owner or admin required'),
+    });
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Workspace' }), 'ws_2');
+    expect(
+      await screen.findByText('Only org owners and admins can see the org audit.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toHaveValue('');
+    expect(
+      screen.queryByText('Only org owners and admins can see the org audit.'),
+    ).not.toBeInTheDocument();
   });
 
   it('REQ-735: a 403 says only org owners and admins can see the org audit', async () => {
