@@ -76,6 +76,9 @@ export const SUCCESS_STATUS = {
   bulkGet: 200,
   bulkStop: 200,
   getRetention: 200,
+  getBilling: 200,
+  startCheckout: 200,
+  openBillingPortal: 200,
   putRetention: 200,
   eraseRun: 200,
   eraseSubject: 200,
@@ -258,6 +261,9 @@ export const SUCCESS_STATUS = {
   deleteProject: 204,
   assignProject: 204,
   getStepRetries: 200,
+  addons: 200,
+  addonCompile: 200,
+  addonChat: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

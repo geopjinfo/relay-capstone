@@ -1,5 +1,6 @@
 import type {
   AuditRepository,
+  OrgPlanRepository,
   PurgeBatch,
   PurgeRepository,
   RetentionRepository,
@@ -9,6 +10,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** The retention job's own audit source: no person and no request asked for the purge. */
 export const RETENTION_SOURCE: AuditSource = {
@@ -22,6 +24,21 @@ export const RETENTION_SOURCE: AuditSource = {
 export interface RetentionRepos {
   readonly retention: RetentionRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
+}
+
+/** The job's api repos: the org's plan (REQ-750) caps the workspace's retention (REQ-753). */
+export interface RetentionJobRepos extends RetentionRepos {
+  readonly plans: Pick<OrgPlanRepository, 'current'>;
+}
+
+/** The shorter of two retentions, where null keeps everything (REQ-753, D-2071). */
+export function effectiveRetentionDays(
+  workspaceDays: number | null,
+  planDays: number | null,
+): number | null {
+  if (workspaceDays === null) return planDays;
+  if (planDays === null) return workspaceDays;
+  return Math.min(workspaceDays, planDays);
 }
 
 export interface RetentionSettingsView {
@@ -40,7 +57,7 @@ export interface RetentionService {
 
 export function createRetentionService(deps: {
   readonly uow: UnitOfWork<RetentionRepos>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** Whether the api has a purge login; without one a retention would never be applied. */
   readonly purgeConfigured: boolean;
 }): RetentionService {
@@ -68,7 +85,7 @@ export function createRetentionService(deps: {
           area: 'data',
           action: 'retention_changed',
           targetType: 'workspace',
-          targetId: deps.workspaceId,
+          targetId: workspaceOf(deps.workspaceId),
           summary: { run_retention_days: { before, after: days } },
         });
         return { ok: true, before };
@@ -80,8 +97,8 @@ export function createRetentionService(deps: {
 }
 
 export interface RetentionJobOptions {
-  /** The api's own unit of work: reads the setting and appends the audit rows. */
-  readonly apiUow: UnitOfWork<RetentionRepos>;
+  /** The api's own unit of work: reads the settings and appends the audit rows. */
+  readonly apiUow: UnitOfWork<RetentionJobRepos>;
   /** The purge role's unit of work (REQ-218): the only one that may delete runs. */
   readonly purgeUow: UnitOfWork<{ readonly purge: Pick<PurgeRepository, 'purgeBatch'> }>;
   readonly purgePrismBatch?: (days: number | null, limit: number) => Promise<boolean>;
@@ -113,7 +130,11 @@ export const RETENTION_MAX_ROUNDS = 20;
 export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
   let stopping = false;
 
-  async function audited(days: number, b: PurgeBatch): Promise<void> {
+  async function audited(
+    days: number,
+    from: { readonly workspaceDays: number | null; readonly planDays: number | null },
+    b: PurgeBatch,
+  ): Promise<void> {
     if (b.purged === 0) return;
     opts.metrics?.runsPurged(b.purged);
     // After the purge commits: the purge role can't write the audit table, so a crash between
@@ -124,10 +145,31 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
         action: 'purge_batch',
         targetType: 'workspace',
         targetId: opts.workspaceId,
-        summary: { older_than_days: days, purged: b.purged, held: b.held },
+        summary: {
+          older_than_days: days,
+          workspace_days: from.workspaceDays,
+          plan_days: from.planDays,
+          purged: b.purged,
+          held: b.held,
+        },
       });
       return { ok: true };
     });
+  }
+
+  // Its own transaction, so a bad plan can't take the workspace's own setting down with it: the
+  // purge then runs at what the workspace's admins chose, as it did before plans existed.
+  async function planRetentionDays(): Promise<number | null> {
+    try {
+      const res = await opts.apiUow.transaction(async ({ plans }) => ({
+        ok: true,
+        plan: await plans.current(),
+      }));
+      return res.plan?.limits.retention_days ?? null;
+    } catch (err) {
+      opts.log.error({ err }, 'org plan unreadable; retention uses the workspace setting only');
+      return null;
+    }
   }
 
   async function pass(): Promise<number> {
@@ -135,20 +177,21 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
       ok: true,
       days: await retention.runRetentionDays(),
     }));
-    const days = setting.days;
+    const from = { workspaceDays: setting.days, planDays: await planRetentionDays() };
+    const days = effectiveRetentionDays(from.workspaceDays, from.planDays);
     let total = 0;
     for (let i = 0; days !== null && i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
       const b = await opts.purgeUow.transaction(async ({ purge }) => ({
         ok: true,
         batch: await purge.purgeBatch(days, opts.batch),
       }));
-      await audited(days, b.batch);
+      await audited(days, from, b.batch);
       total += b.batch.purged;
       // A short batch means the backlog is done; a full one with nothing deleted is all held.
       if (!b.batch.full || b.batch.purged === 0) break;
     }
     if (total > 0) opts.log.info({ purged: total, older_than_days: days }, 'runs purged');
-    // Prism's fixed windows still apply when the workspace keeps its run and request history.
+    // Prism's fixed windows still apply when neither the workspace nor the plan sets a retention.
     if (opts.purgePrismBatch !== undefined) {
       for (let i = 0; i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
         if (!(await opts.purgePrismBatch(days, opts.batch))) break;

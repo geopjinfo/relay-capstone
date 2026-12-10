@@ -34,6 +34,7 @@ import { can, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** The most versions one history read returns, and the most a rollback looks back through. */
 export const SETTING_HISTORY_MAX = 100;
@@ -96,7 +97,7 @@ type Writer = Exclude<Actor, { kind: 'demo_token' }>;
 
 export function createSettingsService(deps: {
   readonly profile: RelayProfile;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly env: SettingsEnv;
   readonly windowSeconds: number;
   readonly limits: LimitsFacts;
@@ -119,7 +120,9 @@ export function createSettingsService(deps: {
     };
   }>;
 }) {
-  const { profile, workspaceId, cache, env, uow } = deps;
+  const { profile, cache, env, uow } = deps;
+  // Read when used, so each request reads and clears its own workspace's settings (REQ-711).
+  const workspaceId = (): string => workspaceOf(deps.workspaceId);
   const boot: Record<BootSetting['key'], BootSetting> = {
     profile: {
       key: 'profile',
@@ -146,14 +149,14 @@ export function createSettingsService(deps: {
   }
 
   function cachedRows(): Promise<SettingRows> {
-    const cached = cache.get(workspaceId);
+    const cached = cache.get(workspaceId());
     if (cached !== undefined) return cached;
     // Cache the in-flight read. A write may invalidate it before it settles.
     const read = readRows().catch((err: unknown) => {
-      if (cache.get(workspaceId) === read) cache.invalidate(workspaceId);
+      if (cache.get(workspaceId()) === read) cache.invalidate(workspaceId());
       throw err;
     });
-    cache.put(workspaceId, read, 5_000);
+    cache.put(workspaceId(), read, 5_000);
     return read;
   }
 
@@ -213,7 +216,7 @@ export function createSettingsService(deps: {
     return (
       actor !== undefined &&
       actor.kind !== 'demo_token' &&
-      can(actor, 'settings:manage', { workspaceId })
+      can(actor, 'settings:manage', { workspaceId: workspaceId() })
     );
   }
 
@@ -412,10 +415,15 @@ export function createSettingsService(deps: {
       return applied.ok ? ok(await repos.settings.listLevels()) : applied;
     });
     if (!result.ok) return result;
-    cache.invalidate(workspaceId);
+    cache.invalidate(workspaceId());
     const setting = effective(key, result.value);
     log.info(
-      { key, level, version: level === 'org' ? setting.org_version : setting.version, workspaceId },
+      {
+        key,
+        level,
+        version: level === 'org' ? setting.org_version : setting.version,
+        workspaceId: workspaceId(),
+      },
       'runtime setting changed',
     );
     return ok(setting);
@@ -564,10 +572,10 @@ export function createSettingsService(deps: {
         return applied.ok ? ok(await repos.settings.listLevels()) : applied;
       });
       if (!result.ok) return result;
-      cache.invalidate(workspaceId);
+      cache.invalidate(workspaceId());
       const setting = effective(key, result.value);
       log.info(
-        { key, rollbackTo: toVersion, version: setting.version, workspaceId },
+        { key, rollbackTo: toVersion, version: setting.version, workspaceId: workspaceId() },
         'runtime setting rolled back',
       );
       return ok(setting);
@@ -633,8 +641,11 @@ export function createSettingsService(deps: {
         return settlePolicy(repos, policyOrgId, rows, changed);
       });
       if (!result.ok) return result;
-      cache.invalidate(workspaceId);
-      log.info({ section, before, keys: changed, workspaceId }, 'runtime settings rolled back');
+      cache.invalidate(workspaceId());
+      log.info(
+        { section, before, keys: changed, workspaceId: workspaceId() },
+        'runtime settings rolled back',
+      );
       return ok(keys.map((key) => effective(key, result.value)));
     },
     async exportDocument(): Promise<SettingsDocument> {
@@ -717,9 +728,12 @@ export function createSettingsService(deps: {
         },
       );
       if (!result.ok) return result;
-      cache.invalidate(workspaceId);
+      cache.invalidate(workspaceId());
       const { plan, rows } = result.value;
-      log.info({ keys: plan.changes.map((c) => c.key), workspaceId }, 'runtime settings imported');
+      log.info(
+        { keys: plan.changes.map((c) => c.key), workspaceId: workspaceId() },
+        'runtime settings imported',
+      );
       return ok({
         applied: true,
         changes: plan.changes,

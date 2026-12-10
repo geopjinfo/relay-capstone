@@ -33,6 +33,7 @@ export {
   Play,
   Plug,
   Plus,
+  Puzzle,
   RotateCw,
   ScrollText,
   Send,

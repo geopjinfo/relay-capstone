@@ -57,6 +57,10 @@ if grep -Fxq '  name: relay-postgres' "$out/netpol-no-metrics.yaml"; then
   echo 'no Postgres policy without a selector' >&2
   exit 1
 fi
+# REQ-782: multi mode on top of the defaults.
+render multi 1.30.0 -f /c/relay/values-multi.yaml --set worker.env.RELAY_SSRF_DENY=203.0.113.9
+grep -A1 'name: RELAY_TENANCY' "$out/multi.yaml" | grep -Fxq '              value: "multi"'
+grep -A1 'name: RELAY_SSRF_ALLOWLIST' "$out/multi.yaml" | grep -Fxq '              value: ""'
 render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
 # REQ-642: exactly 100 connections, with an unused KEDA ceiling that would exceed the budget.
 render scaling-at-budget 1.30.0 --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15,keda.maxReplicas=100
@@ -76,6 +80,7 @@ echo "==> schemas and chart rules"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.35.0 "$out/pinned-keda.yaml" --pinned --keda
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/single-api.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/multi.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol-no-metrics.yaml"
 # One api replica gets no disruption budget, which would block every node drain.

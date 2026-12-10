@@ -16,7 +16,7 @@ export const siteConfig: UserConfig = {
   // Fonts and tokens come from the console's stylesheets, so the two never drift (D-580).
   server: { fs: { allow: ['..', '../../node_modules'] } },
   // No data: URIs: default-src 'self' blocks them, so every asset ships as its own file.
-  // Two pages: the landing page and the proof page its claims link to (REQ-594).
+  // The landing page, the proof page its claims link to (REQ-594) and the legal pages (REQ-784).
   build: {
     assetsInlineLimit: 0,
     cssCodeSplit: false,
@@ -24,6 +24,9 @@ export const siteConfig: UserConfig = {
       input: {
         index: fileURLToPath(new URL('index.html', import.meta.url)),
         proof: fileURLToPath(new URL('proof.html', import.meta.url)),
+        terms: fileURLToPath(new URL('terms.html', import.meta.url)),
+        privacy: fileURLToPath(new URL('privacy.html', import.meta.url)),
+        'acceptable-use': fileURLToPath(new URL('acceptable-use.html', import.meta.url)),
       },
     },
   },
