@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import type { MyOrg, OrgAccess, OrgRepository, SpaceWrite } from '@relay/db';
+import type {
+  MemberWrite,
+  MyOrg,
+  OrgAccess,
+  OrgMemberRow,
+  OrgRepository,
+  SpaceWrite,
+} from '@relay/db';
 import { createOrgService } from '../../../src/services/org-service.js';
 
 const ANA = { id: 'usr_ana' };
 const newId = (prefix: 'org' | 'ws') => `${prefix}_TEST`;
 
 function repo(
-  over: { orgs?: MyOrg[]; access?: OrgAccess | null; taken?: boolean; write?: SpaceWrite } = {},
+  over: {
+    orgs?: MyOrg[];
+    access?: OrgAccess | null;
+    taken?: boolean;
+    write?: SpaceWrite;
+    member?: MemberWrite;
+    members?: OrgMemberRow[];
+  } = {},
 ) {
   const calls: unknown[][] = [];
   const orgs: OrgRepository = {
@@ -30,6 +44,19 @@ function repo(
     updateWorkspace: (...args: unknown[]) => {
       calls.push(['updateWorkspace', ...args]);
       return Promise.resolve(over.write ?? 'done');
+    },
+    members: () => Promise.resolve(over.members ?? []),
+    updateMember: (...args: unknown[]) => {
+      calls.push(['updateMember', ...args]);
+      return Promise.resolve(over.member ?? 'done');
+    },
+    removeMember: (...args: unknown[]) => {
+      calls.push(['removeMember', ...args]);
+      return Promise.resolve(over.member ?? 'done');
+    },
+    transferOrg: (...args: unknown[]) => {
+      calls.push(['transferOrg', ...args]);
+      return Promise.resolve(over.member ?? 'done');
     },
   };
   return { orgs, calls };
@@ -231,5 +258,100 @@ describe('org service (REQ-730, REQ-731)', () => {
       newId,
     }).createOrg(ANA, { name: 'More', slug: 'more' });
     expect(capped.ok ? null : capped.error.message).toMatch(/most organizations/);
+  });
+
+  it('REQ-733: a member may leave, but removing someone else, or listing, needs an owner or admin', async () => {
+    const member: OrgAccess = {
+      orgId: 'org_a',
+      slug: 'acme',
+      name: 'A',
+      role: 'member',
+      personal: false,
+    };
+    const r = repo({ access: member });
+    const svc = createOrgService({ orgs: r.orgs, multi: () => true, newId });
+    expect((await svc.removeMember(ANA, 'acme', ANA.id)).ok).toBe(true);
+    expect(r.calls.at(-1)).toEqual(['removeMember', 'usr_ana', 'org_a', 'usr_ana']);
+    const other = await svc.removeMember(ANA, 'acme', 'usr_bob');
+    expect(other.ok ? null : other.error.code).toBe('forbidden');
+    const list = await svc.listMembers(ANA, 'acme');
+    expect(list.ok ? null : list.error.code).toBe('forbidden');
+    const owner = await createOrgService({
+      orgs: repo({ access: { ...member, role: 'owner' }, member: 'protected' }).orgs,
+      multi: () => true,
+      newId,
+    }).removeMember(ANA, 'acme', ANA.id);
+    expect(owner.ok ? null : owner.error.message).toMatch(/before leaving/);
+    // Reached only through a workspace role: org pages stay shut, but leaving works.
+    const wsOnly = repo({ access: null, orgs: [{ ...org('acme', false), role: 'member' }] });
+    const left = await createOrgService({
+      orgs: wsOnly.orgs,
+      multi: () => true,
+      newId,
+    }).removeMember(ANA, 'acme', ANA.id);
+    expect(left.ok).toBe(true);
+    expect(wsOnly.calls.at(-1)).toEqual(['removeMember', 'usr_ana', 'org_acme', 'usr_ana']);
+    const missing = await createOrgService({
+      orgs: repo({ access: null }).orgs,
+      multi: () => true,
+      newId,
+    }).removeMember(ANA, 'acme', ANA.id);
+    expect(missing.ok ? null : missing.error.code).toBe('not_found');
+  });
+
+  it('REQ-733: member changes answer each refusal with its own status, and only the owner transfers', async () => {
+    const admin: OrgAccess = {
+      orgId: 'org_a',
+      slug: 'acme',
+      name: 'A',
+      role: 'admin',
+      personal: false,
+    };
+    const codes: [MemberWrite, string][] = [
+      ['not_member', 'not_found'],
+      ['protected', 'forbidden'],
+      ['invalid_workspace', 'invalid_request'],
+      ['last_owner', 'forbidden'],
+      ['denied', 'forbidden'],
+    ];
+    for (const [member, code] of codes) {
+      const res = await createOrgService({
+        orgs: repo({ access: admin, member }).orgs,
+        multi: () => true,
+        newId,
+      }).updateMember(ANA, 'acme', 'usr_bob', { org_role: 'member' });
+      expect(res.ok ? null : res.error.code, member).toBe(code);
+    }
+    const bob: OrgMemberRow = {
+      userId: 'usr_bob',
+      email: 'bob@example.com',
+      displayName: null,
+      orgRole: 'member',
+      joinedAt: new Date('2026-12-01T00:00:00Z'),
+      totpEnabled: true,
+      workspaces: [{ workspaceId: 'ws_a', role: 'viewer' }],
+    };
+    const changed = await createOrgService({
+      orgs: repo({ access: admin, members: [bob] }).orgs,
+      multi: () => true,
+      newId,
+    }).updateMember(ANA, 'acme', 'usr_bob', { org_role: 'member' });
+    expect(changed.ok ? changed.value : null).toEqual({
+      user_id: 'usr_bob',
+      email: 'bob@example.com',
+      display_name: null,
+      org_role: 'member',
+      workspaces: [{ workspace_id: 'ws_a', role: 'viewer' }],
+      totp_enabled: true,
+      joined_at: '2026-12-01T00:00:00.000Z',
+    });
+    const r = repo({ access: admin });
+    const notOwner = await createOrgService({ orgs: r.orgs, multi: () => true, newId }).transferOrg(
+      ANA,
+      'acme',
+      'usr_bob',
+    );
+    expect(notOwner.ok ? null : notOwner.error.code).toBe('forbidden');
+    expect(r.calls.some(([name]) => name === 'transferOrg')).toBe(false);
   });
 });

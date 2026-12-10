@@ -99,7 +99,9 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
     case 'keyId':
       return under('/api-keys/') ? b.apiKeyId : undefined;
     case 'userId':
-      return under('/workspace/members/') || under('/projects/') ? b.userId : undefined;
+      return under('/workspace/members/') || under('/projects/') || under('/orgs/')
+        ? b.userId
+        : undefined;
     case 'templateId':
       // The /templates catalog is checked in and shared by every workspace.
       return under('/workspace-templates/') ? b.workspaceTemplateId : undefined;
@@ -255,6 +257,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/workspaces/{workspaceSlug}': probe({ body: { name: 'Leak probe' } }),
   'POST /orgs/{slug}/workspaces/{workspaceSlug}/archive': probe(),
   'POST /orgs/{slug}/workspaces/{workspaceSlug}/unarchive': probe(),
+  // Members of B's org, named by B's slug and B's user: missing to A (REQ-733).
+  'GET /orgs/{slug}/members': probe(),
+  'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
+  'DELETE /orgs/{slug}/members/{userId}': probe(),
+  'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),
