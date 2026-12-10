@@ -38,6 +38,12 @@ export const REDACT_PATHS = [
   '*.password',
   // Postgres puts up to ~30 characters of the offending JSON in an error's `where`.
   'err.where',
+  // A visitor's own model key on the add-on routes (REQ-653): used for one call, logged never.
+  'req.headers["x-relay-provider-key"]',
+  'headers["x-relay-provider-key"]',
+  '*.headers["x-relay-provider-key"]',
+  'providerKey',
+  '*.providerKey',
 ];
 
 /**

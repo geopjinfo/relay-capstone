@@ -8,6 +8,7 @@ import {
   allowKey,
   createSsrfGuardedAgent,
   isBlockedAddress,
+  parseDenyEntry,
   type SsrfGuardOptions,
 } from '../../src/http/ssrf-guard.js';
 
@@ -278,5 +279,123 @@ describe('createSsrfGuardedAgent', () => {
     expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
     expect(calls).toBe(1);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('deny list (multi mode)', () => {
+  it('REQ-764: every well-known cloud metadata address is blocked without any configuration', () => {
+    // AWS/Azure/GCP v4, AWS IPv6 IMDS, Alibaba, Oracle and the mapped spelling of the v4 one.
+    for (const a of [
+      '169.254.169.254',
+      'fd00:ec2::254',
+      '100.100.100.200',
+      '192.0.0.192',
+      '::ffff:a9fe:a9fe',
+    ]) {
+      expect(isBlockedAddress(a), a).toBe(true);
+    }
+  });
+
+  it('REQ-764: a denied host name is refused even when it is also allowlisted', async () => {
+    const err = await refusal(
+      guarded({ allow: [`localhost:${String(port)}`], deny: ['LOCALHOST'] }),
+      `http://localhost:${String(port)}/x`,
+    );
+    expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-764: a literal address in a denied network is refused even when allowlisted', async () => {
+    const client = guarded({ allow: [`127.0.0.1:${String(port)}`], deny: ['127.0.0.1'] });
+    expect(await refusal(client, `http://127.0.0.1:${String(port)}/x`)).toMatchObject({
+      code: 'destination_blocked',
+    });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-764: a denied IPv4 is refused in its mapped and NAT64 IPv6 forms too', async () => {
+    const client = guarded({ blocked: () => false, deny: ['127.0.0.1'] });
+    for (const host of ['[::ffff:127.0.0.1]', '[64:ff9b::7f00:1]']) {
+      expect(await refusal(client, `http://${host}:${String(port)}/x`), host).toMatchObject({
+        code: 'destination_blocked',
+      });
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-764: metadata host names are refused before any DNS lookup', async () => {
+    let lookups = 0;
+    const resolve = (): Promise<readonly LookupAddress[]> => {
+      lookups += 1;
+      return Promise.resolve([{ address: '8.8.8.8', family: 4 }]);
+    };
+    const client = guarded({ resolve, deny: ['metadata.google.internal'] });
+    const err = await refusal(client, 'http://Metadata.Google.Internal./computeMetadata/v1/');
+    expect(err).toMatchObject({ code: 'destination_blocked' });
+    expect(lookups).toBe(0);
+  });
+
+  it('REQ-764: a public address in a denied network is refused, by literal and by resolved name', async () => {
+    const resolve = (): Promise<readonly LookupAddress[]> =>
+      Promise.resolve([{ address: '127.0.0.1', family: 4 }]);
+    // The deployment's own public address: `blocked` passes it, the deny network does not.
+    const client = guarded({ resolve, blocked: () => false, deny: ['127.0.0.0/30'] });
+    expect(await refusal(client, `http://127.0.0.1:${String(port)}/x`)).toMatchObject({
+      code: 'destination_blocked',
+    });
+    expect(await refusal(client, `http://self.test:${String(port)}/x`)).toMatchObject({
+      code: 'destination_blocked',
+    });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-764: an address outside the denied networks still connects', async () => {
+    const resolve = (): Promise<readonly LookupAddress[]> =>
+      Promise.resolve([{ address: '127.0.0.1', family: 4 }]);
+    const client = guarded({ resolve, blocked: () => false, deny: ['10.9.0.0/16', 'db'] });
+    await client.send(
+      {
+        method: 'POST',
+        url: `http://ok.test:${String(port)}/x`,
+        headers: {},
+        body: {},
+        idempotencyKey: 'run_1:2',
+      },
+      signal,
+    );
+    expect(seen).toHaveLength(1);
+  });
+
+  it('REQ-764: deny entries parse as a host name, an address or a CIDR, and anything else is refused', () => {
+    expect(parseDenyEntry('Postgres')).toEqual({ kind: 'host', host: 'postgres' });
+    expect(parseDenyEntry('203.0.113.9')).toEqual({
+      kind: 'net',
+      net: '203.0.113.9',
+      prefix: 32,
+      family: 'ipv4',
+    });
+    expect(parseDenyEntry('[2001:db8::1]')).toEqual({
+      kind: 'net',
+      net: '2001:db8::1',
+      prefix: 128,
+      family: 'ipv6',
+    });
+    expect(parseDenyEntry('2001:db8::/48')).toEqual({
+      kind: 'net',
+      net: '2001:db8::',
+      prefix: 48,
+      family: 'ipv6',
+    });
+    for (const bad of [
+      '',
+      '10.0.0.0/33',
+      'fd00::/129',
+      'http://x',
+      'a b',
+      'host:5432',
+      '10.0.0.0/x',
+    ]) {
+      expect(parseDenyEntry(bad), bad).toBeUndefined();
+    }
   });
 });

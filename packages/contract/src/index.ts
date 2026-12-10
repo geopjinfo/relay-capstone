@@ -14,6 +14,7 @@ export { RUN_EVENT_SESSION_HEADER } from './event-stream.js';
 export {
   AuthMethods,
   CSRF_HEADER,
+  WORKSPACE_HEADER,
   LoginRequest,
   SESSION_COOKIE,
   SessionUser,
@@ -409,6 +410,13 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  resolveTenancy,
+  TENANCY_ENV,
+  TENANCY_MODES,
+  type TenancyMode,
+  type TenancyResult,
+} from './tenancy.js';
+export {
   AI_BUDGET_MAX_MICROS,
   AiBudget,
   AiBudgetChange,
@@ -773,6 +781,13 @@ export {
   type UndoSource,
 } from './undo-handler.js';
 export {
+  ADDON_PROMPT_MAX,
+  DemoAddons,
+  DemoChatRequest,
+  DemoChatResponse,
+  DemoCompileRequest,
+  DemoCompileResponse,
+  PROVIDER_KEY_HEADER,
   DEMO_RUN_LIST_MAX,
   DEMO_TOKEN_PATTERN,
   DEMO_TOKEN_PREFIX,
@@ -969,3 +984,9 @@ export {
   type EmailTokenError,
   type UsageLevel,
 } from './tenancy-rules.js';
+export {
+  BillingCheckoutRequest,
+  BillingRedirect,
+  BillingState,
+  BillingWebhookAck,
+} from './billing.js';

@@ -36,6 +36,7 @@ import type { CallOutcome, ConnectionHealth } from '../domain/connection-health.
 import { missedRequirement } from '../domain/data-controls.js';
 import { NO_TRACING, type GatewayTracer, type UpstreamSpan } from '../domain/tracing.js';
 import type { ProviderConnections } from './provider-connections.js';
+import { BYOK_KEY_ID, type ByokLeg, type ByokTargets } from './byok-targets.js';
 
 export interface ChatRequest {
   readonly apiKey: string | undefined;
@@ -64,6 +65,11 @@ export interface ChatRequest {
   readonly signal?: AbortSignal;
   /** `x-prism-route-version`: serve this version of a workspace route, not the latest (REQ-415). */
   readonly routeVersion?: number;
+  /**
+   * `x-prism-provider-key`: the caller's own provider key, for this call only (REQ-653). Never
+   * stored, logged, cached against or captured; only the byok key may send one.
+   */
+  readonly providerKey?: string;
 }
 
 /** Where a stream's SSE text goes; write resolves once the chunk is handed off. */
@@ -161,6 +167,8 @@ export interface GatewayDeps {
   readonly health?: ConnectionHealth;
   /** Client spans per upstream attempt (REQ-425); absent, nothing is traced. */
   readonly tracer?: GatewayTracer;
+  /** PRISM_BYOK_ALLOWLIST's targets (REQ-653); absent, no call may bring its own key. */
+  readonly byok?: ByokTargets;
 }
 
 type MutableRow = { -readonly [K in keyof RequestRow]: RequestRow[K] };
@@ -433,6 +441,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // Capture is one gateway-wide switch read back through the default workspace, so a
     // workspace connection's prompts are never stored where another workspace could turn it on.
     if (row.keyId === null || row.workspaceId !== null || !(await capturing())) return;
+    // A caller's own key pays for the call, so its prompts are its own business (REQ-653).
+    if (req.providerKey !== undefined) return;
     try {
       await deps.capture?.write({
         requestId: row.id,
@@ -616,6 +626,25 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 
   /**
+   * The target a byok call names, with the caller's key bound to it (REQ-653). A provider key
+   * from any other key is refused, so a stolen key header can't ride on a Relay key's budget.
+   */
+  function byokLeg(req: ChatRequest, key: VirtualKey): ByokLeg | undefined {
+    if (req.providerKey === undefined) return undefined;
+    if (deps.byok === undefined || key.id !== BYOK_KEY_ID) {
+      throw new PrismError('invalid_request', 'x-prism-provider-key is not accepted for this key');
+    }
+    if (req.stream === true) {
+      throw new PrismError('invalid_request', 'streaming is not enabled for this key');
+    }
+    const leg = deps.byok.resolve(req.model, req.providerKey);
+    if (leg === undefined) {
+      throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
+    }
+    return leg;
+  }
+
+  /**
    * `auto` is a showcase feature (PLAN-v2 G13): a `relay` key's model choice stays the one its
    * workflow made, so Relay runs never change tier on a classifier's call.
    */
@@ -667,13 +696,20 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (req.stream === true && !canStream(key)) {
       throw new PrismError('invalid_request', 'streaming is not enabled for this key');
     }
-    const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
+    const byok = byokLeg(req, key);
+    const alias =
+      workspaceId === undefined && byok === undefined
+        ? resolveAlias(req, key, row.id, routed)
+        : req.model;
     row.routeReason = routed.reason ?? null;
     const schema = req.body['response_format'];
     const isRoute = workspaceId !== undefined && !alias.includes('/');
     // A run key names no routes itself: it may call any route of its own workspace (REQ-416).
+    // A byok call's list is the allowlist, which byokLeg already checked.
     const allowed =
-      key.allowedModels.includes(alias) || (isRoute && key.allowedModels.includes(ANY_ROUTE));
+      byok !== undefined ||
+      key.allowedModels.includes(alias) ||
+      (isRoute && key.allowedModels.includes(ANY_ROUTE));
     if (req.routeVersion !== undefined && !isRoute) {
       throw new PrismError('invalid_request', 'x-prism-route-version applies only to a route name');
     }
@@ -681,7 +717,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     let routeVersion: number | undefined;
     // A workspace route's own opt-in (REQ-422 part three); workspace models without a route stay out.
     let routeCache = false;
-    if (workspaceId === undefined) {
+    if (byok !== undefined) {
+      if (schema !== undefined && !byok.structuredOutput) {
+        throw new PrismError(
+          'invalid_request',
+          `model ${alias} does not support structured output`,
+        );
+      }
+      // One pass on the caller's key: no failover to a target it didn't pick.
+      legs = [
+        {
+          target: byok.target,
+          upstream: byok.upstream,
+          timeoutMs: config.attemptTimeoutMs,
+          fallback: false,
+        },
+      ];
+    } else if (workspaceId === undefined) {
       legs = chainFor(alias, deps.catalog?.routes)?.map((target) => ({
         target,
         upstream: deps.upstream,
@@ -734,11 +786,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       );
     }
     // A built-in alias never has structured output (REQ-414).
-    if (schema !== undefined && workspaceId === undefined) {
+    if (schema !== undefined && workspaceId === undefined && byok === undefined) {
       throw new PrismError('invalid_request', `model ${alias} does not support structured output`);
     }
     const chain = legs.map((l) => l.target);
-    const viaConnection = workspaceId !== undefined;
+    // A byok target is priced and held like a workspace connection, and never cached.
+    const viaConnection = workspaceId !== undefined || byok !== undefined;
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
     // is a sample, and serving it twice would hide that (REQ-280).
@@ -765,6 +818,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         : undefined;
     // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
     const replayHash =
+      byok === undefined &&
       config.answerReplay === true &&
       deps.cache !== undefined &&
       req.stream !== true &&

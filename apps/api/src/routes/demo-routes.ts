@@ -17,10 +17,12 @@ import {
   TriggerResponse,
 } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
+import type { AddonController } from '../controllers/addon-controller.js';
 import type { DemoController } from '../controllers/demo-controller.js';
 import { toErrorResult } from '../controllers/http-result.js';
 import type { AuditSource } from '../lib/audit-source.js';
 import { addressBucket } from '../lib/rate-limiter.js';
+import { registerAddonRoutes } from './addon-routes.js';
 import { auditSourceFor } from './audit-source.js';
 import { EMPTY_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
@@ -41,10 +43,13 @@ const noVisitor = toErrorResult({
  * Outside the platform hook: the platform never accepts a visitor token, and these routes accept
  * nothing else. Every route but `POST /demo/visitors` needs one.
  */
-/** `recovery`: whether RELAY_RECOVERY is on, so the recover routes exist at all (REQ-585). */
+/**
+ * `recovery`: whether RELAY_RECOVERY is on, so the recover routes exist at all (REQ-585).
+ * `addons`: set with RELAY_BYOK on, so a visitor can try the add-ons on their own key (REQ-653).
+ */
 export function demoRoutes(
   controller: DemoController,
-  opts: { recovery: boolean } = { recovery: false },
+  opts: { recovery: boolean; addons?: AddonController } = { recovery: false },
 ): RouteRegistrar {
   const visitors = new WeakMap<FastifyRequest, string>();
   const visitorOf = (req: FastifyRequest): string => {
@@ -201,6 +206,13 @@ export function demoRoutes(
               ),
             ),
         );
+      }
+      if (opts.addons !== undefined) {
+        registerAddonRoutes(demo, opts.addons, {
+          base: '/demo/addons',
+          tag: 'demo',
+          who: (req) => `visitor:${visitorOf(req)}`,
+        });
       }
       // Recovery of the visitor's own failed runs (REQ-585), only with RELAY_RECOVERY on;
       // without it neither route exists, so both answer 404 before reading a body.

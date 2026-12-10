@@ -3,6 +3,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
 /** A held run is usually free within seconds: a worker's checkpoint or a cancel commits. */
@@ -28,7 +29,7 @@ export interface ErasureDeps {
   }> | null;
   /** The api's own unit of work, for the audit rows. */
   readonly apiUow: UnitOfWork<{ readonly audit: Pick<AuditRepository, 'append'> }>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** Runs one subject call erases at most (RELAY_PURGE_BATCH). */
   readonly batch: number;
 }
@@ -121,7 +122,14 @@ export function createErasureService(deps: ErasureDeps): ErasureService {
         live: res.value.live,
         more: res.value.more,
       };
-      await audited(log, source, 'subject_erased', 'workspace', deps.workspaceId, counts);
+      await audited(
+        log,
+        source,
+        'subject_erased',
+        'workspace',
+        workspaceOf(deps.workspaceId),
+        counts,
+      );
       log.info(counts, 'subject erased');
       return res;
     },

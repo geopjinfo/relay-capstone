@@ -1,5 +1,6 @@
 import { slugify } from '@relay/contract/tenancy-rules';
 import { useId, useState, type JSX } from 'react';
+import { ErrorBanner } from '../../components/error-banner.js';
 import { FormDialog } from '../../components/form-dialog.js';
 import { useSlugState, type SlugState } from '../../hooks/use-org-settings.js';
 import { SETTINGS_INPUT, SETTINGS_LABEL } from '../settings-controls.js';
@@ -22,6 +23,8 @@ export function CreateSpaceDialog(props: {
   open: boolean;
   orgSlug: string | null;
   busy: boolean;
+  /** Why the last create failed, shown inside the dialog where focus is. */
+  error?: unknown;
   onCancel: () => void;
   onCreate: (body: { name: string; slug: string }) => void;
 }): JSX.Element {
@@ -89,6 +92,7 @@ export function CreateSpaceDialog(props: {
           {SLUG_LINE[state]}
         </p>
       </div>
+      {props.error !== null && props.error !== undefined && <ErrorBanner error={props.error} />}
     </FormDialog>
   );
 }

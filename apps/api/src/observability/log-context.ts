@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { trace } from '@opentelemetry/api';
 import type { Logger } from 'pino';
+import { peekTenant, tenancyMode } from '../tenancy/request-tenant.js';
 
 /** Ids for log lines only, never for correctness state (SAD 13.1.1). */
 export interface LogFields {
@@ -33,6 +34,14 @@ export function logContextMixin(
     const { traceId, spanId } = span.spanContext();
     out['otel_trace_id'] = traceId;
     out['span_id'] = spanId;
+  }
+  // Multi mode names the tenant on every line of its request or task (REQ-717); single mode's
+  // lines stay as they were.
+  if (tenancyMode() === 'multi') {
+    const tenant = peekTenant();
+    if (tenant !== null && !Object.hasOwn(logger.bindings(), 'workspace_id')) {
+      if (!Object.hasOwn(merge, 'workspace_id')) out['workspace_id'] = tenant.workspaceId;
+    }
   }
   const fields = store.getStore();
   if (fields === undefined) return out;

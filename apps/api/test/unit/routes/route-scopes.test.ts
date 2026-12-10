@@ -30,6 +30,7 @@ import {
   scopeFor,
 } from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
+import { byokServiceFor } from '../../../src/byok-provider.js';
 
 const packFile: unknown = JSON.parse(
   readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
@@ -98,6 +99,7 @@ async function platformRoutesFor(
       ? {}
       : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
+    ...(config.billing === null ? {} : { billing: config.billing }),
     ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
@@ -109,6 +111,9 @@ async function platformRoutesFor(
           },
         }),
     ...(flagOn(config.flags, 'RELAY_TEMPLATES') ? { templates: templateStoreOf([]) } : {}),
+    ...(config.byok === null
+      ? {}
+      : { byok: byokServiceFor(config.byok, { pack: catalog, extension }) }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -396,6 +401,10 @@ describe('route scopes', () => {
       RELAY_SANDBOX_LIVE_AI: 'true',
       RELAY_EXAMPLES: 'true',
       RELAY_WORKSPACE_TEMPLATES: 'true',
+      RELAY_BYOK: 'true',
+      RELAY_BYOK_GATEWAY_URL: 'http://127.0.0.1:9/v1',
+      RELAY_BYOK_GATEWAY_KEY: 'b'.repeat(32),
+      RELAY_BYOK_MODELS: 'openai/gpt-4o-mini',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -408,6 +417,10 @@ describe('route scopes', () => {
       RELAY_TEAMS_APP_PASSWORD: 'p'.repeat(32),
       RELAY_TEAMS_TENANT_ID: '66666666-7777-4888-8999-000000000000',
       RELAY_PUBLIC_URL: 'https://relay.example.com',
+      RELAY_BILLING: 'true',
+      STRIPE_WEBHOOK_SECRET: 'w'.repeat(32),
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_team1',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -1095,6 +1108,9 @@ describe('route scopes', () => {
       'POST /workflows/validate': 'workflows:read',
       'POST /sandbox/simulate': 'workflows:read',
       'POST /sandbox/simulate/live': 'no_key',
+      'GET /addons': 'no_key',
+      'POST /addons/compile': 'no_key',
+      'POST /addons/chat': 'no_key',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
       'GET /catalog/connections': 'workflows:read',
@@ -1347,6 +1363,9 @@ describe('route scopes', () => {
       'POST /runs/:runId/erase': 'no_key',
       'POST /data/erasure': 'no_key',
       'GET /admin/features': 'no_key',
+      'GET /billing': 'no_key',
+      'POST /billing/checkout': 'no_key',
+      'POST /billing/portal': 'no_key',
     });
   });
 
@@ -1629,6 +1648,9 @@ describe('route scopes', () => {
         'POST /ai/routes/:alias/retire',
         'POST /ai/routes/:alias/test',
         'POST /sandbox/simulate/live',
+        'GET /addons',
+        'POST /addons/compile',
+        'POST /addons/chat',
         'GET /ai/run-key',
         'POST /ai/run-key',
         'GET /ai/default-route',
@@ -1666,6 +1688,9 @@ describe('route scopes', () => {
         'POST /runs/:runId/erase',
         'POST /data/erasure',
         'GET /admin/features',
+        'GET /billing',
+        'POST /billing/checkout',
+        'POST /billing/portal',
       ].sort(),
     );
   });
