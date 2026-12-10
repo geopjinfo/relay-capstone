@@ -52,6 +52,19 @@ it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async
   expect(await axeViolations(document.body)).toEqual([]);
 });
 
+it('REQ-437: a section switch fades in a new content pane and never the nav', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const navEl = await screen.findByRole('navigation', { name: 'Admin' });
+  const before = (await screen.findByRole('heading', { level: 1 })).closest('.section-fade');
+  expect(before).not.toBeNull();
+  expect(navEl.closest('.section-fade')).toBeNull();
+  await user.click(within(navEl).getByRole('link', { name: 'Members and roles' }));
+  const heading = await screen.findByRole('heading', { name: 'Members and roles', level: 1 });
+  expect(heading.closest('.section-fade')).not.toBe(before);
+  expect(screen.getByRole('navigation', { name: 'Admin' }).closest('.section-fade')).toBeNull();
+});
+
 it('REQ-437: filters Admin navigation links by label', async () => {
   const user = userEvent.setup();
   renderSignedIn({ hash: '#/settings/admin' });
