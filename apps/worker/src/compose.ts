@@ -37,6 +37,7 @@ import {
   createAiRunKeyRepository,
   createOperatorAiKeyGrants,
   createOperatorUsageRepository,
+  type ClaimFilter,
   type OperatorUsage,
   createSecretReader,
   createUnitOfWork,
@@ -614,6 +615,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 
   const orgDueTopN = config.fairShareMetrics?.orgDueTopN ?? 0;
   const fairShareMetrics = { queueWait: config.fairShareMetrics !== null, orgDue: orgDueTopN > 0 };
+  // REQ-780 (D-2269): in multi mode the counts leave out the work the claims pass over, so the
+  // scaler doesn't keep workers for it. Passed only when on, so single mode reads as before.
+  const countFilter: [] | [ClaimFilter] =
+    config.tenancy === 'multi' ? [{ skipSuspendedOrgs: true }] : [];
   const metrics = createWorkerMetrics(
     {
       // The queue gauges count every workspace's jobs.
@@ -622,7 +627,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await acrossWorkspaces(() =>
             uow.transaction(async (repos) => ({
               ok: true,
-              depth: await repos.jobs.depthByState(),
+              depth: await repos.jobs.depthByState(...countFilter),
             })),
           )
         ).depth,
@@ -631,7 +636,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await acrossWorkspaces(() =>
             uow.transaction(async (repos) => ({
               ok: true,
-              count: await repos.jobs.countDueOrLeased(),
+              count: await repos.jobs.countDueOrLeased(...countFilter),
             })),
           )
         ).count,
@@ -869,7 +874,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               await uow.transaction(async (repos) => ({
                 ok: true,
                 due: (await repos.jobs.tryLockOrgDueRead())
-                  ? await repos.jobs.dueByOrg(orgDueTopN)
+                  ? await repos.jobs.dueByOrg(orgDueTopN, ...countFilter)
                   : null,
               }))
             ).due,

@@ -23,9 +23,10 @@ export type ClaimOutcome = {
 };
 
 /**
- * Which orgs' jobs a claim may take (REQ-780 part two, D-2265). Multi mode passes
- * `skipSuspendedOrgs`, so a suspended org's due jobs and expired leases stay as they are until
- * the suspension is lifted; without it the statements are the ones before suspension.
+ * Which orgs' jobs a claim may take (REQ-780 part two, D-2265), and so which the queue counts
+ * include (D-2269). Multi mode passes `skipSuspendedOrgs`, so a suspended org's due jobs and
+ * expired leases stay as they are until the suspension is lifted, and the counts leave them out;
+ * without it the statements are the ones before suspension.
  */
 export interface ClaimFilter {
   readonly skipSuspendedOrgs: boolean;
@@ -174,17 +175,25 @@ export interface JobRepository {
     features?: readonly string[],
     filter?: ClaimFilter,
   ): Promise<ClaimOutcome[]>;
-  /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
-  depthByState(): Promise<QueueDepth>;
-  /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
-  countDueOrLeased(): Promise<number>;
+  /**
+   * One grouped count over `jobs`, outside any lease, for the metrics scrape. With
+   * `skipSuspendedOrgs` a suspended org's jobs are left out, except a lease a worker still holds.
+   */
+  depthByState(filter?: ClaimFilter): Promise<QueueDepth>;
+  /**
+   * The KEDA trigger's count of due and leased jobs, capped at 100,000. With `skipSuspendedOrgs`
+   * a suspended org's due jobs and expired leases are left out, as no claim takes them; the
+   * PostgreSQL trigger's statement is the one without the filter.
+   */
+  countDueOrLeased(filter?: ClaimFilter): Promise<number>;
   /**
    * Due ready jobs per org for the `topN` orgs with the most, the rest summed (REQ-745). Finds
    * orgs by a loose scan of `jobs_ready_org_run_at_idx` and counts each one's due jobs from the
    * same index, no further than ORG_DUE_CAP per org and ORG_DUE_BUDGET in all. A periodic
-   * metrics read, never the claim's.
+   * metrics read, never the claim's. With `skipSuspendedOrgs` a suspended org counts 0 without
+   * its jobs being read, so it is left out.
    */
-  dueByOrg(topN: number): Promise<DueByOrg>;
+  dueByOrg(topN: number, filter?: ClaimFilter): Promise<DueByOrg>;
   /**
    * Takes the org due read's transaction-scoped advisory lock without waiting; false when another
    * worker's read holds it. Released at commit, so it is held for the read and nothing else.
@@ -281,6 +290,20 @@ const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | und
   filter?.skipSuspendedOrgs === true
     ? sql<boolean>`
              AND ${column === 'j.org_id' ? sql`j.org_id` : sql`o.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
+    : sql``;
+
+/**
+ * The multi-mode queue counts' condition (REQ-780, D-2269): a suspended org's jobs are left out,
+ * since no claim takes them, except a lease a worker still holds, which is work on a worker.
+ */
+const countedUnlessSuspended = sql<boolean>`(org_id <> ALL ((SELECT relay_suspended_org_ids())::text[])
+          OR (state = 'leased' AND lease_expires_at > now()))`;
+
+/** The suspended-org check on the org a read is about to count, so its jobs are never read. */
+const orgNotSuspended = (org: 'f' | 'nx', filter: ClaimFilter | undefined) =>
+  filter?.skipSuspendedOrgs === true
+    ? sql`
+                  AND ${org === 'f' ? sql`f.org_id` : sql`nx.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
     : sql``;
 
 /**
@@ -888,11 +911,12 @@ export function createJobRepository(
       });
     },
 
-    async depthByState() {
+    async depthByState(filter) {
       const rows = await db
         .selectFrom('jobs')
         .select(['state', (eb) => eb.fn.countAll<string>().as('n')])
         .where('state', 'in', ['ready', 'leased', 'parked'])
+        .$if(filter?.skipSuspendedOrgs === true, (q) => q.where(countedUnlessSuspended))
         .groupBy('state')
         .execute();
       const depth = { ready: 0, leased: 0, parked: 0 };
@@ -901,7 +925,17 @@ export function createJobRepository(
       }
       return depth;
     },
-    async countDueOrLeased() {
+    async countDueOrLeased(filter) {
+      if (filter?.skipSuspendedOrgs === true) {
+        // The count the Prometheus trigger scales on, less what no multi-mode claim takes
+        // (REQ-780, D-2269). Not the PostgreSQL trigger's statement, which stays the one below.
+        const { rows } = await sql`SELECT count(*) AS count FROM (SELECT 1 FROM jobs
+          WHERE (state = 'leased' OR (state = 'ready' AND run_at <= now()
+            AND run_at + priority_ms * interval '1 millisecond' <= now()))
+          AND ${countedUnlessSuspended}
+          LIMIT 100000) AS work`.execute(db);
+        return dueWorkCount.parse(rows[0]).count;
+      }
       // Keep this statement in sync with the PostgreSQL trigger in keda.yaml.
       const { rows } = await sql`SELECT count(*) FROM (SELECT 1 FROM jobs WHERE state = 'leased'
         OR (state = 'ready' AND run_at <= now()
@@ -909,7 +943,7 @@ export function createJobRepository(
         LIMIT 100000) AS work`.execute(db);
       return dueWorkCount.parse(rows[0]).count;
     },
-    async dueByOrg(topN) {
+    async dueByOrg(topN, filter) {
       if (!Number.isInteger(topN) || topN < 1) {
         throw new RangeError(`topN must be a positive integer, got ${String(topN)}`);
       }
@@ -930,7 +964,7 @@ export function createJobRepository(
              CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
                SELECT 1 FROM jobs j
                 WHERE j.state = 'ready' AND j.org_id = f.org_id AND j.run_at <= now()
-                  AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                  AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()${orgNotSuspended('f', filter)}
                 LIMIT LEAST(${cap}, ${budget} - 1)) d) c)
           UNION ALL
           SELECT nx.org_id, c.n, w.spent + c.n + 1
@@ -941,7 +975,7 @@ export function createJobRepository(
             CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
               SELECT 1 FROM jobs j
                WHERE j.state = 'ready' AND j.org_id = nx.org_id AND j.run_at <= now()
-                 AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                 AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()${orgNotSuspended('nx', filter)}
                LIMIT LEAST(${cap}, ${budget} - w.spent - 1)) d) c
            WHERE w.spent < ${budget}
         ), ranked AS (

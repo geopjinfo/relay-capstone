@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { DummyDriver, Kysely, PostgresDialect } from 'kysely';
 import { expect, it, vi } from 'vitest';
-import { createEvalWorkRepository, type Database } from '@relay/db';
+import {
+  createEvalWorkRepository,
+  createJobRepository,
+  type ClaimFilter,
+  type Database,
+} from '@relay/db';
 
 // REQ-780 (D-2268, D-2269): multi mode leaves suspended orgs out of the eval claim and of the
 // queue counts; single mode sends the statements it sent before. Those are pinned as SQL text in
@@ -61,4 +66,48 @@ it("REQ-780: multi mode's eval claim passes over suspended orgs' runs, queued or
   ).toHaveLength(1);
   expect(claim).toMatch(/relay_suspended_workspace_ids[\s\S]*FOR UPDATE SKIP LOCKED/);
   expect(claim?.replace(/\n\s+AND r\.workspace_id <> ALL [^\n]+/, '')).toBe(pinned('eval-claim'));
+});
+
+const counts = async (filter?: ClaimFilter) => {
+  const [depth] = await statementsOf((db) => createJobRepository(db).depthByState(filter));
+  // The dummy driver returns no row, which the count's parse refuses after the statement is sent.
+  const [due] = await statementsOf((db) =>
+    expect(createJobRepository(db).countDueOrLeased(filter)).rejects.toThrow(),
+  );
+  const [orgDue] = await statementsOf((db) => createJobRepository(db).dueByOrg(5, filter));
+  return { depth, due, orgDue };
+};
+
+it('REQ-780: single mode sends the queue depth, KEDA due count and org due reads as before suspension', async () => {
+  const before = {
+    depth: pinned('queue-depth'),
+    due: pinned('due-or-leased'),
+    orgDue: pinned('org-due'),
+  };
+  expect(await counts()).toEqual(before);
+  expect(await counts({ skipSuspendedOrgs: false })).toEqual(before);
+  for (const statement of Object.values(before)) expect(statement).not.toMatch(/suspend/);
+});
+
+it("REQ-780: multi mode's queue depth and KEDA due count leave out suspended orgs, a live lease aside", async () => {
+  const { depth, due } = await counts({ skipSuspendedOrgs: true });
+  for (const statement of [depth, due]) {
+    expect(statement?.match(/relay_suspended_org_ids/g)).toHaveLength(1);
+    // A lease a worker still holds is work on a worker, suspended or not.
+    expect(statement).toMatch(
+      /org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)\s+OR \(?"?state"? = 'leased' AND "?lease_expires_at"? > now\(\)\)/,
+    );
+  }
+  expect(due).toMatch(/LIMIT 100000\) AS work$/);
+});
+
+it('REQ-780: multi mode drops a suspended org from relay_org_jobs_due before counting its jobs', async () => {
+  const { orgDue } = await counts({ skipSuspendedOrgs: true });
+  // Once in the first org's count and once in the walk's, each on the org, not per job.
+  expect(
+    orgDue?.match(
+      /AND (f|nx)\.org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)/g,
+    ),
+  ).toHaveLength(2);
+  expect(orgDue).not.toMatch(/j\.org_id <> ALL/);
 });
