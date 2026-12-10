@@ -887,6 +887,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - Admin > Single sign-on (REQ-736, D-2443): switching between OIDC and SAML clears a typed client secret, and the secret field asks password managers for a new value instead of filling a saved password.
 - The REQ-355 canvas motion test reads the settled canvas as one state: React Flow drops a card's and its links' arrival classes one commit after the canvas ends its glide, which the old check raced under load.
+- Admin > Sign-in and access in multi mode (REQ-729, D-2445): org members get the reason without the policy being read, an org saved as anyone shows as invite only and saves that, and the form starts fresh for each org.
 - The REQ-215 audit role test passes the worker sealer again while another test file's open transaction holds the cluster-wide snapshot xmin back, as the other seal tests already do; it failed in CI with zero events sealed.
 - Switcher and org admin review follow-ups (REQ-730, REQ-731, D-2299): New workspace and New organization open their dialog only after the switcher list has closed, the list no longer runs the built-in filter on ids, and the slug suggestion counts long numbers exactly and hides itself when no valid slug fits.
 - Retry policy test timing (REQ-584, D-2370): `retry-policy.int.test.ts` checks each stored retry delay against the clock read before the attempt and after its commit, so a stalled CI runner no longer fails it.
