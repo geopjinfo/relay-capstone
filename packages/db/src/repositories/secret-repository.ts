@@ -1,4 +1,4 @@
-import { SecretsUnavailableError } from '@relay/engine';
+import { WorkspaceKeyShreddedError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, SecretStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
@@ -78,17 +78,8 @@ const toVersion = (r: VersionRow): SecretVersion => ({
   revokedAt: r.revoked_at,
 });
 
-/**
- * The workspace's data key was destroyed (REQ-763): nothing sealed under it opens again, and no
- * write may give the workspace a new one. Only an org being deleted is shredded. It is a
- * SecretsUnavailableError, so every path that already answers a missing key (the api's 503
- * `secrets_unavailable`, the worker's failed step) answers this the same way.
- */
-export class WorkspaceKeyShreddedError extends SecretsUnavailableError {
-  constructor(readonly workspaceId: string) {
-    super(`workspace ${workspaceId}'s data key was shredded`);
-  }
-}
+// kek_id has to match its hex check; a shredded row never names a real KEK.
+const SHREDDED_KEK_ID = '0000000000000000';
 
 type KeyRow = { kek_id: string; wrapped_key: Buffer; shredded_at: Date | null };
 
@@ -224,10 +215,10 @@ export function createSecretRepository(
     async readKey() {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', ws)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(ws, row);
     },
 
     activeVersions: (name, limit) =>
@@ -313,6 +304,8 @@ export interface WorkspaceKeyRepository {
    * shredded_at.
    */
   shredOrg(orgId: string): Promise<readonly string[]>;
+  /** A typo in the operator's org id must fail, not shred nothing and report success. */
+  orgExists(orgId: string): Promise<boolean>;
 }
 
 export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKeyRepository {
@@ -357,6 +350,35 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
     },
 
     async shredOrg(orgId) {
+      // A workspace that never sealed anything gets a shredded row too, so its first write later
+      // can't mint a fresh live key (createKey's insert does nothing on conflict).
+      const tombstones = await db
+        .insertInto('workspace_keys')
+        .columns(['workspace_id', 'kek_id', 'wrapped_key', 'shredded_at'])
+        .expression((eb) =>
+          eb
+            .selectFrom('workspaces')
+            .select([
+              'id',
+              sql<string>`${SHREDDED_KEK_ID}`.as('kek_id'),
+              sql<Buffer>`''::bytea`.as('wrapped_key'),
+              sql<Date>`now()`.as('shredded_at'),
+            ])
+            .where('org_id', '=', orgId)
+            .where((w2) =>
+              w2.not(
+                w2.exists(
+                  w2
+                    .selectFrom('workspace_keys as k')
+                    .select('k.workspace_id')
+                    .whereRef('k.workspace_id', '=', 'workspaces.id'),
+                ),
+              ),
+            ),
+        )
+        .onConflict((oc) => oc.column('workspace_id').doNothing())
+        .returning('workspace_id')
+        .execute();
       const rows = await db
         .updateTable('workspace_keys')
         .set({ wrapped_key: Buffer.alloc(0), shredded_at: sql<Date>`now()` })
@@ -366,7 +388,16 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         )
         .returning('workspace_id')
         .execute();
-      return rows.map((r) => r.workspace_id).sort();
+      return [...tombstones, ...rows].map((r) => r.workspace_id).sort();
+    },
+
+    async orgExists(orgId) {
+      const row = await db
+        .selectFrom('organizations')
+        .select('id')
+        .where('id', '=', orgId)
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     async seesEveryWorkspace() {

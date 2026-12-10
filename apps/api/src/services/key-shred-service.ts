@@ -2,6 +2,12 @@ import type { AuditRepository, UnitOfWork, WorkspaceKeyRepository } from '@relay
 import { CLI_SOURCE } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 
+export class UnknownOrgError extends Error {
+  constructor(readonly orgId: string) {
+    super(`there is no org ${orgId}`);
+  }
+}
+
 export interface ShredRepositories {
   readonly workspaceKeys: WorkspaceKeyRepository;
   /** Each shred is recorded in the workspace it destroyed the key of (REQ-215). */
@@ -19,6 +25,7 @@ export async function shredOrgKeys(deps: {
 }): Promise<readonly string[]> {
   return deps.uow
     .transaction(async ({ workspaceKeys, auditIn }) => {
+      if (!(await workspaceKeys.orgExists(deps.orgId))) throw new UnknownOrgError(deps.orgId);
       const shredded = await workspaceKeys.shredOrg(deps.orgId);
       for (const workspaceId of shredded) {
         await recordAudit(auditIn(workspaceId), CLI_SOURCE, {

@@ -7,7 +7,7 @@ import {
   DEFAULT_ORG_ID,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
-import { shredOrgKeys } from '../../../src/services/key-shred-service.js';
+import { shredOrgKeys, UnknownOrgError } from '../../../src/services/key-shred-service.js';
 import { AUTH, startApi } from '../../support/api-harness.js';
 
 // REQ-763 part one: the operator's shred of an org, end to end through the secrets API.
@@ -37,6 +37,10 @@ describe('org key shred', () => {
         workspaceKeys: createWorkspaceKeyRepository(ex),
         auditIn: (workspaceId: string) => createAuditRepository(ex, { workspaceId }),
       }));
+      // A mistyped org id fails rather than shredding nothing and reporting success.
+      await expect(shredOrgKeys({ uow, orgId: 'org_typo' })).rejects.toBeInstanceOf(
+        UnknownOrgError,
+      );
       expect(await shredOrgKeys({ uow, orgId: DEFAULT_ORG_ID })).toEqual([DEFAULT_WORKSPACE_ID]);
       expect(await shredOrgKeys({ uow, orgId: DEFAULT_ORG_ID })).toEqual([]);
       const audit = await h.tdb.pool.query<{ n: number }>(

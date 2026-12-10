@@ -703,10 +703,10 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 
 **You see.** An org is being deleted for good and its secrets must become unreadable everywhere, backups included (REQ-763).
 
-**Act.** Run `pnpm --filter api secrets:shred --org <org id> --confirm <org id>` (or `node dist/secrets-shred.js …` in the api image) with the owner's `DATABASE_URL`. It destroys the data key of every workspace in that org in one transaction and writes one `key_shredded` audit row per workspace, then prints how many it shredded; a second run shreds nothing. It refuses the install's own org and a role that row-level security limits (exit 2).
+**Act.** Run `pnpm --filter api secrets:shred --org <org id> --confirm <org id>` (or `node dist/secrets-shred.js …` in the api image) with the owner's `DATABASE_URL`. It destroys the data key of every workspace in that org in one transaction and writes one `key_shredded` audit row per workspace, then prints how many it shredded; a second run shreds nothing. A workspace that never stored a secret gets a shredded key row too, so it can't start sealing later. It refuses the install's own org and a role that row-level security limits (exit 2), and fails on an org id that doesn't exist (exit 1).
 
 - It can't be undone. Every secret, connection credential, AI run key and webhook signing secret of those workspaces is sealed under the destroyed key, so restoring a backup taken before the shred brings the rows back but never the values, once the backups that still hold the old key have aged out.
-- After the shred, any secret write or read in those workspaces answers 503 `secrets_unavailable`, and a step that needs a secret fails as a missing key does. Purge the org's rows afterwards as part of its deletion.
+- After the shred, any secret write or read in those workspaces answers 503 `secrets_unavailable`, a step that needs a secret fails as a missing key does, and pending webhook deliveries fail with `the workspace key was shredded` without holding up other orgs' deliveries. Purge the org's rows afterwards as part of its deletion.
 - Check: `SELECT workspace_id, shredded_at FROM workspace_keys WHERE shredded_at IS NOT NULL;`. The api's role can't shred: it may only update a key's wrap, and a shredded row refuses a new wrap.
 
 ## Per-tenant secret bindings

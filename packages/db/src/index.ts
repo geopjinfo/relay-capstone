@@ -595,7 +595,6 @@ export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,
-  WorkspaceKeyShreddedError,
   type PinnedSecret,
   type SecretReader,
   type SecretRepository,

@@ -6,8 +6,8 @@ import {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,
-  WorkspaceKeyShreddedError,
 } from '@relay/db';
+import { WorkspaceKeyShreddedError } from '@relay/engine';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // REQ-763 part one, migration 0151: an org's workspace data keys can be shredded, for good.
@@ -50,7 +50,7 @@ beforeAll(async () => {
        ('ws_sa1', 'org_sa', 'A1'), ('ws_sa2', 'org_sa', 'A2'), ('ws_sa3', 'org_sa', 'A3'),
        ('ws_sb1', 'org_sb', 'B1')`,
   );
-  // ws_sa3 never stored a secret, so it has no key to shred.
+  // ws_sa3 never stored a secret, so it has no key yet; the shred still marks it.
   for (const ws of ['ws_sa1', 'ws_sa2', 'ws_sb1']) await keyed(ws);
 });
 afterAll(async () => {
@@ -60,7 +60,7 @@ afterAll(async () => {
 describe('workspace key shred (migration 0151)', () => {
   it("REQ-763: shredding an org destroys each of its workspaces' keys and no other org's, once", async () => {
     const keys = createWorkspaceKeyRepository(createDb(db.pool));
-    expect(await keys.shredOrg('org_sa')).toEqual(['ws_sa1', 'ws_sa2']);
+    expect(await keys.shredOrg('org_sa')).toEqual(['ws_sa1', 'ws_sa2', 'ws_sa3']);
     const rows = await db.pool.query<{ id: string; n: number; shredded: boolean }>(
       `SELECT workspace_id AS id, octet_length(wrapped_key) AS n, shredded_at IS NOT NULL AS shredded
          FROM workspace_keys ORDER BY 1`,
@@ -68,11 +68,18 @@ describe('workspace key shred (migration 0151)', () => {
     expect(rows.rows).toEqual([
       { id: 'ws_sa1', n: 0, shredded: true },
       { id: 'ws_sa2', n: 0, shredded: true },
+      { id: 'ws_sa3', n: 0, shredded: true },
       { id: 'ws_sb1', n: 2, shredded: false },
     ]);
     expect(await keys.shredOrg('org_sa')).toEqual([]);
     // The KEK rewrap tool passes shredded keys by: there is nothing to rewrap.
     expect(await keys.countStale('fedcba9876543210')).toBe(1);
+    const stale = await createDb(db.pool)
+      .transaction()
+      .execute((trx) => createWorkspaceKeyRepository(trx).lockStale('fedcba9876543210', '', 10));
+    expect(stale.map((k) => k.workspaceId)).toEqual(['ws_sb1']);
+    expect(await keys.orgExists('org_sa')).toBe(true);
+    expect(await keys.orgExists('org_typo')).toBe(false);
   });
 
   it('REQ-763: a shredded key never opens again: the worker read and the api write both refuse it', async () => {
@@ -84,6 +91,19 @@ describe('workspace key shred (migration 0151)', () => {
       kdb
         .transaction()
         .execute((trx) => createSecretRepository(trx, { workspaceId: 'ws_sa1' }).lockKey()),
+    ).rejects.toBeInstanceOf(WorkspaceKeyShreddedError);
+    // The unlocked read behind webhook signatures and connection checks refuses it the same way.
+    await expect(
+      createSecretRepository(kdb, { workspaceId: 'ws_sa2' }).readKey(),
+    ).rejects.toBeInstanceOf(WorkspaceKeyShreddedError);
+    // A workspace that had no key at the shred can't mint one on its first write.
+    await expect(
+      kdb.transaction().execute((trx) =>
+        createSecretRepository(trx, { workspaceId: 'ws_sa3' }).createKey({
+          kekId: KEK,
+          wrappedKey: Buffer.from([9]),
+        }),
+      ),
     ).rejects.toBeInstanceOf(WorkspaceKeyShreddedError);
     expect(await createSecretReader(kdb).key('ws_sb1')).toMatchObject({ kekId: KEK });
   });
