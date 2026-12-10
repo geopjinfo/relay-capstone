@@ -100,12 +100,13 @@ export function useSwipeApprove(
       if (approveNow) approve.current();
     };
 
+    // A second finger anywhere (the layer the card uncovers too) is a pinch, not a swipe: drop
+    // the drag and let the browser zoom.
+    const other = (e: PointerEvent): void => {
+      if (drag !== null && e.pointerId !== drag.id) end(false);
+    };
     const down = (e: PointerEvent): void => {
-      // A second finger is a pinch, not a swipe: drop the drag and let the browser zoom.
-      if (drag !== null) {
-        if (e.pointerId !== drag.id) end(false);
-        return;
-      }
+      if (drag !== null) return;
       if (!e.isPrimary || e.button !== 0 || e.pointerType === 'mouse') return;
       drag = {
         id: e.pointerId,
@@ -150,11 +151,14 @@ export function useSwipeApprove(
       if (drag === null || e.pointerId !== drag.id) return;
       end(false);
     };
+    const doc = el.ownerDocument;
+    doc.addEventListener('pointerdown', other, true);
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', cancel);
     return () => {
+      doc.removeEventListener('pointerdown', other, true);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);

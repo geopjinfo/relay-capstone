@@ -124,11 +124,14 @@ function DecisionBar(props: {
 }): JSX.Element {
   const { approval, sending, failure, say, onConfirm, onIdle } = props;
   const view = useView();
-  const [step, setStepOnly] = useState<Step>('idle');
-  const setStep = (next: Step): void => {
-    setStepOnly(next);
-    onIdle(next === 'idle');
-  };
+  const [step, setStep] = useState<Step>('idle');
+  // Follows the bar's whole life, so a bar that goes away mid-confirm hands the swipe back.
+  useEffect(() => {
+    onIdle(step === 'idle');
+    return () => {
+      onIdle(true);
+    };
+  }, [step, onIdle]);
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const approveRef = useRef<HTMLButtonElement>(null);
@@ -148,11 +151,10 @@ function DecisionBar(props: {
   useEffect(() => {
     if (failure === null || failure === lastFailure.current) return;
     lastFailure.current = failure;
-    setStepOnly('idle');
-    onIdle(true);
+    setStep('idle');
     setInvalid(false);
     focusNext.current = () => approveRef.current;
-  }, [failure, onIdle]);
+  }, [failure]);
 
   const open = (decision: Decision): void => {
     setStep(decision);

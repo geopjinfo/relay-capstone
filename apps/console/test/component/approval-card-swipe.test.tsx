@@ -186,7 +186,9 @@ describe('swipe right to approve on the approval card (REQ-363, D-2462)', () => 
     window.localStorage.setItem('relay.appearance.motion', 'full');
     await openCard();
     drag(200, 0, { lift: false });
-    fireEvent.pointerDown(surface(), {
+    const layer = document.querySelector('[data-swipe-zone] > [aria-hidden]');
+    if (layer === null) throw new Error('no swipe layer');
+    fireEvent.pointerDown(layer, {
       ...finger,
       pointerId: 2,
       isPrimary: false,
@@ -196,6 +198,20 @@ describe('swipe right to approve on the approval card (REQ-363, D-2462)', () => 
     fireEvent.pointerUp(surface(), { ...finger, clientX: 210, clientY: 100 });
     expect(within(bar()).queryByRole('button', { name: 'Confirm approve' })).toBeNull();
     sprungBack();
+    expect(surface()).toHaveClass('touch-pan-y', 'touch-pinch-zoom');
+  });
+
+  it('REQ-363: on the approve confirm the swipe is off, and Back brings it back', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'full');
+    const user = userEvent.setup();
+    await openCard();
+    drag(200);
+    await within(bar()).findByRole('button', { name: 'Confirm approve' });
+    noSwipeOffered();
+    await user.click(within(bar()).getByRole('button', { name: 'Back' }));
+    expect(document.querySelector('[data-swipe-zone]')).toHaveTextContent('Swipe right to approve');
+    drag(200);
+    expect(await within(bar()).findByRole('button', { name: 'Confirm approve' })).toHaveFocus();
   });
 
   it('REQ-363: with the reject reason open the swipe is off', async () => {
