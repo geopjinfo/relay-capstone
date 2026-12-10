@@ -32,6 +32,26 @@ export interface OrgAccess {
   readonly personal: boolean;
 }
 
+/** A workspace on the org's workspaces page (REQ-730). */
+export interface OrgWorkspaceRow {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly members: number;
+  readonly runsThisPeriod: number;
+  readonly archived: boolean;
+  readonly createdAt: Date;
+}
+
+/** How a create or change went; `slug_taken` is the slug's unique index refusing it. */
+export type SpaceWrite = 'done' | 'denied' | 'slug_taken';
+
+/** A field left undefined is kept as it is. */
+export interface SpaceChange {
+  readonly name?: string | undefined;
+  readonly slug?: string | undefined;
+}
+
 /**
  * Org-level reads for a signed-in user. They cross workspaces, which the api role's row policies
  * don't allow, so each goes through an owner's function that returns only that user's own orgs
@@ -50,6 +70,31 @@ export interface OrgRepository {
   slugTaken(userId: string, kind: 'workspace', slug: string, orgId: string): Promise<boolean>;
   /** Remembers the workspace a member last acted in; a non-member's is ignored. */
   touchWorkspace(userId: string, workspaceId: string): Promise<void>;
+  /** The org's workspaces by name, for any org member; empty for anyone else. */
+  workspaces(userId: string, orgId: string): Promise<OrgWorkspaceRow[]>;
+  /** A new org owned by the user, with a first workspace `default` they own. */
+  createOrg(
+    userId: string,
+    org: { id: string; name: string; slug: string; workspaceId: string },
+  ): Promise<SpaceWrite>;
+  /** `denied` when the user doesn't own or administer the org. */
+  createWorkspace(
+    userId: string,
+    orgId: string,
+    workspace: { id: string; name: string; slug: string },
+  ): Promise<SpaceWrite>;
+  /** `denied` when the user doesn't own or administer the org. */
+  updateOrg(userId: string, orgId: string, change: SpaceChange): Promise<SpaceWrite>;
+  /**
+   * Renames, re-slugs, archives or restores a workspace named by its slug in an org the user
+   * owns or administers; `denied` when there is no such workspace for this user.
+   */
+  updateWorkspace(
+    userId: string,
+    orgId: string,
+    workspaceSlug: string,
+    change: SpaceChange & { readonly archived?: boolean },
+  ): Promise<SpaceWrite>;
 }
 
 const ORG_ROLES: readonly OrgRoleColumn[] = ['owner', 'admin', 'member'];
@@ -124,6 +169,20 @@ function groupOrgs(rows: readonly MyOrgRow[]): MyOrg[] {
   return [...orgs.values()].map(({ org, workspaces }) => ({ ...org, workspaces }));
 }
 
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'code' in err && err.code === '23505';
+}
+
+/** Runs a write, answering `slug_taken` for the slug indexes' unique violation. */
+async function slugWrite(run: () => Promise<boolean>): Promise<SpaceWrite> {
+  try {
+    return (await run()) ? 'done' : 'denied';
+  } catch (err) {
+    if (isUniqueViolation(err)) return 'slug_taken';
+    throw err;
+  }
+}
+
 export function createOrgRepository(db: Kysely<Database>): OrgRepository {
   async function slugTaken(
     userId: string,
@@ -166,5 +225,59 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
     async touchWorkspace(userId, workspaceId) {
       await sql`SELECT relay_touch_workspace(${userId}, ${workspaceId})`.execute(db);
     },
+    async workspaces(userId, orgId) {
+      const res = await sql<{
+        id: string;
+        slug: string;
+        name: string;
+        members: number;
+        runs_this_period: number;
+        archived: boolean;
+        created_at: Date;
+      }>`SELECT * FROM relay_org_workspaces(${userId}, ${orgId})`.execute(db);
+      return res.rows.map((r) => ({
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        members: r.members,
+        runsThisPeriod: r.runs_this_period,
+        archived: r.archived,
+        createdAt: r.created_at,
+      }));
+    },
+    createOrg: (userId, org) =>
+      slugWrite(async () => {
+        await sql`SELECT relay_create_org(${userId}, ${org.id}, ${org.name}, ${org.slug}, ${org.workspaceId})`.execute(
+          db,
+        );
+        return true;
+      }),
+    createWorkspace: (userId, orgId, workspace) =>
+      slugWrite(async () => {
+        const res = await sql<{
+          made: boolean;
+        }>`SELECT relay_create_workspace(${userId}, ${orgId}, ${workspace.id}, ${workspace.name}, ${workspace.slug}) AS made`.execute(
+          db,
+        );
+        return res.rows[0]?.made === true;
+      }),
+    updateOrg: (userId, orgId, change) =>
+      slugWrite(async () => {
+        const res = await sql<{
+          changed: boolean;
+        }>`SELECT relay_update_org(${userId}, ${orgId}, ${change.name ?? null}, ${change.slug ?? null}) AS changed`.execute(
+          db,
+        );
+        return res.rows[0]?.changed === true;
+      }),
+    updateWorkspace: (userId, orgId, workspaceSlug, change) =>
+      slugWrite(async () => {
+        const res = await sql<{
+          id: string | null;
+        }>`SELECT relay_update_workspace(${userId}, ${orgId}, ${workspaceSlug}, ${change.name ?? null}, ${change.slug ?? null}, ${change.archived ?? null}) AS id`.execute(
+          db,
+        );
+        return (res.rows[0]?.id ?? null) !== null;
+      }),
   };
 }

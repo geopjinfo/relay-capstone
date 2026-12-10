@@ -1,4 +1,16 @@
-import type { ErrorBody, MyOrgs, SlugCheck, SlugCheckQuery } from '@relay/contract';
+import type {
+  ErrorBody,
+  MyOrgs,
+  OrgCreate,
+  OrgUpdate,
+  OrgWorkspace,
+  OrgWorkspaces,
+  SlugCheck,
+  SlugCheckQuery,
+  SwitcherOrg,
+  WorkspaceCreate,
+  WorkspaceUpdate,
+} from '@relay/contract';
 import type { LoginService } from '../services/login-service.js';
 import type { OrgService, OrgUser } from '../services/org-service.js';
 import type { Result } from '../services/result.js';
@@ -13,6 +25,27 @@ export interface OrgController {
     token: string | null,
     query: SlugCheckQuery,
   ): Promise<HttpResult<SlugCheck | ErrorBody>>;
+  createOrg(token: string | null, body: OrgCreate): Promise<HttpResult<SwitcherOrg | ErrorBody>>;
+  updateOrg(
+    token: string | null,
+    orgSlug: string,
+    body: OrgUpdate,
+  ): Promise<HttpResult<null | ErrorBody>>;
+  listWorkspaces(
+    token: string | null,
+    orgSlug: string,
+  ): Promise<HttpResult<OrgWorkspaces | ErrorBody>>;
+  createWorkspace(
+    token: string | null,
+    orgSlug: string,
+    body: WorkspaceCreate,
+  ): Promise<HttpResult<OrgWorkspace | ErrorBody>>;
+  updateWorkspace(
+    token: string | null,
+    orgSlug: string,
+    workspaceSlug: string,
+    body: WorkspaceUpdate | { archived: boolean },
+  ): Promise<HttpResult<null | ErrorBody>>;
 }
 
 /**
@@ -49,6 +82,40 @@ export function createOrgController(deps: {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
       return answer(SUCCESS_STATUS.checkSlug, await deps.orgs.checkSlug(who.user, query));
+    },
+    async createOrg(token, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.createOrg, await deps.orgs.createOrg(who.user, body));
+    },
+    async updateOrg(token, orgSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.updateOrg, await deps.orgs.updateOrg(who.user, orgSlug, body));
+    },
+    async listWorkspaces(token, orgSlug) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.listOrgWorkspaces,
+        await deps.orgs.listWorkspaces(who.user, orgSlug),
+      );
+    },
+    async createWorkspace(token, orgSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.createWorkspace,
+        await deps.orgs.createWorkspace(who.user, orgSlug, body),
+      );
+    },
+    async updateWorkspace(token, orgSlug, workspaceSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.updateWorkspace,
+        await deps.orgs.updateWorkspace(who.user, orgSlug, workspaceSlug, body),
+      );
     },
   };
 }

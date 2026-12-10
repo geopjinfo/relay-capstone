@@ -46,4 +46,14 @@ describe('org switcher routes in single mode (REQ-731)', () => {
       ['default', 'owner', ['default']],
     ]);
   });
+
+  it('REQ-730: a single install refuses a new org', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/orgs',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: JSON.stringify({ name: 'Second', slug: 'second' }),
+    });
+    expect(res.statusCode).toBe(403);
+  });
 });

@@ -486,6 +486,7 @@ import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { newWorkflowId } from './lib/workflow-id.js';
+import { newTenantId } from './lib/tenant-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
   currentScope,
@@ -2742,6 +2743,7 @@ export function wireApi(w: Wiring): WiredApi {
                 orgs: createOrgService({
                   orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
+                  newId: newTenantId,
                 }),
               }),
               eventsDep,

@@ -162,3 +162,76 @@ describe('org repository (REQ-730, REQ-731)', () => {
     expect(fixed.rows[0]).toEqual({ o: 'default', w: 'default' });
   });
 });
+
+describe('org and workspace changes (REQ-730)', () => {
+  it('REQ-730: a new org comes with a default workspace, both owned by its maker', async () => {
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_new1',
+        name: 'New One',
+        slug: 'new-one',
+        workspaceId: 'ws_new1',
+      }),
+    ).toBe('done');
+    const made = (await orgs.myOrgs(BEN)).find((o) => o.slug === 'new-one');
+    expect(made?.role).toBe('owner');
+    expect(made?.workspaces.map((w) => [w.workspaceId, w.slug, w.role])).toEqual([
+      ['ws_new1', 'default', 'owner'],
+    ]);
+    const project = await db.pool.query(
+      `SELECT 1 FROM projects WHERE workspace_id = 'ws_new1' AND is_default`,
+    );
+    expect(project.rowCount).toBe(1);
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_new2',
+        name: 'Dup',
+        slug: 'new-one',
+        workspaceId: 'ws_new2',
+      }),
+    ).toBe('slug_taken');
+    const left = await db.pool.query(`SELECT 1 FROM organizations WHERE id = 'org_new2'`);
+    expect(left.rowCount).toBe(0);
+  });
+
+  it('REQ-730: only org owners and admins create, rename and archive workspaces', async () => {
+    // Ana is an admin of Acme and a plain member of Bare.
+    expect(
+      await orgs.createWorkspace(ANA, 'org_acme', { id: 'ws_acme_qa', name: 'QA', slug: 'qa-team' }),
+    ).toBe('done');
+    expect(
+      await orgs.createWorkspace(ANA, 'org_acme', { id: 'ws_acme_qa2', name: 'QA', slug: 'qa-team' }),
+    ).toBe('slug_taken');
+    expect(
+      await orgs.createWorkspace(ANA, 'org_bare', { id: 'ws_bare2', name: 'X', slug: 'xxx' }),
+    ).toBe('denied');
+    expect(
+      await orgs.createWorkspace(ANA, 'org_ben', { id: 'ws_ben2', name: 'X', slug: 'xxx' }),
+    ).toBe('denied');
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { name: 'Quality' })).toBe('done');
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { slug: 'ops' })).toBe('slug_taken');
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { archived: true })).toBe('done');
+    expect(await orgs.updateWorkspace(ANA, 'org_ben', 'home', { name: 'Mine' })).toBe('denied');
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'nope', { name: 'X' })).toBe('denied');
+    const rows = await orgs.workspaces(ANA, 'org_acme');
+    expect(rows.find((w) => w.slug === 'qa-team')).toMatchObject({
+      name: 'Quality',
+      archived: true,
+      members: 1,
+      runsThisPeriod: 0,
+    });
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { archived: false })).toBe('done');
+    expect((await orgs.workspaces(ANA, 'org_acme')).find((w) => w.slug === 'qa-team')?.archived).toBe(
+      false,
+    );
+  });
+
+  it("REQ-730: an org's workspace list is for its members only, and an org rename needs an admin", async () => {
+    expect(await orgs.workspaces(ANA, 'org_ben')).toEqual([]);
+    expect((await orgs.workspaces(ANA, 'org_bare')).map((w) => w.slug)).toContain('secret');
+    expect(await orgs.updateOrg(ANA, 'org_bare', { name: 'Mine now' })).toBe('denied');
+    expect(await orgs.updateOrg(ANA, 'org_acme', { slug: 'ben-home' })).toBe('slug_taken');
+    expect(await orgs.updateOrg(ANA, 'org_acme', { name: 'Acme Ltd' })).toBe('done');
+    expect((await orgs.orgBySlug(ANA, 'acme'))?.name).toBe('Acme Ltd');
+  });
+});

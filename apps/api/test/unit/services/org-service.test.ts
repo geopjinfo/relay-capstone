@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { MyOrg, OrgAccess, OrgRepository } from '@relay/db';
+import type { MyOrg, OrgAccess, OrgRepository, SpaceWrite } from '@relay/db';
 import { createOrgService } from '../../../src/services/org-service.js';
 
 const ANA = { id: 'usr_ana' };
+const newId = (prefix: 'org' | 'ws') => `${prefix}_TEST`;
 
-function repo(over: { orgs?: MyOrg[]; access?: OrgAccess | null; taken?: boolean } = {}) {
+function repo(
+  over: { orgs?: MyOrg[]; access?: OrgAccess | null; taken?: boolean; write?: SpaceWrite } = {},
+) {
   const calls: unknown[][] = [];
   const orgs: OrgRepository = {
     myOrgs: () => Promise.resolve(over.orgs ?? []),
@@ -17,6 +20,17 @@ function repo(over: { orgs?: MyOrg[]; access?: OrgAccess | null; taken?: boolean
       return Promise.resolve(over.taken ?? false);
     },
     touchWorkspace: () => Promise.resolve(),
+    workspaces: () => Promise.resolve([]),
+    createOrg: (...args: unknown[]) => {
+      calls.push(['createOrg', ...args]);
+      return Promise.resolve(over.write ?? 'done');
+    },
+    createWorkspace: () => Promise.resolve(over.write ?? 'done'),
+    updateOrg: () => Promise.resolve(over.write ?? 'done'),
+    updateWorkspace: (...args: unknown[]) => {
+      calls.push(['updateWorkspace', ...args]);
+      return Promise.resolve(over.write ?? 'done');
+    },
   };
   return { orgs, calls };
 }
@@ -42,27 +56,27 @@ const org = (slug: string, lastUsed: boolean): MyOrg => ({
 describe('org service (REQ-730, REQ-731)', () => {
   it('REQ-731: the last used org leads, last_used names it and only multi mode may create orgs', async () => {
     const { orgs } = repo({ orgs: [org('acme', false), org('zeta', true)] });
-    const single = await createOrgService({ orgs, multi: () => false }).myOrgs(ANA);
+    const single = await createOrgService({ orgs, multi: () => false, newId }).myOrgs(ANA);
     expect(single.ok && single.value.orgs.map((o) => o.slug)).toEqual(['zeta', 'acme']);
     expect(single.ok && single.value.last_used).toEqual({
       org_id: 'org_zeta',
       workspace_id: 'ws_zeta',
     });
     expect(single.ok && single.value.can_create_org).toBe(false);
-    const multi = await createOrgService({ orgs, multi: () => true }).myOrgs(ANA);
+    const multi = await createOrgService({ orgs, multi: () => true, newId }).myOrgs(ANA);
     expect(multi.ok && multi.value.can_create_org).toBe(true);
   });
 
   it('REQ-731: with nothing remembered the orgs stay by name and last_used is null', async () => {
     const { orgs } = repo({ orgs: [org('acme', false), org('zeta', false)] });
-    const res = await createOrgService({ orgs, multi: () => true }).myOrgs(ANA);
+    const res = await createOrgService({ orgs, multi: () => true, newId }).myOrgs(ANA);
     expect(res.ok && res.value.orgs.map((o) => o.slug)).toEqual(['acme', 'zeta']);
     expect(res.ok && res.value.last_used).toBeNull();
   });
 
   it('REQ-730: a reserved or malformed slug is answered without asking the database', async () => {
     const { orgs, calls } = repo();
-    const svc = createOrgService({ orgs, multi: () => true });
+    const svc = createOrgService({ orgs, multi: () => true, newId });
     expect(await svc.checkSlug(ANA, { kind: 'org', slug: 'settings' })).toEqual({
       ok: true,
       value: { slug: 'settings', available: false, reason: 'reserved' },
@@ -76,7 +90,7 @@ describe('org service (REQ-730, REQ-731)', () => {
 
   it('REQ-730: an org slug is checked install-wide and a taken one says so', async () => {
     const { orgs, calls } = repo({ taken: true });
-    const res = await createOrgService({ orgs, multi: () => true }).checkSlug(ANA, {
+    const res = await createOrgService({ orgs, multi: () => true, newId }).checkSlug(ANA, {
       kind: 'org',
       slug: 'acme',
     });
@@ -93,26 +107,86 @@ describe('org service (REQ-730, REQ-731)', () => {
       personal: false,
     };
     const ok = repo({ access: admin });
-    const free = await createOrgService({ orgs: ok.orgs, multi: () => true }).checkSlug(ANA, {
-      kind: 'workspace',
-      slug: 'ops',
-      org: 'acme',
-    });
+    const free = await createOrgService({ orgs: ok.orgs, multi: () => true, newId }).checkSlug(
+      ANA,
+      {
+        kind: 'workspace',
+        slug: 'ops',
+        org: 'acme',
+      },
+    );
     expect(free).toEqual({ ok: true, value: { slug: 'ops', available: true, reason: null } });
     expect(ok.calls.at(-1)).toEqual(['slugTaken', 'usr_ana', 'workspace', 'ops', 'org_acme']);
 
     const member = repo({ access: { ...admin, role: 'member' } });
-    const refused = await createOrgService({ orgs: member.orgs, multi: () => true }).checkSlug(
-      ANA,
-      { kind: 'workspace', slug: 'ops', org: 'acme' },
-    );
+    const refused = await createOrgService({
+      orgs: member.orgs,
+      multi: () => true,
+      newId,
+    }).checkSlug(ANA, { kind: 'workspace', slug: 'ops', org: 'acme' });
     expect(refused.ok ? null : refused.error.code).toBe('forbidden');
 
     const stranger = repo({ access: null });
-    const missing = await createOrgService({ orgs: stranger.orgs, multi: () => true }).checkSlug(
-      ANA,
-      { kind: 'workspace', slug: 'ops', org: 'other' },
-    );
+    const missing = await createOrgService({
+      orgs: stranger.orgs,
+      multi: () => true,
+      newId,
+    }).checkSlug(ANA, { kind: 'workspace', slug: 'ops', org: 'other' });
     expect(missing.ok ? null : missing.error.code).toBe('not_found');
+  });
+
+  it('REQ-730: a new org is refused in single mode, and its slug is checked before any write', async () => {
+    const single = repo();
+    const refused = await createOrgService({
+      orgs: single.orgs,
+      multi: () => false,
+      newId,
+    }).createOrg(ANA, { name: 'Two', slug: 'two-co' });
+    expect(refused.ok ? null : refused.error.code).toBe('forbidden');
+    const multi = repo({ write: 'slug_taken' });
+    const svc = createOrgService({ orgs: multi.orgs, multi: () => true, newId });
+    const reserved = await svc.createOrg(ANA, { name: 'X', slug: 'settings' });
+    expect(reserved.ok ? null : reserved.error.code).toBe('invalid_request');
+    const taken = await svc.createOrg(ANA, { name: 'X', slug: 'acme' });
+    expect(taken.ok ? null : taken.error.code).toBe('slug_taken');
+    expect(multi.calls.filter(([name]) => name === 'createOrg')).toHaveLength(1);
+  });
+
+  it("REQ-730: a workspace change needs an org admin; a missing workspace and a stranger's org read as missing", async () => {
+    const admin: OrgAccess = {
+      orgId: 'org_a',
+      slug: 'acme',
+      name: 'A',
+      role: 'owner',
+      personal: false,
+    };
+    const gone = repo({ access: admin, write: 'denied' });
+    const missing = await createOrgService({
+      orgs: gone.orgs,
+      multi: () => true,
+      newId,
+    }).updateWorkspace(ANA, 'acme', 'nope', { archived: true });
+    expect(missing.ok ? null : missing.error.code).toBe('not_found');
+    expect(gone.calls.at(-1)).toEqual([
+      'updateWorkspace',
+      'usr_ana',
+      'org_a',
+      'nope',
+      { archived: true },
+    ]);
+    const member = repo({ access: { ...admin, role: 'member' } });
+    const refused = await createOrgService({
+      orgs: member.orgs,
+      multi: () => true,
+      newId,
+    }).updateWorkspace(ANA, 'acme', 'ops', { name: 'X' });
+    expect(refused.ok ? null : refused.error.code).toBe('forbidden');
+    const stranger = repo({ access: null });
+    const hidden = await createOrgService({
+      orgs: stranger.orgs,
+      multi: () => true,
+      newId,
+    }).listWorkspaces(ANA, 'other');
+    expect(hidden.ok ? null : hidden.error.code).toBe('not_found');
   });
 });

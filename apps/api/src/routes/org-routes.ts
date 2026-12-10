@@ -1,4 +1,19 @@
-import { ErrorBody, MyOrgs, SlugCheck, SlugCheckQuery } from '@relay/contract';
+import { z } from 'zod';
+import {
+  ErrorBody,
+  MyOrgs,
+  NoBody,
+  OrgCreate,
+  OrgUpdate,
+  OrgWorkspace,
+  OrgWorkspaces,
+  SlugCheck,
+  SlugCheckQuery,
+  SwitcherOrg,
+  WorkspaceCreate,
+  WorkspaceUpdate,
+} from '@relay/contract';
+import type { FastifyRequest } from 'fastify';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { OrgController } from '../controllers/org-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -6,9 +21,14 @@ import { ERROR_STATUS } from '../controllers/error-map.js';
 import { sessionTokenFrom } from '../lib/session-token.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
+import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const reads = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody, 500: ErrorBody };
+const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 503: ErrorBody };
+// Path slugs are checked by the database lookup; this only bounds them.
+const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
+const WorkspaceParams = OrgParams.extend({ workspaceSlug: z.string().min(1).max(100) });
 
 /**
  * The switcher's org routes (REQ-730, REQ-731): production only, both tenancy modes. They act
@@ -25,14 +45,12 @@ export function orgRoutes(
       app.addHook('onRequest', async (req, reply) => {
         if (csrfHeaderOk(req)) return;
         opts.events?.record(req, 'csrf_rejected', { reason: 'org_route' });
-        await reply
-          .code(ERROR_STATUS.forbidden)
-          .send(
-            errorBody({
-              code: 'forbidden',
-              message: 'This request needs the x-relay-csrf: 1 header',
-            }),
-          );
+        await reply.code(ERROR_STATUS.forbidden).send(
+          errorBody({
+            code: 'forbidden',
+            message: 'This request needs the x-relay-csrf: 1 header',
+          }),
+        );
       });
       app.get(
         '/me/orgs',
@@ -55,7 +73,106 @@ export function orgRoutes(
             await controller.checkSlug(sessionTokenFrom(req.headers.cookie), req.query),
           ),
       );
+      app.post(
+        '/orgs',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: { tags: ['orgs'], body: OrgCreate, response: { 201: SwitcherOrg, ...writes } },
+        },
+        async (req, reply) => sendResult(reply, await controller.createOrg(token(req), req.body)),
+      );
+      app.patch(
+        '/orgs/:slug',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            body: OrgUpdate,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.updateOrg(token(req), req.params.slug, req.body)),
+      );
+      app.get(
+        '/orgs/:slug/workspaces',
+        {
+          schema: { tags: ['orgs'], params: OrgParams, response: { 200: OrgWorkspaces, ...reads } },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.listWorkspaces(token(req), req.params.slug)),
+      );
+      app.post(
+        '/orgs/:slug/workspaces',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            body: WorkspaceCreate,
+            response: { 201: OrgWorkspace, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.createWorkspace(token(req), req.params.slug, req.body),
+          ),
+      );
+      app.patch(
+        '/orgs/:slug/workspaces/:workspaceSlug',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: WorkspaceParams,
+            body: WorkspaceUpdate,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.updateWorkspace(
+              token(req),
+              req.params.slug,
+              req.params.workspaceSlug,
+              req.body,
+            ),
+          ),
+      );
+      for (const [action, archived] of [
+        ['archive', true],
+        ['unarchive', false],
+      ] as const) {
+        app.post(
+          `/orgs/:slug/workspaces/:workspaceSlug/${action}`,
+          {
+            bodyLimit: EMPTY_BODY_BYTES,
+            schema: {
+              tags: ['orgs'],
+              params: WorkspaceParams,
+              response: { 204: NoBody, ...writes },
+            },
+          },
+          async (req, reply) =>
+            sendResult(
+              reply,
+              await controller.updateWorkspace(
+                token(req),
+                req.params.slug,
+                req.params.workspaceSlug,
+                { archived },
+              ),
+            ),
+        );
+      }
       done();
     });
   };
+}
+
+function token(req: FastifyRequest): string | null {
+  return sessionTokenFrom(req.headers.cookie);
 }

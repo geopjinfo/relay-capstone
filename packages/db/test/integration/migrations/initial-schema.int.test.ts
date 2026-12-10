@@ -182,6 +182,7 @@ describe('initial migration', () => {
       '0141_workspace_list',
       '0142_role_statement_timeouts',
       '0143_org_slugs',
+      '0144_org_workspace_admin',
     ]);
   });
 

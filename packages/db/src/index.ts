@@ -428,6 +428,9 @@ export {
   type OrgAccess,
   type OrgRepository,
   type OrgRoleColumn,
+  type OrgWorkspaceRow,
+  type SpaceChange,
+  type SpaceWrite,
 } from './repositories/org-repository.js';
 export {
   createOrgPlanRepository,

@@ -58,6 +58,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   comment_limit_reached: 409,
   test_case_limit_reached: 409,
   template_exists: 409,
+  slug_taken: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -196,6 +197,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
   template_exists:
     'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  slug_taken:
+    'Creating or renaming an org or workspace with an address another one already has; pick another (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:

@@ -66,6 +66,7 @@ export const OrgUpdate = z
   .strictObject({ name: Name.optional(), slug: Slug.optional() })
   .refine(atLeastOne, EMPTY);
 export const WorkspaceUpdate = OrgUpdate;
+export type WorkspaceUpdate = OrgUpdate;
 export type OrgCreate = z.infer<typeof OrgCreate>;
 export type WorkspaceCreate = z.infer<typeof WorkspaceCreate>;
 export type OrgUpdate = z.infer<typeof OrgUpdate>;
@@ -105,6 +106,7 @@ export const OrgWorkspace = z.strictObject({
 });
 /** `GET /orgs/{slug}/workspaces` (REQ-730). */
 export const OrgWorkspaces = z.strictObject({ workspaces: z.array(OrgWorkspace) });
+export type OrgWorkspaces = z.infer<typeof OrgWorkspaces>;
 export type OrgWorkspace = z.infer<typeof OrgWorkspace>;
 
 export const WorkspaceGrant = z.strictObject({ workspace_id: WorkspaceId, role: WorkspaceRole });
