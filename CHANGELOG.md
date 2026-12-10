@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Cross-tenant API leak suite, part three (REQ-760, D-2035): tenant B gets one of each resource the probes name, so every one of the 299 production operations is now a probe, list, write or upsert, or exempt with a reason; none waits on seed data. A control reads each seeded row as B to prove the ids are real.
 - Cross-tenant API leak suite, part two (REQ-760, D-2034): the suite runs in multi mode as tenant A's owner session, so the 43 routes the demo token couldn't reach are probed for real. Gateway-answered AI routes are exempt like the other gateway routes.
 - Noisy-neighbour drill (REQ-740, D-2102): `pnpm drill:noisy-neighbour` floods one tenant with 10k due runs while another triggers one a second, on real workers at 1 and 3 replicas, and reports the second tenant's p50 and p95 queue wait; the baseline before fair-share claiming is EXPERIMENTS.md E-033.
 - RLS coverage lint (REQ-703, D-2030): a `db:int` check reads the migrated schema and fails on any table with a `workspace_id` or `org_id` that lacks row-level security and the api's restrictive tenant policy, or a partition the api can reach directly. Exceptions carry a reason and a stale one fails. The REQ-219 suite now takes its tenant tables from the catalog instead of a hand list.

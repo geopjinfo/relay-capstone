@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { TenantSeed } from '../../../../test/harness/two-tenant.js';
+import type { LeakTenant } from '../leak/seed-extras.js';
 import { LEAK_MATRIX, paramValue } from '../leak/leak-matrix.js';
 import { PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest, sampleValue } from '../leak/sample-request.js';
 
 const OPERATIONS = [...PRODUCTION_OPERATIONS.keys()];
 
-const B: TenantSeed = {
+const B: LeakTenant = {
   orgId: 'org_b',
   workspaceId: 'ws_b',
   userId: 'usr_b',
@@ -18,6 +18,33 @@ const B: TenantSeed = {
   approvalId: 'apr_b',
   secretName: 'SECRET_B',
   connectionName: 'Conn_B',
+  sampleId: 'smp_b',
+  captureId: 'cap_b',
+  testCase: 'b_case',
+  commentThreadId: 'cmt_b',
+  knowledgeBase: 'b-kb',
+  kbDocumentId: '7',
+  evalSuite: 'b-suite',
+  evalRunId: 'evr_b',
+  spendAnomalyId: 'san_b',
+  bulkActionId: 'bulk_b',
+  acceptanceId: 'acc_b',
+  workspaceTemplateId: 'b-template',
+  projectId: 'prj_b',
+  prompt: 'b-prompt',
+  bindingTenant: 'b-tenant',
+  reviewId: 'rev_b',
+  waitpointId: 'wpt_b',
+  slackTeamId: 'TB',
+  slackUserId: 'UB',
+  teamsTenantId: 'tid-b',
+  aadObjectId: 'aad-b',
+  integration: 'BApi',
+  operationId: 'b_op',
+  webhookId: 'whk_b',
+  deliveryId: 'msg_b',
+  settingValue: 1,
+  orgSettingValue: 2,
 };
 
 const paramsOf = (op: string): string[] => [...op.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '');

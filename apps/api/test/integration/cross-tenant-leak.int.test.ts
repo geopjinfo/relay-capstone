@@ -3,11 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORKSPACE_HEADER } from '@relay/contract';
 import { createSessionRepository } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
-import { seedTwoTenants, type TenantSeed } from '../../../../test/harness/two-tenant.js';
+import { seedTwoTenants } from '../../../../test/harness/two-tenant.js';
 import { z } from 'zod';
 import { LEAK_MATRIX, paramValue, type LeakCase } from '../leak/leak-matrix.js';
 import { methodOf, PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest } from '../leak/sample-request.js';
+import { extraIds, seedLeakExtras, type LeakTenant } from '../leak/seed-extras.js';
 import { mintSessionToken, sessionCookie } from '../../src/lib/session-token.js';
 import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
@@ -19,8 +20,9 @@ import { FULL_PRODUCTION } from '../support/full-production.js';
 // calls as its owner's session, so routes a key or the demo token can't reach are probed too.
 
 let h: ApiHarness;
-let b: TenantSeed;
+let b: LeakTenant;
 let auth: Record<string, string>;
+let authB: Record<string, string>;
 
 /** A signed-in session for `userId`, naming `workspaceId` on every request (REQ-710). */
 async function sessionFor(userId: string, workspaceId: string): Promise<Record<string, string>> {
@@ -55,8 +57,9 @@ beforeAll(async () => {
     compile: () => Promise.resolve({ kind: 'failed', errors: [], attempts: 1 }),
   });
   const seeded = await seedTwoTenants(h.tdb.pool);
-  b = seeded.b;
+  b = await seedLeakExtras(h.tdb.pool, seeded.b);
   auth = await sessionFor(seeded.a.userId, seeded.a.workspaceId);
+  authB = await sessionFor(seeded.b.userId, seeded.b.workspaceId);
   // The fixture's placeholder data key would stop A's own secret store from opening, so the
   // secret routes would answer 503 before reaching B's name. A gets a real key on first use.
   await h.tdb.pool.query(
@@ -74,7 +77,7 @@ afterAll(async () => {
   await h.close();
 });
 
-/** Every row of B's workspace, org and user, as text, so any change shows as a diff. */
+/** Every row of B's workspace, org (with its settings) and user, as text, so any change shows. */
 async function snapshotB(): Promise<string> {
   const ws = b.workspaceId;
   // Every table keyed by workspace, from the catalog (REQ-703), so a write anywhere in B shows.
@@ -99,7 +102,8 @@ async function snapshotB(): Promise<string> {
     `SELECT (SELECT to_jsonb(o) FROM organizations o WHERE id = $1) AS org,
             (SELECT to_jsonb(w) FROM workspaces w WHERE id = $2) AS ws,
             (SELECT jsonb_agg(m ORDER BY user_id) FROM org_memberships m WHERE org_id = $1) AS members,
-            (SELECT to_jsonb(u) FROM users u WHERE id = $3) AS usr`,
+            (SELECT to_jsonb(u) FROM users u WHERE id = $3) AS usr,
+            (SELECT jsonb_agg(s ORDER BY key) FROM org_settings s WHERE org_id = $1) AS settings`,
     [b.orgId, ws, b.userId],
   );
   out['org'] = org.rows[0];
@@ -107,7 +111,7 @@ async function snapshotB(): Promise<string> {
 }
 
 /** Strings that would only be in an answer to A if B's data leaked into it. */
-function markersOf(t: TenantSeed): string[] {
+function markersOf(t: LeakTenant): string[] {
   return [
     t.orgId,
     t.workspaceId,
@@ -119,6 +123,10 @@ function markersOf(t: TenantSeed): string[] {
     t.approvalId,
     t.secretName,
     t.connectionName,
+    // A document's id is a small serial number, which any answer can hold by chance.
+    ...extraIds(t).filter((id) => id !== t.kbDocumentId),
+    String(t.settingValue),
+    String(t.orgSettingValue),
   ];
 }
 
@@ -189,6 +197,9 @@ const cases = Object.entries(LEAK_MATRIX);
 const byKind = (kind: LeakCase['kind']): [string, LeakCase][] =>
   cases.filter(([, c]) => c.kind === kind);
 
+// These read B's row against a second one this suite doesn't make (a second run or version).
+const NEEDS_MORE = new Set(['GET /ai/eval-runs/{id}/compare', 'GET /integrations/{name}/diff']);
+
 const ErrorBody = z.object({ error: z.object({ code: z.string() }) });
 
 function errorCode(body: string): string | undefined {
@@ -243,6 +254,28 @@ describe('cross-tenant API leak suite', { shuffle: false }, () => {
     } finally {
       await h.tdb.pool.query('DELETE FROM workflows WHERE id = $1', [canary]);
     }
+  });
+
+  it('REQ-760: tenant B reads each of its own seeded resources a GET probe names, so the ids are real', async () => {
+    // Only routes naming a row seeded here; the fixture's own rows are checked by REQ-704.
+    const seededIds = new Set(extraIds(b));
+    const missed: string[] = [];
+    for (const [op] of byKind('probe')) {
+      if (!op.startsWith('GET ') || NEEDS_MORE.has(op)) continue;
+      const [, path = ''] = op.split(' ');
+      const ids = [...path.matchAll(/\{(\w+)\}/g)].map((m) => paramValue(path, m[1] ?? '', b));
+      if (!ids.some((id) => id !== undefined && seededIds.has(id))) continue;
+      const sampled = sampleRequest(PRODUCTION_OPERATIONS.get(op));
+      const res = await h.app.inject({
+        url: urlFor(op),
+        query: sampled.query,
+        headers: { ...sampled.headers, ...authB },
+      });
+      if (res.statusCode !== 200) {
+        missed.push(`${op} ${String(res.statusCode)} ${res.body.slice(0, 160)}`);
+      }
+    }
+    expect(missed).toEqual([]);
   });
 
   it.each(byKind('probe'))(
