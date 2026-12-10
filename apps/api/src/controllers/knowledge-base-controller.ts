@@ -12,6 +12,7 @@ import type {
   KnowledgeBase,
   KnowledgeBaseService,
 } from '../services/knowledge-base-service.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 /** A workspace's knowledge bases (REQ-475). */
@@ -94,7 +95,12 @@ export function createKnowledgeBaseController(
         source,
       );
       if (!res.ok) return toErrorResult(res.error);
-      return { status: SUCCESS_STATUS.uploadKbDocument, body: documentOf(res.value) };
+      const { planWarning } = res.value;
+      return {
+        status: SUCCESS_STATUS.uploadKbDocument,
+        body: documentOf(res.value),
+        ...(planWarning === undefined ? {} : { headers: planWarningHeader(planWarning) }),
+      };
     },
     async removeDocument(name, id, source) {
       const res = await service.removeDocument(name, id, source);

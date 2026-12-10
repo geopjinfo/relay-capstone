@@ -389,6 +389,7 @@ describe('database roles', () => {
     for (const fn of [
       'relay_plan_member_counted(text)',
       'relay_org_anchor_workspace(text, text)',
+      'relay_plan_storage()',
     ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok

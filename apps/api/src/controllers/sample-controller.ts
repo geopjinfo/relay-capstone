@@ -8,10 +8,12 @@ import type {
   SampleUpdateRequest,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import type {
   SampleService,
   SampleSummaryView as SampleSummaryRow,
   SampleView as SampleRow,
+  SavedSample,
 } from '../services/sample-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -60,6 +62,17 @@ const answer = <T, B>(
 ): HttpResult<B | ErrorBody> =>
   res.ok ? { status, body: map(res.value) } : toErrorResult(res.error);
 
+/** A save, with the plan's storage warning as a header when it crossed 80% (REQ-752). */
+const saved = (status: number, res: Result<SavedSample>): HttpResult<Sample | ErrorBody> => {
+  if (!res.ok) return toErrorResult(res.error);
+  const { planWarning } = res.value;
+  return {
+    status,
+    body: toSample(res.value),
+    ...(planWarning === undefined ? {} : { headers: planWarningHeader(planWarning) }),
+  };
+};
+
 export function createSampleController(service: SampleService): SampleController {
   return {
     list: async (id) =>
@@ -69,7 +82,7 @@ export function createSampleController(service: SampleService): SampleController
     get: async (id, sampleId) =>
       answer(SUCCESS_STATUS.getSample, await service.get(id, sampleId), toSample),
     create: async (id, body, source) =>
-      answer(
+      saved(
         SUCCESS_STATUS.createSample,
         await service.create(
           id,
@@ -81,22 +94,20 @@ export function createSampleController(service: SampleService): SampleController
           },
           source,
         ),
-        toSample,
       ),
     update: async (id, sampleId, body) =>
-      answer(
+      saved(
         SUCCESS_STATUS.updateSample,
         await service.update(id, sampleId, {
           name: body.name,
           data: body.data,
           containsPersonalData: body.contains_personal_data,
         }),
-        toSample,
       ),
     remove: async (id, sampleId) =>
       answer(SUCCESS_STATUS.deleteSample, await service.remove(id, sampleId), () => null),
     putPin: async (id, nodeId, body, source) =>
-      answer(SUCCESS_STATUS.putPin, await service.putPin(id, nodeId, body.data, source), toSample),
+      saved(SUCCESS_STATUS.putPin, await service.putPin(id, nodeId, body.data, source)),
     removePin: async (id, nodeId) =>
       answer(SUCCESS_STATUS.deletePin, await service.removePin(id, nodeId), () => null),
   };

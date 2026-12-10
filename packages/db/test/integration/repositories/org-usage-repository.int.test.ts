@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createDb,
   createOrgUsageRepository,
+  createPlanUsageRepository,
   createUnitOfWork,
   ORG_USAGE_TIMEOUT_MS,
   OrgUsageTimeoutError,
@@ -411,5 +413,98 @@ describe('org usage (REQ-755)', () => {
     // Org V's rows were counted later, but only org U's are read.
     expect(on.countedAt?.toISOString()).toBe(COUNTED_AT);
     expect((await period(false)).p.countedAt).toBeNull();
+  });
+});
+
+describe('plan storage (REQ-752 part four)', () => {
+  const plan = (workspaceId: string, timeoutMs?: number) =>
+    createUnitOfWork(
+      createDb(db.pool),
+      (ex) =>
+        createPlanUsageRepository(
+          ex,
+          timeoutMs === undefined ? { counters: false } : { counters: false, timeoutMs },
+        ),
+      { workspaceId },
+    );
+
+  it("REQ-752: the plan gate's storage total is the usage page's storage_bytes, for the transaction's org", async () => {
+    for (const [ws, user] of [
+      ['ws_u2', OWNER],
+      ['ws_w1', OWNER_W],
+      ['ws_v1', STRANGER],
+    ] as const) {
+      const page = (await usage(ws, { user })).get('storage_bytes')?.used;
+      const gate = await plan(ws).transaction(async (p) => ({ ok: true, n: await p.storage() }));
+      expect([ws, gate.n]).toEqual([ws, page]);
+    }
+  });
+
+  it('REQ-752: the storage read restores the transaction statement timeout it shortened', async () => {
+    // The write that follows the check (a KB upload's chunks) keeps the pool's own timeout.
+    const timeout = sql<{ t: string }>`SELECT current_setting('statement_timeout') AS t`;
+    const res = await createUnitOfWork(
+      createDb(db.pool),
+      (ex) => ({ repo: createPlanUsageRepository(ex, { counters: false }), ex }),
+      { workspaceId: 'ws_u1' },
+    ).transaction(async ({ repo, ex }) => {
+      const before = (await timeout.execute(ex)).rows[0]?.t;
+      await repo.storage();
+      return { ok: true, before, after: (await timeout.execute(ex)).rows[0]?.t };
+    });
+    expect(res.before).toBeDefined();
+    expect(res.after).toBe(res.before);
+  });
+
+  it('REQ-752: a storage read past its timeout fails as OrgUsageTimeoutError', async () => {
+    const blocker = await db.pool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE workflow_samples IN ACCESS EXCLUSIVE MODE');
+      const pending = plan('ws_u1', 200).transaction(async (p) => ({
+        ok: true,
+        n: await p.storage(),
+      }));
+      await expect(pending).rejects.toBeInstanceOf(OrgUsageTimeoutError);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+  });
+
+  it("REQ-752: a JSON value's estimate is at least what a row stores for it", async () => {
+    const value = { sample: 'data', n: [1, 2, 3] };
+    const est = await plan('ws_u1').transaction(async (p) => ({
+      ok: true,
+      n: await p.jsonBytes(value),
+    }));
+    expect(est.n).toBeGreaterThanOrEqual(await size(JSON.stringify(value), 'jsonb'));
+  });
+
+  it('REQ-752: only the api role may read storage, and only with a workspace set', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await expect(client.query('SELECT relay_plan_storage()')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_v1', true)");
+      const v = await client.query<{ n: string }>('SELECT relay_plan_storage() AS n');
+      expect(Number(v.rows[0]?.n)).toBeGreaterThan(0);
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_v1', true)");
+      await expect(client.query('SELECT relay_plan_storage()')).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 });

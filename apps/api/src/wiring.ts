@@ -416,6 +416,12 @@ import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
+import {
+  isStorageTimeout,
+  type StorageGate,
+  type StorageRepositories,
+} from './services/plan-gate.js';
+import { createOrgStorageTotals, type OrgStorageTotal } from './lib/org-storage-totals.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
 import { createSampleCaptureService } from './services/sample-capture-service.js';
@@ -1352,7 +1358,15 @@ function operatorKeyGateOf(w: Wiring, hooks: ReturnType<typeof apiHooks>): Opera
   };
 }
 
-function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
+function knowledgeBaseServiceOf(
+  w: Wiring,
+  hooks: ReturnType<typeof apiHooks>,
+  /** Multi mode: what an upload's storage check reads (REQ-752 part four). */
+  plan?: {
+    readonly reposFor: (ex: Kysely<Database>) => StorageRepositories;
+    readonly gate: StorageGate;
+  },
+) {
   if (w.embedder === undefined)
     throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
   return createKnowledgeBaseService({
@@ -1361,9 +1375,11 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
       (ex) => ({
         knowledgeBases: createKnowledgeBaseRepository(ex, currentScope()),
         audit: createAuditRepository(ex, currentScope()),
+        ...plan?.reposFor(ex),
       }),
       hooks,
     ),
+    ...(plan === undefined ? {} : { planStorage: plan.gate }),
     embedder: w.embedder,
     ...(w.operatorKeySpend?.embeddings === true
       ? { operatorKey: operatorKeyGateOf(w, hooks) }
@@ -1404,6 +1420,14 @@ export function wireApi(w: Wiring): WiredApi {
     plans: createOrgPlanRepository(ex, currentScope()),
     planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
   });
+  // One per process: uploads and sample saves read and add to the same org totals (D-2322).
+  const storageGate: StorageGate = {
+    log: w.logger,
+    totals: createOrgStorageTotals({
+      cache: createMemoryCache<OrgStorageTotal>(),
+      remember: isStorageTimeout,
+    }),
+  };
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -2618,10 +2642,21 @@ export function wireApi(w: Wiring): WiredApi {
   const approvalUow = approvalPoliciesOn ? approvalUowFor(hooks) : undefined;
   // The expiry sweeper's own copy, without the hold cap.
   const bgApprovalUow = approvalPoliciesOn ? approvalUowFor(bgHooks) : undefined;
+  // Sample, pin and capture saves count against the plan's storage in multi mode (REQ-752).
+  const sampleDeps = plansOn
+    ? {
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
+          hooks,
+        ),
+        planStorage: storageGate,
+      }
+    : { uow };
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
   const sampleCaptures =
     production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
-      ? createSampleCaptureController(createSampleCaptureService({ uow }))
+      ? createSampleCaptureController(createSampleCaptureService(sampleDeps))
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
@@ -2746,7 +2781,7 @@ export function wireApi(w: Wiring): WiredApi {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(createBuilderController(builderService, describeService)),
-          sampleRoutes(createSampleController(createSampleService({ uow }))),
+          sampleRoutes(createSampleController(createSampleService(sampleDeps))),
           ...(sampleCaptures === undefined ? [] : [sampleCaptureRoutes(sampleCaptures)]),
           ...(flagOn(flags.flags, 'RELAY_BUILDER_PRESENCE')
             ? [
@@ -2813,7 +2848,17 @@ export function wireApi(w: Wiring): WiredApi {
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
           ...(flagOn(flags.flags, 'RELAY_KNOWLEDGE_BASE')
-            ? [knowledgeBaseRoutes(createKnowledgeBaseController(knowledgeBaseServiceOf(w, hooks)))]
+            ? [
+                knowledgeBaseRoutes(
+                  createKnowledgeBaseController(
+                    knowledgeBaseServiceOf(
+                      w,
+                      hooks,
+                      plansOn ? { reposFor: planReposFor, gate: storageGate } : undefined,
+                    ),
+                  ),
+                ),
+              ]
             : []),
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
             ? [
