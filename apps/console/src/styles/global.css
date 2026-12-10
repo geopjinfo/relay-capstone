@@ -580,6 +580,25 @@
   }
 }
 
+/* A pasted token the api accepts: the ring around the field shows once and fades (D-2380). */
+.field-glow {
+  animation: field-glow calc(var(--dur-watch) * 2) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes field-glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 /*
  * The line under a toast with Undo runs down over the toast's 8 s (TOAST_TIMEOUT.withAction,
  * which a test keeps equal), so people can see how long Undo lasts (D-2154). Base UI pauses the

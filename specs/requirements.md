@@ -240,6 +240,7 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 - Every api call sends `Authorization: Bearer <token>`.
 - A 401 clears the token and returns to the prompt.
 - No token is built into the bundle: no `VITE_` variable carries it, and a search of `apps/console/dist` for the demo token finds nothing.
+- A pasted token is checked at once with one read that sends it (and keeps it nowhere): the prompt says the api accepts it, or that the api refused it under the field with the field marked invalid. Only a 401 counts as refused; no answer says nothing, and Continue always tries the token. Typing is never sent, and an edit drops the answer.
 
 ### REQ-039 No secrets rendered in the console (M, EG Additional checks, SAD §5.5)
 - For each seed, the rendered workflow detail, run detail and approvals pages never contain its webhook secret, the bearer token or `AI_API_KEY`.

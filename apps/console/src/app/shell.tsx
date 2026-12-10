@@ -12,6 +12,7 @@ import {
   type JSX,
 } from 'react';
 import { useApi } from '../api/api-context.js';
+import { checkToken } from './token-check.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
@@ -188,6 +189,7 @@ export function Shell(): JSX.Element {
   const tokenPage = (
     <TokenPage
       expired={expired}
+      check={(value, signal) => checkToken(client, value, signal)}
       onSubmit={(value) => {
         setExpired(false);
         tokens.set(value);
