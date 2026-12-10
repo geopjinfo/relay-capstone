@@ -51,6 +51,10 @@ export {
   AuditExportQuery,
   AuditVerifyQuery,
   AuditVerifyResult,
+  OrgAuditEvent,
+  OrgAuditEventList,
+  OrgAuditEventListQuery,
+  OrgAuditExportQuery,
 } from './audit.js';
 export {
   PutSecretRequest,

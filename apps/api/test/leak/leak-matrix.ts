@@ -398,6 +398,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /audit-events': list(),
   'GET /audit-events/verify': list(),
   'GET /audit-events/export': list(),
+  'GET /org/audit-events': list(),
+  'GET /org/audit-events/export': list(),
   'GET /approvals/decisions': list(),
   'GET /approvals/decisions/export': list(),
   'GET /approvals/sla': list(),

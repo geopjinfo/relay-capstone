@@ -5569,6 +5569,8 @@ Part one (D-2174) is the data: the org column, its backfill and the org read and
 - Seal hashes don't cover `org_id`, so seals written before the upgrade still verify after it.
 - The column comes in two steps (0161 adds it with a trigger and an unvalidated check; 0162 backfills, validates, indexes and adds the api's org policy), so the upgrade never holds the table's exclusive lock through a scan, the index can be prebuilt per partition, and between the two the api still reads every row.
 
+- Part two (D-2175): `GET /org/audit-events` and `GET /org/audit-events/export` (production only, scope `audit:read`) answer the org of the request's workspace across its workspaces, each event with its `workspace_id`, filtered like the workspace list plus `workspaceId`, paged by a cursor the workspace list doesn't accept. Only a signed-in person who is an owner or admin of that org, and an owner or admin of the request's workspace (the `audit:read` gate), may call them: a workspace owner who is a plain org member, an API key and the demo token get 403 `forbidden`. The export answers JSON Lines or CSV (the workspace columns plus `workspace_id`) and records `org_audit_exported` in the caller's workspace.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 
