@@ -1,12 +1,15 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
-import type { OrgSsoSecret } from './org-sso-repository.js';
+import { ssoMfa, type OrgSsoSecret, type SsoMfa } from './org-sso-repository.js';
 
 /** The provider an SSO sign-in goes through (REQ-736 part two), secret still sealed. */
 export interface SsoProviderRow {
   readonly issuer: string;
   readonly clientId: string;
   readonly secret: OrgSsoSecret;
+  readonly mfa: SsoMfa;
+  /** Password and other sign-ins are refused for the org's verified domains (part three). */
+  readonly enforced: boolean;
 }
 
 /** `manager`: already an owner or admin of the org. */
@@ -21,6 +24,8 @@ export interface OrgSsoSignInRepository {
   /** The org that verified this domain and has a provider. */
   orgForDomain(domain: string): Promise<string | null>;
   provider(orgId: string): Promise<SsoProviderRow | null>;
+  /** The org that enforces SSO for this email's domain. */
+  enforcedOrgFor(email: string): Promise<string | null>;
   /** Adds an existing person to the org as a member with the join role, unless already in it. */
   join(userId: string, orgId: string, domain: string): Promise<SsoJoinOutcome>;
   /** Creates an SSO-only person in the org; `email` must be in `domain`. */
@@ -68,6 +73,8 @@ export function createOrgSsoSignInRepository(db: Kysely<Database>): OrgSsoSignIn
         client_id: string;
         client_secret_sealed: Buffer;
         client_secret_kek: string;
+        mfa: string;
+        enforced: boolean;
       }>`SELECT * FROM relay_sso_provider(${orgId})`.execute(db);
       const row = res.rows[0];
       if (row === undefined) return null;
@@ -75,7 +82,16 @@ export function createOrgSsoSignInRepository(db: Kysely<Database>): OrgSsoSignIn
         issuer: row.issuer,
         clientId: row.client_id,
         secret: { sealed: row.client_secret_sealed, kekId: row.client_secret_kek },
+        mfa: ssoMfa(row.mfa),
+        enforced: row.enforced,
       };
+    },
+
+    async enforcedOrgFor(email) {
+      const res = await sql<{
+        org_id: string | null;
+      }>`SELECT relay_sso_enforced_org(${email}) AS org_id`.execute(db);
+      return res.rows[0]?.org_id ?? null;
     },
 
     async join(userId, orgId, domain) {

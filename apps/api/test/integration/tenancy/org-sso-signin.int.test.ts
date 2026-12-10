@@ -275,3 +275,57 @@ describe('sign-in through an org provider (REQ-736 part two)', () => {
     expect(await membership('y@acme.test')).toBeNull();
   });
 });
+
+describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
+  const admin = (method: 'PUT' | 'PATCH', path: string, body: unknown) =>
+    h.app.inject({
+      method,
+      url: path,
+      headers: { ...ownerHeaders, 'content-type': 'application/json' },
+      payload: JSON.stringify(body),
+    });
+  const passwordLogin = (email: string) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: { 'content-type': 'application/json', 'x-relay-csrf': '1' },
+      payload: JSON.stringify({ email, password: 'not-the-password', code: '123456' }),
+    });
+
+  it('REQ-736: an org that says its IdP enforces MFA accepts a token with no amr', async () => {
+    const put = await admin('PUT', '/orgs/acme-sso/sso', {
+      issuer: 'https://idp.acme.test',
+      client_id: idp.clientId,
+      join_role: 'editor',
+      mfa: 'idp',
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    expect(JSON.parse(put.body)).toMatchObject({ mfa: 'idp', secret_set: true });
+    const { callback } = await signIn('google@acme.test', { amr: null });
+    expect(callback?.headers.location).toBe('/console/');
+    expect((await membership('google@acme.test'))?.org).toBe('member');
+  });
+
+  it('REQ-736: under enforcement a password sign-in in the domain gets sso_required, and SSO links the password user', async () => {
+    const id = `usr_${randomUUID()}`;
+    await owner.db.insertInto('users').values({ id, email: 'pw@acme.test' }).execute();
+    await owner.db
+      .insertInto('user_credentials')
+      .values({ user_id: id, password_hash: '$argon2id$v=19$x', totp_secret: Buffer.alloc(20, 1) })
+      .execute();
+    expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+    const on = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: true });
+    expect(on.statusCode, on.body).toBe(200);
+    const refused = await passwordLogin('PW@acme.test');
+    expect(refused.statusCode).toBe(403);
+    expect(JSON.parse(refused.body)).toMatchObject({ error: { code: 'sso_required' } });
+    // Other domains keep their password sign-in.
+    expect((await passwordLogin('ana@founders.test')).statusCode).toBe(401);
+    const { callback } = await signIn('pw@acme.test');
+    expect(callback?.headers.location).toBe('/console/');
+    expect(await membership('pw@acme.test')).toMatchObject({ id, org: 'member', ws: 'editor' });
+    const off = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: false });
+    expect(off.statusCode, off.body).toBe(200);
+    expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+  });
+});

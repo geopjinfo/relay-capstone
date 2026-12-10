@@ -1930,8 +1930,24 @@ export function wireApi(w: Wiring): WiredApi {
   const loginPolicy = production
     ? { lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor) }
     : {};
+  // An org that enforces its own provider turns away the password and install-wide sign-in
+  // for its verified domains (REQ-736 part three). Multi mode only, like the org's provider.
+  const ssoEnforcement =
+    production && flagOn(flags.flags, 'RELAY_ORG_SSO')
+      ? (() => {
+          const lookup = guardDatabase(
+            createOrgSsoSignInRepository(w.db),
+            'org SSO enforcement lookup failed',
+          );
+          return {
+            ssoRequired: async (email: string) =>
+              tenancyMode() === 'multi' && (await lookup.enforcedOrgFor(email)) !== null,
+          };
+        })()
+      : {};
   const loginService = createLoginService({
     uow: loginUow,
+    ...ssoEnforcement,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
     ...loginPolicy,
@@ -2000,6 +2016,7 @@ export function wireApi(w: Wiring): WiredApi {
                         lifetimes,
                         ...sessionPolicy,
                         requireTotpForAdmins,
+                        ...ssoEnforcement,
                         log: w.logger,
                         inFlight: refusals,
                       }),

@@ -170,3 +170,24 @@ describe('org SSO sign-in data (REQ-736 part two)', () => {
     expect((await rolesOf('usr_si_off')).org).toEqual([]);
   });
 });
+
+describe('org SSO enforcement data (REQ-736 part three)', () => {
+  it('REQ-736: an email names its enforcing org only while the org enforces and the domain is verified', async () => {
+    await db.pool.query(`
+      INSERT INTO org_domains (org_id, domain, challenge, verified_at)
+      VALUES ('org_si', 'enforced.test', '${'e'.repeat(32)}', now()),
+             ('org_si', 'later.test', '${'f'.repeat(32)}', NULL)
+      ON CONFLICT DO NOTHING;
+      UPDATE org_sso SET mfa = 'idp' WHERE org_id = 'org_si';
+    `);
+    expect(await signIn.enforcedOrgFor('a@Enforced.test')).toBeNull();
+    await db.pool.query(`UPDATE org_sso SET enforced = true WHERE org_id = 'org_si'`);
+    expect(await signIn.enforcedOrgFor('a@Enforced.test')).toBe('org_si');
+    expect(await signIn.enforcedOrgFor(' x@y@Enforced.test ')).toBe('org_si');
+    expect(await signIn.enforcedOrgFor('a@Enforced.test@other.test')).toBeNull();
+    expect(await signIn.enforcedOrgFor('a@later.test')).toBeNull();
+    expect(await signIn.enforcedOrgFor('a@bare.test')).toBeNull();
+    expect(await signIn.provider('org_si')).toMatchObject({ mfa: 'idp', enforced: true });
+    await db.pool.query(`UPDATE org_sso SET enforced = false, mfa = 'amr' WHERE org_id = 'org_si'`);
+  });
+});

@@ -180,6 +180,7 @@ export async function openSession(
 // a wrong code, a reused code or a disabled user (REQ-211).
 const WRONG = 'Email, password or code is wrong';
 const THROTTLED = 'Too many sign-in attempts. Try again later.';
+const SSO_REQUIRED = 'Your organization signs you in through its own provider. Use Sign in with SSO.';
 // Stale throttle rows deleted per login; enough to keep up with any rate one api can serve.
 const SWEEP_BATCH = 50;
 
@@ -219,6 +220,11 @@ export function createLoginService(deps: {
     readonly email: string;
     mayUsePasswordOnly(userId: string): Promise<boolean>;
   };
+  /**
+   * Whether an org enforces its own provider for this email's domain (REQ-736 part three). The
+   * domain's enforcement is public through /auth/sso/start, so asking first reveals no account.
+   */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -274,6 +280,19 @@ export function createLoginService(deps: {
           retryAfterSeconds: admission.retryAfterSeconds,
           accountRef,
           notes: [{ event: 'login_throttled', reason: admission.reason }],
+        };
+      }
+      if (deps.ssoRequired !== undefined && (await deps.ssoRequired(attempt.email))) {
+        audited(
+          trail,
+          { outcome: 'denied', method: 'local', reason: 'sso_required', accountRef },
+          'unknown_email',
+        );
+        return {
+          ok: false,
+          error: { code: 'sso_required', message: SSO_REQUIRED },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'sso_required' }],
         };
       }
       const refuse = async (reason: string, userId?: string): Promise<LoginOutcome> => {

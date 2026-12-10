@@ -37,7 +37,13 @@ import { openSession, type SessionLifetimes, type SignedIn } from './login-servi
  *  - `mfa_required`: the provider didn't show a second factor and RELAY_OIDC_MFA is `amr`.
  */
 export type OidcFailureReason =
-  'unavailable' | 'failed' | 'no_account' | 'mfa_required' | 'totp_enrolment_required';
+  | 'unavailable'
+  | 'failed'
+  | 'no_account'
+  | 'mfa_required'
+  | 'totp_enrolment_required'
+  // An org enforces its own provider for the user's email domain (REQ-736 part three).
+  | 'sso_required';
 
 export type OidcOutcome =
   | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
@@ -92,6 +98,8 @@ export function createOidcLoginService(deps: {
   readonly lifetimes: SessionLifetimes;
   readonly lifetimesFor?: () => Promise<SessionLifetimes>;
   readonly requireTotpForAdmins?: () => Promise<boolean>;
+  /** Whether an org enforces its own provider for this email (REQ-736 part three). */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
   /** Shared with shutdown, which waits for these rows (D-303). */
@@ -202,6 +210,10 @@ export function createOidcLoginService(deps: {
         user = candidate;
       }
       if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
+      // The org chose its own provider for these people, so the install-wide one stands aside.
+      if (deps.ssoRequired !== undefined && (await deps.ssoRequired(user.email))) {
+        return refuse('sso_required', "the user's org enforces its own provider", user.id);
+      }
       const member = await access.accessOf(user.id);
       // The role this sign-in will leave: what the groups map to, for a member who isn't an owner.
       const mapped =

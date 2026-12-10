@@ -17,6 +17,7 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
   totp_enrolment_required:
     'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
   sso_not_configured: 'No organization has single sign-on for that email domain.',
+  sso_required: "Your organization signs you in through its own provider. Use Sign in with SSO.",
 };
 
 function providerError(code: string | null): string | null {

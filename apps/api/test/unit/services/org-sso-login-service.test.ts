@@ -24,12 +24,15 @@ function setup(opts: {
   candidate?: { hasLocalLogin: boolean };
   join?: 'joined' | 'member' | 'manager';
   totpPolicy?: boolean;
+  mfa?: 'amr' | 'idp';
+  enforced?: boolean;
+  accountMfa?: boolean;
 }) {
   const writes: string[] = [];
   let committed = true;
   const provider: OidcProvider = {
     begin: () => Promise.resolve({ url: new URL('https://idp.acme.test/auth'), flow: FLOW }),
-    finish: () => Promise.resolve(ACCOUNT),
+    finish: () => Promise.resolve({ ...ACCOUNT, mfa: opts.accountMfa ?? true }),
   };
   const lookup: Pick<OrgSsoSignInRepository, 'orgForDomain' | 'provider'> = {
     orgForDomain: (d) => Promise.resolve(d === 'acme.test' ? 'org_acme' : null),
@@ -38,6 +41,8 @@ function setup(opts: {
         issuer: 'https://idp.acme.test',
         clientId: 'relay',
         secret: { sealed: Buffer.from('x'), kekId: 'k' },
+        mfa: opts.mfa ?? 'amr',
+        enforced: opts.enforced ?? false,
       }),
   };
   let identityLookups = 0;
@@ -96,7 +101,20 @@ function setup(opts: {
           return await fn({
             users,
             sso,
-            sessions: { create: () => Promise.reject(new Error('no session expected')) },
+            sessions: {
+              create: (n) => {
+                writes.push('session');
+                const at = new Date();
+                return Promise.resolve({
+                  id: n.id,
+                  userId: n.userId,
+                  method: n.method,
+                  createdAt: at,
+                  lastSeenAt: at,
+                  expiresAt: n.expiresAt,
+                });
+              },
+            },
             audit: { append: () => Promise.resolve() },
           });
         } catch (err) {
@@ -164,5 +182,29 @@ describe('org SSO sign-in service (REQ-736 part two)', () => {
     const t = setup({ candidate: { hasLocalLogin: false }, join: 'manager', totpPolicy: true });
     expect(await finish(t)).toMatchObject({ ok: false, reason: 'totp_enrolment_required' });
     expect(t.writes).toEqual(['join']);
+  });
+});
+
+describe('org SSO enforcement (REQ-736 part three)', () => {
+  const finish = (t: ReturnType<typeof setup>) =>
+    t.service.finish({
+      callbackQuery: 'code=x&state=s',
+      started: { orgId: 'org_acme', flow: FLOW },
+      userAgent: null,
+    });
+
+  it('REQ-736: a token with no amr is refused unless the org says its IdP enforces MFA', async () => {
+    const amr = setup({ accountMfa: false });
+    expect(await finish(amr)).toMatchObject({ ok: false, reason: 'mfa_required' });
+    expect(amr.writes).toEqual([]);
+    const idp = setup({ accountMfa: false, mfa: 'idp' });
+    expect(await finish(idp)).toMatchObject({ ok: true });
+    expect(idp.writes).toEqual(['create', 'link', 'session']);
+  });
+
+  it('REQ-736: under enforcement a password user is linked by verified email, since the password no longer works', async () => {
+    const t = setup({ candidate: { hasLocalLogin: true }, enforced: true });
+    expect(await finish(t)).toMatchObject({ ok: true });
+    expect(t.writes).toEqual(['join', 'link', 'session']);
   });
 });

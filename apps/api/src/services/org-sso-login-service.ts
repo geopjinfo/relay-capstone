@@ -2,6 +2,7 @@ import type {
   AuditRepository,
   OrgSsoSecret,
   OrgSsoSignInRepository,
+  SsoMfa,
   SessionRepository,
   UnitOfWork,
   UserRepository,
@@ -143,7 +144,12 @@ export function createOrgSsoLoginService(deps: {
   async function providerOf(
     orgId: string,
   ): Promise<
-    | { readonly ok: true; readonly provider: OidcProvider }
+    | {
+        readonly ok: true;
+        readonly provider: OidcProvider;
+        readonly mfa: SsoMfa;
+        readonly enforced: boolean;
+      }
     | { readonly ok: false; readonly reason: OrgSsoFailureReason; readonly detail: string }
   > {
     const row = await deps.lookup.provider(orgId);
@@ -157,6 +163,8 @@ export function createOrgSsoLoginService(deps: {
     }
     return {
       ok: true,
+      mfa: row.mfa,
+      enforced: row.enforced,
       provider: deps.providers({
         issuer: row.issuer,
         clientId: row.clientId,
@@ -216,8 +224,11 @@ export function createOrgSsoLoginService(deps: {
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
       throw err;
     }
-    // Relay has no factor of its own for this sign-in, so the provider's is the only one.
-    if (!account.mfa) return refuse('mfa_required', 'the ID token shows no second factor (amr)');
+    // Relay has no factor of its own for this sign-in, so the provider's is the only one. An
+    // org whose IdP enforces MFA itself but sends no amr (Google) says so with mfa 'idp'.
+    if (found.mfa === 'amr' && !account.mfa) {
+      return refuse('mfa_required', 'the ID token shows no second factor (amr)');
+    }
     const email = account.email;
     if (email === null || !account.emailVerified) {
       return refuse('no_account', 'the provider vouched for no verified email');
@@ -250,7 +261,9 @@ export function createOrgSsoLoginService(deps: {
             user = { id, email, displayName: account.name, disabledAt: null };
             created = true;
           } else {
-            if (candidate.hasLocalLogin) {
+            // Under enforcement the password is refused anyway, so linking is the only way in;
+            // the org verified the domain and the provider verified the email.
+            if (candidate.hasLocalLogin && !found.enforced) {
               return refuse(
                 'no_account',
                 'user has local login, so is not linked by email',

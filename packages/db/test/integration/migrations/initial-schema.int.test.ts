@@ -189,6 +189,7 @@ describe('initial migration', () => {
       '0150_org_member_lock_order',
       '0151_org_sso',
       '0152_org_sso_signin',
+      '0153_org_sso_enforce',
     ]);
   });
 

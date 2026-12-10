@@ -2,12 +2,20 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 
 export type SsoJoinRole = 'editor' | 'approver' | 'viewer';
+/** `amr`: ID tokens must show MFA; `idp`: the provider enforces it and says nothing. */
+export type SsoMfa = 'amr' | 'idp';
+
+export function ssoMfa(value: unknown): SsoMfa {
+  if (value === 'amr' || value === 'idp') return value;
+  throw new Error(`unexpected SSO mfa ${String(value)}`);
+}
 
 /** An org's own OIDC provider, without its secret (REQ-736). */
 export interface OrgSsoRow {
   readonly issuer: string;
   readonly clientId: string;
   readonly joinRole: SsoJoinRole;
+  readonly mfa: SsoMfa;
   readonly enforced: boolean;
   readonly updatedAt: Date;
 }
@@ -50,6 +58,7 @@ export interface OrgSsoRepository {
       readonly clientId: string;
       readonly secret: OrgSsoSecret | null;
       readonly joinRole: SsoJoinRole;
+      readonly mfa: SsoMfa;
     },
   ): Promise<SsoWrite>;
   enforce(userId: string, orgId: string, enforced: boolean): Promise<SsoWrite>;
@@ -94,6 +103,7 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
         issuer: string;
         client_id: string;
         join_role: string;
+        mfa: string;
         enforced: boolean;
         updated_at: Date;
       }>`SELECT * FROM relay_org_sso(${userId}, ${orgId})`.execute(db);
@@ -103,6 +113,7 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
         issuer: row.issuer,
         clientId: row.client_id,
         joinRole: joinRole(row.join_role),
+        mfa: ssoMfa(row.mfa),
         enforced: row.enforced,
         updatedAt: row.updated_at,
       };
@@ -124,7 +135,7 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
     putSso: (userId, orgId, s) =>
       write(
         sql<{ r: string }>`SELECT relay_put_org_sso(${userId}, ${orgId}, ${s.issuer}, ${s.clientId},
-          ${s.secret?.sealed ?? null}, ${s.secret?.kekId ?? null}, ${s.joinRole}) AS r`,
+          ${s.secret?.sealed ?? null}, ${s.secret?.kekId ?? null}, ${s.joinRole}, ${s.mfa}) AS r`,
       ),
     enforce: (userId, orgId, enforced) =>
       write(

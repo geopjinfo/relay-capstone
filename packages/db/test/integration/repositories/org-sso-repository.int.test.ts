@@ -19,6 +19,7 @@ const settings = {
   clientId: 'relay',
   secret: SECRET,
   joinRole: 'viewer' as const,
+  mfa: 'amr' as const,
 };
 
 beforeAll(async () => {
@@ -58,6 +59,7 @@ describe('org SSO settings (REQ-736)', () => {
       issuer: 'https://idp.example.com',
       clientId: 'relay',
       joinRole: 'viewer',
+      mfa: 'amr',
       enforced: false,
     });
     expect(await sso.sso(OTHER, 'org_sso')).toBeNull();

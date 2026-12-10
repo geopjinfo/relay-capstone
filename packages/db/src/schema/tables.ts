@@ -1381,6 +1381,8 @@ interface OrgSsoTable {
   client_secret_sealed: Buffer;
   client_secret_kek: string;
   join_role: string;
+  /** `amr`: ID tokens must show MFA; `idp`: the provider enforces it (REQ-736 part three). */
+  mfa: Generated<string>;
   enforced: Generated<boolean>;
   updated_at: Generated<Date>;
   updated_by: string | null;
