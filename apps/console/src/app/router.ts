@@ -141,7 +141,7 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
     case 'teams_link':
       return `#/link/teams/${encodeURIComponent(route.code)}`;
     case 'settings':
-      return route.page === 'appearance' || route.page === 'admin'
+      return route.page === 'appearance' || route.page === 'account' || route.page === 'admin'
         ? `#/settings/${route.page}`
         : `#/settings/admin/${route.page}`;
     case 'audit':

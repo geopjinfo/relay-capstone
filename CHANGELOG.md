@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 Account page in the console (REQ-726, D-2096), opened from the user menu: display name, password change or first password, linked sign-in providers and two-step state, and account deletion that waits while you are an org's only owner and needs your email and a code.
 - v3 org and workspace switcher in the console header (REQ-731, D-2095): lists your orgs and their workspaces, moves the tab into the one picked (sent as `X-Relay-Workspace`), and creates workspaces or organizations from the same menu. Hidden until the api offers organizations.
 - v3 Workspaces in Admin (REQ-730, D-2094): the org's workspaces with member and run counts, a New workspace dialog that suggests an address and checks it as typed, rename in place, and archive with a confirm or restore.
 - v3 Organization members in Admin (REQ-732, REQ-733, D-2093): org roles, workspace access and two-step per member, invites with workspace roles, revoke, remove with a confirm, and an owner-only transfer that needs the email typed.

@@ -41,6 +41,7 @@ const LEGACY_SETTINGS_PAGES = {
   'outbound-webhooks': 'Outbound webhooks',
   schedules: 'Schedules',
   appearance: 'Appearance',
+  account: 'Account',
 } as const;
 
 export const SETTINGS_PAGES = {
@@ -62,7 +63,7 @@ export const SETTINGS_PAGES = {
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
 
-export type AdminSectionId = Exclude<SettingsPageId, 'appearance' | 'admin'>;
+export type AdminSectionId = Exclude<SettingsPageId, 'appearance' | 'account' | 'admin'>;
 
 export function isLegacySettingsPage(
   value: string | undefined,
@@ -84,7 +85,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'org-members' ||
     value === 'workspaces' ||
     value === 'access' ||
-    (isLegacySettingsPage(value) && value !== 'appearance')
+    (isLegacySettingsPage(value) && value !== 'appearance' && value !== 'account')
   );
 }
 

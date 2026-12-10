@@ -339,7 +339,8 @@ export function Shell(): JSX.Element {
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),
-            current: route.name === 'settings' && route.page !== 'appearance',
+            current:
+              route.name === 'settings' && route.page !== 'appearance' && route.page !== 'account',
           },
         ]
       : []),
