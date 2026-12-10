@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAN_LIMIT_KEYS, planLimitsSchema } from '@relay/engine';
+import { PLAN_LIMIT_KEYS, planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import {
   createDb,
   createOperatorRepository,
@@ -258,5 +258,70 @@ describe('platform operator repository (REQ-780)', () => {
     } finally {
       await db.pool.query(`DELETE FROM organizations WHERE id = ANY($1::text[])`, [ids]);
     }
+  });
+
+  it('REQ-780: the set-limits function takes the REQ-756 request limits, 1 to 1,000,000 or null, and refuses the rest with 22023', async () => {
+    const def = await db.pool.query<{ def: string }>(
+      `SELECT pg_get_functiondef('relay_operator_set_limits(text, jsonb, text, text, text)'::regprocedure) AS def`,
+    );
+    const list = /request_keys CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(
+      def.rows[0]?.def ?? '',
+    )?.[1];
+    const sqlKeys = (list ?? '').split(',').map((k) => k.trim().replace(/^'|'$/g, ''));
+    expect(sqlKeys.sort()).toEqual([...REQUEST_LIMIT_KEYS].sort());
+    const repo = createOperatorRepository(createDb(db.pool));
+    const before = (await auditOf('org_limits_overridden')).length;
+    for (const bad of [0, 1_000_001, 1.5, '5', true]) {
+      for (const key of REQUEST_LIMIT_KEYS) {
+        expect(planLimitsSchema.shape[key].safeParse(bad).success).toBe(false);
+        await expect(
+          db.pool.query(
+            `SELECT relay_operator_set_limits('org_op_a', $1::jsonb, 'usr_op', 'console', 'r')`,
+            [JSON.stringify({ [key]: bad })],
+          ),
+          `${key}=${String(bad)}`,
+        ).rejects.toMatchObject({ code: '22023' });
+      }
+    }
+    expect((await auditOf('org_limits_overridden')).length).toBe(before);
+    for (const good of [1, 1_000_000, null]) {
+      const override = { requests_per_window: good, api_key_requests_per_window: good };
+      expect(await repo.setLimitsOverride('org_op_a', override, ACTOR)).toBe('set');
+    }
+    expect((await auditOf('org_limits_overridden')).at(-1)).toMatchObject({
+      summary: {
+        operator: true,
+        before: { requests_per_window: 1_000_000 },
+        after: { requests_per_window: null },
+      },
+    });
+    await repo.setLimitsOverride('org_op_a', null, ACTOR);
+  });
+
+  it("REQ-756: an org's request limits read with the operator's override first, then the plan's, else unset for the install's default", async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_op_r', 'R');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_op_r', 'org_op_r', 'R');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_op_r', 'free',
+        '{"requests_per_window": 1200, "api_key_requests_per_window": 300}')`);
+    const plans = createOrgPlanRepository(createDb(db.pool), { workspaceId: 'ws_op_r' });
+    const repo = createOperatorRepository(createDb(db.pool));
+    const read = async () => planLimitsSchema.parse((await plans.orgLimits())?.limits);
+    expect(await read()).toMatchObject({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: 40 }, ACTOR);
+    expect(await read()).toMatchObject({
+      requests_per_window: 40,
+      api_key_requests_per_window: 300,
+    });
+    // Null in the override wins too: the key falls to RELAY_RATE_ORG, not back to the plan.
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: null }, ACTOR);
+    expect((await read()).requests_per_window).toBeNull();
+    await repo.setLimitsOverride('org_op_r', null, ACTOR);
+    expect((await read()).requests_per_window).toBe(1200);
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_op_r'`);
+    expect(await plans.orgLimits()).toEqual({ orgId: 'org_op_r', limits: null });
   });
 });

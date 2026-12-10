@@ -1,8 +1,8 @@
-import { planLimitsSchema } from '@relay/engine';
+import { planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import type { OperatorActor, OperatorOrg, OperatorRepository } from '@relay/db';
 
 export type { OperatorActor };
-import type { OperatorLimitsOverride } from '@relay/contract';
+import type { OperatorOverride } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -29,7 +29,7 @@ export interface OperatorService {
   get(orgId: string): Promise<Result<OperatorOrgView>>;
   setLimits(
     orgId: string,
-    override: OperatorLimitsOverride | null,
+    override: OperatorOverride | null,
     actor: OperatorActor,
     log: Logger,
   ): Promise<Result<OperatorOrgView>>;
@@ -56,10 +56,18 @@ function limitsOf(v: unknown): Limits | null {
 }
 
 /** The keys a request set, null included; a key left out stays with the plan. */
-function setKeys(o: OperatorLimitsOverride): Record<string, number | null> {
+function setKeys(o: OperatorOverride): Record<string, number | null> {
   const out: Record<string, number | null> = {};
   for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
   return out;
+}
+
+/** The first request limit (REQ-756) the plan's own schema refuses, or null when all pass. */
+function badRequestLimit(o: OperatorOverride): string | null {
+  for (const key of REQUEST_LIMIT_KEYS) {
+    if (o[key] !== undefined && !planLimitsSchema.shape[key].safeParse(o[key]).success) return key;
+  }
+  return null;
 }
 
 const monthStart = (now: Date): string =>
@@ -111,6 +119,10 @@ export function createOperatorService(deps: {
     },
     get: read,
     async setLimits(orgId, override, actor, log) {
+      const bad = override === null ? null : badRequestLimit(override);
+      if (bad !== null) {
+        return fail('invalid_request', `${bad} must be null or a whole number from 1 to 1,000,000`);
+      }
       const stored = override === null ? null : setKeys(override);
       const outcome = await deps.repo.setLimitsOverride(
         orgId,
