@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workflow page: a section strip, a Recent runs panel and a Trigger panel with the webhook URL and an example request, as the app preview's workflow overview lays them out (REQ-250, D-2357).
 - Workflows list and page in the app preview's frame (REQ-250, D-2354): count eyebrow, template and new-workflow buttons, a projects column beside the list, one "Matching workflows" panel, and the workflow page's graph and nodes in titled panels.
 - Run page in the app preview's frame (REQ-245, D-2352): eyebrow with the workflow and version, status beside the title, one joined fact strip, and titled panels for what happened, the timeline, the open step, trigger input and the graph.
 - Runs list in the app preview's layout (REQ-246, D-2351): a count eyebrow, a facet column with status colours beside the list from 64rem of page, the list in a panel, and status-first columns.

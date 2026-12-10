@@ -2,6 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Workflow } from '@relay/contract';
 import { hrefFor } from '../../src/app/router.js';
@@ -122,6 +123,59 @@ describe('workflow detail layout (REQ-302)', () => {
     expect(graphPanel).toHaveTextContent(workflowFor(WF).description ?? '');
     const nodes = screen.getByRole('heading', { level: 2, name: 'Nodes' });
     expect(nodes.closest('[data-panel]')).not.toBeNull();
+  });
+
+  it('REQ-302: a section strip, then recent runs beside the trigger, as the app preview lays out the page (D-2357)', async () => {
+    const user = userEvent.setup();
+    const run = {
+      run_id: 'run_1',
+      workflow_id: WF,
+      workflow_name: 'Support ticket triage',
+      status: 'succeeded',
+      trigger_type: 'webhook',
+      error: null,
+      created_at: '2026-12-10T10:00:00.000Z',
+      started_at: '2026-12-10T10:00:00.000Z',
+      finished_at: '2026-12-10T10:00:02.000Z',
+      duration_ms: 2000,
+    };
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: {
+        ...routes,
+        [`GET /runs?workflowId=${WF}`]: () => json(200, { runs: [run], next_cursor: null }),
+      },
+    });
+    const nav = await screen.findByRole('navigation', { name: 'Workflow sections' });
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Runs' })).toHaveAttribute(
+      'href',
+      hrefFor({ name: 'runs', workflowId: WF }),
+    );
+    const recent = (await screen.findByRole('heading', { level: 2, name: 'Recent runs' })).closest(
+      '[data-panel]',
+    );
+    if (!(recent instanceof HTMLElement)) throw new Error('no recent runs panel');
+    expect(await within(recent).findByRole('link', { name: 'run_1' })).toHaveAttribute(
+      'href',
+      hrefFor({ name: 'run', runId: 'run_1' }),
+    );
+    expect(within(recent).getByText('2.0 s')).toBeInTheDocument();
+    const trigger = screen
+      .getByRole('heading', { level: 2, name: 'Trigger' })
+      .closest('[data-panel]');
+    if (!(trigger instanceof HTMLElement)) throw new Error('no trigger panel');
+    // The webhook's address and a request to copy; the secret stays an environment variable.
+    expect(trigger).toHaveTextContent(`/hooks/${WF}`);
+    expect(trigger).toHaveTextContent('X-Relay-Secret: $RELAY_SECRET');
+    expect(follows(recent, trigger)).toBe(true);
+    // A section further down takes focus from the strip.
+    const versions = await screen.findByRole('heading', { level: 2, name: 'Versions' });
+    await user.click(within(nav).getByRole('button', { name: 'Versions' }));
+    expect(versions).toHaveFocus();
   });
 
   it('REQ-302: a token tab keeps v1’s page, with no header or fact strip', async () => {

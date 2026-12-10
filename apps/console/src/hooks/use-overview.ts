@@ -88,6 +88,20 @@ export function useRecentRuns(): UseQueryResult<RunList> {
   });
 }
 
+/** A workflow's newest runs, for its page's Recent runs panel (D-2357), polled like the list. */
+export function useWorkflowRecentRuns(workflowId: string): UseQueryResult<RunList> {
+  const { client } = useApi();
+  const live = useLive();
+  return useQuery({
+    queryKey: queryKeys.overviewRuns(`workflow:${workflowId}`),
+    queryFn: ({ signal }) => listRuns(client, { workflowId, cursor: null }, signal),
+    refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
+  });
+}
+
 /**
  * Runs that ended failed or cancelled, newest first, for the attention list. In production
  * (`acknowledged` true) that is every one nobody has acknowledged yet, whatever the range
