@@ -500,8 +500,9 @@ export function createJobRepository(
                updated_at = now()
           FROM next
          WHERE j.run_id = next.run_id
-        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms,
-                  ${SCOPE_TO_JOB} AS workspace_id`.execute(db);
+        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms`.execute(
+        db,
+      );
       const row = claimed.rows[0];
       if (row === undefined) return null;
       return startRun(row, owner, leaseMs);

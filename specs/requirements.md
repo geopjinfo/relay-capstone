@@ -5314,9 +5314,9 @@ Part one (D-2006): webhooks.
 
 ### REQ-714 Worker tenancy (v3 Must, T1, GR)
 Part one (D-2008): the lease sets the workspace.
-- The statement that takes a job's lease (`claimNext`, the keyed claim) and the fence that opens every checkpoint, the heartbeat and the lease release set `relay.workspace_id` to the job's own workspace in their `RETURNING`, transaction-local, with no extra round trip.
+- The keyed claim's lease statement and the fence that opens every checkpoint, the heartbeat and the lease release set `relay.workspace_id` to the job's own workspace in their `RETURNING`, transaction-local, with no extra round trip.
 - A row the checkpoint writes without naming a workspace (a step, an approval, a job) lands in the job's workspace. A lost lease sets nothing and still throws `LeaseLostError`.
-- The batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
+- `claimNext` keeps its pinned graded statement and sets nothing (its transaction only marks the run running); the batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
 - The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
 - Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
 
