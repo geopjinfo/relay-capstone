@@ -1766,6 +1766,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 
 - The core pages (Overview, Workflows, Runs, Approvals, Audit log) open with one page header: a mono caps eyebrow saying what the page covers (the range, the project, the workflow scope, the approvals tab, the admin area), the `<h1>` with its help control, and the page's actions at the far end, wrapping under the title on a narrow screen. The eyebrow comes before the title in reading order and adds no request (D-1986).
 - A signed-in workflow page uses that header too: the workflow id as eyebrow, the name as title, and Runs of this workflow, Test cases and (for editors) Edit in builder as its actions. Status, trigger, entry, step cap, timeout and AI token cap sit in one fact strip under it (a `<dl>` of small tiles that wraps on a phone), then the graph, then the nodes table, then the definition JSON. A token tab keeps v1's page as graded (REQ-029) (D-2161).
+
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.

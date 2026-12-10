@@ -3,11 +3,12 @@ import '../support/dom.js';
 import '../support/react-flow.js';
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Workflow } from '@relay/contract';
 import { hrefFor } from '../../src/app/router.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const WF = 'wf_support_triage';
 const routes = { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) };
@@ -58,6 +59,44 @@ describe('workflow detail layout (REQ-302)', () => {
       'Timeout: 300 s',
       'AI token cap: 10000',
     ]);
+  });
+
+  it('REQ-302: a limit the definition leaves unset is left out of the strip, not shown as 0', async () => {
+    const base = workflowFor(WF);
+    const bare: Workflow = {
+      ...base,
+      definition: { ...base.definition, limits: { max_steps: base.definition.limits.max_steps } },
+    };
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, bare) },
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Support ticket triage' });
+    expect(strip()).toEqual([
+      'Status: published',
+      'Trigger: webhook',
+      'Entry: classify',
+      'Step cap: 50',
+    ]);
+    const dl = document.querySelector('[data-fact-strip]');
+    expect(dl).not.toHaveTextContent(/undefined/);
+    // Panels are hairlines; the card shadow is for step cards and KPI tiles (REQ-303).
+    for (const tile of dl?.children ?? []) expect(tile).not.toHaveClass('shadow-card');
+  });
+
+  it('REQ-302: a viewer gets the same header without Edit in builder', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: {
+        ...routes,
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'viewer' }),
+      },
+    });
+    const title = await screen.findByRole('heading', { level: 1, name: 'Support ticket triage' });
+    const header = title.closest('[data-page-header]');
+    if (!(header instanceof HTMLElement)) throw new Error('no page header');
+    expect(within(header).getByRole('link', { name: 'Runs of this workflow' })).toBeInTheDocument();
+    expect(within(header).queryByRole('link', { name: 'Edit in builder' })).toBeNull();
   });
 
   it('REQ-302: the graph comes before the nodes table, and the JSON comes last', async () => {
