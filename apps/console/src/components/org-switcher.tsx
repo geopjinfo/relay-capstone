@@ -26,15 +26,16 @@ let focusMenuUntil = 0;
 let switching = false;
 const LABEL = 'label-caps px-2 pt-2 pb-1 text-fg-muted';
 const INPUT =
-  'mb-1 w-full rounded-control border border-border bg-surface px-2 py-1 text-fg outline-none placeholder:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus';
+  'mb-1 w-full rounded-control border border-border bg-surface px-2 py-1 text-fg placeholder:text-fg-muted';
 const LIST = 'max-h-[calc(70vh-5rem)] overflow-auto';
 
 const matchesQuery = (name: string, query: string): boolean =>
   name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
 
 /**
- * The header's org and workspace menu (REQ-731): every org the user is in with its active
- * workspaces, the current one checked, and create entries where the user may create. Picking a
+ * The header's org and workspace switcher (REQ-731, D-2295): a search box over every org the user
+ * is in with its workspaces (archived ones greyed and not pickable), the current one checked,
+ * and create entries where the user may create. Picking a
  * workspace makes this tab send it with every call and reloads what the pages show. Hidden
  * when the api has no `/me/orgs` (single mode before v3).
  */
@@ -137,15 +138,18 @@ export function OrgSwitcher(): JSX.Element | null {
           setOpenMenu(nextOpen);
           if (!nextOpen) setQuery('');
         }}
+        inputValue={query}
+        onInputValueChange={setQuery}
         onValueChange={(workspaceId) => {
           if (typeof workspaceId === 'string') enter(workspaceId);
         }}
       >
         <Combobox.Trigger
           ref={placeTrigger}
+          // A combobox takes no name from its text, so the label is spelled out.
+          aria-label={`Organization and workspace: ${label}`}
           className={buttonClass('secondary', 'max-w-72 truncate text-left')}
         >
-          <span className="sr-only">Organization and workspace: </span>
           {label}
         </Combobox.Trigger>
         <Combobox.Portal>
@@ -155,10 +159,6 @@ export function OrgSwitcher(): JSX.Element | null {
                 aria-label="Find a workspace"
                 placeholder="Find a workspace or organization"
                 className={INPUT}
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.currentTarget.value);
-                }}
               />
               <Combobox.List className={LIST}>
                 {shownOrgs.map(({ org, workspaces }) => (

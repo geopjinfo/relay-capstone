@@ -65,7 +65,7 @@ function open(routes: Record<string, Responder> = {}) {
 
 // A closing dialog or menu keeps the page inert for its exit animation, which can outlast
 // findByRole's default second on a busy run.
-const switcher = (name: RegExp) => screen.findByRole('button', { name }, { timeout: 3_000 });
+const switcher = (name: RegExp) => screen.findByRole('combobox', { name }, { timeout: 3_000 });
 const workspaceOf = (calls: Recorded[], path: string): string | null =>
   calls.findLast((c) => c.path === path)?.headers.get('x-relay-workspace') ?? null;
 
@@ -83,10 +83,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       'aria-selected',
       'true',
     );
-    expect(list.getByRole('option', { name: /Staging/ })).toHaveAttribute(
-      'aria-selected',
-      'false',
-    );
+    expect(list.getByRole('option', { name: /Staging/ })).toHaveAttribute('aria-selected', 'false');
     expect(list.getByRole('option', { name: /Old \(archived\)/ })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -118,7 +115,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     expect(screen.getByRole('option', { name: /Old \(archived\)/ })).toBeInTheDocument();
   });
 
-  it('REQ-731: archived workspaces are shown greyed and can\'t be picked', async () => {
+  it("REQ-731: archived workspaces are shown greyed and can't be picked", async () => {
     const user = userEvent.setup();
     open();
     await pageHeading(/./);
@@ -143,7 +140,10 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const moved = await switcher(/Ada \/ Main/);
 
     await user.click(moved);
-    expect(await screen.findByRole('combobox', { name: 'Find a workspace' })).toHaveFocus();
+    const search = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await waitFor(() => {
+      expect(search).toHaveFocus();
+    });
     await user.keyboard('{Escape}');
     await waitFor(
       () => {
@@ -442,12 +442,12 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       routes: { 'GET /me/orgs': () => json(200, MY_ORGS) },
     });
     await pageHeading(/./);
-    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Organization and workspace/ })).toBeNull();
     expect(single.calls.some((c) => c.path === '/me/orgs')).toBe(false);
     single.unmount();
     renderSignedIn({ hash: '#/', routes: { 'GET /ops/flags': multiTenant } });
     await pageHeading(/./);
-    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Organization and workspace/ })).toBeNull();
   });
 
   it('REQ-731: a picked workspace wins, then last used, and archived ones never count', () => {

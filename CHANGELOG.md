@@ -5,9 +5,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-### Changed
-- The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
-
 ### Added
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
@@ -801,6 +798,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Prism-lite gateway (REQ-120 to REQ-129, D-235 to D-237): `apps/prism-lite`, an OpenAI-compatible `POST /v1/chat/completions` in front of the mock providers, off by default and started with `docker compose --profile addons` (with `mock-llm-beta` on 9002 and a one-shot `prism-migrate`). Virtual keys are stored as SHA-256 with a model allowlist, an RPM limit and a monthly budget in micro-dollars. `fast` and `smart` try alpha, then beta, once each; a provider 4xx stops the pass. Each call reserves its worst-case cost in the same transaction as its rate count, settles to the real cost capped at the hold, and a sweeper releases holds whose caller died. Only fields whose cost the hold covers are accepted (`n` above 1, tools, `max_completion_tokens` and unlisted fields are a 400), and a 200 without usable usage is charged the whole hold. Every call that passes validation writes a request log row with tokens, cost, fallback flag, latency and the `Idempotency-Key`, which is never deduped; a failed log write or settle is logged and never turns a paid answer into a 500. Its tables live in a `prism` schema with their own migrations, so Relay's are untouched. Errors: 400 invalid request, 401 invalid key, 402 budget, 403 model, 429 rate limit (Relay retries it), 422, 429, 502 or 504 after the pass. Not built: its own OTel spans.
 
 ### Changed
+- The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
 - Plan and billing screen on the api's billing contract (v3, REQ-774, D-2291): the console reads `GET /billing` and the Checkout and Portal answers with the shapes REQ-771 shipped, and the billing read joins the shared query keys.
 - `POST /auth/reset` answers 403 `sso_required` instead of 202 for an email whose org enforces its own provider, and a reset link mailed before enforcement no longer sets a password (REQ-736, REQ-723, D-2204).
 - Tenancy docs (REQ-786, D-2197): the README gains a Tenancy section, the SAD a "Tenancy in multi mode" subsection, the RUNBOOK "Multi-mode operations" (settings, startup refusals, roles, backups, limits, troubleshooting and upgrade notes for the v3 migrations) and CAPACITY.md per-tenant numbers from E-031 to E-034. Features still in review or planned are listed with their REQ ids, not described as built.
