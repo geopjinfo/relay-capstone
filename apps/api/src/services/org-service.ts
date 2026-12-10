@@ -106,6 +106,15 @@ const USAGE_TIMEOUT: OrgUsageTimeoutError['code'] = 'org_usage_timeout';
 // A count that ran past its timeout won't be quicker a second later.
 const USAGE_RETRY_SECONDS = 30;
 
+/** The usage repository's timeout error, or a plain statement timeout from the plan read. */
+function usageTimedOut(err: unknown): boolean {
+  for (let e: unknown = err; e instanceof Error; e = e.cause) {
+    if (e instanceof DatabaseFailureError && e.code === USAGE_TIMEOUT) return true;
+    if ('code' in e && e.code === '57014') return true;
+  }
+  return false;
+}
+
 // An org the caller isn't in reads as missing, never as forbidden (D-V3-8).
 const NO_ORG = 'Organization not found';
 
@@ -451,17 +460,22 @@ export function createOrgService(deps: {
       if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
       const multi = deps.multi();
       return deps.usage.uow(anchor).transaction(async (repos) => {
-        // Single mode never reads the plan, as it is never held to one (REQ-752).
-        const plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
+        let plan: Awaited<ReturnType<typeof repos.plans.current>> | typeof UNLIMITED_PLAN;
         let counts: readonly OrgUsageCount[];
+        let period: Awaited<ReturnType<typeof repos.usage.period>>;
         try {
+          // Every read below runs under the usage timeout, the plan's too (D-2321).
+          await repos.usage.bound();
+          // Single mode never reads the plan, as it is never held to one (REQ-752).
+          plan = multi ? await repos.plans.current() : UNLIMITED_PLAN;
           // The plan's AI limit caps the operator's key (D-2261); single mode has no operator.
           counts = await repos.usage.usage(
             user.id,
             multi ? 'ai_operator_spend_micros' : 'ai_spend_micros',
           );
+          period = await repos.usage.period();
         } catch (err) {
-          if (!(err instanceof DatabaseFailureError) || err.code !== USAGE_TIMEOUT) throw err;
+          if (!usageTimedOut(err)) throw err;
           const busy: Result<OrgUsage> = {
             ok: false,
             error: {
@@ -472,7 +486,6 @@ export function createOrgService(deps: {
           };
           return busy;
         }
-        const period = await repos.usage.period();
         return ok({
           plan: plan?.planKey ?? NO_PLAN_KEY,
           period_start: period.start.toISOString(),

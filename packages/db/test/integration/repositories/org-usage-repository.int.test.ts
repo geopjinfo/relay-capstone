@@ -85,10 +85,13 @@ async function usage(
   opts: { counters?: boolean; user?: string; ai?: OrgUsageAiMeter; timeoutMs?: number } = {},
 ): Promise<Map<OrgUsageMetric, OrgUsageCount>> {
   const uow = read(workspaceId, opts.counters ?? true, opts.timeoutMs);
-  const res = await uow.transaction(async (repo) => ({
-    ok: true,
-    counts: await repo.usage(opts.user ?? OWNER, opts.ai ?? 'ai_operator_spend_micros'),
-  }));
+  const res = await uow.transaction(async (repo) => {
+    await repo.bound();
+    return {
+      ok: true,
+      counts: await repo.usage(opts.user ?? OWNER, opts.ai ?? 'ai_operator_spend_micros'),
+    };
+  });
   return new Map(res.counts.map((c) => [c.metric, c]));
 }
 

@@ -87,9 +87,8 @@ BEGIN
          GROUP BY u.meter
       ), split AS (
         SELECT 'runs'::text AS m, w.id AS ws_id,
-               -- Through workflows: runs has no (workspace_id, created_at) index, workflows' runs do.
-               (SELECT count(*) FROM workflows f JOIN runs r ON r.workflow_id = f.id
-                 WHERE f.workspace_id = w.id AND r.created_at >= v_month_at)::bigint AS n
+               (SELECT count(*) FROM runs r
+                 WHERE r.workspace_id = w.id AND r.created_at >= v_month_at)::bigint AS n
           FROM ws w
         UNION ALL
         SELECT 'steps', w.id,

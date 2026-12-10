@@ -44,7 +44,10 @@ export interface OrgUsageRepository {
    * Every metric's use; refused (42501) unless `userId` is one of the org's owners or admins.
    * Throws OrgUsageTimeoutError past the read's statement timeout.
    */
+  /** Starts the read's statement timeout for the rest of the transaction; call it first. */
+  bound(): Promise<void>;
   usage(userId: string, aiMeter: OrgUsageAiMeter): Promise<readonly OrgUsageCount[]>;
+  /** Throws OrgUsageTimeoutError past the read's statement timeout. */
   period(): Promise<OrgUsagePeriod>;
 }
 
@@ -91,20 +94,22 @@ export function createOrgUsageRepository(
   opts: { readonly counters: boolean; readonly timeoutMs?: number },
 ): OrgUsageRepository {
   const timeoutMs = opts.timeoutMs ?? ORG_USAGE_TIMEOUT_MS;
+  const timedOut = (err: unknown): never => {
+    if (sqlState(err) === STATEMENT_TIMEOUT)
+      throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
+    throw err;
+  };
   return {
-    async usage(userId, aiMeter) {
+    async bound() {
       // Local to the transaction, so the pooled connection keeps its own timeout afterwards.
       await sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`.execute(db);
+    },
+    async usage(userId, aiMeter) {
       const res = await sql`
         SELECT metric, workspace_id, used
           FROM relay_org_usage(${userId}, ${opts.counters}, ${aiMeter})`
         .execute(db)
-        .catch((err: unknown) => {
-          if (sqlState(err) === STATEMENT_TIMEOUT) {
-            throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
-          }
-          throw err;
-        });
+        .catch(timedOut);
       const totals = new Map<OrgUsageMetric, number>();
       const split = new Map<OrgUsageMetric, { workspaceId: string; used: number }[]>();
       for (const raw of res.rows) {
@@ -137,7 +142,9 @@ export function createOrgUsageRepository(
                  SELECT max(u.counted_at) FROM org_usage_daily u
                   WHERE u.org_id = (SELECT w.org_id FROM workspaces w
                                      WHERE w.id = current_setting('relay.workspace_id', true)))
-               END AS counted_at`.execute(db);
+               END AS counted_at`
+        .execute(db)
+        .catch(timedOut);
       const row = periodRow.parse(res.rows[0]);
       return { start: row.period_start, end: row.period_end, countedAt: row.counted_at };
     },

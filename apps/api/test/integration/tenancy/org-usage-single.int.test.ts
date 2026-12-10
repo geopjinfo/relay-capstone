@@ -42,6 +42,16 @@ afterAll(async () => {
 });
 
 describe('org usage in single mode (REQ-755)', () => {
+  it('REQ-755: a graded api has no usage route', async () => {
+    const graded = await startApi({ database: h.tdb, purgeLogin: false });
+    try {
+      const res = await graded.app.inject({ url: '/orgs/default/usage' });
+      expect(res.statusCode, res.body).toBe(404);
+    } finally {
+      await graded.close();
+    }
+  });
+
   it('REQ-755: the default org reads the unlimited plan with no limits, every line ok', async () => {
     // A limit stored on the one org's plan isn't held in single mode, so it isn't shown either.
     await h.db

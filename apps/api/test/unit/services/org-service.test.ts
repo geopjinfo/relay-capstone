@@ -518,6 +518,7 @@ describe('org usage (REQ-755)', () => {
     countedAt?: Date | null;
     anchor?: string | null;
     fails?: Error;
+    planFails?: Error;
   }) {
     const r = repo({ access: opts.role === null ? null : access(opts.role ?? 'owner') });
     const anchors: string[] = [];
@@ -531,10 +532,12 @@ describe('org usage (REQ-755)', () => {
       plans: {
         current: () => {
           planReads += 1;
+          if (opts.planFails !== undefined) return Promise.reject(opts.planFails);
           return Promise.resolve(opts.plan === undefined ? null : opts.plan);
         },
       },
       usage: {
+        bound: () => Promise.resolve(),
         usage: (...args) => {
           reads.push(args);
           return opts.fails === undefined ? Promise.resolve(COUNTS) : Promise.reject(opts.fails);
@@ -668,6 +671,16 @@ describe('org usage (REQ-755)', () => {
     const down = new DatabaseFailureError('database failure: Connection terminated');
     const failing = usageService({ plan: TEAM, fails: down }).service.usage(ANA, 'acme');
     await expect(failing).rejects.toBe(down);
+  });
+
+  it('REQ-755: a plan read past the usage timeout answers 503 database_busy too', async () => {
+    const pgTimeout = Object.assign(new Error('canceling statement due to statement timeout'), {
+      code: '57014',
+    });
+    const u = usageService({ plan: TEAM, planFails: pgTimeout });
+    const res = await u.service.usage(ANA, 'acme');
+    expect(res.ok ? null : res.error.code).toBe('database_busy');
+    expect(u.reads).toEqual([]);
   });
 
   it('REQ-755: an api built without the usage read answers not_found, as one without the route', async () => {
