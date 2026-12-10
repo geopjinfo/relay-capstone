@@ -88,7 +88,8 @@ export function createOperatorService(deps: {
       since,
       planLimits: limitsOf(plan),
       limitsOverride: limitsOf(override),
-      effectiveLimits: merged?.success === true ? merged.data : null,
+      // The plan schema also holds non-count keys (REQ-765's node list, REQ-754's flag).
+      effectiveLimits: merged?.success === true ? limitsOf(merged.data) : null,
     };
   };
   const read = async (orgId: string): Promise<Result<OperatorOrgView>> => {
