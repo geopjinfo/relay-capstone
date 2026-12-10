@@ -203,6 +203,7 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
   type DueByOrg,
   ORG_DUE_BUDGET,
@@ -500,7 +501,9 @@ export {
   createOperatorRepository,
   createOrgSuspensionRepository,
   type OperatorActor,
+  type OperatorActiveGrant,
   type OperatorOrg,
+  type OperatorOrgDetail,
   type OperatorRepository,
   type OrgSuspensionRepository,
   type SetLimitsOutcome,
@@ -655,6 +658,8 @@ export {
   type BudgetShortfall,
   type HoldOutcome,
   type HoldRequest,
+  type HoldScope,
+  type PlanShortfall,
 } from './repositories/ai-budget-hold-repository.js';
 export {
   createCostLedgerRepository,

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAN_LIMIT_KEYS, planLimitsSchema } from '@relay/engine';
+import { PLAN_LIMIT_KEYS, planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import {
   createDb,
   createOperatorRepository,
@@ -258,5 +258,121 @@ describe('platform operator repository (REQ-780)', () => {
     } finally {
       await db.pool.query(`DELETE FROM organizations WHERE id = ANY($1::text[])`, [ids]);
     }
+  });
+
+  it('REQ-780: the set-limits function takes the REQ-756 request limits, 1 to 1,000,000 or null, and refuses the rest with 22023', async () => {
+    const def = await db.pool.query<{ def: string }>(
+      `SELECT pg_get_functiondef('relay_operator_set_limits(text, jsonb, text, text, text)'::regprocedure) AS def`,
+    );
+    const list = /request_keys CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(
+      def.rows[0]?.def ?? '',
+    )?.[1];
+    const sqlKeys = (list ?? '').split(',').map((k) => k.trim().replace(/^'|'$/g, ''));
+    expect(sqlKeys.sort()).toEqual([...REQUEST_LIMIT_KEYS].sort());
+    const repo = createOperatorRepository(createDb(db.pool));
+    const before = (await auditOf('org_limits_overridden')).length;
+    for (const bad of [0, 1_000_001, 1.5, '5', true]) {
+      for (const key of REQUEST_LIMIT_KEYS) {
+        expect(planLimitsSchema.shape[key].safeParse(bad).success).toBe(false);
+        await expect(
+          db.pool.query(
+            `SELECT relay_operator_set_limits('org_op_a', $1::jsonb, 'usr_op', 'console', 'r')`,
+            [JSON.stringify({ [key]: bad })],
+          ),
+          `${key}=${String(bad)}`,
+        ).rejects.toMatchObject({ code: '22023' });
+      }
+    }
+    expect((await auditOf('org_limits_overridden')).length).toBe(before);
+    for (const good of [1, 1_000_000, null]) {
+      const override = { requests_per_window: good, api_key_requests_per_window: good };
+      expect(await repo.setLimitsOverride('org_op_a', override, ACTOR)).toBe('set');
+    }
+    expect((await auditOf('org_limits_overridden')).at(-1)).toMatchObject({
+      summary: {
+        operator: true,
+        before: { requests_per_window: 1_000_000 },
+        after: { requests_per_window: null },
+      },
+    });
+    await repo.setLimitsOverride('org_op_a', null, ACTOR);
+  });
+
+  it("REQ-756: an org's request limits read with the operator's override first, then the plan's, else unset for the install's default", async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_op_r', 'R');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_op_r', 'org_op_r', 'R');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_op_r', 'free',
+        '{"requests_per_window": 1200, "api_key_requests_per_window": 300}')`);
+    const plans = createOrgPlanRepository(createDb(db.pool), { workspaceId: 'ws_op_r' });
+    const repo = createOperatorRepository(createDb(db.pool));
+    const read = async () => planLimitsSchema.parse((await plans.orgLimits())?.limits);
+    expect(await read()).toMatchObject({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: 40 }, ACTOR);
+    expect(await read()).toMatchObject({
+      requests_per_window: 40,
+      api_key_requests_per_window: 300,
+    });
+    // Null in the override wins too: the key falls to RELAY_RATE_ORG, not back to the plan.
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: null }, ACTOR);
+    expect((await read()).requests_per_window).toBeNull();
+    await repo.setLimitsOverride('org_op_r', null, ACTOR);
+    expect((await read()).requests_per_window).toBe(1200);
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_op_r'`);
+    expect(await plans.orgLimits()).toEqual({ orgId: 'org_op_r', limits: null });
+  });
+
+  it("REQ-781: the org detail carries the org's active grant ending last, read in the same statement, and never another org's or an ended one", async () => {
+    const repo = createOperatorRepository(createDb(db.pool));
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    await db.pool.query(`
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+        ('sgr_op-expired', 'org_op_b', 'usr_owner', now() - interval '2 days', now() - interval '1 day');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_op-revoked', 'org_op_b', 'usr_owner', now() + interval '5 days', now(), 'usr_owner');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES
+        ('sgr_op-short', 'org_op_b', 'usr_owner', now() + interval '1 hour'),
+        ('sgr_op-long', 'org_op_b', 'usr_admin', now() + interval '2 days')`);
+    const b = await repo.get('org_op_b', SINCE);
+    expect(b?.activeGrant).toMatchObject({ id: 'sgr_op-long', grantedBy: 'usr_admin' });
+    const hours =
+      ((b?.activeGrant?.expiresAt.getTime() ?? 0) - (b?.activeGrant?.createdAt.getTime() ?? 0)) /
+      3_600_000;
+    expect(hours).toBeCloseTo(48, 3);
+    expect(Object.keys(b?.activeGrant ?? {}).sort()).toEqual(
+      ['createdAt', 'expiresAt', 'grantedBy', 'id'].sort(),
+    );
+    expect(b?.planKey).toBeNull();
+    // org_op_a's detail never shows org_op_b's grant; the list carries no grant at all.
+    expect((await repo.get('org_op_a', SINCE))?.activeGrant).toBeNull();
+    expect((await repo.list(null, 50, SINCE)).every((o) => !('activeGrant' in o))).toBe(true);
+    await db.pool.query(`UPDATE support_grants SET revoked_at = now(), revoked_by = 'usr_owner'
+      WHERE org_id = 'org_op_b' AND revoked_at IS NULL`);
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    expect(await repo.get('org_missing', SINCE)).toBeNull();
+  });
+
+  it('REQ-781: only the api role may run relay_operator_active_grant, a definer function with a pinned path', async () => {
+    const fn = 'relay_operator_active_grant(text)';
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS ok
+         FROM unnest(ARRAY['relay_api', 'relay_worker', 'relay_purge', 'public']) r ORDER BY r`,
+      [fn],
+    );
+    expect(res.rows).toEqual([
+      { role: 'public', ok: false },
+      { role: 'relay_api', ok: true },
+      { role: 'relay_purge', ok: false },
+      { role: 'relay_worker', ok: false },
+    ]);
+    const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+      [fn],
+    );
+    expect(def.rows[0]?.definer).toBe(true);
+    expect(def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
   });
 });

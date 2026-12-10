@@ -100,7 +100,7 @@ describe('lease service with the fair claim', () => {
       { log: silent },
     );
     expect(await leases.claim()).toMatchObject({ runId: 'run_f' });
-    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 3, [], true);
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 3, [], undefined, true);
     expect(claimNext).not.toHaveBeenCalled();
     expect(claimKeyed).not.toHaveBeenCalled();
   });
@@ -184,5 +184,39 @@ describe('lease service workspace scope', () => {
       ...Array<string>(3).fill('ws_b'),
     ]);
     expect(advance).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('lease service with suspended orgs', () => {
+  it('REQ-780: in multi mode every claim statement is asked to pass over suspended orgs', async () => {
+    const { uow, claimFair, claimNext, claimKeyed } = fakeUow([]);
+    const filter = { skipSuspendedOrgs: true };
+    const multi = { ...keyed, skipSuspendedOrgs: true };
+    await createLeaseService(uow, multi, { log: silent }).claim();
+    expect(claimNext).toHaveBeenCalledWith('w1', 10_000, [], filter);
+    await createLeaseService(uow, { ...multi, concurrencyKeys: true }, { log: silent }).claim();
+    expect(claimKeyed).toHaveBeenCalledWith('w1', 10_000, [], filter);
+    await createLeaseService(
+      uow,
+      { ...multi, fairClaim: { orgCap: 2, planCaps: true } },
+      { log: silent },
+    ).claim();
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 2, [], filter, true);
+    const claimBatch = vi.fn<JobRepository['claimBatch']>(() => Promise.resolve([]));
+    await createLeaseService(
+      {
+        transaction: (fn) =>
+          uow.transaction((repos) => fn({ ...repos, jobs: { ...repos.jobs, claimBatch } })),
+      },
+      multi,
+      { log: silent },
+    ).claimMany(4);
+    expect(claimBatch).toHaveBeenCalledWith('w1', 10_000, 4, [], filter);
+  });
+
+  it('REQ-780: in single mode the claim calls are the ones before suspension, with no filter', async () => {
+    const { uow, claimNext } = fakeUow([]);
+    await createLeaseService(uow, keyed, { log: silent }).claim();
+    expect(claimNext.mock.calls).toEqual([['w1', 10_000, []]]);
   });
 });
