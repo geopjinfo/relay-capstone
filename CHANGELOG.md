@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Setup wizard Back (REQ-431, D-2389): `PUT /workspace/setup` takes `back` to return one step with the saved name kept, and the wizard shows a Back button after the first step; the step slides in from the left.
 - Setup wizard steps (REQ-431, D-2386): a four-step strip shows where setup is and fills as each step opens, and each step slides in from the right (none under reduced motion).
 
 ### Fixed

@@ -7843,3 +7843,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit asks the first-run wizard to keep typed values when going back, check the slug live, slide steps in the direction of travel and fill a progress bar.
 - **Decision:** add a four-step strip (an ordered list, current step marked, done steps filled, the current bar filling once) and slide each step 16 px in from the right. The wizard has no Back: the api owns the step (`PUT /workspace/setup` moves it forward only), so travel is always forward, and the name field already keeps the saved name. There is no slug on this wizard (the workspace name is free text), so there is nothing to check live.
 - **Trade-off:** the slide also plays when the wizard first opens, since each step remounts the wizard; it is one 240 ms entrance.
+
+## D-2389 Setup wizard Back step
+- **Date:** 2026-12-10
+- **Context:** D-2386 left the wizard without Back because `PUT /workspace/setup` only moved forward. The App Preview audit asks for Back with the typed values kept.
+- **Decision:** add a `back` write action that moves setup one step back (workflow to invite to sign-in to name) under the same version check as every other write, and refuse it with 409 on the first step, while paused and once complete. The name is stored in the setup state, so going back to the first step shows the saved name. The console shows Back after the first step and slides the step in from the left; the direction lives in the setup gate, since the wizard remounts per step.
+- **Trade-off:** going back to sign-in or invite asks the owner to confirm that step again; nothing done on it (an invitation already issued) is undone.
