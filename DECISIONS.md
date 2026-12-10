@@ -6786,3 +6786,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** ADR-0013. It adds a 420 ms reveal token and an entrance easing, allows springs for overlays only, staggered first-load lists (16 rows), in-view reveals, count-ups, drawn checks, and parallax on the landing and sign-in pages, and lets `src/motion/` import `spring`, `stagger`, `inView` and `scroll` from `motion` into mini `animate`. Everything stays behind REQ-348's setting and `prefers-reduced-motion`. ADR-0005 is left as written.
 - **Why:** George asked for more animation, motion and parallax with a reduce setting (2026-12-10), and the app preview's motion system shows the target. The named imports keep the bundle near the mini tier instead of the 27 KB hybrid build.
 - **Trade-off:** more effects to keep honest; each lands with a test that Reduced skips it, and each new import is measured against a 6 KB first-load budget.
+
+## D-2162 Run callouts take a leading rule and an icon instead of a coloured box
+- **Date:** 2026-12-10
+- **Decision:** `run-callouts.tsx` draws its four callouts through one `Note`: the `--border` hairline on three edges, a 2 px rule on the leading edge in the tone's solid colour (`danger`, `warning`, or `border-strong` for a plain wait), the tone's existing subtle tint, and an aria-hidden Lucide icon (CircleX, Hand, RotateCw, Hourglass) in a column before the text. Labels, roles and text are unchanged.
+- **Why:** the design re-score marked the run page down for a full red box around the error, where the app preview uses a tinted callout with a left rule. The rule keeps the tone visible at a glance and the tint keeps it findable, without an outline competing with the page's other panels.
+- **Trade-off:** the fact strip the re-score also asked for waits for `FactStrip` from D-2161 to reach main, so that each PR stays small.
