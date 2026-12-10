@@ -131,10 +131,11 @@ async function open(
   token: string | null,
   hash: string,
   theme: Theme = 'light',
+  viewport = { width: 1280, height: 1024 },
 ): Promise<Page> {
   if (browser === undefined) throw new Error('browser not started');
   const page = await browser.newPage({
-    viewport: { width: 1280, height: 1024 },
+    viewport,
     colorScheme: theme,
   });
   if (token !== null)
@@ -600,4 +601,73 @@ describe('admin area in a real browser (REQ-447)', () => {
     },
     90_000,
   );
+
+  it('REQ-257: at 1280 px the audit table keeps every column readable, with and without the detail open', async () => {
+    const page = await open(prod(), adminToken, '/settings/audit');
+    try {
+      await heading(page, 'Audit log');
+      const table = page.getByRole('table', { name: 'Audit events, newest first' });
+      await table.getByRole('row').nth(1).waitFor();
+      // The video re-cut caught Action and Target squeezed to one character a line.
+      const widths = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            ['Time', 'Actor', 'Action', 'Target', 'Channel', 'Outcome'].map(async (name) => {
+              const box = await table.getByRole('columnheader', { name }).boundingBox();
+              return [name, Math.round(box?.width ?? 0)] as const;
+            }),
+          ),
+        );
+      const readable = async (when: string) => {
+        const w = await widths();
+        for (const [name, width] of Object.entries(w))
+          expect(width, `${name} column ${when}`).toBeGreaterThanOrEqual(56);
+        // The two columns that carry the words get room for them.
+        expect(w['Action'], `Action column ${when}`).toBeGreaterThanOrEqual(120);
+        expect(w['Target'], `Target column ${when}`).toBeGreaterThanOrEqual(120);
+      };
+      await readable('closed');
+      // No header wraps: each is one 16 px label line plus its padding.
+      const headers = await table
+        .getByRole('columnheader')
+        .evaluateAll((ths) => ths.map((th) => th.getBoundingClientRect().height));
+      for (const h of headers) expect(h).toBeLessThanOrEqual(16 + 16 + 2);
+      // Opening an event's detail must not squeeze the table either.
+      await table.getByRole('row').nth(1).getByRole('link').first().click();
+      await page.getByRole('heading', { level: 2 }).first().waitFor();
+      await readable('with the detail open');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('REQ-241: on a 390 px phone the header is one row and the nav one scrolling row, everyday sections first', async () => {
+    const page = await open(prod(), adminToken, '/runs', 'light', { width: 390, height: 844 });
+    try {
+      await heading(page, 'Runs');
+      await page.getByRole('button', { name: 'Live updates' }).waitFor();
+      const banner = await page.getByRole('banner').boundingBox();
+      expect(banner?.height ?? 0, 'header height').toBeLessThanOrEqual(56);
+      const nav = page.getByRole('navigation', { name: 'Main' });
+      const box = await nav.boundingBox();
+      expect(box?.height ?? 0, 'nav height').toBeLessThanOrEqual(52);
+      // The row scrolls inside itself; the page never scrolls sideways.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        390,
+      );
+      // The four everyday sections are on screen without scrolling the row.
+      for (const name of ['Overview', 'Workflows', 'Runs', 'Approvals']) {
+        const link = await nav.getByRole('link', { name, exact: true }).boundingBox();
+        expect(link, name).not.toBeNull();
+        expect((link?.x ?? 0) + (link?.width ?? 0), name).toBeLessThanOrEqual(390);
+      }
+      // A link past the edge scrolls into view when it takes focus.
+      const settings = nav.getByRole('link', { name: 'Settings', exact: true });
+      await settings.focus();
+      const shown = await settings.boundingBox();
+      expect((shown?.x ?? 0) + (shown?.width ?? 0)).toBeLessThanOrEqual(390);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });

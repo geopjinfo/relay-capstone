@@ -103,6 +103,11 @@ describe('audit log', () => {
     });
     const table = await screen.findByRole('table', { name: 'Audit events, newest first' });
     const [, first, second] = within(table).getAllByRole('row');
+    // A narrow slot scrolls the table in its own region instead of squeezing columns (REQ-256).
+    const region = screen.getByRole('region', { name: 'Audit events, newest first' });
+    expect(region).toContainElement(table);
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(table).toHaveClass('md:min-w-[48rem]');
     expect(first).toHaveTextContent('user usr_1');
     expect(first).toHaveTextContent('workflows published');
     expect(

@@ -3,13 +3,13 @@
 // reports B's queue wait (due time to claim) at each worker count and how long A took to drain.
 // Usage: DATABASE_URL=<a migrated database, as a superuser> pnpm drill:noisy-neighbour
 //   [--runs 10000] [--workers 1,3] [--b-interval-ms 1000] [--batch 1000] [--timeout-ms 1800000]
-//   [--workspaces default|own]
+//   [--workspaces own|default]
 // Each worker count gets its own two tenants, so phases never share rows. A phase that stops early
 // deletes its unfinished jobs, and the drill refuses to start while any job is due, so leftovers
 // from a killed run can't be claimed ahead of the next run's flood.
-// `own` gives each tenant its own org and workspace. Until worker tenancy (REQ-714) lands, the
-// worker writes steps into ws_default only, so `own` is refused and `default` (both tenants'
-// workflows in ws_default) is the mode that runs; today's claim reads neither column.
+// `own` (the default) gives each tenant its own org and workspace; the worker sets each job's
+// workspace on its first fence (REQ-714), so steps land in the run's workspace. `default` puts both
+// tenants' workflows in ws_default, the mode E-033 ran in before REQ-714 (D-2102, D-2110).
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';

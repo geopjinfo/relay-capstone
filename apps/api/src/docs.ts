@@ -4,12 +4,17 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
 import {
   API_ERROR_CODES,
+  type ApiErrorCode,
   JsonObject,
   PRODUCTION_ONLY_ERROR_CODES,
   SESSION_COOKIE,
 } from '@relay/contract';
 import type { RelayFastify } from './app.js';
-import { ERROR_DESCRIPTIONS, ERROR_STATUS } from './controllers/error-map.js';
+import {
+  ERROR_DESCRIPTIONS,
+  ERROR_STATUS,
+  PRODUCTION_ERROR_DESCRIPTIONS,
+} from './controllers/error-map.js';
 
 /** Routes outside the Bearer check, and how each one authenticates (REQ-025). */
 const PUBLIC_PREFIXES = ['/health', '/ready', '/docs'] as const;
@@ -21,8 +26,10 @@ const WEBHOOK_PREFIX = '/hooks/';
  */
 export function errorCatalogueMarkdown(production = true): string {
   const codes = production ? API_ERROR_CODES : API_ERROR_CODES.filter(gradedCode);
+  const describe = (code: ApiErrorCode): string =>
+    (production ? PRODUCTION_ERROR_DESCRIPTIONS[code] : undefined) ?? ERROR_DESCRIPTIONS[code];
   const rows = codes.map(
-    (code) => `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${ERROR_DESCRIPTIONS[code]} |`,
+    (code) => `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${describe(code)} |`,
   );
   return ['| `error.code` | Status | Meaning |', '|---|---|---|', ...rows].join('\n');
 }

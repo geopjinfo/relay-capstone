@@ -1,5 +1,5 @@
 import type { AccessPolicy, AccessPolicyWrite, JoinMode } from '@relay/contract';
-import { useId, useState, type JSX, type SubmitEvent } from 'react';
+import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
@@ -41,30 +41,35 @@ export function parseDomains(text: string): { domains: string[]; problem: string
 
 function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Element {
   const { save } = useAccessPolicy();
-  const ids = { domains: useId(), role: useId(), hint: useId() };
+  const ids = { domains: useId(), role: useId(), hint: useId(), problem: useId() };
+  const domainsInput = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<JoinMode>(props.policy.mode);
   const [text, setText] = useState(props.policy.domains.join('\n'));
   const [role, setRole] = useState(props.policy.default_role);
+  // What's wrong with the domains, tied to the field; the live line is only for the save.
+  const [problem, setProblem] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const locked = props.policy.locked_by_env || !props.writable;
+  const edited = (): void => {
+    setStatus('');
+  };
 
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (locked || save.isPending) return;
-    const { domains, problem } = parseDomains(text);
-    if (mode === 'allowed_domains' && domains.length === 0) {
-      setStatus('List at least one domain, or pick another option.');
+    // Only this mode keeps a list, so a hidden one left from before can't block the save.
+    const parsed = mode === 'allowed_domains' ? parseDomains(text) : { domains: [], problem: null };
+    const found =
+      mode === 'allowed_domains' && parsed.domains.length === 0
+        ? 'List at least one domain, or pick another option.'
+        : parsed.problem;
+    setProblem(found);
+    if (found !== null) {
+      setStatus('');
+      domainsInput.current?.focus();
       return;
     }
-    if (problem !== null) {
-      setStatus(problem);
-      return;
-    }
-    const write: AccessPolicyWrite = {
-      mode,
-      domains: mode === 'allowed_domains' ? domains : [],
-      default_role: role,
-    };
+    const write: AccessPolicyWrite = { mode, domains: parsed.domains, default_role: role };
     setStatus('');
     save.mutate(write, {
       onSuccess: () => {
@@ -94,6 +99,8 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
               checked={mode === m.mode}
               onChange={() => {
                 setMode(m.mode);
+                setProblem(null);
+                edited();
               }}
             />
             <span>
@@ -108,14 +115,22 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
               Domains
             </label>
             <textarea
+              ref={domainsInput}
               id={ids.domains}
               className={`${SETTINGS_INPUT} min-h-20 max-w-96`}
-              aria-describedby={ids.hint}
+              aria-describedby={problem === null ? ids.hint : `${ids.problem} ${ids.hint}`}
+              aria-invalid={problem !== null}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
+                edited();
               }}
             />
+            {problem !== null && (
+              <p id={ids.problem} className="m-0 text-sm text-danger-text">
+                {problem}
+              </p>
+            )}
             <p id={ids.hint} className="m-0 text-sm text-fg-muted">
               One per line, like example.com. Subdomains need their own line.
             </p>
@@ -132,6 +147,7 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
             onChange={(event) => {
               const value = event.target.value;
               if (value === 'editor' || value === 'approver' || value === 'viewer') setRole(value);
+              edited();
             }}
           >
             <option value="viewer">Viewer</option>

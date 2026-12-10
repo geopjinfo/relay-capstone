@@ -342,3 +342,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   token_expired: 'An emailed sign-up or reset link is past its expiry',
   token_used: 'An emailed sign-up or reset link was already used',
 };
+
+/**
+ * Where the production document says more than the graded one: causes only production config
+ * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
+ */
+export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  database_busy:
+    'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
+};

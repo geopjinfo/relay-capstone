@@ -80,7 +80,10 @@ describe('console polish (#662)', () => {
     expect(main).toHaveClass('max-w-[80rem]');
     expect(main).not.toHaveClass('mx-auto');
     expect(title).toHaveClass('m-0');
-    expect(title.parentElement).toHaveClass('mb-4', 'items-center');
+    // The "?" row centres on the words; the header below the row carries the margin (D-1986).
+    expect(title.parentElement).toHaveClass('items-center');
+    expect(title.parentElement).not.toHaveClass('mb-4');
+    expect(title.closest('[data-page-header]')).toHaveClass('mb-4');
   });
 
   it('REQ-245: the run header’s duration is sans like its neighbours, and the graph gets the width until a step opens', async () => {
