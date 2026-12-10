@@ -5334,3 +5334,11 @@ Part one (D-2012): the api's loops.
 - Migration 0134 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
 - Migration 0135 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
+
+### REQ-742 Fair claim (v3 Must, T4, GR)
+Part one (D-2014): the claim statement, not yet used by the worker.
+- `claimFair` reclaims an expired lease first, as `claimNext` does. Otherwise it takes the oldest due ready job of the org with the fewest live leases; among those, the org served longest ago (`org_claim_marks`, migration 0136, one row per org made by a trigger on `organizations`); then by org id.
+- An org with `orgCap` live leases is skipped; null means no cap. With one org it takes the job `claimNext` would.
+- It keeps `FOR UPDATE SKIP LOCKED`, the eligibility rules (`claimableRun`, the priority credit) and the lease write, locks only the job it takes, and updates its org's mark with `SKIP LOCKED` after the run lock, so claimers in one org never wait on each other.
+- It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
+- Part two: the worker uses it behind `RELAY_FAIR_CLAIM`, off by default, and the REQ-740 drill is re-run with it on.

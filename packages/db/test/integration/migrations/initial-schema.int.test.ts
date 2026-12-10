@@ -174,6 +174,7 @@ describe('initial migration', () => {
       '0133_workspace_list',
       '0134_jobs_org_id',
       '0135_jobs_org_validate',
+      '0136_org_claim_marks',
     ]);
   });
 

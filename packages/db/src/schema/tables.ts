@@ -201,6 +201,12 @@ export interface JobsTable {
   org_id: ColumnType<string, never, never>;
 }
 
+/** When the fair claim last served each org (REQ-742); only the worker's fair claim writes it. */
+export interface OrgClaimMarksTable {
+  org_id: string;
+  served_at: Timestamp;
+}
+
 /** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
 export interface ThrottleBucketsTable {
   workspace_id: string;
@@ -1414,6 +1420,7 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  org_claim_marks: OrgClaimMarksTable;
   throttle_buckets: ThrottleBucketsTable;
   workflow_intake_holds: WorkflowIntakeHoldsTable;
   organizations: OrganizationsTable;

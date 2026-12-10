@@ -1,0 +1,129 @@
+import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
+import type pg from 'pg';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createPool, createRepositories, type Database } from '@relay/db';
+import { insertWorkflow } from '../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+
+// REQ-742: the fair claim stays inside claimNext's 10 ms budget (SAD section 2) with one org's
+// deep backlog and a few light orgs, and never scans jobs: org_ids walks the ready org index.
+const DUE_JOBS = 10_000;
+const LIGHT_ORGS = 20;
+const CLAIM_BUDGET_MS = 10;
+
+let db: TestDatabase;
+let pool: pg.Pool;
+
+interface PlanNode {
+  readonly 'Node Type': string;
+  readonly 'Relation Name'?: string;
+  readonly Plans?: readonly PlanNode[];
+}
+interface ExplainResult {
+  readonly Plan: PlanNode;
+  readonly 'Execution Time': number;
+}
+const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
+class RolledBack extends Error {}
+
+async function claimSql(): Promise<CompiledQuery> {
+  const seen: CompiledQuery[] = [];
+  const kdb = new Kysely<Database>({
+    dialect: new PostgresDialect({ pool }),
+    log: (event) => {
+      if (event.level === 'query') seen.push(event.query);
+    },
+  });
+  await kdb
+    .transaction()
+    .execute(async (trx) => {
+      await createRepositories(trx).jobs.claimFair('w-depth', 20_000, null);
+      throw new RolledBack();
+    })
+    .catch((err: unknown) => {
+      if (!(err instanceof RolledBack)) throw err;
+    });
+  const claim = seen.find((q) => q.sql.includes('SKIP LOCKED'));
+  if (claim === undefined) throw new Error('claimFair sent no SKIP LOCKED statement');
+  return claim;
+}
+
+async function explain(query: CompiledQuery): Promise<ExplainResult> {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const res = await client.query<{ 'QUERY PLAN': readonly ExplainResult[] }>(
+      `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
+      [...query.parameters],
+    );
+    const plan = res.rows[0]?.['QUERY PLAN'][0];
+    if (plan === undefined) throw new Error('EXPLAIN returned no plan');
+    return plan;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 2,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  const wf = await insertWorkflow(db.pool);
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id)
+     SELECT 'run_due_' || g, w.id, w.definition, 'queued', 'manual', md5(g::text)
+       FROM workflows w, generate_series(1, $2::int) g WHERE w.id = $1`,
+    [wf, DUE_JOBS],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, run_at)
+     SELECT 'run_due_' || g, 'ready', now() - interval '1 minute' + g * interval '1 ms'
+       FROM generate_series(1, $1::int) g`,
+    [DUE_JOBS],
+  );
+  for (let n = 0; n < LIGHT_ORGS; n++) {
+    const i = String(n);
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ($1, $1)`, [`org_l${i}`]);
+    await db.pool.query(`INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)`, [
+      `ws_l${i}`,
+      `org_l${i}`,
+    ]);
+    const lwf = await insertWorkflow(db.pool, { workspaceId: `ws_l${i}` });
+    await db.pool.query(
+      `WITH r AS (
+         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                           workspace_id)
+         SELECT 'run_l' || $2, w.id, w.definition, 'queued', 'manual', 't', $3 FROM workflows w
+          WHERE w.id = $1 RETURNING id)
+       INSERT INTO jobs (run_id, state, workspace_id) SELECT id, 'ready', $3 FROM r`,
+      [lwf, i, `ws_l${i}`],
+    );
+  }
+  await db.pool.query('ANALYZE jobs');
+}, 60_000);
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+it('REQ-742: the fair claim stays within the claim budget and never scans jobs', async () => {
+  const query = await claimSql();
+  await explain(query);
+  const runs = [await explain(query), await explain(query), await explain(query)];
+  const best = Math.min(...runs.map((p) => p['Execution Time']));
+  const seq = runs
+    .flatMap((p) => nodes(p.Plan))
+    .filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'jobs');
+  expect(seq).toEqual([]);
+  expect(best).toBeLessThan(CLAIM_BUDGET_MS);
+});
