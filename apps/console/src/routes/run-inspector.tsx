@@ -4,6 +4,7 @@ import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
 import { formatDuration } from '../components/time.js';
+import { FactStrip, FactTile } from '../components/fact-strip.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
@@ -77,13 +78,16 @@ function RunAiCost(props: { run: Run }): JSX.Element | null {
     text = spend.isError ? 'unknown' : '…';
   }
   return (
-    <div className="flex gap-2">
-      <dt className={TERM}>AI cost</dt>
-      <dd className={VALUE}>
-        {text}
-        {capped && total !== undefined && ', first 31 days'}
-      </dd>
-    </div>
+    <FactTile
+      term="AI cost"
+      mono
+      value={
+        <>
+          {text}
+          {capped && total !== undefined && ', first 31 days'}
+        </>
+      }
+    />
   );
 }
 
@@ -161,19 +165,23 @@ function TenantFact(props: { run: Run & RunSecretBinding; simple: boolean }): JS
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, bound]) => (name === bound ? name : `${name} from ${bound}`));
   return (
-    <div className="flex gap-2">
-      <dt className={TERM}>Tenant</dt>
-      <dd className={VALUE}>
-        <span className="rounded-control bg-subtle px-1.5 font-mono text-xs">{binding.tenant}</span>
-        {!props.simple && swapped.length > 0 && (
-          <span className="text-fg-muted"> secrets: {swapped.join(', ')}</span>
-        )}
-      </dd>
-    </div>
+    <FactTile
+      term="Tenant"
+      value={
+        <>
+          <span className="rounded-control bg-subtle px-1.5 font-mono text-xs">
+            {binding.tenant}
+          </span>
+          {!props.simple && swapped.length > 0 && (
+            <span className="text-fg-muted"> secrets: {swapped.join(', ')}</span>
+          )}
+        </>
+      }
+    />
   );
 }
 
-/** Two rows: what ran and where it stands, then the numbers (REQ-245). */
+/** Two rows: what ran and where it stands, then the numbers as a fact strip (REQ-245, D-2167). */
 function Summary(props: { run: Run; now: number; waitReasonOn: boolean }): JSX.Element {
   const { run, now } = props;
   const simple = useView() === 'simple';
@@ -191,35 +199,22 @@ function Summary(props: { run: Run; now: number; waitReasonOn: boolean }): JSX.E
         )}
         <RunVersionNote runId={run.run_id} />
       </p>
-      <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-        <div className="flex gap-2">
-          <dt className={TERM}>Trigger</dt>
-          <dd className={VALUE}>{run.trigger_type}</dd>
-        </div>
-        <div className="flex gap-2">
-          <dt className={TERM}>Created</dt>
-          <dd className={VALUE}>
-            <RelativeTime value={run.created_at} now={now} />
-          </dd>
-        </div>
-        <div className="flex gap-2">
-          <dt className={TERM}>Duration</dt>
-          {/* A header value, not a column: sans like its neighbours, digits still even (#662). */}
-          <dd className={`${VALUE} tabular-nums`}>{formatDuration(run.duration_ms)}</dd>
-        </div>
-        <div className="flex gap-2">
-          <dt className={TERM}>Steps</dt>
-          <dd className={VALUE}>
-            {run.steps_executed} of {run.max_steps}
-          </dd>
-        </div>
-        <div className="flex gap-2">
-          <dt className={TERM}>AI tokens</dt>
-          <dd className={VALUE}>{run.ai_tokens_used}</dd>
-        </div>
+      <FactStrip
+        facts={[
+          { term: 'Trigger', value: run.trigger_type },
+          { term: 'Created', value: <RelativeTime value={run.created_at} now={now} /> },
+          { term: 'Duration', value: formatDuration(run.duration_ms), mono: true },
+          {
+            term: 'Steps',
+            value: `${String(run.steps_executed)} of ${String(run.max_steps)}`,
+            mono: true,
+          },
+          { term: 'AI tokens', value: run.ai_tokens_used, mono: true },
+        ]}
+      >
         <RunAiCost run={run} />
         <TenantFact run={run} simple={simple} />
-      </dl>
+      </FactStrip>
       <CallLinks run={run} />
     </div>
   );

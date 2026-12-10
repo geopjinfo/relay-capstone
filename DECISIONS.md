@@ -7010,3 +7010,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
+
+## D-2167 The run page uses the shared fact strip
+- **Date:** 2026-12-10
+- **Decision:** the signed-in run page's second summary row becomes a `FactStrip`. `fact-strip.tsx` now also exports `FactTile`, and `FactStrip` takes `children`, so facts that load on their own (AI cost, tenant) render as tiles inside the same `<dl>`. Duration, steps, AI tokens and AI cost are mono.
+- **Why:** the design re-score asked for the run page to match the workflow page's strip (D-2161). Keeping one `<dl>` keeps the term/value reading order the existing tests and screen readers use.
+- **Trade-off:** the strip is taller than the old one-line row, so the error callout sits about 40 px lower at 1440. The v1 token page is unchanged.
