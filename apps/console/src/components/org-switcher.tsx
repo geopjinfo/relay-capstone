@@ -46,6 +46,7 @@ export function OrgSwitcher(): JSX.Element | null {
   const active = useActiveWorkspace();
   const [creating, setCreating] = useState<'org' | 'workspace' | null>(null);
   const [openMenu, setOpenMenu] = useState(false);
+  const [afterClose, setAfterClose] = useState<'org' | 'workspace' | null>(null);
   const [query, setQuery] = useState('');
   const here = orgs.data ? currentSpace(orgs.data, active) : null;
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
@@ -121,11 +122,11 @@ export function OrgSwitcher(): JSX.Element | null {
       });
     });
   };
+  // The dialog opens once the popup has finished closing, so the popup's focus return to the
+  // trigger is done before the dialog takes focus, not racing it (D-2299).
   const open = (kind: 'org' | 'workspace'): void => {
+    setAfterClose(kind);
     setOpenMenu(false);
-    createWorkspace.reset();
-    createOrg.reset();
-    setCreating(kind);
   };
 
   return (
@@ -133,10 +134,19 @@ export function OrgSwitcher(): JSX.Element | null {
       <Combobox.Root
         modal={false}
         open={openMenu}
-        value={here.workspace?.id ?? ''}
+        value={here.workspace?.id ?? null}
+        // The list is filtered here by workspace and org name; the built-in filter would match ids.
+        filter={null}
         onOpenChange={(nextOpen) => {
           setOpenMenu(nextOpen);
           if (!nextOpen) setQuery('');
+        }}
+        onOpenChangeComplete={(isOpen) => {
+          if (isOpen || afterClose === null) return;
+          createWorkspace.reset();
+          createOrg.reset();
+          setCreating(afterClose);
+          setAfterClose(null);
         }}
         inputValue={query}
         onInputValueChange={setQuery}
@@ -171,7 +181,7 @@ export function OrgSwitcher(): JSX.Element | null {
                       <Combobox.Item
                         key={workspace.id}
                         value={workspace.id}
-                        className={`${ITEM} ${workspace.archived ? 'text-fg-muted' : ''}`}
+                        className={ITEM}
                         disabled={workspace.archived}
                       >
                         <span className="w-4" aria-hidden="true">

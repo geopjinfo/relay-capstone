@@ -73,6 +73,7 @@ export const GLOBAL_KEYS: Readonly<Record<string, GlobalKeyKind>> = {
   org_billing_stripe_subscription_id_key: 'external_id',
   org_domains_verified_key: 'external_id',
   org_invites_pkey: 'server_id',
+  org_member_removals_pkey: 'server_id',
   organizations_pkey: 'server_id',
   organizations_slug_key: 'org_slug',
   pgmigrations_pkey: 'operator',

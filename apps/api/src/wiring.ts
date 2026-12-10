@@ -2228,9 +2228,15 @@ export function wireApi(w: Wiring): WiredApi {
           orgSsoEnforcement() && (await enforcementLookup.enforcedOrgFor(email)) !== null,
       }
     : {};
+  const breakGlassLookup = orgSsoSignInOn
+    ? {
+        breakGlass: (userId: string, email: string) => enforcementLookup.breakGlass(userId, email),
+      }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
     ...ssoEnforcement,
+    ...breakGlassLookup,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
     ...loginPolicy,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AccessPolicy, MyOrgs, OrgUsage } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -153,6 +153,66 @@ describe('v3 usage and limits (REQ-755)', () => {
 });
 
 describe('v3 sign-in and access policy (REQ-729)', () => {
+  it("REQ-729: in multi mode the org's policy shows its domains' proof and can't open to anyone", async () => {
+    const user = userEvent.setup();
+    const orgPolicy: AccessPolicy = {
+      ...POLICY,
+      mode: 'allowed_domains',
+      domains: ['acme.io', 'acme.dev', 'acme.co.uk'],
+      domain_status: [
+        { domain: 'acme.io', state: 'verified', txt_name: null, txt_value: null },
+        {
+          domain: 'acme.dev',
+          state: 'pending',
+          txt_name: '_relay-challenge.acme.dev',
+          txt_value: 'relay-domain-verification=abc123',
+        },
+        { domain: 'acme.co.uk', state: 'unclaimed', txt_name: null, txt_value: null },
+      ],
+      sso: { provider: 'saml', issuer: 'https://idp.acme.io', enforced: false },
+    };
+    const view = open('access', {
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_TENANCY',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'Multi-tenant mode',
+            },
+          ],
+        }),
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/access': () => json(200, orgPolicy),
+      'PUT /orgs/acme/access': () => json(200, orgPolicy),
+    });
+    await pageHeading('Sign-in and access');
+    expect(await screen.findByRole('radio', { name: /Allowed email domains/ })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: /^Anyone/ })).not.toBeInTheDocument();
+    const chips = within(screen.getByRole('list', { name: 'Domains that can join' }));
+    expect(chips.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
+      'acme.ioVerified',
+      'acme.devWaiting for DNS',
+      'acme.co.ukNot claimed',
+    ]);
+    const steps = within(screen.getByRole('region', { name: 'Domains not proved yet' }));
+    expect(steps.getByText('_relay-challenge.acme.dev')).toBeInTheDocument();
+    expect(steps.getByText('relay-domain-verification=abc123')).toBeInTheDocument();
+    expect(steps.getByText(/Add it under Single sign-on/)).toBeInTheDocument();
+    expect(steps.queryByText('acme.io')).not.toBeInTheDocument();
+    expect(screen.getByText(/SAML through/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(view.calls.some((c) => c.method === 'PUT' && c.path === '/orgs/acme/access')).toBe(
+        true,
+      );
+    });
+    expect(view.calls.some((c) => c.path === '/settings/access')).toBe(false);
+  });
+
   it('REQ-729: switches to allowed domains and saves the cleaned list', async () => {
     const user = userEvent.setup();
     const view = open('access', {
@@ -186,30 +246,16 @@ describe('v3 sign-in and access policy (REQ-729)', () => {
     const allowed = await screen.findByRole('radio', { name: /Allowed email domains/ });
     const allowedCard = allowed.closest('label');
     if (allowedCard === null) throw new Error('allowed_domains radio has no label');
-    expect(allowedCard).toHaveClass(
-      'grid',
-      'grid-cols-[auto_1fr]',
-      'rounded-control',
-      'border',
-      'border-border',
-      'p-3',
-      'cursor-pointer',
-      'has-[:checked]:border-accent',
-      'has-[:checked]:bg-accent/5',
-      'has-[:focus-visible]:outline-2',
-    );
-    await user.click(allowed);
+    // The whole card is the radio's label, so a click anywhere on it picks the mode.
+    expect(allowedCard).toHaveTextContent(/verified email or sign-in provider/);
+    await user.click(allowedCard);
+    expect(allowed).toBeChecked();
     await user.type(screen.getByLabelText('Domains'), 'Acme.io, acme.co.uk');
     const chips = within(screen.getByRole('list', { name: 'Domains that can join' }));
-    expect(chips.getByText('acme.io')).toHaveClass(
-      'rounded-control',
-      'border',
-      'border-border',
-      'px-2',
-      'py-0.5',
-      'text-sm',
-      'font-mono',
-    );
+    expect(chips.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
+      'acme.io',
+      'acme.co.uk',
+    ]);
     expect(chips.getByText('acme.co.uk')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Domains'));
     await user.type(screen.getByLabelText('Domains'), 'https://acme.io');

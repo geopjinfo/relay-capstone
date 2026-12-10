@@ -40,6 +40,8 @@ export interface OrgSsoSignInRepository {
   provider(orgId: string): Promise<SsoProviderRow | null>;
   /** The org that enforces SSO for this email's domain. */
   enforcedOrgFor(email: string): Promise<string | null>;
+  /** Whether this user is a break-glass owner of the org enforcing SSO on `email` (D-2402). */
+  breakGlass(userId: string, email: string): Promise<boolean>;
   /** Adds an existing person to the org as a member with the join role, unless already in it. */
   join(userId: string, orgId: string, domain: string): Promise<SsoJoinOutcome>;
   /** Creates an SSO-only person in the org; `email` must be in `domain`. */
@@ -116,6 +118,13 @@ export function createOrgSsoSignInRepository(db: Kysely<Database>): OrgSsoSignIn
         org_id: string | null;
       }>`SELECT relay_sso_enforced_org(${email}) AS org_id`.execute(db);
       return res.rows[0]?.org_id ?? null;
+    },
+
+    async breakGlass(userId, email) {
+      const res = await sql<{
+        ok: boolean | null;
+      }>`SELECT relay_sso_break_glass(${userId}, ${email}) AS ok`.execute(db);
+      return res.rows[0]?.ok === true;
     },
 
     async join(userId, orgId, domain) {

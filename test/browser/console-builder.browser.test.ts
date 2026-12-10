@@ -702,8 +702,10 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
       await press(page, 'ArrowRight');
       await expect.poll(placeOf).toEqual({ x: home.x + 16, y: home.y });
       // Far past the bottom of the view (the canvas opens at 0.2 zoom, so 60 presses of 64 px
-      // is over 760 screen px): the view follows, so the card stays drawn and in view.
-      for (let i = 0; i < 60; i++) await press(page, 'Shift+ArrowDown');
+      // is over 760 screen px): the view follows, so the card stays drawn and in view. Sent back
+      // to back, as a loaded machine delivers them: an eased pan fell behind, React Flow dropped
+      // the card and its focus, and the rest of the presses went nowhere (#1129).
+      for (let i = 0; i < 60; i++) await page.keyboard.press('Shift+ArrowDown');
       await expect.poll(placeOf).toEqual({ x: home.x + 16, y: home.y + 60 * 64 });
       await expect.poll(inView).toBe(true);
       expect(await focusedId()).toBe('s150');

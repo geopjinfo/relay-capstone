@@ -482,8 +482,11 @@ export {
   type OrgRepository,
   type OrgRoleColumn,
   type OrgWorkspaceRow,
+  type RemovalBlock,
+  type RemovalImpactRow,
   type SpaceChange,
   type SpaceWrite,
+  type UndoRemoval,
 } from './repositories/org-repository.js';
 export {
   createOrgInviteRepository,
@@ -504,6 +507,7 @@ export {
 } from './repositories/access-policy-repository.js';
 export {
   createOrgSsoRepository,
+  type BreakGlassOwnerRow,
   type OrgDomainRow,
   type OrgSamlSettings,
   type OrgSsoRepository,

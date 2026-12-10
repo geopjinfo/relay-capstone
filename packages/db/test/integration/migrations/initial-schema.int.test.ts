@@ -234,6 +234,8 @@ describe('initial migration', () => {
       '0195_plan_storage',
       '0196_org_invite_accept',
       '0197_access_policies',
+      '0198_sso_break_glass',
+      '0199_member_removal_undo',
       '0200_account_exports',
     ]);
   });
