@@ -203,14 +203,24 @@ describe('System health snapshot with a suspended org (REQ-780)', () => {
     );
 
   it("REQ-780: leaves a suspended org's expired leases out of the expired count and the oldest age", async () => {
-    await leased('w-gone', -300);
+    const stale = await leased('w-gone', -300);
     await leased('w-live', 30);
     await leasedInOther('w-gone', -90);
+    // The suspended org's reclaimed run and due ready job still count as reclaimed and due.
+    await db.pool.query('UPDATE runs SET reclaim_count = 1 WHERE id = $1', [stale]);
+    await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });
+    const before = await health.snapshot(60);
+    expect(before).toMatchObject({ reclaimed: 1, due: 1 });
     await suspendDefault();
 
     const s = await health.snapshot(60);
     // Every lease is still counted as leased; only the suspended org's expired one is left out.
-    expect(s).toMatchObject({ leased: 3, expired: 1 });
+    expect(s).toMatchObject({
+      leased: 3,
+      expired: 1,
+      reclaimed: before.reclaimed,
+      due: before.due,
+    });
     expect(s.oldestExpiredSeconds).toBeGreaterThanOrEqual(89);
     expect(s.oldestExpiredSeconds).toBeLessThan(150);
 
@@ -221,13 +231,17 @@ describe('System health snapshot with a suspended org (REQ-780)', () => {
   });
 
   it('REQ-780: with only a suspended org holding expired leases, none is reported as expired', async () => {
-    await leased('w-gone', -300);
+    const stale = await leased('w-gone', -300);
     await leasedInOther('w-live', 30);
+    await db.pool.query('UPDATE runs SET reclaim_count = 1 WHERE id = $1', [stale]);
+    await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });
     await suspendDefault();
     expect(await health.snapshot(60)).toMatchObject({
       leased: 2,
       expired: 0,
       oldestExpiredSeconds: null,
+      reclaimed: 1,
+      due: 1,
     });
   });
 

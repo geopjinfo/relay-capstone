@@ -12,7 +12,8 @@ BEGIN
   -- indexes on jobs. A worker is live when it announced itself within p_fresh_seconds; a lease
   -- holder with no fresh row is reported with a null version, as relay_workers_lacking does, so
   -- a worker from before the guard still shows. The suspended ids are the claim's own list
-  -- (0184), read once per subquery.
+  -- (0184), read once per subquery. jobs.org_id is never null (jobs_org_id_present, validated in
+  -- 0144), so `<> ALL` leaves out no lease of an org that isn't suspended.
   EXECUTE format($f$
     CREATE OR REPLACE FUNCTION relay_health_snapshot(p_fresh_seconds double precision)
       RETURNS TABLE (
