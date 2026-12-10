@@ -172,6 +172,35 @@ describe('run detail v2', () => {
     expect(screen.getByText('Pick a step to inspect it.')).toBeInTheDocument();
   });
 
+  it('REQ-245: the run page reads as the app preview: eyebrow, status by the title, titled panels', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1?step=2',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await screen.findByRole('table', { name: 'Step timeline' });
+    const header = document.getElementById('run-title')?.closest('[data-page-header]');
+    if (!(header instanceof HTMLElement)) throw new Error('no page header');
+    // The eyebrow names the workflow; the status sits beside the title, not in a row below.
+    const eyebrow = header.querySelector('[data-eyebrow]');
+    if (!(eyebrow instanceof HTMLElement)) throw new Error('no eyebrow');
+    expect(within(eyebrow).getByRole('link', { name: failed.workflow_name })).toBeVisible();
+    expect(within(header).getByText('Failed')).toBeVisible();
+    for (const name of ['What happened', 'Timeline', 'Trigger input', 'Graph']) {
+      const heading = screen.getByRole('heading', { level: 2, name });
+      expect(heading.closest('[data-panel]')).not.toBeNull();
+    }
+    expect(screen.getByText(/Bars to scale\./)).toBeVisible();
+    // The open step has its own panel bar with the close link, and trigger input is open.
+    const step = screen.getByRole('region', { name: /^Step 2: / });
+    expect(within(step).getByRole('link', { name: 'Close step 2' })).toHaveAttribute(
+      'href',
+      '#/runs/run_1',
+    );
+    expect(screen.getByRole('group', { name: 'Trigger input' })).toBeVisible();
+    expect(document.querySelector('[data-fact-strip]')).toHaveClass('gap-px', 'bg-border');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it('REQ-308: on the whole v2 run page the run error leads once', async () => {
     renderSignedIn({
       hash: '#/runs/run_1?step=3',

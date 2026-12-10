@@ -3,8 +3,7 @@ import type { Attempt, Step, StepStatus } from '@relay/contract';
 import { animate } from '../motion/animate.js';
 import { Duration } from './duration.js';
 import { LiveStatusChip } from './live-status-chip.js';
-import { ICON, Box } from './icons.js';
-import { NODE_TYPE_ICONS } from './node-type-icon.js';
+import { NodeTypeIcon } from './node-type-icon.js';
 
 /** The bar's fill per step status; the status chip in the row says the same in text. */
 const BAR: Readonly<Record<StepStatus, string>> = {
@@ -113,19 +112,6 @@ function StepBar(props: { span: Span; status: StepStatus; drawIn: boolean }): JS
   );
 }
 
-/** The node type's icon on a small tile, as the preview marks each row; the type follows in text. */
-function NodeTile(props: { type: string }): JSX.Element {
-  const Icon = NODE_TYPE_ICONS[props.type] ?? Box;
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-grid size-6 shrink-0 place-items-center rounded-control bg-subtle text-fg-muted"
-    >
-      <Icon {...ICON} />
-    </span>
-  );
-}
-
 function attemptLabel(attempt: Attempt): string {
   if (attempt.kind === 'ai_call') {
     const errors = attempt.validation_errors.length;
@@ -206,9 +192,8 @@ export function RunWaterfall(props: {
                 </th>
                 <td className="whitespace-nowrap">
                   <span className="flex items-center gap-2">
-                    <NodeTile type={step.type} />
                     <span className="font-mono text-xs">{step.node_id}</span>
-                    <span className="text-xs text-fg-muted">{step.type}</span>
+                    <NodeTypeIcon type={step.type} tile />
                   </span>
                 </td>
                 <td className="whitespace-nowrap">

@@ -290,7 +290,10 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
     <span className="text-xs text-fg-muted">
       Bars to scale.
       {props.step === null && run.data !== undefined && run.data.steps.length > 0 && (
-        <> Pick a step to inspect it.</>
+        <>
+          {' '}
+          <span>Pick a step to inspect it.</span>
+        </>
       )}
     </span>
   );
