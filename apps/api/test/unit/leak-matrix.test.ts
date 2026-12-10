@@ -46,6 +46,7 @@ const B: LeakTenant = {
   orgSlug: 'b-org',
   workspaceSlug: 'b-ws',
   ssoDomain: 'b.example',
+  inviteId: 'inv_b1',
   settingValue: 1,
   orgSettingValue: 2,
 };

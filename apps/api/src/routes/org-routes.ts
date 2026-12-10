@@ -4,6 +4,8 @@ import {
   MyOrgs,
   NoBody,
   OrgCreate,
+  OrgInvite,
+  OrgInviteCreate,
   OrgMember,
   OrgMemberParams,
   OrgMembers,
@@ -34,6 +36,7 @@ const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 503: 
 // Path slugs are checked by the database lookup; this only bounds them.
 const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
 const WorkspaceParams = OrgParams.extend({ workspaceSlug: z.string().min(1).max(100) });
+const InviteParams = OrgParams.extend({ inviteId: z.string().min(1).max(64) });
 
 /**
  * The switcher's org routes (REQ-730, REQ-731): production only, both tenancy modes. They act
@@ -207,6 +210,33 @@ export function orgRoutes(
           sendResult(
             reply,
             await controller.removeMember(token(req), req.params.slug, req.params.userId),
+          ),
+      );
+      // Invites (REQ-732): the link goes by email only, never in the answer.
+      app.post(
+        '/orgs/:slug/invites',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            body: OrgInviteCreate,
+            response: { 201: OrgInvite, ...writes, 429: ErrorBody },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.createInvite(token(req), req.params.slug, req.body)),
+      );
+      app.delete(
+        '/orgs/:slug/invites/:inviteId',
+        {
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: { tags: ['orgs'], params: InviteParams, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.revokeInvite(token(req), req.params.slug, req.params.inviteId),
           ),
       );
       app.post(

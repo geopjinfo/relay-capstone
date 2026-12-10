@@ -61,6 +61,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   slug_taken: 409,
   domain_taken: 409,
   sso_required: 403,
+  already_member: 409,
+  invite_limit_reached: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -220,6 +222,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Claiming or verifying an email domain that another org has already proved it owns (production profile, multi mode)',
   sso_required:
     "A password sign-in for an email whose org enforces its own single sign-on; sign in through the org's provider (production profile, multi mode)",
+  already_member:
+    'Inviting an email that already belongs to someone in the org (production profile)',
+  invite_limit_reached:
+    'Inviting someone while the org already has 200 open invites; revoke some first (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:

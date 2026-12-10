@@ -24,6 +24,7 @@ import type {
 } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
+import type { OrgInviteService } from './org-invite-service.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A new workspace, with the plan warning when it leaves the org at 80% or more (REQ-752). */
@@ -164,6 +165,8 @@ export function createOrgService(deps: {
     readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
     readonly log: Logger;
   };
+  /** The org's open invites for its members page (REQ-732); none when invites aren't wired. */
+  readonly invites?: Pick<OrgInviteService, 'pending'>;
 }): OrgService {
   /** The org a slug names for any of its members; a stranger's is missing. */
   async function memberOf(user: OrgUser, orgSlug: string): Promise<Result<OrgAccess>> {
@@ -346,8 +349,8 @@ export function createOrgService(deps: {
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const rows = await deps.orgs.members(user.id, org.value.orgId);
-      // Invites come with REQ-732; until then the list has none to show.
-      return ok({ current_user_id: user.id, members: rows.map(memberOut), invites: [] });
+      const invites = (await deps.invites?.pending(user, org.value.orgId)) ?? [];
+      return ok({ current_user_id: user.id, members: rows.map(memberOut), invites });
     },
 
     async updateMember(user, orgSlug, userId, change) {

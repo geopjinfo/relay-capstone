@@ -87,6 +87,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createOrgRepository,
+  createOrgInviteRepository,
   createOrgSsoRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
@@ -303,6 +304,7 @@ import { accountRoutes } from './routes/account-routes.js';
 import { accessRoutes } from './routes/access-routes.js';
 import { createAccessController } from './controllers/access-controller.js';
 import { createAccountEmailService } from './services/account-email-service.js';
+import { createOrgInviteService } from './services/org-invite-service.js';
 import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { createSignupService } from './services/signup-service.js';
 import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard.js';
@@ -2310,6 +2312,23 @@ export function wireApi(w: Wiring): WiredApi {
           lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
         })
       : undefined;
+  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
+  const orgInvites =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createOrgInviteService({
+          orgs: orgStore,
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              invites: createOrgInviteRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          publicUrl: w.publicUrl ?? '',
+        })
+      : undefined;
   const providerRouteList = production
     ? [
         providerSignIn === undefined
@@ -3200,8 +3219,10 @@ export function wireApi(w: Wiring): WiredApi {
             orgRoutes(
               createOrgController({
                 sessions: loginService,
+                ...(orgInvites === undefined ? {} : { invites: orgInvites }),
                 orgs: createOrgService({
                   orgs: orgStore,
+                  ...(orgInvites === undefined ? {} : { invites: orgInvites }),
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
                   // A new workspace counts against its org's plan, read in one of the org's

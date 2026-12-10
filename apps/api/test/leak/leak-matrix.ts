@@ -143,6 +143,8 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return b.workspaceSlug;
     case 'domain':
       return under('/orgs/') ? b.ssoDomain : undefined;
+    case 'inviteId':
+      return under('/orgs/') ? b.inviteId : undefined;
     default:
       return undefined;
   }
@@ -275,6 +277,10 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
+  'POST /orgs/{slug}/invites': probe({
+    body: { email: 'leak@probe.example', org_role: 'member', workspaces: [] },
+  }),
+  'DELETE /orgs/{slug}/invites/{inviteId}': probe(),
   'GET /orgs/{slug}/sso': probe(),
   'PUT /orgs/{slug}/sso': probe({
     body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },

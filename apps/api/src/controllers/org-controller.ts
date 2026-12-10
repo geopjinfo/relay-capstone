@@ -2,6 +2,8 @@ import type {
   ErrorBody,
   MyOrgs,
   OrgCreate,
+  OrgInvite,
+  OrgInviteCreate,
   OrgMember,
   OrgMembers,
   OrgMemberUpdate,
@@ -15,6 +17,7 @@ import type {
   WorkspaceUpdate,
 } from '@relay/contract';
 import type { LoginService } from '../services/login-service.js';
+import type { OrgInviteService } from '../services/org-invite-service.js';
 import type { OrgService, OrgUser } from '../services/org-service.js';
 import { planWarningHeader } from '../services/plan-gate.js';
 import type { Result } from '../services/result.js';
@@ -67,6 +70,16 @@ export interface OrgController {
     orgSlug: string,
     userId: string,
   ): Promise<HttpResult<null | ErrorBody>>;
+  createInvite(
+    token: string | null,
+    orgSlug: string,
+    body: OrgInviteCreate,
+  ): Promise<HttpResult<OrgInvite | ErrorBody>>;
+  revokeInvite(
+    token: string | null,
+    orgSlug: string,
+    inviteId: string,
+  ): Promise<HttpResult<null | ErrorBody>>;
 }
 
 /**
@@ -77,7 +90,13 @@ export interface OrgController {
 export function createOrgController(deps: {
   readonly sessions: Pick<LoginService, 'current'>;
   readonly orgs: OrgService;
+  /** Absent when the install can't mail an invite link (no public URL, or single mode). */
+  readonly invites?: OrgInviteService;
 }): OrgController {
+  const NO_INVITES = toErrorResult({
+    code: 'not_found',
+    message: 'Invites need multi mode and RELAY_PUBLIC_URL',
+  });
   async function signedIn(
     token: string | null,
   ): Promise<{ ok: true; user: OrgUser } | { ok: false; result: HttpResult<ErrorBody> }> {
@@ -170,6 +189,24 @@ export function createOrgController(deps: {
       return answer(
         SUCCESS_STATUS.transferOrg,
         await deps.orgs.transferOrg(who.user, orgSlug, userId),
+      );
+    },
+    async createInvite(token, orgSlug, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.invites === undefined) return NO_INVITES;
+      return answer(
+        SUCCESS_STATUS.createOrgInvite,
+        await deps.invites.invite(who.user, orgSlug, body),
+      );
+    },
+    async revokeInvite(token, orgSlug, inviteId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.invites === undefined) return NO_INVITES;
+      return answer(
+        SUCCESS_STATUS.revokeOrgInvite,
+        await deps.invites.revoke(who.user, orgSlug, inviteId),
       );
     },
   };
