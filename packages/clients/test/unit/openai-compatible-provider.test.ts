@@ -375,18 +375,20 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
     ]);
   });
 
-  it('REQ-288: with a reasoning effort set the limit goes as max_completion_tokens, never max_tokens', async () => {
-    // OpenAI answers 400 to max_tokens on its reasoning models; OpenRouter takes either field.
-    for (const effort of ['none', 'high'] as const) {
+  // OpenAI answers 400 to max_tokens on its reasoning models; OpenRouter takes either field.
+  it.each(['none', 'high'] as const)(
+    'REQ-288: with reasoning effort %s the limit goes as max_completion_tokens, never max_tokens',
+    async (effort) => {
       const { pool, ai } = provider(undefined, { reasoningEffort: effort });
       const body = bodyOf(await wireBody(ai, pool, request));
       expect(body['max_completion_tokens']).toBe(1024);
       expect(body).not.toHaveProperty('max_tokens');
-      await agent?.close();
-      agent = undefined;
-    }
-    const plain = provider();
-    const body = bodyOf(await wireBody(plain.ai, plain.pool, request));
+    },
+  );
+
+  it('REQ-288: without a reasoning effort the body keeps max_tokens', async () => {
+    const { pool, ai } = provider();
+    const body = bodyOf(await wireBody(ai, pool, request));
     expect(body['max_tokens']).toBe(1024);
     expect(body).not.toHaveProperty('max_completion_tokens');
   });
