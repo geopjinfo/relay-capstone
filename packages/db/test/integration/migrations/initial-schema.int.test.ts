@@ -211,6 +211,7 @@ describe('initial migration', () => {
       '0172_org_sso_signin',
       '0173_org_claim_marks',
       '0174_demo_account_role',
+      '0175_org_sso_enforce',
     ]);
   });
 

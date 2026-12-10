@@ -80,4 +80,6 @@ export type SignInError =
   | 'identity_taken'
   | 'reauth_required'
   // An org's own provider (REQ-736): no org has single sign-on for the email's domain.
-  | 'sso_not_configured';
+  | 'sso_not_configured'
+  // Its org enforces its own provider for the email, so the install-wide one refuses it.
+  | 'sso_required';

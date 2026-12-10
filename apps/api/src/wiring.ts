@@ -2004,6 +2004,7 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      orgSso: createOrgSsoSignInRepository(ex),
     }),
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
@@ -2096,8 +2097,29 @@ export function wireApi(w: Wiring): WiredApi {
   const loginPolicy = production
     ? { lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor) }
     : {};
+  // An org that enforces its own provider turns away the password and install-wide sign-in
+  // for its verified domains (REQ-736 part three). Only where the org's sign-in is wired too
+  // (multi mode, the flag, sealed secrets, a public URL), or enforcing would lock people out.
+  const orgSsoSignInOn =
+    production &&
+    flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+    w.totpSealer !== undefined &&
+    w.publicUrl !== undefined &&
+    w.publicUrl !== null;
+  const orgSsoEnforcement = (): boolean => orgSsoSignInOn && tenancyMode() === 'multi';
+  const enforcementLookup = guardDatabase(
+    createOrgSsoSignInRepository(w.db),
+    'org SSO enforcement lookup failed',
+  );
+  const ssoEnforcement = orgSsoSignInOn
+    ? {
+        ssoRequired: async (email: string) =>
+          orgSsoEnforcement() && (await enforcementLookup.enforcedOrgFor(email)) !== null,
+      }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
+    ...ssoEnforcement,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
     ...loginPolicy,
@@ -2175,6 +2197,7 @@ export function wireApi(w: Wiring): WiredApi {
                         lifetimes,
                         ...sessionPolicy,
                         requireTotpForAdmins,
+                        orgSsoEnforcement,
                         log: w.logger,
                         inFlight: refusals,
                       }),

@@ -117,6 +117,7 @@ export function createOrgSsoService(deps: {
       client_id: sso?.clientId ?? null,
       secret_set: sso !== null,
       join_role: sso?.joinRole ?? 'viewer',
+      mfa: sso?.mfa ?? 'amr',
       enforced: sso?.enforced ?? false,
       domains: domains.map(domainOut),
       updated_at: sso?.updatedAt.toISOString() ?? null,
@@ -157,6 +158,7 @@ export function createOrgSsoService(deps: {
         clientId: body.client_id,
         secret,
         joinRole: body.join_role,
+        mfa: body.mfa,
       });
       if (res !== 'done') return refused(res);
       return view(user, orgId.value);

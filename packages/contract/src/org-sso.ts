@@ -11,6 +11,11 @@ export const SSO_JOIN_ROLES = ['editor', 'approver', 'viewer'] as const;
 export const SsoJoinRole = z.enum(SSO_JOIN_ROLES);
 export type SsoJoinRole = z.infer<typeof SsoJoinRole>;
 
+/** `amr`: the provider's ID tokens must show MFA; `idp`: it enforces MFA and doesn't say so. */
+export const SSO_MFA = ['amr', 'idp'] as const;
+export const SsoMfa = z.enum(SSO_MFA);
+export type SsoMfa = z.infer<typeof SsoMfa>;
+
 /** The TXT record name and value that prove a domain. */
 export const DOMAIN_CHALLENGE_PREFIX = '_relay-challenge.';
 export const DOMAIN_CHALLENGE_VALUE_PREFIX = 'relay-domain-verification=';
@@ -33,6 +38,7 @@ export const OrgSso = z.strictObject({
   /** A client secret is stored (it is never returned). */
   secret_set: z.boolean(),
   join_role: SsoJoinRole,
+  mfa: SsoMfa,
   enforced: z.boolean(),
   domains: z.array(OrgDomain),
   updated_at: Timestamp.nullable(),
@@ -59,6 +65,7 @@ export const OrgSsoWrite = z.strictObject({
     .refine((s) => new TextEncoder().encode(s).length <= 1_000, 'must be at most 1000 bytes')
     .optional(),
   join_role: SsoJoinRole.default('viewer'),
+  mfa: SsoMfa.default('amr'),
 });
 export type OrgSsoWrite = z.infer<typeof OrgSsoWrite>;
 

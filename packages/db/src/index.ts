@@ -469,6 +469,7 @@ export {
   type OrgSsoRow,
   type OrgSsoSecret,
   type SsoJoinRole,
+  type SsoMfa,
   type SsoWrite,
 } from './repositories/org-sso-repository.js';
 export {
