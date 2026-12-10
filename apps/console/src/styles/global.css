@@ -664,6 +664,12 @@
   }
 }
 
+/* A run's waterfall bar draws in from its own start (D-2151); the scale runs in run-waterfall.tsx. */
+.waterfall-bar {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+}
+
 /*
  * The overview chart (REQ-357): on its first reveal each bar grows up from the baseline in four
  * steps, like the plotter pen; a chart for a newly chosen range fades in instead. A poll redraws
