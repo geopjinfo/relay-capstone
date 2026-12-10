@@ -187,9 +187,14 @@ export function RunsExplorer(props: {
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
         </p>
       )}
-      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="grid content-start gap-5">
+      {/* A filter bar above the list (D-2163): facets as chip rows, so the list keeps the width. */}
+      <div className="grid gap-4">
+        <aside
+          aria-label="Filters"
+          className="grid content-start gap-2 border-b border-border pb-3"
+        >
           <FacetGroup
+            layout="bar"
             legend="Status"
             options={RUN_STATUS_FILTERS.map((s) => ({
               value: s,
@@ -202,6 +207,7 @@ export function RunsExplorer(props: {
             }}
           />
           <FacetGroup
+            layout="bar"
             legend="Trigger"
             single
             anyLabel="Any"
@@ -217,6 +223,7 @@ export function RunsExplorer(props: {
           />
           {production && (
             <FacetGroup
+              layout="bar"
               legend="Retries"
               options={[{ value: 'retrying', label: 'Has a step retrying' }]}
               selected={filter.retrying ? ['retrying'] : []}
