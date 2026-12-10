@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { MyOrgs } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json, type Recorded, type Responder } from '../support/fake-api.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
 import { currentSpace } from '../../src/hooks/use-org-settings.js';
 
@@ -100,11 +100,28 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
 
   it('REQ-731: creates a workspace from the menu and moves into it', async () => {
     const user = userEvent.setup();
+    let made = false;
+    const withEurope: MyOrgs = {
+      ...MY_ORGS,
+      orgs: MY_ORGS.orgs.map((o) =>
+        o.id === 'org_1'
+          ? {
+              ...o,
+              workspaces: [
+                ...o.workspaces,
+                { id: 'ws_5', slug: 'europe', name: 'Europe', role: 'admin', archived: false },
+              ],
+            }
+          : o,
+      ),
+    };
     const view = open({
+      'GET /me/orgs': () => json(200, made ? withEurope : MY_ORGS),
       'GET /slugs/check?kind=workspace&slug=europe&org=acme': () =>
         json(200, { slug: 'europe', available: true, reason: null }),
-      'POST /orgs/acme/workspaces': () =>
-        json(201, {
+      'POST /orgs/acme/workspaces': () => {
+        made = true;
+        return json(201, {
           id: 'ws_5',
           slug: 'europe',
           name: 'Europe',
@@ -112,7 +129,8 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
           runs_this_period: 0,
           archived: false,
           created_at: '2026-12-09T10:00:00.000Z',
-        }),
+        });
+      },
     });
     await user.click(await switcher(/Acme \/ Production/));
     await user.click(await screen.findByRole('menuitem', { name: 'New workspace in Acme' }));
@@ -126,6 +144,72 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     expect(view.calls.some((c) => c.method === 'POST' && c.path === '/orgs/acme/workspaces')).toBe(
       true,
     );
+  });
+
+  it('REQ-731: signing out forgets the picked workspace', async () => {
+    const user = userEvent.setup();
+    open({ 'POST /auth/logout': () => new Response(null, { status: 204 }) });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_2');
+    });
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await screen.findByRole('button', { name: /Sign in/ });
+    expect(window.sessionStorage.getItem('relay.workspace')).toBeNull();
+  });
+
+  it('REQ-731: a picked workspace that is archived or gone stops going out', async () => {
+    window.sessionStorage.setItem('relay.workspace', 'ws_3');
+    const view = open();
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem('relay.workspace')).toBeNull();
+    });
+    // The pages are read again without the dropped id.
+    await waitFor(() => {
+      const runs = view.calls.filter((c) => c.path === '/runs');
+      expect(runs.length).toBeGreaterThan(1);
+      expect(workspaceOf(view.calls, '/runs')).toBeNull();
+    });
+  });
+
+  it('REQ-731: a refused create shows in its dialog; a list that lags says the org was made', async () => {
+    const user = userEvent.setup();
+    let orgReads = 0;
+    open({
+      'GET /me/orgs': () => {
+        orgReads += 1;
+        return json(200, MY_ORGS);
+      },
+      'GET /slugs/check?kind=workspace&slug=europe&org=acme': () =>
+        json(200, { slug: 'europe', available: true, reason: null }),
+      'POST /orgs/acme/workspaces': () => apiError(409, 'conflict', 'That address was just taken'),
+      'GET /slugs/check?kind=org&slug=globex': () =>
+        json(200, { slug: 'globex', available: true, reason: null }),
+      'POST /orgs': () => new Response(null, { status: 201 }),
+    });
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitem', { name: 'New workspace in Acme' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'New workspace' }));
+    await user.type(dialog.getByLabelText('Name'), 'Europe');
+    expect(await dialog.findByText('Available.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Create workspace' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('That address was just taken');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    const readsBefore = orgReads;
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitem', { name: 'New organization' }));
+    const org = within(await screen.findByRole('alertdialog', { name: 'New organization' }));
+    expect(org.queryByRole('alert')).toBeNull();
+    await user.type(org.getByLabelText('Name'), 'Globex');
+    expect(await org.findByText('Available.')).toBeInTheDocument();
+    await user.click(org.getByRole('button', { name: 'Create organization' }));
+    expect((await screen.findAllByText('Globex was created'))[0]).toBeInTheDocument();
+    expect(orgReads).toBeGreaterThan(readsBefore);
   });
 
   it('REQ-731: hidden, and never asked for, outside multi-tenant mode or without organizations', async () => {

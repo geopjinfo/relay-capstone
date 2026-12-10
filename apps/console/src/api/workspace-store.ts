@@ -6,6 +6,8 @@
 export interface WorkspaceStore {
   get: () => string | null;
   set: (workspaceId: string) => void;
+  /** Back to the api's last used workspace: on sign-out, or when the id is no longer usable. */
+  clear: () => void;
   subscribe: (listener: () => void) => () => void;
 }
 
@@ -18,6 +20,11 @@ export function createWorkspaceStore(storage: Storage): WorkspaceStore {
     set: (workspaceId) => {
       if (storage.getItem(KEY) === workspaceId) return;
       storage.setItem(KEY, workspaceId);
+      for (const listener of listeners) listener();
+    },
+    clear: () => {
+      if (storage.getItem(KEY) === null) return;
+      storage.removeItem(KEY);
       for (const listener of listeners) listener();
     },
     subscribe: (listener) => {

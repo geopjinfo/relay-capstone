@@ -68,7 +68,14 @@ const HelpMenu = lazy(async () => {
 
 /** The org and workspace menu, on multi-tenant installs only (REQ-731). */
 function SwitcherSlot(): JSX.Element | null {
-  if (!multiTenancyEnabled(useBootFlags())) return null;
+  const boot = useBootFlags();
+  const { workspace } = useApi();
+  const multi = multiTenancyEnabled(boot);
+  // Outside multi mode nothing may pick a workspace, so a leftover pick is dropped.
+  useEffect(() => {
+    if (boot !== undefined && !multi) workspace?.clear();
+  }, [boot, multi, workspace]);
+  if (!multi) return null;
   return (
     <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
       <Suspense fallback={null}>

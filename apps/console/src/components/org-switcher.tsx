@@ -1,5 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
 import { useRouter } from '@tanstack/react-router';
+import type { MyOrgs } from '@relay/contract';
 import { useState, type JSX } from 'react';
 import {
   currentSpace,
@@ -7,11 +8,12 @@ import {
   useCreateOrg,
   useCreateWorkspace,
   useEnterWorkspace,
+  useForgetUnusableWorkspace,
   useMyOrgs,
 } from '../hooks/use-org-settings.js';
 import { CreateSpaceDialog } from '../routes/org/create-space-dialog.js';
 import { buttonClass } from './button.js';
-import { ErrorBanner } from './error-banner.js';
+import { useToast } from './toaster.js';
 
 const ITEM =
   'flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
@@ -32,6 +34,8 @@ export function OrgSwitcher(): JSX.Element | null {
   const here = orgs.data ? currentSpace(orgs.data, active) : null;
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
+  const toast = useToast();
+  useForgetUnusableWorkspace(orgs.data);
 
   if (!orgs.data || here === null || switchTo === null) return null;
   const data = orgs.data;
@@ -44,7 +48,28 @@ export function OrgSwitcher(): JSX.Element | null {
   };
   const canAddWorkspace = here.org.role === 'owner' || here.org.role === 'admin';
   const label = here.workspace ? `${here.org.name} / ${here.workspace.name}` : here.org.name;
-  const createError = createWorkspace.error ?? createOrg.error;
+  // Moves in only once the re-read list has what was made: a pick the list lacks would be
+  // dropped as unusable. A list that lags gets a word instead of a silent close.
+  const enterOnceListed = (name: string, pick: (fresh: MyOrgs) => string | null): void => {
+    void orgs.refetch().then((fresh) => {
+      setCreating(null);
+      const id = fresh.data ? pick(fresh.data) : null;
+      if (id !== null) {
+        enter(id);
+        return;
+      }
+      toast({
+        title: `${name} was created`,
+        description: 'It isn’t in the menu yet. Reload the page to open it.',
+        tone: 'error',
+      });
+    });
+  };
+  const open = (kind: 'org' | 'workspace'): void => {
+    createWorkspace.reset();
+    createOrg.reset();
+    setCreating(kind);
+  };
 
   return (
     <>
@@ -88,7 +113,7 @@ export function OrgSwitcher(): JSX.Element | null {
                 <Menu.Item
                   className={ITEM}
                   onClick={() => {
-                    setCreating('workspace');
+                    open('workspace');
                   }}
                 >
                   New workspace in {here.org.name}
@@ -98,7 +123,7 @@ export function OrgSwitcher(): JSX.Element | null {
                 <Menu.Item
                   className={ITEM}
                   onClick={() => {
-                    setCreating('org');
+                    open('org');
                   }}
                 >
                   New organization
@@ -114,6 +139,7 @@ export function OrgSwitcher(): JSX.Element | null {
           open
           orgSlug={creating === 'workspace' ? here.org.slug : null}
           busy={createWorkspace.isPending || createOrg.isPending}
+          error={creating === 'workspace' ? createWorkspace.error : createOrg.error}
           onCancel={() => {
             setCreating(null);
           }}
@@ -121,26 +147,29 @@ export function OrgSwitcher(): JSX.Element | null {
             if (creating === 'workspace') {
               createWorkspace.mutate(body, {
                 onSuccess: (made) => {
-                  setCreating(null);
-                  enter(made.id);
+                  enterOnceListed(body.name, (fresh) =>
+                    fresh.orgs.some((o) => o.workspaces.some((w) => w.id === made.id))
+                      ? made.id
+                      : null,
+                  );
                 },
               });
               return;
             }
             createOrg.mutate(body, {
               onSuccess: () => {
-                void orgs.refetch().then((fresh) => {
-                  const org = fresh.data?.orgs.find((o) => o.slug === body.slug);
-                  const first = org?.workspaces.find((w) => !w.archived);
-                  setCreating(null);
-                  if (first) enter(first.id);
-                });
+                enterOnceListed(
+                  body.name,
+                  (fresh) =>
+                    fresh.orgs
+                      .find((o) => o.slug === body.slug)
+                      ?.workspaces.find((w) => !w.archived)?.id ?? null,
+                );
               },
             });
           }}
         />
       )}
-      {createError !== null && creating === null && <ErrorBanner error={createError} />}
     </>
   );
 }

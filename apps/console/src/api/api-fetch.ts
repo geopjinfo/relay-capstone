@@ -121,12 +121,15 @@ function parseBody(text: string): Parsed {
   }
 }
 
+const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function createApiClient(deps: ApiClientDeps): ApiClient {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
   const workspaceHeader = (): Record<string, string> => {
     const id = deps.workspace?.get() ?? null;
-    return id === null ? {} : { 'x-relay-workspace': id };
+    // Storage another script on the origin could edit: only an id-shaped value goes out.
+    return id === null || !WORKSPACE_ID.test(id) ? {} : { 'x-relay-workspace': id };
   };
 
   return {

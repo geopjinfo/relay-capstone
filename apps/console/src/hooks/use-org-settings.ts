@@ -63,6 +63,26 @@ export function useEnterWorkspace(): ((workspaceId: string) => void) | null {
   };
 }
 
+function usable(orgs: MyOrgs, workspaceId: string): boolean {
+  return orgs.orgs.some((o) => o.workspaces.some((w) => w.id === workspaceId && !w.archived));
+}
+
+/**
+ * Drops a picked workspace the user can no longer use (archived, or access removed), so the
+ * header the api gets matches the workspace the menu shows, then re-reads every page.
+ */
+export function useForgetUnusableWorkspace(orgs: MyOrgs | null | undefined): void {
+  const { workspace } = useApi();
+  const cache = useQueryClient();
+  const active = useActiveWorkspace();
+  useEffect(() => {
+    if (workspace === undefined || orgs === undefined || orgs === null || active === null) return;
+    if (usable(orgs, active)) return;
+    workspace.clear();
+    void cache.resetQueries();
+  }, [workspace, cache, orgs, active]);
+}
+
 /**
  * Where the console is (REQ-731): the workspace this tab picked, else the last used one, else
  * the first active workspace of the first org. Archived workspaces are never current.
@@ -71,16 +91,16 @@ export function currentSpace(
   orgs: MyOrgs,
   active: string | null = null,
 ): { org: SwitcherOrg; workspace: SwitcherWorkspace | null } | null {
-  const usable = (w: SwitcherWorkspace): boolean => !w.archived;
+  const live = (w: SwitcherWorkspace): boolean => !w.archived;
   for (const id of [active, orgs.last_used?.workspace_id ?? null]) {
     if (id === null) continue;
     for (const org of orgs.orgs) {
-      const workspace = org.workspaces.find((w) => w.id === id && usable(w));
+      const workspace = org.workspaces.find((w) => w.id === id && live(w));
       if (workspace) return { org, workspace };
     }
   }
   const org = orgs.orgs.find((o) => o.id === orgs.last_used?.org_id) ?? orgs.orgs[0];
-  return org ? { org, workspace: org.workspaces.find(usable) ?? null } : null;
+  return org ? { org, workspace: org.workspaces.find(live) ?? null } : null;
 }
 
 /** The org the console is in, by its slug (REQ-731). */
