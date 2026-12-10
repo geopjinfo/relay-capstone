@@ -74,3 +74,39 @@ export function createBillingHoldRepository(
     },
   };
 }
+
+/** The scope's org and what Stripe has told Relay about it (REQ-771). */
+export interface BillingAccount {
+  readonly orgId: string;
+  readonly customerId: string | null;
+  readonly status: BillingStatus;
+  readonly pastDueSince: Date | null;
+}
+
+export interface BillingAccountRepository {
+  /** The org of the scope's workspace; `none` with no customer until Stripe has reported one. */
+  current(): Promise<BillingAccount>;
+}
+
+export function createBillingAccountRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope,
+): BillingAccountRepository {
+  return {
+    async current() {
+      const row = await db
+        .selectFrom('workspaces as w')
+        .leftJoin('org_billing as b', 'b.org_id', 'w.org_id')
+        .select(['w.org_id', 'b.stripe_customer_id', 'b.status', 'b.past_due_since'])
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      if (row === undefined) throw new Error(`workspace ${scope.workspaceId} is not readable`);
+      return {
+        orgId: row.org_id,
+        customerId: row.stripe_customer_id,
+        status: row.status ?? 'none',
+        pastDueSince: row.past_due_since,
+      };
+    },
+  };
+}

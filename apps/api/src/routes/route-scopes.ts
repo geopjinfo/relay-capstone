@@ -44,6 +44,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Where the bot is installed, for an admin making a teams_bot endpoint (REQ-462).
   'GET /teams/conversations': on('webhooks:manage'),
   'GET /admin/features': on('features:read'),
+  'GET /billing': on('billing:manage'),
+  'POST /billing/checkout': on('billing:manage'),
+  'POST /billing/portal': on('billing:manage'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
   'GET /workspace': on('hierarchy:read'),
