@@ -24,6 +24,8 @@ export interface AccountExportRepository {
   list(userId: string): Promise<readonly AccountExportSummary[]>;
   /** The export's JSON text, or null when it isn't the user's or has lapsed. */
   document(userId: string, id: string): Promise<{ text: string; createdAt: Date } | null>;
+  /** Deletes up to `limit` lapsed exports, anyone's, oldest first; how many went. */
+  purgeLapsed(limit: number): Promise<number>;
 }
 
 export function createAccountExportRepository(db: Kysely<Database>): AccountExportRepository {
@@ -51,6 +53,12 @@ export function createAccountExportRepository(db: Kysely<Database>): AccountExpo
         expiresAt: r.expires_at,
         bytes: r.bytes,
       }));
+    },
+
+    async purgeLapsed(limit) {
+      const { rows } = await sql<{ n: number }>`
+        SELECT relay_purge_account_exports(${limit}) AS n`.execute(db);
+      return rows[0]?.n ?? 0;
     },
 
     async document(userId, id) {

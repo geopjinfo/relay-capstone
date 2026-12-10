@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 1f33248cfe7b0d6df363ba1f3c57c2387767b4c1ac1ba2f3a84ee12505a80881, body 3405dd54985c20b15ce252f923c1b5387c0c1ddaccf269df38d6e46fbe3c84d9.
+// Stamp: source 304c051a338c3abd970eeaf4c1b98b67a2b247fd38837e40be6733bece699ea6, body d0e6f28d5bb98505306bfd0d44d2fc63819af24ec23db3a3a687f180b7b1545a.
 
 export interface paths {
   '/account': {
@@ -5565,6 +5565,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description The signed-in person's exports that can still be downloaded, newest first, at most 20. */
     get: {
       parameters: {
         query?: never;
@@ -6587,7 +6588,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The export file (application/json), as an attachment. */
+    /** @description The export file (application/json), as an attachment. Each download is audited. */
     get: {
       parameters: {
         query?: never;

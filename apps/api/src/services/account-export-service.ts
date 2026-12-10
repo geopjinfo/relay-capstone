@@ -30,8 +30,16 @@ export interface AccountExportService {
   create(userId: string, trail?: AuthTrail): Promise<Result<CreatedExport>>;
   list(userId: string): Promise<Result<readonly AccountExportSummary[]>>;
   /** The export's JSON text and a file name for it; 404 for anyone else's or a lapsed one. */
-  download(userId: string, id: string): Promise<Result<{ text: string; fileName: string }>>;
+  download(
+    userId: string,
+    id: string,
+    trail?: AuthTrail,
+  ): Promise<Result<{ text: string; fileName: string }>>;
+  /** Deletes lapsed exports in batches; how many went. */
+  purge(): Promise<number>;
 }
+
+const PURGE_BATCH = 500;
 
 const GONE = 'No active session';
 const NOT_FOUND = 'No such export, or it has expired';
@@ -105,13 +113,33 @@ export function createAccountExportService(deps: {
       return deps.uow.transaction(async ({ exports }) => ok(await exports.list(userId)));
     },
 
-    async download(userId, id) {
-      return deps.uow.transaction(async ({ exports }) => {
+    async download(userId, id, trail = NO_TRAIL) {
+      return deps.uow.transaction(async ({ exports, audit }) => {
         const doc = await exports.document(userId, id);
         if (doc === null) return fail<{ text: string; fileName: string }>('not_found', NOT_FOUND);
+        // The moment the data leaves Relay, so it leaves a record of when and from where.
+        await recordAudit(audit, authSource(trail, userId), {
+          area: 'auth',
+          action: 'account_data_downloaded',
+          targetType: 'user',
+          targetId: userId,
+          summary: { export_id: id, bytes: Buffer.byteLength(doc.text, 'utf8') },
+        });
         const day = doc.createdAt.toISOString().slice(0, 10);
         return ok({ text: doc.text, fileName: `relay-account-export-${day}.json` });
       });
+    },
+
+    async purge() {
+      let total = 0;
+      for (;;) {
+        const n = await deps.uow.transaction(async ({ exports }) =>
+          ok(await exports.purgeLapsed(PURGE_BATCH)),
+        );
+        if (!n.ok) return total;
+        total += n.value;
+        if (n.value < PURGE_BATCH) return total;
+      }
     },
   };
 }

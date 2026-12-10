@@ -200,10 +200,14 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
     expect(left.rowCount).toBe(0);
   });
 
-  it('REQ-726: deleting the account deletes its exports, and the outbox takes the ready notice', async () => {
+  it('REQ-726: deleting the account through relay_delete_account deletes its exports, and the outbox takes the ready notice', async () => {
     const me = await newUser();
     expect(await exports.create(me, newId())).toBe('created');
-    await db.pool.query('DELETE FROM users WHERE id = $1', [me]);
+    const { rows } = await apiPool.query<{ outcome: string }>(
+      'SELECT relay_delete_account($1) AS outcome',
+      [me],
+    );
+    expect(rows[0]?.outcome).toBe('deleted');
     const left = await db.pool.query('SELECT 1 FROM account_exports WHERE user_id = $1', [me]);
     expect(left.rowCount).toBe(0);
     await db.pool.query(
@@ -211,5 +215,107 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
        VALUES ($1, 'data_export', 'a@example.com', 's', 't')`,
       [`eml_${randomUUID()}`],
     );
+  });
+
+  it('REQ-726: an export and a deletion at once serialise on the user row, in either order', async () => {
+    // Export first: the deletion waits, then its cascade removes the export.
+    const first = await newUser();
+    const a = await apiPool.connect();
+    const b = await apiPool.connect();
+    try {
+      await a.query('BEGIN');
+      await a.query('SELECT relay_create_account_export($1, $2)', [first, newId()]);
+      const deleting = b.query<{ outcome: string }>('SELECT relay_delete_account($1) AS outcome', [
+        first,
+      ]);
+      await new Promise((r) => setTimeout(r, 300));
+      const waiting = await db.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT relay_delete_account%'`,
+      );
+      expect(waiting.rows[0]?.n).toBe(1);
+      await a.query('COMMIT');
+      expect((await deleting).rows[0]?.outcome).toBe('deleted');
+      const left = await db.pool.query('SELECT 1 FROM account_exports WHERE user_id = $1', [first]);
+      expect(left.rowCount).toBe(0);
+
+      // Deletion first: the export waits, then finds no user.
+      const second = await newUser();
+      await a.query('BEGIN');
+      expect(
+        (await a.query<{ outcome: string }>('SELECT relay_delete_account($1) AS outcome', [second]))
+          .rows[0]?.outcome,
+      ).toBe('deleted');
+      const exporting = b.query<{ outcome: string }>(
+        'SELECT relay_create_account_export($1, $2) AS outcome',
+        [second, newId()],
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      await a.query('COMMIT');
+      expect((await exporting).rows[0]?.outcome).toBe('not_found');
+    } finally {
+      a.release();
+      b.release();
+    }
+  });
+
+  it('REQ-726: at most 5,000 decisions, newest first, with a flag when there were more', async () => {
+    const me = await newUser();
+    await db.pool.query(`
+      INSERT INTO organizations (id, name, slug, personal) VALUES ('org_cap', 'Cap', 'capo', false);
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_cap', 'org_cap', 'Cap', 'cap');
+    `);
+    const wf = await insertWorkflow(db.pool, { workspaceId: 'ws_cap' });
+    const run = newRunId();
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, workspace_id, definition_snapshot, status, trigger_type,
+                         input, trace_id)
+       SELECT $1, w.id, w.workspace_id, w.definition, 'running', 'manual', '{}', $2
+         FROM workflows w WHERE w.id = $3`,
+      [run, randomBytes(16).toString('hex'), wf],
+    );
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id)
+       SELECT $1, g, 'gate', 'approval', 'succeeded', 'ws_cap' FROM generate_series(1, 5001) g`,
+      [run],
+    );
+    // Decision g was made g seconds after the first, so 5001 is the newest and 1 the oldest.
+    await db.pool.query(
+      `INSERT INTO approvals (id, run_id, workspace_id, node_id, step_seq, message, status,
+                              decided_by, decided_at, decided_via, decided_by_user_id,
+                              decided_role)
+       SELECT 'apr_cap_' || g, $1, 'ws_cap', 'gate', g, 'm', 'approved', $2,
+              now() - interval '2 hours' + make_interval(secs => g), 'session', $2, 'owner'
+         FROM generate_series(1, 5001) g`,
+      [run, me],
+    );
+    const id = newId();
+    expect(await exports.create(me, id)).toBe('created');
+    const doc = Doc.parse(JSON.parse((await exports.document(me, id))?.text ?? '{}'));
+    expect(doc.approval_decisions).toHaveLength(5000);
+    expect(doc.approval_decisions[0]?.id).toBe('apr_cap_5001');
+    expect(doc.approval_decisions.at(-1)?.id).toBe('apr_cap_2');
+    expect(doc.approval_decisions_truncated).toBe(true);
+  });
+
+  it('REQ-726: the sweep deletes lapsed exports of anyone, up to its limit, and keeps live ones', async () => {
+    const me = await newUser();
+    const live = newId();
+    expect(await exports.create(me, live)).toBe('created');
+    const other = await newUser();
+    const old = newId();
+    expect(await exports.create(other, old)).toBe('created');
+    await db.pool.query(
+      `UPDATE account_exports SET created_at = now() - interval '8 days',
+                                  expires_at = now() - interval '1 day' WHERE id = $1`,
+      [old],
+    );
+    expect(await exports.purgeLapsed(0)).toBe(0);
+    expect(await exports.purgeLapsed(100)).toBeGreaterThanOrEqual(1);
+    const rows = await db.pool.query<{ id: string }>(
+      'SELECT id FROM account_exports WHERE id = ANY($1)',
+      [[live, old]],
+    );
+    expect(rows.rows.map((r) => r.id)).toEqual([live]);
   });
 });

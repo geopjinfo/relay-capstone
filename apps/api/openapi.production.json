@@ -30236,6 +30236,7 @@
     "/account/exports": {
       "get": {
         "tags": ["account"],
+        "description": "The signed-in person's exports that can still be downloaded, newest first, at most 20.",
         "security": [{ "bearer": [] }],
         "responses": {
           "200": {
@@ -31385,7 +31386,7 @@
     "/account/exports/{id}": {
       "get": {
         "tags": ["account"],
-        "description": "The export file (application/json), as an attachment.",
+        "description": "The export file (application/json), as an attachment. Each download is audited.",
         "parameters": [
           {
             "schema": {

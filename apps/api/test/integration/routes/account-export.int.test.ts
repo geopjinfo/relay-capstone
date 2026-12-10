@@ -103,7 +103,10 @@ describe('export my data in multi mode (REQ-726 part three, D-2407)', () => {
       .select(['action'])
       .where('target_id', '=', me.id)
       .execute();
-    expect(audit.map((a) => a.action)).toContain('account_data_exported');
+    expect(audit.map((a) => a.action).sort()).toEqual([
+      'account_data_downloaded',
+      'account_data_exported',
+    ]);
   });
 
   it('REQ-726: a second export within the hour is 429 with Retry-After', async () => {

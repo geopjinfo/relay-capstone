@@ -22,15 +22,17 @@ CREATE INDEX account_exports_user_idx ON account_exports (user_id, created_at DE
 CREATE INDEX account_exports_expires_idx ON account_exports (expires_at);
 
 -- The emailed notice that an export is ready (no token: the link needs the person's session).
+-- NOT VALID skips a scan of every settled row under the lock: the new set only adds a value, so
+-- every existing row already passes, and new rows are checked as usual.
 ALTER TABLE email_outbox DROP CONSTRAINT email_outbox_template_check;
 ALTER TABLE email_outbox ADD CONSTRAINT email_outbox_template_check
-  CHECK (template IN ('verify_email', 'reset_password', 'invite', 'data_export'));
+  CHECK (template IN ('verify_email', 'reset_password', 'invite', 'data_export')) NOT VALID;
 
 DO $$
 BEGIN
   -- Builds and stores an export for an active user: 'created', 'not_found' for a missing or
-  -- disabled user, or 'too_soon' while one was made in the last hour. Lapsed exports, the
-  -- caller's and up to 100 others, are deleted on the way.
+  -- disabled user, or 'too_soon' while one was made in the last hour. Up to 100 lapsed exports,
+  -- oldest first and anyone's, are deleted on the way; the api's sweep deletes the rest.
   EXECUTE format($f$
     CREATE FUNCTION relay_create_account_export(p_user text, p_id text)
       RETURNS text
@@ -117,7 +119,23 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- The caller's exports that have not lapsed, newest first, without the documents.
+  -- Lapsed exports, oldest first, up to p_limit; how many went. The api runs it every 10 minutes.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_purge_account_exports(p_limit integer)
+      RETURNS integer
+      LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+      WITH gone AS (
+        DELETE FROM account_exports WHERE id IN (
+          SELECT id FROM account_exports WHERE expires_at <= now()
+           ORDER BY expires_at LIMIT greatest(p_limit, 0) FOR UPDATE SKIP LOCKED)
+        RETURNING 1)
+      SELECT count(*)::integer FROM gone
+    $body$
+  $f$, current_schema());
+
+  -- The caller's exports that have not lapsed, newest first, without the documents. At most 20:
+  -- one an hour could leave 168 in a week, and the page shows the latest.
   EXECUTE format($f$
     CREATE FUNCTION relay_account_exports(p_user text)
       RETURNS TABLE (id text, created_at timestamptz, expires_at timestamptz, bytes integer)
@@ -146,8 +164,10 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION relay_create_account_export(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION relay_purge_account_exports(integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_account_exports(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_account_export_document(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_create_account_export(text, text) TO relay_api;
+GRANT EXECUTE ON FUNCTION relay_purge_account_exports(integer) TO relay_api;
 GRANT EXECUTE ON FUNCTION relay_account_exports(text) TO relay_api;
 GRANT EXECUTE ON FUNCTION relay_account_export_document(text, text) TO relay_api;

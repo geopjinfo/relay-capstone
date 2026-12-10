@@ -12,6 +12,8 @@ function setup(outcome: CreateAccountExportOutcome, opts: { mail?: boolean } = {
   const made: AccountExportSummary[] = [];
   const enqueued: { template: string; to: string }[] = [];
   const appended: unknown[] = [];
+  const purged: number[] = Array.from({ length: 1_200 }, (_, i) => i);
+  const purgeSpy = vi.fn((limit: number) => Promise.resolve(purged.splice(0, limit).length));
   const repos: AccountExportRepositories = {
     exports: {
       create: vi.fn((_user: string, id: string) => {
@@ -26,7 +28,12 @@ function setup(outcome: CreateAccountExportOutcome, opts: { mail?: boolean } = {
         return Promise.resolve(outcome);
       }),
       list: vi.fn(() => Promise.resolve(made)),
-      document: vi.fn(() => Promise.resolve(null)),
+      document: vi.fn((_user: string, id: string) =>
+        Promise.resolve(
+          made.some((e) => e.id === id) ? { text: '{"a":"é"}', createdAt: new Date(NOW) } : null,
+        ),
+      ),
+      purgeLapsed: purgeSpy,
     },
     account: {
       profile: vi.fn(() =>
@@ -60,7 +67,7 @@ function setup(outcome: CreateAccountExportOutcome, opts: { mail?: boolean } = {
     mail: opts.mail === false ? null : MAIL,
     now: () => NOW,
   });
-  return { service, made, enqueued, appended };
+  return { service, made, enqueued, appended, purgeSpy };
 }
 
 describe('export my data (REQ-726 part three, D-2407)', () => {
@@ -103,5 +110,22 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
     expect(res.ok ? null : res.error.code).toBe('unauthorized');
     const file = await service.download('usr_1', 'exp_nope');
     expect(file.ok ? null : file.error.code).toBe('not_found');
+  });
+  it('REQ-726: each download is audited with the file size, and the file is named by its day', async () => {
+    const { service, appended } = setup('created', { mail: false });
+    const made = await service.create('usr_1');
+    const id = made.ok ? made.value.id : '';
+    const file = await service.download('usr_1', id);
+    expect(file.ok && file.value.fileName).toBe('relay-account-export-2026-12-10.json');
+    expect(appended.at(-1)).toMatchObject({
+      action: 'account_data_downloaded',
+      summary: { export_id: id, bytes: 10 },
+    });
+  });
+
+  it('REQ-726: the sweep deletes lapsed exports in batches until none are left', async () => {
+    const { service, purgeSpy } = setup('created');
+    expect(await service.purge()).toBe(1_200);
+    expect(purgeSpy).toHaveBeenCalledTimes(3);
   });
 });

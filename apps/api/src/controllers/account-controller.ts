@@ -61,7 +61,11 @@ export interface AccountController {
   ): Promise<HttpResult<AccountExportCreated | ErrorBody>>;
   listExports(token: string | null): Promise<HttpResult<AccountExports | ErrorBody>>;
   /** The export file as JSON text, or an error body. */
-  downloadExport(token: string | null, id: string): Promise<HttpResult<string | ErrorBody>>;
+  downloadExport(
+    token: string | null,
+    id: string,
+    trail: AuthTrail,
+  ): Promise<HttpResult<string | ErrorBody>>;
 }
 
 /**
@@ -167,11 +171,11 @@ export function createAccountController(deps: {
         headers: NO_STORE,
       };
     },
-    async downloadExport(token, id) {
+    async downloadExport(token, id, trail) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
       if (deps.exports === undefined) return noExports;
-      const res = await deps.exports.download(who.user.id, id);
+      const res = await deps.exports.download(who.user.id, id, trail);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.downloadAccountExport,
