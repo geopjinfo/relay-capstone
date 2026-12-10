@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { BillingAccount } from '@relay/db';
 import {
+  CHECKOUT_WINDOW_MS,
   createBillingService,
   type BillingGateway,
   type BillingRepositories,
@@ -66,19 +67,21 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
     ]);
   });
 
-  it('REQ-771: a second checkout on the same UTC day replays one session; the next day is a new one', async () => {
+  it('REQ-771: a second checkout within 10 minutes replays one session; a later one is new', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      vi.setSystemTime(new Date('2026-12-10T23:59:00Z'));
+      const start = 3 * CHECKOUT_WINDOW_MS;
+      vi.setSystemTime(start + 1_000);
       const first = setup({ customerId: 'cus_a' });
       await first.service.checkout('team', log, TEST_SOURCE);
+      vi.setSystemTime(start + CHECKOUT_WINDOW_MS - 1_000);
       await first.service.checkout('team', log, TEST_SOURCE);
-      vi.setSystemTime(new Date('2026-12-11T00:01:00Z'));
+      vi.setSystemTime(start + CHECKOUT_WINDOW_MS + 1_000);
       await first.service.checkout('team', log, TEST_SOURCE);
       expect(first.calls.map((c) => c.args[0])).toMatchObject([
-        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-10' },
-        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-10' },
-        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-11' },
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-3' },
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-3' },
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-4' },
       ]);
     } finally {
       vi.useRealTimers();

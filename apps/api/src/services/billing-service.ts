@@ -25,6 +25,9 @@ export interface BillingGateway {
   ): Promise<{ readonly url: string }>;
 }
 
+/** How long two Checkouts for one org count as the same click (D-2077). */
+export const CHECKOUT_WINDOW_MS = 10 * 60_000;
+
 export interface BillingRepositories {
   readonly billingAccounts: Pick<BillingAccountRepository, 'current'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -110,9 +113,11 @@ export function createBillingService(deps: {
           planKey,
           successUrl: `${deps.returnUrl}?checkout=done`,
           cancelUrl: `${deps.returnUrl}?checkout=cancelled`,
-          // One key per org, customer and UTC day: a double click or a second tab replays the
-          // same session instead of opening a second one that could also be paid.
-          idempotencyKey: `relay-checkout-${acct.orgId}-${forCustomer}-${new Date().toISOString().slice(0, 10)}`,
+          // One key per org, customer and 10-minute window: a double click or a second tab
+          // replays one session. Stripe also replays a stored 5xx, so the window stays short.
+          idempotencyKey: `relay-checkout-${acct.orgId}-${forCustomer}-${String(
+            Math.floor(Date.now() / CHECKOUT_WINDOW_MS),
+          )}`,
         }),
       );
       await audited(source, 'checkout_started', acct.orgId, planKey);
