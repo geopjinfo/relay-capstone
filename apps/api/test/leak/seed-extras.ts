@@ -35,6 +35,8 @@ export interface LeakExtras {
   readonly workspaceSlug: string;
   /** A domain B's org has proved, with B's own SSO provider (REQ-736). */
   readonly ssoDomain: string;
+  /** An open invite into B's org (REQ-732). */
+  readonly inviteId: string;
   /** Values B stores under the global setting keys (through the api, so they have a history). */
   readonly settingValue: number;
   readonly orgSettingValue: number;
@@ -74,6 +76,7 @@ const ID_KEYS: readonly IdKey[] = [
   'orgSlug',
   'workspaceSlug',
   'ssoDomain',
+  'inviteId',
 ];
 
 /** The ids and names of B's extra rows, without the fixture's. */
@@ -109,6 +112,7 @@ export async function seedLeakExtras(
     orgSlug: `b-org-${tag}`,
     workspaceSlug: `b-ws-${tag}`,
     ssoDomain: `b-${tag}.example`,
+    inviteId: `inv_b${hex(12)}`,
     acceptanceId: `acc_b${tag}`,
     workspaceTemplateId: `b-template-${tag}`,
     projectId: `prj_b${tag}`,
@@ -290,6 +294,11 @@ export async function seedLeakExtras(
       );
     }
     await c.query('UPDATE organizations SET slug = $1 WHERE id = $2', [x.orgSlug, b.orgId]);
+    await c.query(
+      `INSERT INTO org_invites (id, org_id, email, org_role, expires_at)
+       VALUES ($1, $2, 'invited@b.example', 'member', now() + interval '7 days')`,
+      [x.inviteId, b.orgId],
+    );
     await c.query(
       `INSERT INTO org_domains (org_id, domain, challenge, verified_at) VALUES ($1, $2, $3, now())`,
       [b.orgId, x.ssoDomain, randomBytes(24).toString('base64url')],
