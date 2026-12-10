@@ -10,6 +10,9 @@ import { startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const B = 'ws_hook_b';
 const SECRET = 'hook-limits-secret-0123456789';
+// Malformed, so the service answers 404 without a lookup: this pins the limiter alone. A
+// well-formed token still needs a tenant lookup by token in multi mode (REQ-713 part two).
+const CAPTURE_TOKEN = 'not-a-real-token';
 let h: ApiHarness;
 let seq = 0;
 let ipSeq = 0;
@@ -134,13 +137,13 @@ describe('webhooks in multi mode (REQ-766)', () => {
     expect(codes).toEqual([202, 202, 202, 429]);
   });
 
-  it('REQ-766: the capture address, which has no tenant, is limited the same way and never a 500', async () => {
+  it('REQ-766: the capture address, which has no tenant, is held to the same per-address limit', async () => {
     const ip = nextIp();
     const codes: number[] = [];
     for (let i = 0; i < 4; i += 1) {
       const res = await h.app.inject({
         method: 'POST',
-        url: '/capture/not-a-real-token',
+        url: `/capture/${CAPTURE_TOKEN}`,
         remoteAddress: ip,
         headers: { 'content-type': 'application/json' },
         payload: '{}',
@@ -173,7 +176,7 @@ describe('webhooks in multi mode (REQ-766)', () => {
     const bCodes = [(await fire(b, nextIp())).statusCode, (await fire(b, nextIp())).statusCode];
     expect(bCodes).toEqual([202, 429]);
     const aCodes = [(await fire(a, nextIp())).statusCode, (await fire(a, nextIp())).statusCode];
-    // A's own limit (4) was set before this test and has room for both.
+    // A's own limit (4) has room for both.
     expect(aCodes).toEqual([202, 202]);
   });
 });
