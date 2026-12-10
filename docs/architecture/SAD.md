@@ -1611,11 +1611,11 @@ Logs never carry a secret, token, cookie, password, TOTP code or payload above d
 
 | Metric | Type | Labels | Answers |
 |---|---|---|---|
-| `relay_queue_depth` | gauge | `state` (`ready`, `leased`, `parked`) | How much work is waiting, and where |
+| `relay_queue_depth` | gauge | `state` (`ready`, `leased`, `parked`) | How much work is waiting, and where; multi mode leaves out suspended orgs' work except leases a worker still holds (D-2269) |
 | `relay_jobs_due_or_leased` | gauge | none | The KEDA query's count of due and leased jobs, capped at 100,000; multi mode leaves out suspended orgs' due jobs and expired leases, which the PostgreSQL trigger counts (D-2269) |
 | `relay_step_schedule_to_start_seconds` | histogram | | Time from a job being due (`run_at`) to a worker claiming it; the first sign that workers are short |
 | `relay_queue_wait_seconds` | histogram | | Multi mode only (REQ-745, D-2231): time from a ready job being due to a worker claiming it, reclaims left out, in buckets from 0.5 s to 30 minutes, so a noisy neighbour's minutes-long waits are visible. No org label |
-| `relay_org_jobs_due` | gauge | `org_id` (the top `RELAY_ORG_DUE_TOP_N` orgs, default 10, plus `other`) | Multi mode only (REQ-745, D-2230): due ready jobs per org, read every 30 s from `jobs_ready_org_run_at_idx`; at most N + 1 series per worker. Each org is counted no further than 10,000, so a value of 10,000 means at least that many, and one read visits at most about 100,000 index entries; past that budget the orgs later in id order are left out and a warning is logged. One worker reads at a time (a try lock held for the read only). KEDA doesn't read it |
+| `relay_org_jobs_due` | gauge | `org_id` (the top `RELAY_ORG_DUE_TOP_N` orgs, default 10, plus `other`) | Multi mode only (REQ-745, D-2230): due ready jobs per org, read every 30 s from `jobs_ready_org_run_at_idx`; at most N + 1 series per worker. A suspended org is left out without reading its jobs (D-2269). Each org is counted no further than 10,000, so a value of 10,000 means at least that many, and one read visits at most about 100,000 index entries; past that budget the orgs later in id order are left out and a warning is logged. One worker reads at a time (a try lock held for the read only). KEDA doesn't read it |
 | `relay_step_duration_seconds` | histogram | `node_type`, `status` | Step latency |
 | `relay_step_attempt_failures_total` | counter | `node_type`, `class` (`transient`, `permanent`) | Failed attempts: transient ones are retried while attempts last, permanent ones aren't |
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |

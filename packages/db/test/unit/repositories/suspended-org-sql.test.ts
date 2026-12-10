@@ -78,7 +78,7 @@ const counts = async (filter?: ClaimFilter) => {
   return { depth, due, orgDue };
 };
 
-it('REQ-780: single mode sends the queue depth, KEDA due count and org due reads as before suspension', async () => {
+it('REQ-643, REQ-780: single mode sends the queue depth, KEDA due count and org due reads as before suspension', async () => {
   const before = {
     depth: pinned('queue-depth'),
     due: pinned('due-or-leased'),

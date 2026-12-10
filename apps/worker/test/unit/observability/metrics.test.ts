@@ -147,7 +147,7 @@ describe('worker metrics', () => {
     expect(count).toHaveBeenCalledTimes(3);
   });
 
-  it("REQ-780: the due-work gauge's help says multi mode leaves out suspended orgs, unlike the PostgreSQL trigger", async () => {
+  it("REQ-643, REQ-780: the due-work gauge's help says multi mode leaves out suspended orgs, unlike the PostgreSQL trigger", async () => {
     const help = (await metrics().registry.metrics())
       .split('\n')
       .find((l) => l.startsWith('# HELP relay_jobs_due_or_leased '));
