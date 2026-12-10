@@ -205,7 +205,13 @@ describe('claims and their proof (REQ-594)', () => {
   it('REQ-594: the site builds the proof page beside the landing page', () => {
     const input = siteConfig.build?.rolldownOptions?.input;
     const pages = typeof input === 'object' && !Array.isArray(input) ? Object.values(input) : [];
-    expect(pages.map((p) => p.split('/').at(-1))).toEqual(['index.html', 'proof.html']);
+    expect(pages.map((p) => p.split('/').at(-1))).toEqual([
+      'index.html',
+      'proof.html',
+      'terms.html',
+      'privacy.html',
+      'acceptable-use.html',
+    ]);
   });
 
   it('REQ-594: a fresh proof cannot carry a stale one beside it', () => {

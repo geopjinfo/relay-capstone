@@ -60,6 +60,9 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
+    // Verify, reset and invite tokens (REQ-721): spending is a column grant (checked below);
+    // the sweep deletes long-expired rows.
+    account_tokens: ['DELETE', 'INSERT', 'SELECT'],
     // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
     // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
     ai_cost_ledger: ['INSERT', 'SELECT'],
@@ -372,10 +375,11 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'account_tokens', column_name: 'used_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_budgets', column_name: 'limit_micros', privilege_type: 'UPDATE' },
       { table_name: 'ai_budgets', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_budgets', column_name: 'updated_by', privilege_type: 'UPDATE' },
@@ -639,6 +643,7 @@ describe('database roles', () => {
 
   it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets, schedules and Slack links and codes", async () => {
     for (const table of [
+      'account_tokens',
       'api_keys',
       'users',
       'org_memberships',

@@ -5265,6 +5265,62 @@ Part two (D-1601) is the panel on the Try page.
 - `POST /runs/{runId}/kill-worker` on the controller, with its own bearer token, reads the run's `lease_owner` while its job is leased and asks the gate to kill the host named before the first `:` (a container's hostname is its short id). A run with no lease answers 409, a host outside the labelled workers or a container that died first answers 409 `worker_not_killable` (only on the gate's own `not_a_target` or `bad_target`), and the gate's 429 passes through; any other gate answer, such as a 404 from a wrong `CHAOS_GATE_URL`, is 502 `gate_failed`. The controller refuses to start when its token and the gate's are the same.
 - Only workers are labelled, only in the demo overlay. Neither the api nor the worker source mentions the controller or the socket, their packages don't depend on it and their Dockerfiles don't build it. `compose.yaml` and the Helm chart have no chaos service, socket mount or label. Under the overlay the gate is the only service with the socket, sits only on an internal network, publishes no port, drops every capability and runs read-only (tests).
 
+## v3 T0 foundations
+
+### REQ-703 RLS coverage lint (v3 Must, T0)
+- `checkRlsCoverage` in `@relay/db` reads the migrated schema's catalog, not a hand-kept list. Every table (not a partition) with a `workspace_id` column has row-level security on, not forced, and exactly one restrictive `relay_api` policy for all commands whose `USING` and `WITH CHECK` are both `workspace_id = current_setting('relay.workspace_id', true)`.
+- Every table with an `org_id` column has row-level security on, not forced, and one restrictive `relay_api` policy for all commands that holds `org_id` to the org of the transaction's workspace.
+- The api holds no privilege on any partition, TRUNCATE and column grants included; partitions are reached through their parent's policies. A view or materialized view with a tenant column that the api can read must be `security_invoker`, since a view otherwise runs with its owner's rights and the owner is not held by RLS.
+- `RLS_EXCEPTIONS` lists each table allowed to miss a rule, with the rule and a reason. An exception that no longer matches a failing table is reported, so the list can't go stale. Today the only one is `workspaces` for the org rule, since its policy holds the api to its own row by id.
+- The check runs as a `db:int` test on the template every test database is cloned from, so every migration on the branch is checked in `ci:local` and CI. A failing table is named with what is wrong.
+- The REQ-219 suite takes its tenant tables from the same catalog query, so a new tenant table needs no list edit there; its seeding must still give the table rows in both workspaces.
+
+### REQ-704 Two-tenant fixture (v3 Must, T0)
+- `seedTwoTenants(pool, options)` in `test/harness/two-tenant.ts` seeds tenant A and tenant B in one transaction through the owner pool and returns each tenant's ids: org, workspace, user and email, API key id and token, a published workflow, a run parked on its approval gate with its pending approval, a secret, a connection with its version, and a workspace-scope AI budget.
+- Tenant B always gets its own org and workspace. Tenant A defaults to `org_default`/`ws_default`, the workspace single mode serves; `a: 'fresh'` gives A its own org too.
+- Every call makes fresh ids, so a test file can seed more than once. A and B share no id.
+- API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
+- As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
+- Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
+
+## v3 T2 sign-up primitives
+
+### REQ-721 Single-use account tokens (v3 Must, T2)
+The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) links (D-2050). The routes that send and spend them wait on tenant routing (T1).
+- A verify or reset token is 32 random bytes in base64url (43 characters, the contract's `EmailToken`); an invite token adds v2's `rly_inv_` prefix. `account_tokens` keeps its SHA-256, purpose, subject (a user or invite id), address and expiry; never the token.
+- Spending is one UPDATE, so of many requests at once exactly one wins; a spent, retired, expired or other-purpose token spends nothing, and a malformed one is refused before the database. A refusal says `token_invalid` (unknown, malformed or another purpose), `token_used` (spent or replaced) or `token_expired`.
+- Issuing a token retires the subject's live tokens of the same purpose. Expiry is 24 h to verify, 1 h to reset and 7 days for an invite.
+- A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
+- The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
+
+## v3 T6 isolation hardening
+
+### REQ-764 SSRF guard in multi mode (v3 Must, T6)
+- The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
+- `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.
+- `RELAY_SSRF_DENY` takes comma-separated host names, addresses (brackets allowed for IPv6) and CIDRs; a malformed entry stops the worker. A denied name or a literal in a denied range is refused before the allowlist is consulted; a name whose answers include a denied address is refused like a private one. It applies in both modes, for the host's own public address.
+- In multi mode the hosts of `DATABASE_URL`, `DATABASE_LISTEN_URL`, `MOCK_WORLD_URL`, `NOTIFY_EMAIL_URL`, `AI_BASE_URL`, `RELAY_SMTP_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `METRICS_HOST` (unless a wildcard) and the forwarder join, each host of a multi-host database URL on its own, the deny list, with the metadata names `metadata`, `metadata.google.internal`, `metadata.goog`, `instance-data` and `instance-data.ec2.internal`, refused before any DNS lookup.
+- The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
+- A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
+
+### REQ-768 Threat model rows for tenancy (v3 Must, T6)
+Part one is the threat model rows (D-2103). Part two, the ASVS L2 re-run in multi mode, waits on the cross-tenant leak suite (REQ-760) and isn't done.
+
+- `docs/architecture/threat-model.md` has a B17 boundary for `RELAY_TENANCY=multi` (tenant to tenant, and the platform operator to a tenant) in the boundary table and its own STRIDE section, with rows for all six letters, plus a tenant actor, a platform operator actor, asset A12, abuse case AC23 and a residual risk row.
+- The rows cover cross-tenant reads by id (404, not 403; REQ-760, REQ-761), the worker role's RLS bypass (REQ-714, REQ-761), side channels (REQ-762), SSRF to the platform's own services (REQ-764), noisy neighbours (REQ-740 to REQ-746), shared runtime limits (REQ-765), name squatting (REQ-705, REQ-706), operator access (REQ-780, REQ-781), sign-up abuse (REQ-720 to REQ-725), hosted BYOK (REQ-754), per-org keys and crypto-shred (REQ-763) and audit by org (REQ-767).
+- Every row's status names its REQ. A control that isn't on main is **Planned**; a row where a v2 control holds part of the line is **Partial** and cites that control's REQ, which must be done in the traceability matrix. No row says Built.
+- `test/unit/tooling/threat-model.test.ts` fails when B17 is missing from the boundary table, misses a STRIDE letter, has a row without a REQ in its status, backs a Built or Partial row with a REQ that isn't done, or drops one of the sixteen v3 isolation REQs it lists.
+
+## v3 T8 hosted operations
+
+### REQ-784 Legal pages and abuse address (v3 Should, T8)
+Decision D-2104.
+- The site builds three static pages, `/terms.html`, `/privacy.html` and `/acceptable-use.html`, with the landing page's stylesheet, no script and the site's strict CSP.
+- Each page shows its version and date ("Version 2026-12-09"). The versions come from one module, `apps/site/src/legal.ts`, so a later sign-up can store the version a user accepted; a test keeps each page equal to it.
+- The landing page footer links the three pages and shows the abuse report address; each legal page's footer links the other two and the address, and the acceptable use page says how to report abuse there. The address is one constant, `ABUSE_ADDRESS`.
+- The pages name George Joseph, as an individual, as the operator; say there is no warranty, no service level and that the service may change or stop; ask that no production workloads or sensitive personal data be sent; and say only what the code does today. The privacy notice lists what the hosted trial keeps (account, work, audit events, request logs with the client IP, opt-in prompt capture), every `__Host-relay_*` cookie the api sets, the single sign-on providers in `OIDC_PRESETS`, that AI steps use the operator's model key unless a workspace adds its own, retention, and the site's optional page counting exactly as the analytics Caddyfile does it. Controls not built yet (export, account deletion, terms acceptance, support access, plan limits) are named as planned. Tests pin the cookie names, the providers, the client IP and the operator's model key against the code.
+- Each page passes axe's WCAG 2.2 AA rules in both themes at 1280 and 375 px, and every sentence passes the brand claims check (REQ-307).
+
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
