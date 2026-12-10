@@ -185,6 +185,17 @@ export const API_ENV_SCHEMA = z
       .string()
       .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
       .default('groups'),
+    // Platform operators (REQ-780, D-2180): comma-separated user ids, multi mode only.
+    RELAY_OPERATOR_USER_IDS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .regex(
+          /^usr_[A-Za-z0-9_-]{1,64}(,usr_[A-Za-z0-9_-]{1,64}){0,19}$/,
+          'must be 1 to 20 comma-separated user ids (usr_...)',
+        )
+        .optional(),
+    ),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
@@ -447,6 +458,8 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
   readonly tenancy: TenancyMode;
+  /** RELAY_OPERATOR_USER_IDS (REQ-780): the platform operators; empty means no operator routes. */
+  readonly operatorUserIds: readonly string[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   /** DATABASE_HOLD_CAP_MS (REQ-746): the longest a request's transaction may hold a connection; null is off. */
@@ -716,6 +729,10 @@ export function loadApiConfig(
       : []),
     ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
+      : []),
+    // A single-mode install has one org and its owner; an operator above it has nothing to run.
+    ...(!multi && (env['RELAY_OPERATOR_USER_IDS'] ?? '').trim() !== ''
+      ? [{ path: 'RELAY_OPERATOR_USER_IDS', message: 'needs RELAY_TENANCY=multi' }]
       : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
@@ -1011,6 +1028,7 @@ export function loadApiConfig(
         ? [...profile.flags, tenancy.flag]
         : profile.flags,
     tenancy: multi ? 'multi' : 'single',
+    operatorUserIds: multi ? [...new Set(e.RELAY_OPERATOR_USER_IDS?.split(',') ?? [])] : [],
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     retry: {

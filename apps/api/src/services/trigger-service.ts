@@ -10,6 +10,7 @@ import type {
   ApiKeyRepository,
   AuditRepository,
   BillingHoldRepository,
+  OrgSuspensionRepository,
   IntakeHoldRepository,
   JobRepository,
   RunRepository,
@@ -289,6 +290,8 @@ export interface TriggerRepositories {
   readonly secretBindings?: Pick<WorkflowSecretBindingRepository, 'list'>;
   /** Needed only with RELAY_BILLING on (REQ-773). */
   readonly billingHolds?: Pick<BillingHoldRepository, 'readOnlySince'>;
+  /** Needed only in multi mode (REQ-780). */
+  readonly orgSuspensions?: Pick<OrgSuspensionRepository, 'suspendedSince'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -375,6 +378,11 @@ export function createTriggerService(deps: {
    * its new runs are refused with 403 until Stripe reports it paid. Absent: never read.
    */
   readonly billingHold?: { readonly graceDays: number };
+  /**
+   * Multi mode (REQ-780, D-2181): a suspended org's new runs are refused with 403 until the
+   * operator unsuspends it. Absent (single mode): never read.
+   */
+  readonly orgSuspension?: boolean;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -681,6 +689,36 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * Suspension (REQ-780): the same reach as dunning. A failure handler or a call_workflow child
+   * belongs to a run already going; stopping those is the claim's job, not admission's.
+   */
+  async function suspended(
+    repos: TriggerRepositories,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<ServiceFailure | null> {
+    if (
+      deps.orgSuspension !== true ||
+      triggerType === FAILURE_TRIGGER ||
+      triggerType === 'call_workflow'
+    ) {
+      return null;
+    }
+    if (repos.orgSuspensions === undefined)
+      throw new Error('the org suspension repository is not wired');
+    const since = await repos.orgSuspensions.suspendedSince();
+    if (since === null) return null;
+    log.warn(
+      { trigger_type: triggerType, suspended_at: since.toISOString() },
+      'trigger refused: org suspended',
+    );
+    return {
+      code: 'forbidden',
+      message: `this organization was suspended by the platform operator at ${since.toISOString()}; new runs start again once it is unsuspended`,
+    };
+  }
+
+  /**
    * The intake hold gate (REQ-385, D-1760 C1), before the run insert so a refusal commits
    * nothing: KEY SHARE on the workflow row, then the hold and, for a caller that can retry, the
    * held count. A schedule occurrence, a failure handler and a call_workflow child are never
@@ -761,6 +799,8 @@ export function createTriggerService(deps: {
     if (!connectionPins.ok) return connectionPins;
     // Operator re-runs still go through admission even when they carry handler provenance.
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
+    const halted = await suspended(repos, admissionTrigger, log);
+    if (halted !== null) return { ok: false, error: halted };
     const overdue = await billingHeld(repos, admissionTrigger, log);
     if (overdue !== null) return { ok: false, error: overdue };
     const full = await queueFull(repos, wf.id, admissionTrigger, log);

@@ -80,6 +80,8 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createOperatorRepository,
+  createOrgSuspensionRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -404,6 +406,9 @@ import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { billingRoutes } from './routes/billing-routes.js';
+import { operatorRoutes } from './routes/operator-routes.js';
+import { createOperatorController } from './controllers/operator-controller.js';
+import { createOperatorService } from './services/operator-service.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
@@ -561,6 +566,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** RELAY_OPERATOR_USER_IDS (REQ-780); multi mode only, absent or empty means no operator. */
+  readonly operatorUserIds?: readonly string[];
   /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
   readonly billing?: {
     readonly webhookSecrets: readonly string[];
@@ -1442,8 +1449,10 @@ export function wireApi(w: Wiring): WiredApi {
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
   const billingOn = w.billing !== undefined;
+  // Multi mode only (REQ-780): a suspended org's new runs are refused at admission.
+  const suspensionOn = tenancyMode() === 'multi';
   const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
-    secretsOn || connectionsOn || billingOn
+    secretsOn || connectionsOn || billingOn || suspensionOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1459,6 +1468,9 @@ export function wireApi(w: Wiring): WiredApi {
                 }
               : {}),
             ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
+            ...(suspensionOn
+              ? { orgSuspensions: createOrgSuspensionRepository(ex, currentScope()) }
+              : {}),
           }),
           h,
         )
@@ -1502,6 +1514,7 @@ export function wireApi(w: Wiring): WiredApi {
         ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
+      ...(suspensionOn ? { orgSuspension: true } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
@@ -2734,6 +2747,17 @@ export function wireApi(w: Wiring): WiredApi {
             }),
           ]),
       ...demo,
+      // The platform operator (REQ-780): multi mode with RELAY_OPERATOR_USER_IDS set.
+      ...(suspensionOn && (w.operatorUserIds ?? []).length > 0
+        ? [
+            operatorRoutes(
+              createOperatorController(
+                createOperatorService({ repo: createOperatorRepository(w.db) }),
+              ),
+              { operatorUserIds: w.operatorUserIds ?? [], sessions, ...eventsDep },
+            ),
+          ]
+        : []),
       ...(sampleCaptures === undefined
         ? []
         : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),

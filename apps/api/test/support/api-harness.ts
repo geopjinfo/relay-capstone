@@ -276,6 +276,7 @@ export async function startApi(
           },
         }),
     ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
+    operatorUserIds: config.operatorUserIds,
     ...(config.teams === null
       ? {}
       : {

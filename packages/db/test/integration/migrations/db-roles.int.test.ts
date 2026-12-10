@@ -234,6 +234,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     org_usage_daily: ['SELECT'],
     // Billing state (REQ-771): only relay_billing_apply writes it.
     org_billing: ['SELECT'],
+    // Suspensions (REQ-780): read at trigger time; only relay_operator_suspend writes them.
+    org_suspensions: ['SELECT'],
     workspaces: ['SELECT'],
   },
   relay_worker: {

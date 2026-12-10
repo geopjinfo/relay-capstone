@@ -1,0 +1,86 @@
+import { pino } from 'pino';
+import { describe, expect, it } from 'vitest';
+import type { OperatorOrg, OperatorRepository } from '@relay/db';
+import { createOperatorService } from '../../../src/services/operator-service.js';
+
+const log = pino({ level: 'silent' });
+const ACTOR = { userId: 'usr_op', channel: 'console', requestId: 'r1' } as const;
+
+const org = (id: string, over: Partial<OperatorOrg> = {}): OperatorOrg => ({
+  orgId: id,
+  name: id,
+  createdAt: new Date(0),
+  planKey: 'free',
+  limits: { workflows: 10 },
+  limitsOverride: null,
+  suspendedAt: null,
+  suspendedReason: null,
+  workspaces: 1,
+  members: 1,
+  usage: { runs: 0, steps: 0, aiSpendMicros: 0 },
+  ...over,
+});
+
+function repo(orgs: OperatorOrg[], outcome: 'set' | 'no_plan' | 'unknown_org' = 'set') {
+  const calls: { since: string[]; overrides: unknown[] } = { since: [], overrides: [] };
+  const r: OperatorRepository = {
+    list: (after, limit, since) => {
+      calls.since.push(since);
+      return Promise.resolve(orgs.filter((o) => after === null || o.orgId > after).slice(0, limit));
+    },
+    get: (id) => Promise.resolve(orgs.find((o) => o.orgId === id) ?? null),
+    setLimitsOverride: (_id, override) => {
+      calls.overrides.push(override);
+      return Promise.resolve(outcome);
+    },
+    setSuspended: () => Promise.resolve('suspended'),
+  };
+  return { r, calls };
+}
+
+describe('operator service (REQ-780)', () => {
+  it('REQ-780: pages orgs by id and counts usage from the start of the UTC month', async () => {
+    const { r, calls } = repo([org('org_a'), org('org_b'), org('org_c')]);
+    const svc = createOperatorService({
+      repo: r,
+      now: () => new Date('2026-12-10T23:59:00Z'),
+    });
+    const first = await svc.list(null, 2);
+    expect(first.ok && first.value.orgs.map((o) => o.org.orgId)).toEqual(['org_a', 'org_b']);
+    expect(first.ok && first.value.nextCursor).toBe('org_b');
+    const last = await svc.list('org_b', 2);
+    expect(last.ok && last.value.nextCursor).toBeNull();
+    expect(calls.since).toEqual(['2026-12-01', '2026-12-01']);
+  });
+
+  it('REQ-780: effective limits are the plan with the override on top, and null for a malformed plan', async () => {
+    const { r } = repo([
+      org('org_a', { limitsOverride: { workflows: 50, members: null } }),
+      org('org_bad', { limits: { workflows: -1 } }),
+    ]);
+    const svc = createOperatorService({ repo: r });
+    const a = await svc.get('org_a');
+    expect(a.ok && a.value.effectiveLimits).toMatchObject({ workflows: 50, members: null });
+    const bad = await svc.get('org_bad');
+    expect(bad.ok && bad.value.effectiveLimits).toBeNull();
+    expect(bad.ok && bad.value.planLimits).toEqual({ workflows: -1 });
+  });
+
+  it('REQ-780: an override stores only the keys sent, an empty one clears, and a plan-less org is refused', async () => {
+    const { r, calls } = repo([org('org_a')]);
+    const svc = createOperatorService({ repo: r });
+    await svc.setLimits('org_a', { workflows: 5, members: null }, ACTOR, log);
+    await svc.setLimits('org_a', {}, ACTOR, log);
+    expect(calls.overrides).toEqual([{ workflows: 5, members: null }, null]);
+    const none = createOperatorService({ repo: repo([org('org_a')], 'no_plan').r });
+    expect(await none.setLimits('org_a', { workflows: 1 }, ACTOR, log)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    const missing = createOperatorService({ repo: repo([], 'unknown_org').r });
+    expect(await missing.setLimits('org_x', null, ACTOR, log)).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+  });
+});

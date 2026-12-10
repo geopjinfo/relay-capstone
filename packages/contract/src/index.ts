@@ -990,3 +990,12 @@ export {
   BillingState,
   BillingWebhookAck,
 } from './billing.js';
+export {
+  OperatorLimitsOverride,
+  OperatorLimitsRequest,
+  OperatorOrg,
+  OperatorOrgList,
+  OperatorOrgListQuery,
+  OperatorOrgParams,
+  OperatorSuspendRequest,
+} from './operator.js';

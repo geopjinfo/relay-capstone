@@ -1369,7 +1369,17 @@ interface OrgPlansTable {
   org_id: string;
   plan_key: string;
   limits: Json;
+  /** The operator's per-org override (REQ-780); its keys win over `limits`. */
+  limits_override: Generated<Json | null>;
   updated_at: Generated<Date>;
+}
+
+/** A suspended org (REQ-780); written only by relay_operator_suspend. */
+interface OrgSuspensionsTable {
+  org_id: string;
+  suspended_at: Date;
+  reason: string;
+  suspended_by: string;
 }
 
 /** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
@@ -1482,6 +1492,7 @@ export interface Database {
   org_plans: OrgPlansTable;
   org_usage_daily: OrgUsageDailyTable;
   org_billing: OrgBillingTable;
+  org_suspensions: OrgSuspensionsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;

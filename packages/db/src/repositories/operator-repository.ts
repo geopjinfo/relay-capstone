@@ -1,0 +1,141 @@
+import { sql, type Kysely } from 'kysely';
+import { z } from 'zod';
+import type { Database } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
+
+/** What the platform operator sees of an org (REQ-780): metadata, plan, state and counts only. */
+export interface OperatorOrg {
+  readonly orgId: string;
+  readonly name: string;
+  readonly createdAt: Date;
+  /** Null when the org has no plan row. */
+  readonly planKey: string | null;
+  /** The plan's stored limits object, unparsed: the service parses it, as the plan read does. */
+  readonly limits: unknown;
+  readonly limitsOverride: unknown;
+  readonly suspendedAt: Date | null;
+  readonly suspendedReason: string | null;
+  readonly workspaces: number;
+  readonly members: number;
+  /** Summed from the daily counters (REQ-751) since the day asked for. */
+  readonly usage: { readonly runs: number; readonly steps: number; readonly aiSpendMicros: number };
+}
+
+export type SetLimitsOutcome = 'unknown_org' | 'no_plan' | 'unchanged' | 'set';
+export type SuspendOutcome = 'unknown_org' | 'unchanged' | 'suspended' | 'unsuspended';
+
+/** Who made an operator change, for the org's audit rows. */
+export interface OperatorActor {
+  readonly userId: string;
+  readonly channel: 'console' | 'api' | 'cli';
+  readonly requestId: string | null;
+}
+
+const count = z.coerce.number().int().nonnegative();
+const orgRow = z.object({
+  org_id: z.string(),
+  name: z.string(),
+  created_at: z.date(),
+  plan_key: z.string().nullable(),
+  limits: z.unknown(),
+  limits_override: z.unknown(),
+  suspended_at: z.date().nullable(),
+  suspended_reason: z.string().nullable(),
+  workspaces: count,
+  members: count,
+  runs: count,
+  steps: count,
+  ai_spend_micros: count,
+});
+
+const toOrg = (raw: unknown): OperatorOrg => {
+  const r = orgRow.parse(raw);
+  return {
+    orgId: r.org_id,
+    name: r.name,
+    createdAt: r.created_at,
+    planKey: r.plan_key,
+    limits: r.limits ?? null,
+    limitsOverride: r.limits_override ?? null,
+    suspendedAt: r.suspended_at,
+    suspendedReason: r.suspended_reason,
+    workspaces: r.workspaces,
+    members: r.members,
+    usage: { runs: r.runs, steps: r.steps, aiSpendMicros: r.ai_spend_micros },
+  };
+};
+
+/**
+ * The platform operator's reads and changes across orgs (REQ-780). Every call goes through a
+ * definer function, so the api role gains no read of any org's tenant data.
+ */
+export interface OperatorRepository {
+  /** Up to `limit` (1 to 200) orgs in id order, after `after` when given. `since`: YYYY-MM-DD. */
+  list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrg[]>;
+  get(orgId: string, since: string): Promise<OperatorOrg | null>;
+  /** Sets or, with null, clears the org's limits override; audited in the org when it changes. */
+  setLimitsOverride(
+    orgId: string,
+    override: Readonly<Record<string, number | null>> | null,
+    actor: OperatorActor,
+  ): Promise<SetLimitsOutcome>;
+  /** Suspends with a reason, or unsuspends with null; audited in the org when it changes. */
+  setSuspended(orgId: string, reason: string | null, actor: OperatorActor): Promise<SuspendOutcome>;
+}
+
+const day = z.iso.date();
+
+export function createOperatorRepository(db: Kysely<Database>): OperatorRepository {
+  const orgs = async (orgId: string | null, after: string | null, limit: number, since: string) => {
+    const res = await sql`
+      SELECT * FROM relay_operator_orgs(${orgId}, ${after}, ${limit}, ${day.parse(since)}::date)
+    `.execute(db);
+    return res.rows.map(toOrg);
+  };
+  return {
+    list: (after, limit, since) => orgs(null, after, limit, since),
+    async get(orgId, since) {
+      return (await orgs(orgId, null, 1, since))[0] ?? null;
+    },
+    async setLimitsOverride(orgId, override, actor) {
+      const res = await sql<{ outcome: SetLimitsOutcome }>`
+        SELECT relay_operator_set_limits(${orgId},
+          ${override === null ? null : JSON.stringify(override)}::jsonb,
+          ${actor.userId}, ${actor.channel}, ${actor.requestId}) AS outcome`.execute(db);
+      return z
+        .object({ outcome: z.enum(['unknown_org', 'no_plan', 'unchanged', 'set']) })
+        .parse(res.rows[0]).outcome;
+    },
+    async setSuspended(orgId, reason, actor) {
+      const res = await sql<{ outcome: SuspendOutcome }>`
+        SELECT relay_operator_suspend(${orgId}, ${reason !== null}, ${reason},
+          ${actor.userId}, ${actor.channel}, ${actor.requestId}) AS outcome`.execute(db);
+      return z
+        .object({ outcome: z.enum(['unknown_org', 'unchanged', 'suspended', 'unsuspended']) })
+        .parse(res.rows[0]).outcome;
+    },
+  };
+}
+
+/** The scope's org suspension, read at trigger time (REQ-780). */
+export interface OrgSuspensionRepository {
+  /** When the scope's org was suspended, or null when it isn't. */
+  suspendedSince(): Promise<Date | null>;
+}
+
+export function createOrgSuspensionRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope,
+): OrgSuspensionRepository {
+  return {
+    async suspendedSince() {
+      const row = await db
+        .selectFrom('org_suspensions as s')
+        .innerJoin('workspaces as w', 'w.org_id', 's.org_id')
+        .select('s.suspended_at')
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      return row?.suspended_at ?? null;
+    },
+  };
+}
