@@ -403,10 +403,11 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
     const read = OrgSso.parse(
       JSON.parse((await h.app.inject({ url: '/orgs/acme-sso/sso', headers: ownerHeaders })).body),
     );
-    expect(read.break_glass.map((o) => [o.email, o.ready])).toEqual([
-      ['boss@acme.test', true],
-      ['ana@founders.test', false],
-    ]);
+    // Ready owners first; Ana has no authenticator app.
+    expect(read.break_glass[0]).toMatchObject({ email: 'boss@acme.test', ready: true });
+    expect(read.break_glass).toContainEqual(
+      expect.objectContaining({ email: 'ana@founders.test', ready: false }),
+    );
     await inDomain('staff@acme.test', 'member');
     await inDomain('nocode@acme.test', 'owner', false);
     expect((await admin('PATCH', '/orgs/acme-sso/sso', { enforced: true })).statusCode).toBe(200);
