@@ -13,6 +13,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Saved marks on settings (REQ-252, REQ-434, D-2272): Appearance fields and runtime settings show "Saved" with a drawn check beside the control that changed.
 - Workflows list filter (REQ-246, D-2274): filter the loaded workflows by name or id, with a live count of matches.
 - Failed runs by error (REQ-238, D-2275): with failure routing on, the runs list filtered to Failed over a time range groups the failures by error code, with dead-letter counts and a link to recover the newest run of each group.
+- The approvals inbox says under Approve and Reject what happens next: the step the run goes on to, or that it finishes, and that rejecting cancels it (REQ-247, D-2276).
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Overview layout (REQ-302, D-2164): Needs attention sits beside the runs chart on a wide screen, and Getting started moves below the numbers, so a returning team sees its runs first.
