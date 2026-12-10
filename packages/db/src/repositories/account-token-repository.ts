@@ -57,6 +57,14 @@ export interface AccountTokenRepository {
    * it. Otherwise says why: unknown or another purpose is invalid, spent or retired is used.
    */
   spend(tokenSha256: Buffer, purpose: AccountTokenPurpose): Promise<SpendOutcome>;
+  /**
+   * A live token of this purpose without spending it, for a link's preview page (REQ-732); null
+   * for an unknown, spent, retired or expired one.
+   */
+  peek(
+    tokenSha256: Buffer,
+    purpose: AccountTokenPurpose,
+  ): Promise<{ readonly subject: string; readonly email: string } | null>;
   /** Retires every live token of this purpose for the subject, such as when an invite is revoked. */
   retire(purpose: AccountTokenPurpose, subject: string): Promise<number>;
   /** Tokens of this purpose issued in the last `seconds` for the subject, or to the address. */
@@ -120,6 +128,18 @@ export function createAccountTokenRepository(db: Kysely<Database>): AccountToken
       if (seen === undefined || seen.purpose !== purpose)
         return { ok: false, reason: 'token_invalid' };
       return { ok: false, reason: seen.used_at !== null ? 'token_used' : 'token_expired' };
+    },
+
+    async peek(tokenSha256, purpose) {
+      const row = await db
+        .selectFrom('account_tokens')
+        .select(['subject', 'email'])
+        .where('token_sha256', '=', tokenSha256)
+        .where('purpose', '=', purpose)
+        .where('used_at', 'is', null)
+        .where('expires_at', '>', sql<Date>`now()`)
+        .executeTakeFirst();
+      return row ?? null;
     },
 
     async retire(purpose, subject) {

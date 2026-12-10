@@ -77,6 +77,11 @@ export function createSignupService(deps: {
    * address gets no password account. Public through /auth/sso/start, so it reveals no account.
    */
   readonly ssoRequired?: (email: string) => Promise<boolean>;
+  /**
+   * The address an open invite went to (REQ-732). Without it an invite token is refused: an
+   * unchecked one would skip the personal org and leave the account in no org at all.
+   */
+  readonly invitedAddress?: (token: string) => Promise<string | null>;
 }): SignupService {
   const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
   const newUserId = deps.newUserId ?? (() => `usr_${randomUUID()}`);
@@ -115,6 +120,17 @@ export function createSignupService(deps: {
       }
       if (request.acceptTermsVersion !== deps.termsVersion) {
         return fail('terms_outdated', 'The terms changed while the form was open; read them again');
+      }
+      if (request.inviteToken !== null) {
+        const invited =
+          deps.invitedAddress === undefined ? null : await deps.invitedAddress(request.inviteToken);
+        if (invited === null) {
+          return fail('not_found', 'This invite link has expired, been used or been revoked');
+        }
+        // The token holder already knows the address it went to, so this tells them nothing new.
+        if (invited !== email) {
+          return fail('invalid_request', 'email: must be the address the invite was sent to');
+        }
       }
       // The word itself isn't echoed: it may be part of the password.
       if (passwordContextWord(request.password, email) !== null) {

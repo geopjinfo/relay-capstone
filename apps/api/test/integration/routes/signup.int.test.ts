@@ -4,6 +4,7 @@ import { ErrorBody, SignInOptions, SignupAccepted } from '@relay/contract';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { inviteTo } from '../../support/invite-fixture.js';
 
 const PASSWORD = 'correct horse battery staple';
 const PUBLIC_URL = 'https://relay.example.test';
@@ -247,14 +248,31 @@ describe('public sign-up in multi mode (REQ-720, REQ-724, REQ-727, D-2200)', () 
 
   it('REQ-720: signing up from an invite makes no personal org (D-V3-7)', async () => {
     const email = newEmail();
-    expect((await signUp(h, { email, invite_token: INVITE })).statusCode).toBe(202);
+    const invite = await inviteTo(h, email);
+    expect((await signUp(h, { email, invite_token: invite })).statusCode).toBe(202);
     const user = await userByEmail(h, email);
+    expect(user?.email_verified_at).toBeNull();
     const orgs = await h.db
       .selectFrom('org_memberships')
       .select('org_id')
       .where('user_id', '=', user?.id ?? '')
       .execute();
     expect(orgs).toHaveLength(0);
+    // Joining waits for the verified address: the link still works for the accept.
+    const preview = await h.app.inject({ method: 'GET', url: `/invites/${invite}`, headers: CSRF });
+    expect(preview.statusCode).toBe(200);
+  });
+
+  it('REQ-732: an invite token that is not live, or went to another address, is refused and makes nothing', async () => {
+    const email = newEmail();
+    const dead = await signUp(h, { email, invite_token: INVITE });
+    expect(dead.statusCode).toBe(404);
+    expect(codeOf(dead.body)).toBe('not_found');
+    const other = await signUp(h, { email, invite_token: await inviteTo(h, newEmail()) });
+    expect(other.statusCode).toBe(400);
+    expect(codeOf(other.body)).toBe('invalid_request');
+    expect(await userByEmail(h, email)).toBeUndefined();
+    expect(await mailTo(h, email)).toHaveLength(0);
   });
 
   it('REQ-727: terms that changed while the form was open are refused', async () => {
@@ -340,7 +358,7 @@ describe('sign-up with a bot check, and invite only (REQ-720, REQ-724, REQ-729)'
     );
   });
 
-  it('REQ-729: invite-only turns sign-up off until invites can be checked, and says so', async () => {
+  it('REQ-729: invite-only takes sign-ups only from a live invite to the address, and says so', async () => {
     const opts = await inviteOnly.app.inject({
       method: 'GET',
       url: '/auth/options',
@@ -351,6 +369,23 @@ describe('sign-up with a bot check, and invite only (REQ-720, REQ-724, REQ-729)'
     expect((await signUp(inviteOnly, { email: newEmail(), invite_token: INVITE })).statusCode).toBe(
       404,
     );
+    const email = newEmail();
+    const invited = await signUp(inviteOnly, {
+      email,
+      invite_token: await inviteTo(inviteOnly, email),
+    });
+    expect(invited.statusCode).toBe(202);
+    expect(SignupAccepted.parse(JSON.parse(invited.body)).status).toBe('verification_sent');
+    expect((await userByEmail(inviteOnly, email))?.email).toBe(email);
+    // A live invite to someone else is checked as REQ-732 says, and lets no one in.
+    const stray = newEmail();
+    const other = await signUp(inviteOnly, {
+      email: stray,
+      invite_token: await inviteTo(inviteOnly, newEmail()),
+    });
+    expect(other.statusCode).toBe(400);
+    expect(codeOf(other.body)).toBe('invalid_request');
+    expect(await userByEmail(inviteOnly, stray)).toBeUndefined();
   });
 });
 

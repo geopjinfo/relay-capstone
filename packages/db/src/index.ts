@@ -481,6 +481,8 @@ export {
 } from './repositories/org-repository.js';
 export {
   createOrgInviteRepository,
+  type InviteAccept,
+  type InvitePreviewRow,
   type InviteWrite,
   type OrgInviteRepository,
   type OrgInviteRow,

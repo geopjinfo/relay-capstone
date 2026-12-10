@@ -2343,6 +2343,38 @@ export function wireApi(w: Wiring): WiredApi {
     tenancy: tenancyMode(),
     log: w.logger,
   });
+  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
+  const orgInvites =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createOrgInviteService({
+          orgs: orgStore,
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              invites: createOrgInviteRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          publicUrl: w.publicUrl ?? '',
+          // Invite and accept act in one of the org's workspaces, so its plan can be read
+          // (REQ-752's members gate, D-2185).
+          acceptUow: (workspaceId: string) =>
+            createUnitOfWork(
+              w.db,
+              (ex) => ({
+                invites: createOrgInviteRepository(ex),
+                tokens: createAccountTokenRepository(ex),
+                outbox: createEmailOutboxRepository(ex),
+                plans: createOrgPlanRepository(ex, { workspaceId }),
+                planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
+              }),
+              { ...hooks, workspaceId },
+            ),
+          ...(plansOn ? { planLimits: { log: w.logger } } : {}),
+        })
+      : undefined;
   // Google and GitHub sign-in (REQ-722): production, multi mode, each provider set up in env.
   const providerSignIn =
     production && tenancyMode() === 'multi' && (w.signInProviders?.length ?? 0) > 0
@@ -2361,23 +2393,9 @@ export function wireApi(w: Wiring): WiredApi {
             }),
           },
           ...ssoEnforcement,
-        })
-      : undefined;
-  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
-  const orgInvites =
-    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
-      ? createOrgInviteService({
-          orgs: orgStore,
-          uow: createUnitOfWork(
-            w.db,
-            (ex) => ({
-              invites: createOrgInviteRepository(ex),
-              tokens: createAccountTokenRepository(ex),
-              outbox: createEmailOutboxRepository(ex),
-            }),
-            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
-          ),
-          publicUrl: w.publicUrl ?? '',
+          ...(orgInvites === undefined
+            ? {}
+            : { invitedAddress: (token: string) => orgInvites.invitedAddress(token) }),
         })
       : undefined;
   const providerRouteList = production
@@ -2465,6 +2483,9 @@ export function wireApi(w: Wiring): WiredApi {
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
           ...ssoEnforcement,
+          ...(orgInvites === undefined
+            ? {}
+            : { invitedAddress: (token: string) => orgInvites.invitedAddress(token) }),
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
