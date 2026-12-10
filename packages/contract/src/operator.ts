@@ -99,13 +99,46 @@ export const OperatorOrgListQuery = z.strictObject({
 });
 export type OperatorOrgListQuery = z.infer<typeof OperatorOrgListQuery>;
 
+/** A row of `GET /operator/orgs`: the org and whether it has a support grant active now. */
+export const OperatorOrgListItem = OperatorOrg.extend({
+  support_active: z
+    .boolean()
+    .describe('Whether the org has an unrevoked, unexpired support grant right now'),
+});
+export type OperatorOrgListItem = z.infer<typeof OperatorOrgListItem>;
+
 export const OperatorOrgList = z.object({
-  orgs: z.array(OperatorOrg),
+  orgs: z.array(OperatorOrgListItem),
   next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
 });
 export type OperatorOrgList = z.infer<typeof OperatorOrgList>;
 
 export const OperatorOrgParams = z.object({ orgId: z.string().regex(/^org_[A-Za-z0-9_-]{1,64}$/) });
+
+/** A grant's state now: revoked wins over expired, since a revoke is the owner's own act. */
+export const SupportGrantState = z.enum(['active', 'expired', 'revoked']);
+export type SupportGrantState = z.infer<typeof SupportGrantState>;
+
+/** One of the org's support grants, whatever its state: who granted it and when, no secret. */
+export const SupportGrantHistoryItem = z.strictObject({
+  id: z.string(),
+  granted_by: z.string().describe('The user id of the org owner or admin who granted it'),
+  scope: z.literal(SUPPORT_GRANT_SCOPE).describe('Read-only access to every workspace of the org'),
+  created_at: Timestamp,
+  expires_at: Timestamp,
+  revoked_at: Timestamp.nullable().describe('Null unless the grant was revoked'),
+  state: SupportGrantState,
+});
+export type SupportGrantHistoryItem = z.infer<typeof SupportGrantHistoryItem>;
+
+/** `GET /operator/orgs/{orgId}/support/grants`: newest first. */
+export const SupportGrantHistory = z.object({ grants: z.array(SupportGrantHistoryItem) });
+export type SupportGrantHistory = z.infer<typeof SupportGrantHistory>;
+
+export const SupportGrantHistoryQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type SupportGrantHistoryQuery = z.infer<typeof SupportGrantHistoryQuery>;
 
 /** `PUT /operator/orgs/{orgId}/limits`: the whole override; null clears it. */
 export const OperatorLimitsRequest = z.strictObject({ limits: OperatorOverride.nullable() });
