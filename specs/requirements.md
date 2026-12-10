@@ -5614,7 +5614,7 @@ Part two (D-2018): every worker transaction names its workspace.
 - A claim returns the run's workspace with its lease. Every transaction the worker runs under that lease (each checkpoint, the heartbeat, the releases, and the reads between them: secrets, run keys, connections, OAuth tokens) sets `relay.workspace_id` to it when it begins.
 - The claim transactions and the queue gauges set `relay.workspace_id` to `*`, which is never a workspace's id, and the outbound webhook sender does too. An emailed approval link's gate lookup acts in the run's workspace, and the eval runner opens a routed eval run's key in that run's workspace.
 - A worker transaction that has no scope throws `UnscopedWorkerError` before it takes a connection, so a new path that forgets one fails its first test.
-- The added round trip per transaction is measured in E-034.
+- The added round trip per transaction is measured in E-036.
 - Part three adds restrictive workspace policies for the worker role on every table, with the claim and the cross-workspace sweeps allowed through `*`, and moves the worker's direct readers (presence, the audit sealer, evals, imported operations, knowledge bases) into scoped transactions.
 
 ### REQ-717 Tenant ids in logs and spans (v3 Must, T1)
