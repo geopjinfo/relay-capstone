@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
+import { setWorkspace, withWorkspace } from '../datasource/workspace-session.js';
 import type { Database } from '../schema/tables.js';
 import type { EvalCase } from './eval-suite-repository.js';
 
@@ -157,7 +158,17 @@ function readCase(v: unknown): EvalCase {
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
 
-export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkRepository {
+/**
+ * The eval queue spans workspaces like the job claim, so every statement runs in a transaction
+ * naming `workspaceId`: the worker passes '*' (REQ-714), and the worker's workspace policies
+ * then let it through.
+ */
+export function createEvalWorkRepository(
+  pool: Kysely<Database>,
+  workspaceId: string,
+): EvalWorkRepository {
+  const inScope = <T>(fn: (db: Kysely<Database>) => Promise<T>): Promise<T> =>
+    withWorkspace(pool, workspaceId, fn);
   // One schedule, one transaction. Lock order: the schedule row (SKIP LOCKED, so another
   // worker's fire is never waited on), then the workspace's eval-run advisory lock, the same
   // one the api's start takes, so the active count can't change before the insert commits.
@@ -166,7 +177,8 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
     skip: readonly string[],
     took: (ws: string, suite: string) => void,
   ): Promise<EvalFire | null> {
-    return db.transaction().execute(async (trx) => {
+    return pool.transaction().execute(async (trx) => {
+      await setWorkspace(trx, workspaceId);
       const due = await sql<{
         workspace_id: string;
         suite_name: string;
@@ -272,183 +284,209 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
 
   const repo: EvalWorkRepository = {
     async claim(owner, leaseSeconds, options) {
-      const routes = options?.routes ?? false;
-      const res = await sql<{
-        id: string;
-        workspace_id: string;
-        model: string | null;
-        route: string | null;
-        route_version: number | null;
-        prompt: string;
-        output_schema: unknown;
-        cases: unknown;
-        done: number[];
-      }>`
-        WITH due AS (
-          SELECT r.id FROM eval_runs r
-           WHERE (r.state = 'queued'
-              OR (r.state = 'running' AND r.lease_expires_at <= now()))
-             AND (${routes} OR r.route IS NULL)
-           ORDER BY r.created_at
-           LIMIT 1
-             FOR UPDATE SKIP LOCKED
-        ), leased AS (
-          UPDATE eval_runs r
-             SET state = 'running',
-                 started_at = coalesce(r.started_at, now()),
-                 lease_owner = ${owner},
-                 lease_expires_at = now() + make_interval(secs => ${leaseSeconds})
-            FROM due
-           WHERE r.id = due.id
-          RETURNING r.id, r.workspace_id, r.suite_name, r.suite_version, r.model, r.route,
-                    r.route_version
-        )
-        SELECT l.id, l.workspace_id, l.model, l.route, l.route_version, s.prompt, s.output_schema, s.cases,
-               coalesce((SELECT array_agg(e.case_index) FROM eval_results e WHERE e.run_id = l.id),
-                        '{}') AS done
-          FROM leased l
-          JOIN eval_suites s ON s.workspace_id = l.workspace_id AND s.name = l.suite_name
-                            AND s.version = l.suite_version`.execute(db);
-      const row = res.rows[0];
-      if (row === undefined) return null;
-      let cases: EvalCase[];
-      try {
-        if (!isObject(row.output_schema)) throw new Error('output_schema is not an object');
-        if (!Array.isArray(row.cases)) throw new Error('cases is not an array');
-        const raw: readonly unknown[] = row.cases;
-        cases = raw.map(readCase);
-      } catch (err) {
-        // A broken suite row would fail every claim of this run; end it rather than loop.
-        await repo.finish(row.id, owner, {
-          state: 'failed',
-          code: 'eval_suite_unreadable',
-          message: `the suite version can't be read: ${err instanceof Error ? err.message : String(err)}`,
-        });
-        return null;
+      // A run whose suite can't be read is ended after the claim commits, in its own statement,
+      // as it was before the claim ran in a transaction.
+      const unreadable: { run: { id: string; message: string } | null } = { run: null };
+      const claimed = await inScope(async (db) => {
+        const routes = options?.routes ?? false;
+        const res = await sql<{
+          id: string;
+          workspace_id: string;
+          model: string | null;
+          route: string | null;
+          route_version: number | null;
+          prompt: string;
+          output_schema: unknown;
+          cases: unknown;
+          done: number[];
+        }>`
+          WITH due AS (
+            SELECT r.id FROM eval_runs r
+             WHERE (r.state = 'queued'
+                OR (r.state = 'running' AND r.lease_expires_at <= now()))
+               AND (${routes} OR r.route IS NULL)
+             ORDER BY r.created_at
+             LIMIT 1
+               FOR UPDATE SKIP LOCKED
+          ), leased AS (
+            UPDATE eval_runs r
+               SET state = 'running',
+                   started_at = coalesce(r.started_at, now()),
+                   lease_owner = ${owner},
+                   lease_expires_at = now() + make_interval(secs => ${leaseSeconds})
+              FROM due
+             WHERE r.id = due.id
+            RETURNING r.id, r.workspace_id, r.suite_name, r.suite_version, r.model, r.route,
+                      r.route_version
+          )
+          SELECT l.id, l.workspace_id, l.model, l.route, l.route_version, s.prompt, s.output_schema, s.cases,
+                 coalesce((SELECT array_agg(e.case_index) FROM eval_results e WHERE e.run_id = l.id),
+                          '{}') AS done
+            FROM leased l
+            JOIN eval_suites s ON s.workspace_id = l.workspace_id AND s.name = l.suite_name
+                              AND s.version = l.suite_version`.execute(db);
+        const row = res.rows[0];
+        if (row === undefined) return null;
+        let cases: EvalCase[];
+        try {
+          if (!isObject(row.output_schema)) throw new Error('output_schema is not an object');
+          if (!Array.isArray(row.cases)) throw new Error('cases is not an array');
+          const raw: readonly unknown[] = row.cases;
+          cases = raw.map(readCase);
+        } catch (err) {
+          // A broken suite row would fail every claim of this run; end it rather than loop.
+          unreadable.run = {
+            id: row.id,
+            message: `the suite version can't be read: ${err instanceof Error ? err.message : String(err)}`,
+          };
+          return null;
+        }
+        return {
+          id: row.id,
+          workspaceId: row.workspace_id,
+          model: row.model,
+          route: row.route,
+          routeVersion: row.route_version,
+          prompt: row.prompt,
+          outputSchema: isObject(row.output_schema) ? row.output_schema : {},
+          cases,
+          done: new Set(row.done),
+        };
+      });
+      if (unreadable.run !== null) {
+        const { id, message } = unreadable.run;
+        await repo.finish(id, owner, { state: 'failed', code: 'eval_suite_unreadable', message });
       }
-      return {
-        id: row.id,
-        workspaceId: row.workspace_id,
-        model: row.model,
-        route: row.route,
-        routeVersion: row.route_version,
-        prompt: row.prompt,
-        outputSchema: isObject(row.output_schema) ? row.output_schema : {},
-        cases,
-        done: new Set(row.done),
-      };
+      return claimed;
     },
 
-    async pinRoute(id, owner, version) {
-      // Fenced like every write after the claim; a version already pinned is never moved.
-      const row = await db
-        .updateTable('eval_runs')
-        .set({ route_version: sql<number>`coalesce(route_version, ${version}::integer)` })
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .where('route', 'is not', null)
-        .returning('route_version')
-        .executeTakeFirst();
-      return row?.route_version === version;
+    pinRoute(id, owner, version) {
+      return inScope(async (db) => {
+        // Fenced like every write after the claim; a version already pinned is never moved.
+        const row = await db
+          .updateTable('eval_runs')
+          .set({ route_version: sql<number>`coalesce(route_version, ${version}::integer)` })
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .where('route', 'is not', null)
+          .returning('route_version')
+          .executeTakeFirst();
+        return row?.route_version === version;
+      });
     },
 
-    async heartbeat(id, owner, leaseSeconds) {
-      const row = await db
-        .updateTable('eval_runs')
-        .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${leaseSeconds})` })
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .returning('id')
-        .executeTakeFirst();
-      return row !== undefined;
+    heartbeat(id, owner, leaseSeconds) {
+      return inScope(async (db) => {
+        const row = await db
+          .updateTable('eval_runs')
+          .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${leaseSeconds})` })
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .returning('id')
+          .executeTakeFirst();
+        return row !== undefined;
+      });
     },
 
-    async record(id, owner, r) {
-      // INSERT ... SELECT from the run itself: no row comes back unless this worker still holds
-      // it, and the primary key keeps a case from being scored twice.
-      const res = await sql<{ case_index: number }>`
-        INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output,
-          mismatched, error_code, model_returned, prompt_tokens, completion_tokens, cost_micros,
-          latency_ms)
-        SELECT r.id, r.workspace_id, ${r.caseIndex}, ${r.caseId}, ${r.outcome},
-               ${r.output === null ? null : JSON.stringify(r.output)}::jsonb,
-               ${[...r.mismatched]}::text[], ${r.errorCode},
-               ${r.modelReturned === null ? null : clip(r.modelReturned, 200)},
-               ${r.promptTokens}, ${r.completionTokens},
-               ${r.costMicros === null ? null : r.costMicros.toString()}::bigint, ${r.latencyMs}
-          FROM eval_runs r
-         WHERE r.id = ${id} AND r.lease_owner = ${owner} AND r.state = 'running'
-        ON CONFLICT (run_id, case_index) DO NOTHING
-        RETURNING case_index`.execute(db);
-      if (res.rows.length > 0) return true;
-      // Nothing inserted: the lease is gone, or a lapsed holder already scored this case.
-      const held = await db
-        .selectFrom('eval_runs')
-        .select('id')
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .executeTakeFirst();
-      return held !== undefined;
+    record(id, owner, r) {
+      return inScope(async (db) => {
+        // INSERT ... SELECT from the run itself: no row comes back unless this worker still holds
+        // it, and the primary key keeps a case from being scored twice.
+        const res = await sql<{ case_index: number }>`
+          INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output,
+            mismatched, error_code, model_returned, prompt_tokens, completion_tokens, cost_micros,
+            latency_ms)
+          SELECT r.id, r.workspace_id, ${r.caseIndex}, ${r.caseId}, ${r.outcome},
+                 ${r.output === null ? null : JSON.stringify(r.output)}::jsonb,
+                 ${[...r.mismatched]}::text[], ${r.errorCode},
+                 ${r.modelReturned === null ? null : clip(r.modelReturned, 200)},
+                 ${r.promptTokens}, ${r.completionTokens},
+                 ${r.costMicros === null ? null : r.costMicros.toString()}::bigint, ${r.latencyMs}
+            FROM eval_runs r
+           WHERE r.id = ${id} AND r.lease_owner = ${owner} AND r.state = 'running'
+          ON CONFLICT (run_id, case_index) DO NOTHING
+          RETURNING case_index`.execute(db);
+        if (res.rows.length > 0) return true;
+        // Nothing inserted: the lease is gone, or a lapsed holder already scored this case.
+        const held = await db
+          .selectFrom('eval_runs')
+          .select('id')
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .executeTakeFirst();
+        return held !== undefined;
+      });
     },
 
-    async finish(id, owner, outcome) {
-      const row = await db
-        .updateTable('eval_runs')
-        .set({
-          state: outcome.state,
-          finished_at: sql<Date>`now()`,
-          lease_owner: null,
-          lease_expires_at: null,
-          ...(outcome.state === 'failed'
-            ? { error_code: clip(outcome.code, 100), error_message: clip(outcome.message, 500) }
-            : {}),
-        })
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .returning('id')
-        .executeTakeFirst();
-      return row !== undefined;
+    finish(id, owner, outcome) {
+      return inScope(async (db) => {
+        const row = await db
+          .updateTable('eval_runs')
+          .set({
+            state: outcome.state,
+            finished_at: sql<Date>`now()`,
+            lease_owner: null,
+            lease_expires_at: null,
+            ...(outcome.state === 'failed'
+              ? { error_code: clip(outcome.code, 100), error_message: clip(outcome.message, 500) }
+              : {}),
+          })
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .returning('id')
+          .executeTakeFirst();
+        return row !== undefined;
+      });
     },
 
-    async defer(id, owner, seconds) {
-      await db
-        .updateTable('eval_runs')
-        .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${seconds})` })
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .execute();
+    defer(id, owner, seconds) {
+      return inScope(async (db) => {
+        await db
+          .updateTable('eval_runs')
+          .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${seconds})` })
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .execute();
+      });
     },
 
-    async release(id, owner) {
-      await db
-        .updateTable('eval_runs')
-        .set({ lease_expires_at: sql<Date>`now()` })
-        .where('id', '=', id)
-        .where('lease_owner', '=', owner)
-        .where('state', '=', 'running')
-        .execute();
+    release(id, owner) {
+      return inScope(async (db) => {
+        await db
+          .updateTable('eval_runs')
+          .set({ lease_expires_at: sql<Date>`now()` })
+          .where('id', '=', id)
+          .where('lease_owner', '=', owner)
+          .where('state', '=', 'running')
+          .execute();
+      });
     },
 
-    async price(model) {
-      const row = await db
-        .selectFrom('ai_prices')
-        .select([
-          sql<string>`input_per_million_micros::text`.as('input'),
-          sql<string>`output_per_million_micros::text`.as('output'),
-        ])
-        .where('model', '=', model)
-        .where('effective_from', '<=', sql<Date>`now()`)
-        .orderBy('effective_from', 'desc')
-        .limit(1)
-        .executeTakeFirst();
-      return row === undefined
-        ? null
-        : { inputPerMillionMicros: BigInt(row.input), outputPerMillionMicros: BigInt(row.output) };
+    price(model) {
+      return inScope(async (db) => {
+        const row = await db
+          .selectFrom('ai_prices')
+          .select([
+            sql<string>`input_per_million_micros::text`.as('input'),
+            sql<string>`output_per_million_micros::text`.as('output'),
+          ])
+          .where('model', '=', model)
+          .where('effective_from', '<=', sql<Date>`now()`)
+          .orderBy('effective_from', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        return row === undefined
+          ? null
+          : {
+              inputPerMillionMicros: BigInt(row.input),
+              outputPerMillionMicros: BigInt(row.output),
+            };
+      });
     },
 
     async fireDue(options) {

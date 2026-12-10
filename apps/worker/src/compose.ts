@@ -1018,7 +1018,7 @@ function startEvalRuns(
   const abort = new AbortController();
   const log = logger.child({ component: 'eval-runner' });
   const runner = createEvalRunner({
-    repo: createEvalWorkRepository(db),
+    repo: createEvalWorkRepository(db, ALL_WORKSPACES),
     provider,
     ai: {
       model: config.ai.model,

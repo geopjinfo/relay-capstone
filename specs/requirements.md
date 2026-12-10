@@ -5582,7 +5582,9 @@ Part three (D-2019): the worker role is held to that workspace.
 - Migration 0146 adds a restrictive `relay_worker` policy on every workspace table the job path reaches: a row passes when its `workspace_id` equals `relay.workspace_id` or the setting is `*`. With no setting the worker sees no rows and can write none, and acting in one workspace it can't update or insert another's rows.
 - No workspace can have `*` as its id.
 - The worker's imported-operation and knowledge-base reads run in a transaction that names the lease's workspace.
-- The eval and audit tables keep only their permissive worker policies until the eval runner and the audit sealer act per workspace. A test lists exactly those six as the tables without the rule.
+- The eval and audit tables carry the rule too: the eval queue and the audit sealer span workspaces and act under `*`. A test checks no worker-reachable workspace table is left without it.
+- Only the fair claim, under `*`, can read or stamp `org_claim_marks`.
+- The worker-role half of the database leak suite (REQ-761, its own PR) is the acceptance test: as a `relay_worker` login with workspace A set it sees only A's rows and can't write B's.
 - A batch claim ends each run past the reclaim cap in its own transaction, in that run's workspace, so capped runs from two workspaces in one batch both end `failed`; an end that fails skips only that run.
 - The composed worker, connected as a `relay_worker` login, still runs leases in two workspaces to their gates. The policy cost is measured in E-035.
 

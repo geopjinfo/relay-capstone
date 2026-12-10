@@ -143,7 +143,7 @@ beforeAll(async () => {
     await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_worker`);
   }
   pools = [workerPool(LOGIN_A), workerPool(LOGIN_B)];
-  const [a, b] = pools.map((p) => createEvalWorkRepository(createDb(p)));
+  const [a, b] = pools.map((p) => createEvalWorkRepository(createDb(p), '*'));
   if (a === undefined || b === undefined) throw new Error('two worker pools expected');
   workerA = a;
   workerB = b;

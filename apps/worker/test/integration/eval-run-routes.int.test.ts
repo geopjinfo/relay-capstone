@@ -156,7 +156,7 @@ beforeAll(async () => {
     },
     { onIdleClientError: () => undefined },
   );
-  repo = createEvalWorkRepository(createDb(workerPool));
+  repo = createEvalWorkRepository(createDb(workerPool), '*');
   await db.pool.query(
     `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, model, cases)
      VALUES ($1, 'triage', 1, 'Classify: {{trigger.body.subject}}', $2, NULL, $3)`,

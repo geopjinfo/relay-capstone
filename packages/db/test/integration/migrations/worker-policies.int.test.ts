@@ -99,7 +99,7 @@ describe('worker workspace policies (REQ-714 part three)', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 
-  it('REQ-714: every worker-reachable workspace table but the eval and audit ones has the rule', async () => {
+  it('REQ-714: every worker-reachable workspace table has the rule', async () => {
     const { rows } = await db.pool.query<{ tbl: string }>(
       `SELECT c.relname AS tbl
          FROM pg_class c
@@ -115,13 +115,28 @@ describe('worker workspace policies (REQ-714 part three)', () => {
                              AND 'relay_worker' = ANY (p.roles) AND p.permissive = 'RESTRICTIVE')
         ORDER BY 1`,
     );
-    expect(rows.map((r) => r.tbl)).toEqual([
-      'audit_events',
-      'audit_seals',
-      'eval_results',
-      'eval_runs',
-      'eval_schedules',
-      'eval_suites',
-    ]);
+    expect(rows.map((r) => r.tbl)).toEqual([]);
+  });
+
+  it('REQ-714, REQ-742: only a worker transaction under * reads or stamps the org claim marks', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      for (const ws of ['ws_default', null]) {
+        await client.query('SAVEPOINT s');
+        if (ws !== null)
+          await client.query(`SELECT set_config('relay.workspace_id', $1, true)`, [ws]);
+        const seen = await client.query('SELECT 1 FROM org_claim_marks');
+        const stamped = await client.query(`UPDATE org_claim_marks SET served_at = now()`);
+        expect([seen.rowCount, stamped.rowCount], String(ws)).toEqual([0, 0]);
+        await client.query('ROLLBACK TO SAVEPOINT s');
+      }
+      await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
+      expect((await client.query('SELECT 1 FROM org_claim_marks')).rowCount).toBeGreaterThan(0);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 });
