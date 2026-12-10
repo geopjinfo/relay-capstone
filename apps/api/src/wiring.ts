@@ -82,6 +82,10 @@ import {
   createOrgPlanRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
+  createRunRepository,
+  createStepRepository,
+  createSupportAccessLookup,
+  createSupportGrantRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -409,6 +413,9 @@ import { billingRoutes } from './routes/billing-routes.js';
 import { operatorRoutes } from './routes/operator-routes.js';
 import { createOperatorController } from './controllers/operator-controller.js';
 import { createOperatorService } from './services/operator-service.js';
+import { createSupportAccessController } from './controllers/support-access-controller.js';
+import { createSupportAccessService } from './services/support-access-service.js';
+import { supportAccessRoutes } from './routes/support-access-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
@@ -1517,6 +1524,35 @@ export function wireApi(w: Wiring): WiredApi {
       ...(suspensionOn ? { orgSuspension: true } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
+  // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the
+  // org, under the same row-level security as its own members' requests.
+  const supportAccess = suspensionOn
+    ? createSupportAccessController(
+        createSupportAccessService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              grants: createSupportGrantRepository(ex, currentScope()),
+              settings: createSettingsRepository(ex, currentScope()),
+              audit: createAuditRepository(ex, currentScope()),
+            }),
+            hooks,
+          ),
+          readUow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              grants: createSupportGrantRepository(ex, currentScope()),
+              audit: createAuditRepository(ex, currentScope()),
+              workflows: createWorkflowRepository(ex, currentScope()),
+              runs: createRunRepository(ex, currentScope()),
+              steps: createStepRepository(ex),
+            }),
+            hooks,
+          ),
+          lookup: createSupportAccessLookup(w.db),
+        }),
+      )
+    : undefined;
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
@@ -2754,7 +2790,12 @@ export function wireApi(w: Wiring): WiredApi {
               createOperatorController(
                 createOperatorService({ repo: createOperatorRepository(w.db) }),
               ),
-              { operatorUserIds: w.operatorUserIds ?? [], sessions, ...eventsDep },
+              {
+                operatorUserIds: w.operatorUserIds ?? [],
+                sessions,
+                ...eventsDep,
+                ...(supportAccess === undefined ? {} : { support: supportAccess }),
+              },
             ),
           ]
         : []),
@@ -2785,6 +2826,7 @@ export function wireApi(w: Wiring): WiredApi {
           ]
         : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
+      ...(supportAccess === undefined ? [] : [supportAccessRoutes(supportAccess)]),
       ...(production
         ? [
             featuresRoutes(flags.flags),

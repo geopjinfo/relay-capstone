@@ -182,6 +182,7 @@ describe('initial migration', () => {
       '0141_workspace_list',
       '0142_role_statement_timeouts',
       '0160_platform_operator',
+      '0166_support_access',
     ]);
   });
 

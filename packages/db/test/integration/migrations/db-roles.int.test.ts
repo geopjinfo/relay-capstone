@@ -157,6 +157,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Accepted security risks (REQ-602): revoking is a column grant (checked below).
     security_acceptances: ['INSERT', 'SELECT'],
+    // Support-access grants (REQ-781): revoking is a column grant; nothing deletes one.
+    support_grants: ['INSERT', 'SELECT'],
     // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.

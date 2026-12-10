@@ -999,3 +999,14 @@ export {
   OperatorOrgParams,
   OperatorSuspendRequest,
 } from './operator.js';
+export {
+  SUPPORT_GRANT_MAX_HOURS,
+  SupportGrant,
+  SupportGrantList,
+  SupportGrantParams,
+  SupportGrantRequest,
+  SupportRunDetail,
+  SupportRunList,
+  SupportRunParams,
+  SupportWorkflowList,
+} from './support-access.js';

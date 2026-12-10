@@ -1382,6 +1382,17 @@ interface OrgSuspensionsTable {
   suspended_by: string;
 }
 
+/** A support-access grant (REQ-781): the operator may read the org until expires_at. */
+interface SupportGrantsTable {
+  id: string;
+  org_id: string;
+  granted_by: string;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+}
+
 /** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
 interface OrgUsageDailyTable {
   org_id: string;
@@ -1493,6 +1504,7 @@ export interface Database {
   org_usage_daily: OrgUsageDailyTable;
   org_billing: OrgBillingTable;
   org_suspensions: OrgSuspensionsTable;
+  support_grants: SupportGrantsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
