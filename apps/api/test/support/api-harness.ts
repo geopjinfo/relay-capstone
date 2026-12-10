@@ -177,6 +177,11 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  // As main.ts does with DATABASE_HOLD_CAP_MS set: a one-connection pool for the cap's cancel.
+  const holdCapPool =
+    config.holdCapMs === null
+      ? null
+      : createPool({ ...config.database, max: 1 }, { onIdleClientError: () => undefined });
   // As main.ts does: extension types no worker runs under these flags are left out (REQ-494, REQ-285).
   const omitNodeTypes = omittedNodeTypes(config.flags);
   const catalogs = loadCatalogs(catalogJson, {
@@ -215,6 +220,9 @@ export async function startApi(
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
+    ...(config.holdCapMs === null || holdCapPool === null
+      ? {}
+      : { holdCap: { ms: config.holdCapMs, cancelDb: createDb(holdCapPool) } }),
     ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
     instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
@@ -344,6 +352,7 @@ export async function startApi(
       await app.close();
       await purgePool?.end();
       await db.destroy();
+      await holdCapPool?.end();
       // A borrowed database is dropped by the harness that made it.
       if (opts.database === undefined) await tdb.drop();
     },

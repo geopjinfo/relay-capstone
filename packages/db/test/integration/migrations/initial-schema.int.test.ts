@@ -180,6 +180,7 @@ describe('initial migration', () => {
       '0139_stripe_meter_reports',
       '0140_workflow_slugs',
       '0141_workspace_list',
+      '0142_role_statement_timeouts',
     ]);
   });
 

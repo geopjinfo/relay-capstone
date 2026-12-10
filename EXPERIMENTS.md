@@ -520,6 +520,19 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Decision:** this is the bar for REQ-742 (D-2102): with the fair claim on, B's p95 at these settings should be about one claim cycle, not a fraction of A's drain. Rerun the drill with `--workspaces own` once REQ-714 lands, and with `RELAY_FAIR_CLAIM` on after REQ-742. Raw output (the drill's table and JSON line) is kept outside the repository with the other run output.
 - **Cross-check:** the worker-tenancy lane measured org B on another 4-core host with tenants in their own workspaces: p50 79 s and p95 105 s at 1 worker, p50 5.8 s and p95 32 s at 3 workers (E-031). Both runs show the same shape: B waits behind A's flood, and the wait only shrinks as fast as the drain does.
 
+## E-032 Slow-tenant drill: another tenant's latency with the hold cap off and on (REQ-746)
+- **Question:** when one tenant's slow transactions take every connection of the api's pool, how long does another tenant's short request wait, and does the request hold cap bound it?
+- **Setup:** branch `feature/db-fairness` on main `58cd6b68`, `pnpm drill:slow-tenant` (`test/drills/slow-tenant.drill.ts`): one pool of 4 connections. Tenant A runs 4 loops of one-statement transactions that each sleep 1 s; tenant B runs one loop of `SELECT now()` transactions with a 20 ms pause between them, timed from asking for the transaction to its commit, pool wait included. Three 10 s phases: B alone, B beside A with no cap, B beside A with a 250 ms cap cancelling from its own one-connection pool. Postgres 16 (`pgvector/pgvector:0.8.7-pg16`) in Docker on a 4 vCPU cloud container. Two runs.
+- **Result:**
+
+  | Phase | B requests | B p50 | B p95 | B max | B errors | A committed | A cut by the cap |
+  |---|---|---|---|---|---|---|---|
+  | B alone | 436, 437 | 2.2, 2.3 ms | 4.0, 3.5 ms | 19.8, 19.6 ms | 0 | none | none |
+  | Beside A, cap off | 10, 10 | 984 ms | 986, 988 ms | 986, 988 ms | 0 | 40, 40 | 0 |
+  | Beside A, cap 250 ms | 39, 39 | 237 ms | 241 ms | 243, 251 ms | 0 | 0 | 156, 156 |
+
+- **What the numbers say:** with the pool full, B waits for whichever A transaction ends first, so its latency is A's transaction length: about 1 s with no cap, about one cap with it. The cap moves B's p95 from 988 ms to 241 ms and lets it through four times as often, but it is still sixty times B's idle p95. The cap limits how long a slow tenant can make others wait; it doesn't give them their own share of the pool, and every A transaction longer than the cap now fails.
+- **Decision:** ship the cap off by default (D-2101). An operator turns it on with a value well above the slowest legitimate request transaction, as a backstop against one tenant holding the pool, not as the fairness mechanism; per-tenant pool shares or admission (REQ-743) are what bring B back near idle.
 
 ## Planned
 

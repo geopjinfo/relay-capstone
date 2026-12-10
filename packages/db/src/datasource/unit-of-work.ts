@@ -2,6 +2,13 @@ import type { Kysely } from 'kysely';
 import { DatabaseFailureError } from '@relay/engine';
 import { isDatabaseFailure, sqlState } from '../errors.js';
 import type { Database } from '../schema/tables.js';
+import {
+  armHoldCap,
+  backendOf,
+  cancelHeldBackend,
+  HoldCapExceededError,
+  type HoldCap,
+} from './hold-cap.js';
 import { setWorkspace } from './workspace-session.js';
 
 /** What a transaction callback returns: `ok: false` rolls back, like a thrown error. */
@@ -27,6 +34,8 @@ export interface UnitOfWorkHooks {
    * 0); tests pin it. Defaults to `deadlockRetryDelayMs`.
    */
   readonly deadlockRetryDelayMs?: () => number;
+  /** The hold cap's cancel query failed; the transaction still rolls back at the end. */
+  readonly onHoldCapCancelError?: (err: unknown) => void;
 }
 
 export interface UnitOfWorkOptions extends UnitOfWorkHooks {
@@ -37,6 +46,17 @@ export interface UnitOfWorkOptions extends UnitOfWorkHooks {
    * workspace (REQ-712).
    */
   readonly workspaceId?: string | (() => string);
+  /**
+   * REQ-746: the longest a transaction may hold its pooled connection, in ms. Past it the
+   * running statement is cancelled and the transaction rolls back with HoldCapExceededError,
+   * whatever fn returns. Unset, nothing extra runs.
+   */
+  readonly holdCapMs?: number;
+  /**
+   * Where the cap's cancel runs; defaults to the same pool. A separate small pool keeps the
+   * cancel from queueing behind the very transactions it is meant to cut.
+   */
+  readonly holdCapCancelDb?: Kysely<Database>;
 }
 
 const DEADLOCK = '40P01';
@@ -85,16 +105,36 @@ export function createUnitOfWork<R>(
     // Set on every transaction, so a role or database default can't change it (D-037).
     const trx = await db.startTransaction().setIsolationLevel('read committed').execute();
     let result: T;
+    let cap: HoldCap | null = null;
     try {
       const workspaceId =
         typeof hooks.workspaceId === 'function' ? hooks.workspaceId() : hooks.workspaceId;
-      if (workspaceId !== undefined) await setWorkspace(trx, workspaceId);
-      result = await fn(createRepositories(trx));
+      const capMs = hooks.holdCapMs;
+      if (capMs !== undefined) {
+        const { pid, xactStart } = await backendOf(trx, workspaceId);
+        cap = armHoldCap(
+          capMs,
+          () => cancelHeldBackend(hooks.holdCapCancelDb ?? db, pid, xactStart),
+          hooks.onHoldCapCancelError,
+        );
+      } else if (workspaceId !== undefined) {
+        await setWorkspace(trx, workspaceId);
+      }
+      try {
+        result = await fn(createRepositories(trx));
+      } finally {
+        await cap?.disarm();
+      }
+      // Past the cap nothing commits, even when fn caught the cancel and returned ok.
+      if (cap?.expired === true) throw new HoldCapExceededError(cap.ms);
     } catch (err) {
       await trx
         .rollback()
         .execute()
         .catch((rollbackErr: unknown) => hooks.onRollbackError?.(rollbackErr));
+      if (cap?.expired === true && !(err instanceof HoldCapExceededError)) {
+        throw new HoldCapExceededError(cap.ms, { cause: err });
+      }
       throw err;
     }
     if (!result.ok) {
