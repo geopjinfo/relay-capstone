@@ -1,5 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
+import { DatabaseFailureError } from '@relay/engine';
+import { sqlState } from '../errors.js';
 import type { Database } from '../schema/tables.js';
 
 /** The usage page's metrics (REQ-755), in the order it shows them. */
@@ -38,9 +40,32 @@ export interface OrgUsagePeriod {
 
 /** The current use of the org of the transaction's workspace (REQ-755). */
 export interface OrgUsageRepository {
-  /** Every metric's use; refused (42501) unless `userId` is one of the org's owners or admins. */
+  /**
+   * Every metric's use; refused (42501) unless `userId` is one of the org's owners or admins.
+   * Throws OrgUsageTimeoutError past the read's statement timeout.
+   */
   usage(userId: string, aiMeter: OrgUsageAiMeter): Promise<readonly OrgUsageCount[]>;
   period(): Promise<OrgUsagePeriod>;
+}
+
+/**
+ * How long the usage read may run (REQ-755, D-2321). Its live counts and storage measure scan
+ * the org's stored rows, so a large org's read is cut here rather than holding a connection.
+ */
+export const ORG_USAGE_TIMEOUT_MS = 5_000;
+
+const STATEMENT_TIMEOUT = '57014';
+
+/** The usage read ran past its statement timeout; the transaction is aborted and keeps nothing. */
+export class OrgUsageTimeoutError extends DatabaseFailureError {
+  override readonly name = 'OrgUsageTimeoutError';
+  override readonly code = 'org_usage_timeout';
+  constructor(
+    readonly timeoutMs: number,
+    options?: ErrorOptions,
+  ) {
+    super(`the org usage read ran past ${String(timeoutMs)} ms`, options);
+  }
 }
 
 const usageRow = z.object({
@@ -63,13 +88,23 @@ const periodRow = z.object({
  */
 export function createOrgUsageRepository(
   db: Kysely<Database>,
-  opts: { readonly counters: boolean },
+  opts: { readonly counters: boolean; readonly timeoutMs?: number },
 ): OrgUsageRepository {
+  const timeoutMs = opts.timeoutMs ?? ORG_USAGE_TIMEOUT_MS;
   return {
     async usage(userId, aiMeter) {
+      // Local to the transaction, so the pooled connection keeps its own timeout afterwards.
+      await sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`.execute(db);
       const res = await sql`
         SELECT metric, workspace_id, used
-          FROM relay_org_usage(${userId}, ${opts.counters}, ${aiMeter})`.execute(db);
+          FROM relay_org_usage(${userId}, ${opts.counters}, ${aiMeter})`
+        .execute(db)
+        .catch((err: unknown) => {
+          if (sqlState(err) === STATEMENT_TIMEOUT) {
+            throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
+          }
+          throw err;
+        });
       const totals = new Map<OrgUsageMetric, number>();
       const split = new Map<OrgUsageMetric, { workspaceId: string; used: number }[]>();
       for (const raw of res.rows) {

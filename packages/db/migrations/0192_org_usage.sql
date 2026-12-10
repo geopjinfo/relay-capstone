@@ -9,7 +9,10 @@
 -- of the month. The split by workspace is always a live count of the month's stored rows, since
 -- the counters are per org; after retention purges counted rows it can sum below the total.
 -- p_ai_meter picks the AI line: ai_operator_spend_micros (multi mode: what the plan's limit
--- caps, D-2261) or ai_spend_micros (single mode: all spend, no limit applies).
+-- caps, D-2261) or ai_spend_micros (single mode: all spend, no limit applies). The live part
+-- counts what relay_usage_count stores for the meter, so the split never exceeds the total
+-- once the rollup has counted every day before yesterday.
+-- The api runs this under a 5 s statement_timeout (D-2321).
 -- Storage (D-2321) is the bytes Postgres stores (pg_column_size, after compression) of run
 -- inputs, step outputs, workflow samples and knowledge-base chunk text and embeddings. Steps
 -- are reached through their runs, by runs' workspace index and steps' (run_id, step_seq) key.
@@ -69,7 +72,8 @@ BEGIN
          WHERE l.workspace_id IN (SELECT id FROM ws) AND l.created_at >= v_month_at
            AND (l.operator_key OR NOT v_operator)
         UNION ALL
-        -- Calls outside runs are booked only on the operator's key, so both meters take them.
+        -- As relay_usage_count (0180) counts both AI meters: calls outside runs are booked only
+        -- on the operator's key, so each meter's counter holds them, and the live part must too.
         SELECT o.workspace_id, o.cost_micros, o.created_at
           FROM ai_operator_usage o
          WHERE o.workspace_id IN (SELECT id FROM ws) AND o.created_at >= v_month_at
@@ -83,6 +87,7 @@ BEGIN
          GROUP BY u.meter
       ), split AS (
         SELECT 'runs'::text AS m, w.id AS ws_id,
+               -- Through workflows: runs has no (workspace_id, created_at) index, workflows' runs do.
                (SELECT count(*) FROM workflows f JOIN runs r ON r.workflow_id = f.id
                  WHERE f.workspace_id = w.id AND r.created_at >= v_month_at)::bigint AS n
           FROM ws w

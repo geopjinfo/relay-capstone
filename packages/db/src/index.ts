@@ -456,6 +456,8 @@ export {
 export {
   createOrgUsageRepository,
   ORG_USAGE_METRICS,
+  ORG_USAGE_TIMEOUT_MS,
+  OrgUsageTimeoutError,
   type OrgUsageAiMeter,
   type OrgUsageCount,
   type OrgUsageMetric,

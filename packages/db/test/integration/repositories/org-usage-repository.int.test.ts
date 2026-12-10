@@ -4,6 +4,8 @@ import {
   createDb,
   createOrgUsageRepository,
   createUnitOfWork,
+  ORG_USAGE_TIMEOUT_MS,
+  OrgUsageTimeoutError,
   type OrgUsageAiMeter,
   type OrgUsageCount,
   type OrgUsageMetric,
@@ -18,6 +20,7 @@ const OWNER = 'usr_u_owner';
 const ADMIN = 'usr_u_admin';
 const MEMBER = 'usr_u_member';
 const STRANGER = 'usr_v_owner';
+const OWNER_W = 'usr_w_owner';
 const COUNTED_AT = '2025-12-31T00:00:00.000Z';
 let db: TestDatabase;
 // Days of this month before yesterday: the counters hold them, the live count the rest.
@@ -70,16 +73,19 @@ async function spend(workspaceId: string, workflowId: string, micros: number, op
   );
 }
 
-const read = (workspaceId: string, counters: boolean) =>
-  createUnitOfWork(createDb(db.pool), (ex) => createOrgUsageRepository(ex, { counters }), {
+const read = (workspaceId: string, counters: boolean, timeoutMs?: number) => {
+  const opts = timeoutMs === undefined ? { counters } : { counters, timeoutMs };
+  return createUnitOfWork(createDb(db.pool), (ex) => createOrgUsageRepository(ex, opts), {
     workspaceId,
   });
+};
 
 async function usage(
   workspaceId: string,
-  opts: { counters?: boolean; user?: string; ai?: OrgUsageAiMeter } = {},
+  opts: { counters?: boolean; user?: string; ai?: OrgUsageAiMeter; timeoutMs?: number } = {},
 ): Promise<Map<OrgUsageMetric, OrgUsageCount>> {
-  const res = await read(workspaceId, opts.counters ?? true).transaction(async (repo) => ({
+  const uow = read(workspaceId, opts.counters ?? true, opts.timeoutMs);
+  const res = await uow.transaction(async (repo) => ({
     ok: true,
     counts: await repo.usage(opts.user ?? OWNER, opts.ai ?? 'ai_operator_spend_micros'),
   }));
@@ -162,6 +168,44 @@ beforeAll(async () => {
   await db.pool.query(`INSERT INTO ai_operator_usage (workspace_id, origin, ref, model,
       prompt_tokens, completion_tokens, cost_micros) VALUES
       ('ws_u2', 'embedding', 'kb', 'e', 1, 0, 40), ('ws_v1', 'compile', 'c', 'm', 1, 1, 8888)`);
+
+  // Org W: its counters come from the rollup's own count, not seeded by hand, and its second
+  // workspace is archived once it holds a run.
+  await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_w', 'W');
+    INSERT INTO workspaces (id, org_id, name) VALUES ('ws_w1', 'org_w', 'W1'),
+      ('ws_w2', 'org_w', 'W2');
+    INSERT INTO users (id, email) VALUES ('${OWNER_W}', 'wo@example.test');
+    INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${OWNER_W}', 'org_w', 'owner')`);
+  const wfW1 = await insertWorkflow(db.pool, { workspaceId: 'ws_w1' });
+  const wfW2 = await insertWorkflow(db.pool, { workspaceId: 'ws_w2' });
+  await run('ws_w1', wfW1, new Date(now), '{"w": 1}');
+  const rw2 = await run('ws_w2', wfW2, new Date(now), '{"archived": "input"}');
+  await step('ws_w2', rw2, 1, '{"archived": "output"}');
+  // The first of the month: before yesterday from the 3rd on, so the counters hold it then.
+  const early = new Date(monthStart + 3_600_000);
+  await db.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+       cost_source, operator_key, created_at)
+     VALUES ('ws_w1', $1, $2, 1, 1, 1, 'ai', 'm', 'm', 1, 1, 100, 'provider', true, $3),
+            ('ws_w1', $1, $4, 1, 1, 1, 'ai', 'm', 'm', 1, 1, 200, 'provider', false, $3)`,
+    [wfW1, newRunId(), early, newRunId()],
+  );
+  await db.pool.query(
+    `INSERT INTO ai_operator_usage (workspace_id, origin, ref, model, prompt_tokens,
+       completion_tokens, cost_micros, created_at) VALUES
+       ('ws_w1', 'compile', 'early', 'm', 1, 1, 60, $1), ('ws_w1', 'eval', 'now', 'm', 1, 1, 7, now())`,
+    [early],
+  );
+  for (let d = monthStart; d < live; d += DAY_MS) {
+    await db.pool.query(
+      `INSERT INTO org_usage_daily (org_id, day, meter, value, counted_at)
+       SELECT c.org_id, $1::date, c.meter, c.value, now() FROM relay_usage_count($1::date) c
+        WHERE c.org_id = 'org_w'`,
+      [isoDay(d)],
+    );
+  }
+  await db.pool.query(`UPDATE workspaces SET archived_at = now() WHERE id = 'ws_w2'`);
 });
 afterAll(async () => db.drop());
 
@@ -291,6 +335,53 @@ describe('org usage (REQ-755)', () => {
       await client.query('ROLLBACK');
       client.release();
     }
+  });
+
+  it('REQ-755: an operator call before yesterday stays in the AI total with counters on, and the split never exceeds it', async () => {
+    for (const [ai, expected] of [
+      ['ai_operator_spend_micros', 100 + 60 + 7],
+      ['ai_spend_micros', 100 + 200 + 60 + 7],
+    ] as const) {
+      for (const counters of [true, false]) {
+        const u = await usage('ws_w1', { user: OWNER_W, ai, counters });
+        const line = u.get('ai_spend_micros');
+        // Nothing was purged, so the total is exactly the split's sum.
+        expect([ai, counters, line?.used]).toEqual([ai, counters, expected]);
+        expect(byWs(line)).toEqual({ ws_w1: expected, ws_w2: 0 });
+      }
+    }
+  });
+
+  it('REQ-755: an archived workspace is still in the split and in storage', async () => {
+    const u = await usage('ws_w1', { user: OWNER_W });
+    expect(byWs(u.get('runs'))).toEqual({ ws_w1: 1, ws_w2: 1 });
+    expect(byWs(u.get('steps'))).toEqual({ ws_w1: 0, ws_w2: 1 });
+    expect(byWs(u.get('workflows'))).toEqual({ ws_w1: 1, ws_w2: 1 });
+    const archived =
+      (await size('{"archived": "input"}', 'jsonb')) +
+      (await size('{"archived": "output"}', 'jsonb'));
+    const own = await size('{"w": 1}', 'jsonb');
+    expect(byWs(u.get('storage_bytes'))).toEqual({ ws_w1: own, ws_w2: archived });
+    expect(u.get('storage_bytes')?.used).toBe(own + archived);
+  });
+
+  it('REQ-755: a read past its statement timeout fails as OrgUsageTimeoutError and keeps nothing', async () => {
+    const blocker = await db.pool.connect();
+    try {
+      // A table the count reads, held so the read waits until its own timeout cancels it.
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE workflow_samples IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      const pending = usage('ws_u1', { timeoutMs: 200 });
+      await expect(pending).rejects.toBeInstanceOf(OrgUsageTimeoutError);
+      expect(Date.now() - started).toBeLessThan(4_000);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+    // The timeout was the transaction's own: the next read on the pool runs as before.
+    expect((await usage('ws_u1')).get('workspaces')?.used).toBe(2);
+    expect(ORG_USAGE_TIMEOUT_MS).toBe(5_000);
   });
 
   it('REQ-755: the period is the UTC month and counted_at the latest rollup of the org, null with metering off', async () => {
