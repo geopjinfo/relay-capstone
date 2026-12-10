@@ -322,9 +322,11 @@ describe('multi mode tenant routing (REQ-710)', () => {
       payload: JSON.stringify(definition('wf_tenant_b_capture')),
     });
     expect(created.statusCode, created.body).toBe(201);
+    // Multi mode picks the workflow id itself (REQ-705), so use the one it answered.
+    const workflowId = z.object({ id: z.string() }).parse(created.json()).id;
     const opened = await h.app.inject({
       method: 'POST',
-      url: '/workflows/wf_tenant_b_capture/sample-captures',
+      url: `/workflows/${workflowId}/sample-captures`,
       headers: admin,
       payload: JSON.stringify({ name: 'From B' }),
     });
