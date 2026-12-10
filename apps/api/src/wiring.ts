@@ -27,6 +27,8 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createAccountTokenRepository,
+  createEmailOutboxRepository,
   createSimulationSpendRepository,
   createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
@@ -76,6 +78,8 @@ import {
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
   createUserRepository,
+  createTotpRepository,
+  createAccountRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -274,6 +278,18 @@ import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import { orgRoutes } from './routes/org-routes.js';
+import { accountRoutes } from './routes/account-routes.js';
+import { accessRoutes } from './routes/access-routes.js';
+import { createAccessController } from './controllers/access-controller.js';
+import { createAccountEmailService } from './services/account-email-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
+import { createAccountController } from './controllers/account-controller.js';
+import { createAccountService } from './services/account-service.js';
+import { createProviderSignInService } from './services/provider-sign-in-service.js';
+import { createProviderController } from './controllers/provider-controller.js';
+import { providerRoutes } from './routes/provider-routes.js';
+import type { SignInProviderClient } from './lib/sign-in-providers.js';
+import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -658,7 +674,16 @@ export interface Wiring {
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
-  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
+  /** Google and GitHub sign-in clients (REQ-722), built from config by main.ts. */
+  readonly signInProviders?: readonly SignInProviderClient[];
+  /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
+  readonly termsVersion?: string;
+  readonly oidcPolicy?: {
+    /** The install's own issuer, kept off the account page's list of links (REQ-726). */
+    readonly issuer?: string;
+    readonly hostedDomain?: string;
+    readonly groupRoles?: GroupRoles;
+  };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -1846,6 +1871,19 @@ export function wireApi(w: Wiring): WiredApi {
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
+  // The account page (REQ-725, REQ-726). Like login it acts before any workspace is chosen.
+  const totpUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      totp: createTotpRepository(ex),
+      account: createAccountRepository(ex),
+      users: createUserRepository(ex),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+  );
   const sessionStore = createSessionRepository(w.db);
   // Org reads run outside a unit of work (owner's functions, no workspace), so an outage is
   // mapped here as the session lookup's is: a 503, not a bare 500.
@@ -1879,6 +1917,15 @@ export function wireApi(w: Wiring): WiredApi {
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
+            // Multi mode: a local account that shares an org sets TOTP up before it acts in a
+            // workspace (D-V3-6); the account page, outside this check, is where it does so.
+            if (tenancyMode() === 'multi') {
+              const { must } = await totpUow.transaction(async ({ totp }) => ({
+                ok: true,
+                must: await totp.mustEnrol(userId),
+              }));
+              if (must) return 'shared_org' as const;
+            }
             if (
               !roleAllows(role, 'settings:manage') ||
               !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
@@ -1921,6 +1968,8 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    // Multi mode lets TOTP wait until an org needs it (D-V3-6); single mode keeps it required.
+    totpOptional: tenancyMode() === 'multi',
     ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
       ? {}
       : {
@@ -1993,6 +2042,101 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
+  // Lapsed TOTP set-ups go within ten minutes of their hour's grace.
+  const TOTP_SWEEP_MS = 10 * 60_000;
+  const totpEnrolment = createTotpEnrolmentService({
+    uow: totpUow,
+    vault: createTotpVault(w.totpSealer ?? null),
+    hasher: w.passwords ?? createArgon2Hasher(),
+    tenancy: tenancyMode(),
+    log: w.logger,
+  });
+  // Google and GitHub sign-in (REQ-722): production, multi mode, each provider set up in env.
+  const providerSignIn =
+    production && tenancyMode() === 'multi' && (w.signInProviders?.length ?? 0) > 0
+      ? createProviderSignInService({
+          clients: w.signInProviders ?? [],
+          uow: totpUow,
+          lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+        })
+      : undefined;
+  const providerRouteList = production
+    ? [
+        providerSignIn === undefined
+          ? providerRoutes(null, [])
+          : providerRoutes(
+              createProviderController({ service: providerSignIn, sessions: loginService }),
+              providerSignIn.providers,
+            ),
+      ]
+    : [];
+  const accountRouteList =
+    production && (localOn || providerSignIn !== undefined)
+      ? [
+          accountRoutes(
+            createAccountController({
+              sessions: loginService,
+              totp: totpEnrolment,
+              account: createAccountService({
+                uow: totpUow,
+                hasher: w.passwords ?? createArgon2Hasher(),
+                tenancy: tenancyMode(),
+                ...(w.oidcPolicy?.issuer === undefined
+                  ? {}
+                  : { installIssuer: w.oidcPolicy.issuer }),
+              }),
+              ...(providerSignIn === undefined ? {} : { providers: providerSignIn }),
+            }),
+            {
+              ...eventsDep,
+              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
+            },
+          ),
+        ]
+      : [];
+  // Emailed reset and verify links (REQ-721, REQ-723): production, multi mode, with a public URL
+  // to build the links from. The worker's outbox drain sends them (REQ-728).
+  const accountEmail =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createAccountEmailService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+              users: createUserRepository(ex),
+              account: createAccountRepository(ex),
+              audit: createAuditRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          hasher: w.passwords ?? createArgon2Hasher(),
+          publicUrl: w.publicUrl ?? '',
+        })
+      : null;
+  const accessRouteList = production
+    ? [
+        accessRoutes(
+          createAccessController({
+            options: {
+              tenancy: tenancyMode(),
+              local: localOn,
+              oidc: oidcOn,
+              providers: [...(providerSignIn?.providers ?? [])],
+              // TODO: true once POST /signup lands with personal-org provisioning (REQ-720).
+              signup: false,
+              password_reset: accountEmail !== null && localOn,
+              captcha_site_key: null,
+              terms_version: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            },
+            email: accountEmail,
+            passwordReset: localOn,
+          }),
+          eventsDep,
+        ),
+      ]
+    : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
@@ -2619,8 +2763,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...(sessions.requiresTotpEnrolment === undefined
       ? {}
       : {
-          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
-            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+          mustEnrolTotp: async (userId: string, role: WorkspaceRole) =>
+            ((await sessions.requiresTotpEnrolment?.(userId, role)) ?? false) !== false,
         }),
   };
   const teams = teamsRoutesFor(w, hooks, {
@@ -2750,6 +2894,9 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
+      ...accountRouteList,
+      ...accessRouteList,
+      ...providerRouteList,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,

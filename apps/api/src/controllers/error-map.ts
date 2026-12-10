@@ -129,6 +129,14 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   token_invalid: 400,
   token_expired: 400,
   token_used: 400,
+  totp_code_invalid: 400,
+  totp_already_enabled: 409,
+  totp_required: 409,
+  password_required: 409,
+  password_incorrect: 400,
+  totp_enrolment_required: 403,
+  last_sign_in_method: 409,
+  sole_org_owner: 409,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -344,6 +352,17 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   token_invalid: 'An emailed sign-up or reset link is not one Relay sent',
   token_expired: 'An emailed sign-up or reset link is past its expiry',
   token_used: 'An emailed sign-up or reset link was already used',
+  totp_code_invalid: 'A TOTP code is wrong, already used, or its set-up has lapsed',
+  totp_already_enabled: 'TOTP is already on for this account',
+  totp_required: 'TOTP stays on: single mode or a shared org requires it',
+  password_required: 'TOTP protects a password, and this account signs in through a provider',
+  password_incorrect: 'The current password given to confirm an account change is wrong',
+  totp_enrolment_required:
+    'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
+  last_sign_in_method:
+    'This provider is the only way to sign in to the account; add a password or link another first',
+  sole_org_owner:
+    'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };
 
 /**

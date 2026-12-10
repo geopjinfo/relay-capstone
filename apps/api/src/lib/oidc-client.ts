@@ -65,8 +65,14 @@ export function amrProvesMfa(amr: unknown): boolean {
 }
 
 export interface OidcProvider {
-  /** A fresh flow and the provider's authorization URL for it. */
-  begin(absoluteSessionSeconds: number): Promise<{ readonly url: URL; readonly flow: OidcFlow }>;
+  /**
+   * A fresh flow and the provider's authorization URL for it; `flow` supplies the flow's values
+   * instead, for a caller that keeps them in a cookie of its own (REQ-722).
+   */
+  begin(
+    absoluteSessionSeconds: number,
+    flow?: OidcFlow,
+  ): Promise<{ readonly url: URL; readonly flow: OidcFlow }>;
   /** Exchanges the callback's code and returns the account; throws OidcRejectedError. */
   finish(
     callbackQuery: string,
@@ -135,9 +141,9 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
   };
 
   return {
-    async begin(absoluteSessionSeconds) {
+    async begin(absoluteSessionSeconds, given) {
       const cfg = await config();
-      const flow: OidcFlow = {
+      const flow: OidcFlow = given ?? {
         state: oidc.randomState(),
         nonceSeed: oidc.randomNonce(),
         codeVerifier: oidc.randomPKCECodeVerifier(),
