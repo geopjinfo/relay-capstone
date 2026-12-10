@@ -247,6 +247,8 @@ export interface UsersTable {
   display_name: string | null;
   created_at: CreatedAt;
   disabled_at: Timestamp | null;
+  /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
+  email_verified_at: Defaulted<Date | null>;
 }
 
 export interface OrgMembershipsTable {
@@ -358,6 +360,8 @@ export interface UserIdentitiesTable {
   subject: string;
   user_id: string;
   created_at: CreatedAt;
+  /** The provider's verified email at linking, shown on the account page (D-2132). */
+  email: Defaulted<string | null>;
 }
 
 export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';

@@ -30,6 +30,7 @@ import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayRouteChat } from '../../src/adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
+import type { SignInProviderClient } from '../../src/lib/sign-in-providers.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
@@ -129,6 +130,8 @@ export async function startApi(
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
     readonly oidc?: OidcProvider;
+    /** Google and GitHub sign-in clients (REQ-722); tests pass fakes. */
+    readonly signInProviders?: readonly SignInProviderClient[];
     /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
     readonly oidcHostedDomain?: string;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
@@ -248,6 +251,7 @@ export async function startApi(
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(opts.signInProviders === undefined ? {} : { signInProviders: opts.signInProviders }),
     ...(config.oidc === null
       ? {}
       : {

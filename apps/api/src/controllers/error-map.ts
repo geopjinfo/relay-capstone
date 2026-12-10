@@ -133,6 +133,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   totp_required: 409,
   password_required: 409,
   password_incorrect: 400,
+  totp_enrolment_required: 403,
+  last_sign_in_method: 409,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -351,6 +353,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   totp_required: 'TOTP stays on: single mode or a shared org requires it',
   password_required: 'TOTP protects a password, and this account signs in through a provider',
   password_incorrect: 'The current password given to confirm an account change is wrong',
+  totp_enrolment_required:
+    'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
+  last_sign_in_method:
+    'This provider is the only way to sign in to the account; add a password or link another first',
 };
 
 /**

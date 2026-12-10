@@ -329,6 +329,14 @@ export {
   type TotpState,
 } from './repositories/totp-repository.js';
 export {
+  type AccountIdentity,
+  type AccountProfile,
+  type AccountRepository,
+  createAccountRepository,
+  type UnlinkOutcome,
+  type SoleOwnedOrg,
+} from './repositories/account-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
