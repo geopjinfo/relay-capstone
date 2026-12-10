@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source fd40e02893efc4c199566eef8d221d01b1bb26661f9aad6861f4a93cc8498f17, body a546cabb0c8738754aab6aba901e6154cfc0e8bf5b4fb21a4cab4da14d132e50.
+// Stamp: source 591c3d1eed27145eca3bc0bf87aebb7ac726a60d034060c5a0b8c341b95a1d95, body 6cb47109fbc4d55128f596012f023f0d1a69987ff52910aaeae63850ab33adb5.
 
 export interface paths {
   '/account': {
@@ -100050,6 +100050,847 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/sso/saml/acs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description An org's SAML IdP posting its Response (HTTP-POST binding): a form with SAMLResponse and RelayState. Answers with a redirect to the console, or to its sign-in page with the reason. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        302: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'slug_taken'
+                  | 'domain_taken'
+                  | 'sso_required'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'provider_key_required'
+                  | 'model_upstream_failed'
+                  | 'ai_key_required'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_cache_zero_retention'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'plan_limit_reached'
+                  | 'org_queue_full'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used'
+                  | 'totp_code_invalid'
+                  | 'totp_already_enabled'
+                  | 'totp_required'
+                  | 'password_required'
+                  | 'password_incorrect'
+                  | 'totp_enrolment_required'
+                  | 'last_sign_in_method'
+                  | 'sole_org_owner'
+                  | 'signup_refused'
+                  | 'signup_unavailable'
+                  | 'terms_outdated'
+                  | 'email_unverified';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'slug_taken'
+                  | 'domain_taken'
+                  | 'sso_required'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'provider_key_required'
+                  | 'model_upstream_failed'
+                  | 'ai_key_required'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_cache_zero_retention'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'plan_limit_reached'
+                  | 'org_queue_full'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used'
+                  | 'totp_code_invalid'
+                  | 'totp_already_enabled'
+                  | 'totp_required'
+                  | 'password_required'
+                  | 'password_incorrect'
+                  | 'totp_enrolment_required'
+                  | 'last_sign_in_method'
+                  | 'sole_org_owner'
+                  | 'signup_refused'
+                  | 'signup_unavailable'
+                  | 'terms_outdated'
+                  | 'email_unverified';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'slug_taken'
+                  | 'domain_taken'
+                  | 'sso_required'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'provider_key_required'
+                  | 'model_upstream_failed'
+                  | 'ai_key_required'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_cache_zero_retention'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'plan_limit_reached'
+                  | 'org_queue_full'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used'
+                  | 'totp_code_invalid'
+                  | 'totp_already_enabled'
+                  | 'totp_required'
+                  | 'password_required'
+                  | 'password_incorrect'
+                  | 'totp_enrolment_required'
+                  | 'last_sign_in_method'
+                  | 'sole_org_owner'
+                  | 'signup_refused'
+                  | 'signup_unavailable'
+                  | 'terms_outdated'
+                  | 'email_unverified';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'slug_taken'
+                  | 'domain_taken'
+                  | 'sso_required'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'provider_key_required'
+                  | 'model_upstream_failed'
+                  | 'ai_key_required'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_cache_zero_retention'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'plan_limit_reached'
+                  | 'org_queue_full'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used'
+                  | 'totp_code_invalid'
+                  | 'totp_already_enabled'
+                  | 'totp_required'
+                  | 'password_required'
+                  | 'password_incorrect'
+                  | 'totp_enrolment_required'
+                  | 'last_sign_in_method'
+                  | 'sole_org_owner'
+                  | 'signup_refused'
+                  | 'signup_unavailable'
+                  | 'terms_outdated'
+                  | 'email_unverified';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'invalid_ai_routes'
+                  | 'invalid_ai_cache'
+                  | 'invalid_operation'
+                  | 'invalid_prompt_ref'
+                  | 'invalid_knowledge_base'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'workflow_managed_in_git'
+                  | 'review_required'
+                  | 'review_not_open'
+                  | 'review_stale'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'comment_limit_reached'
+                  | 'test_case_limit_reached'
+                  | 'template_exists'
+                  | 'slug_taken'
+                  | 'domain_taken'
+                  | 'sso_required'
+                  | 'template_limit_reached'
+                  | 'template_preview_stale'
+                  | 'template_needs_sample'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'provider_key_required'
+                  | 'model_upstream_failed'
+                  | 'ai_key_required'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'approval_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'invalid_mark'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'invalid_route_step'
+                  | 'route_version_conflict'
+                  | 'route_cache_zero_retention'
+                  | 'route_limit_reached'
+                  | 'route_version_limit_reached'
+                  | 'run_key_mint_in_progress'
+                  | 'run_key_taken'
+                  | 'run_key_missing'
+                  | 'eval_suite_version_conflict'
+                  | 'eval_suite_limit_reached'
+                  | 'eval_suite_version_limit_reached'
+                  | 'invalid_eval_case'
+                  | 'eval_run_limit_reached'
+                  | 'eval_run_finished'
+                  | 'invalid_eval_schedule'
+                  | 'eval_runs_not_comparable'
+                  | 'route_eval_required'
+                  | 'invalid_route_evidence'
+                  | 'route_eval_below_threshold'
+                  | 'knowledge_base_exists'
+                  | 'knowledge_base_limit_reached'
+                  | 'embedding_model_mismatch'
+                  | 'embedding_upstream_failed'
+                  | 'environment_not_set'
+                  | 'promotion_refused'
+                  | 'approval_context_mismatch'
+                  | 'plan_limit_reached'
+                  | 'org_queue_full'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error'
+                  | 'token_invalid'
+                  | 'token_expired'
+                  | 'token_used'
+                  | 'totp_code_invalid'
+                  | 'totp_already_enabled'
+                  | 'totp_required'
+                  | 'password_required'
+                  | 'password_incorrect'
+                  | 'totp_enrolment_required'
+                  | 'last_sign_in_method'
+                  | 'sole_org_owner'
+                  | 'signup_refused'
+                  | 'signup_unavailable'
+                  | 'terms_outdated'
+                  | 'email_unverified';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/sso/start': {
     parameters: {
       query?: never;
@@ -188748,7 +189589,16 @@ export interface paths {
               /** @enum {string} */
               mfa: 'amr' | 'idp';
               /** @enum {string} */
-              provider: 'none' | 'oidc';
+              provider: 'none' | 'oidc' | 'saml';
+              saml: {
+                entry_point: string;
+                idp_certs: string;
+                idp_issuer: string;
+              } | null;
+              saml_sp: {
+                acs_url: string;
+                entity_id: string;
+              } | null;
               secret_set: boolean;
               updated_at: string | null;
             };
@@ -189572,21 +190422,41 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': {
-            client_id: string;
-            client_secret?: string;
-            issuer: string;
-            /**
-             * @default viewer
-             * @enum {string}
-             */
-            join_role?: 'editor' | 'approver' | 'viewer';
-            /**
-             * @default amr
-             * @enum {string}
-             */
-            mfa?: 'amr' | 'idp';
-          };
+          'application/json':
+            | {
+                client_id: string;
+                client_secret?: string;
+                issuer: string;
+                /**
+                 * @default viewer
+                 * @enum {string}
+                 */
+                join_role?: 'editor' | 'approver' | 'viewer';
+                /**
+                 * @default amr
+                 * @enum {string}
+                 */
+                mfa?: 'amr' | 'idp';
+                /** @enum {string} */
+                protocol?: 'oidc';
+              }
+            | {
+                entry_point: string;
+                idp_certs: string;
+                idp_issuer: string;
+                /**
+                 * @default viewer
+                 * @enum {string}
+                 */
+                join_role?: 'editor' | 'approver' | 'viewer';
+                /**
+                 * @default amr
+                 * @enum {string}
+                 */
+                mfa?: 'amr' | 'idp';
+                /** @enum {string} */
+                protocol: 'saml';
+              };
         };
       };
       responses: {
@@ -189612,7 +190482,16 @@ export interface paths {
               /** @enum {string} */
               mfa: 'amr' | 'idp';
               /** @enum {string} */
-              provider: 'none' | 'oidc';
+              provider: 'none' | 'oidc' | 'saml';
+              saml: {
+                entry_point: string;
+                idp_certs: string;
+                idp_issuer: string;
+              } | null;
+              saml_sp: {
+                acs_url: string;
+                entity_id: string;
+              } | null;
               secret_set: boolean;
               updated_at: string | null;
             };
@@ -192582,7 +193461,16 @@ export interface paths {
               /** @enum {string} */
               mfa: 'amr' | 'idp';
               /** @enum {string} */
-              provider: 'none' | 'oidc';
+              provider: 'none' | 'oidc' | 'saml';
+              saml: {
+                entry_point: string;
+                idp_certs: string;
+                idp_issuer: string;
+              } | null;
+              saml_sp: {
+                acs_url: string;
+                entity_id: string;
+              } | null;
               secret_set: boolean;
               updated_at: string | null;
             };
