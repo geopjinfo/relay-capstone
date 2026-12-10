@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
 - Per-org KEKs (REQ-763 part two, D-2178): `RELAY_SECRETS_ORG_KEKS_FILE` gives an org its own key-encryption key for its workspaces' data keys, `secrets-rewrap --org` rotates one org, and dropping an org's KEK leaves only that org's secrets unreadable, backups included.
 - Per-org admission (v3, REQ-743, D-2023): in multi mode, a manual run, re-run or webhook is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0186 adds `relay_org_queued_jobs`.
