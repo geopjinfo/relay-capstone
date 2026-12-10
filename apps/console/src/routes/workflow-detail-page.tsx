@@ -8,6 +8,8 @@ import { FactStrip, type Fact } from '../components/fact-strip.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { PageHeader } from '../components/page-header.js';
+import { Panel } from '../components/panel.js';
+import { ICON, Pencil } from '../components/icons.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
 import { TechnicalDetails } from '../components/technical-details.js';
@@ -57,6 +59,15 @@ function NodesTable(props: { nodes: readonly NodeDefinition[] }): JSX.Element {
   return (
     <>
       <h2>Nodes</h2>
+      <NodesGrid nodes={props.nodes} />
+    </>
+  );
+}
+
+/** The nodes as a table; v1 heads it with a bare h2, the signed-in page with a panel bar. */
+function NodesGrid(props: { nodes: readonly NodeDefinition[] }): JSX.Element {
+  return (
+    <>
       <div className="table-scroll" role="region" aria-label="Workflow nodes" tabIndex={0}>
         <table>
           <thead>
@@ -169,28 +180,45 @@ function SignedInDetail(props: { workflow: Workflow; canEdit: boolean }): JSX.El
                 href={hrefFor({ name: 'builder', workflowId: workflow.id })}
                 className={buttonClass()}
               >
+                <Pencil {...ICON} />
                 Edit in builder
               </a>
             )}
           </>
         }
       />
-      {workflow.description !== null && <p className="mt-0">{workflow.description}</p>}
       <FactStrip facts={facts} />
-      <section aria-labelledby="workflow-graph-title" className="mt-6 grid gap-2">
-        <h2 id="workflow-graph-title" className="m-0">
-          Graph
-        </h2>
-        <p className="m-0 text-sm">
-          <a href={hrefFor({ name: 'builder', workflowId: workflow.id })}>Open in builder</a>
-        </p>
-        <SectionBoundary fallback="The graph couldn't be drawn. The nodes table below lists every node.">
-          <Suspense fallback={<Loading />}>
-            <WorkflowGraph definition={definition} />
-          </Suspense>
-        </SectionBoundary>
-      </section>
-      <NodesTable nodes={definition.nodes} />
+      {/* Framed as the preview's "How it runs" panel (D-2354): graph, then what the flow does. */}
+      <div className="mt-6 grid gap-4">
+        <Panel
+          titleId="workflow-graph-title"
+          title="Graph"
+          flush
+          actions={
+            <a href={hrefFor({ name: 'builder', workflowId: workflow.id })} className="text-sm">
+              Open in builder
+            </a>
+          }
+        >
+          <div className="p-2">
+            <SectionBoundary fallback="The graph couldn't be drawn. The nodes table below lists every node.">
+              <Suspense fallback={<Loading />}>
+                <WorkflowGraph definition={definition} />
+              </Suspense>
+            </SectionBoundary>
+          </div>
+          {workflow.description !== null && (
+            <p className="m-0 border-t border-border px-4 py-3 text-sm text-fg-muted">
+              {workflow.description}
+            </p>
+          )}
+        </Panel>
+        <Panel titleId="workflow-nodes-title" title="Nodes" flush>
+          <div className="p-2">
+            <NodesGrid nodes={definition.nodes} />
+          </div>
+        </Panel>
+      </div>
       <TechnicalDetails about="workflow definition">
         <DefinitionJson workflow={workflow} />
       </TechnicalDetails>
