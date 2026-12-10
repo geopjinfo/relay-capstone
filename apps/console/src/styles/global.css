@@ -628,6 +628,19 @@
 }
 
 /*
+ * The active tab's underline slides to the tab picked (D-2280). Base UI sets the active tab's
+ * box as variables, which TabIndicator's classes read; only the position transitions (ADR-0005
+ * rule 3), the width follows at once. Cut motion jumps.
+ */
+.tab-indicator {
+  transition: translate var(--dur-base) var(--ease);
+
+  @variant motion-cut {
+    transition: none;
+  }
+}
+
+/*
  * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
  * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
  * so a poll, filter or sort never replays it. Cut motion shows them at once.
