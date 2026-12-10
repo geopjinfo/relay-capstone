@@ -52,7 +52,6 @@ export interface OrgWorkspaceRow {
 export type SpaceWrite =
   'done' | 'denied' | 'slug_taken' | 'limit' | 'last_active' | 'default_workspace';
 
-/** A field left undefined is kept as it is. */
 /** One org member as the members page shows them (REQ-733). */
 export interface OrgMemberRow {
   readonly userId: string;
@@ -77,6 +76,7 @@ export interface OrgMemberRow {
 export type MemberWrite =
   'done' | 'denied' | 'not_member' | 'protected' | 'invalid_workspace' | 'last_owner';
 
+/** A field left undefined is kept as it is. */
 export interface SpaceChange {
   readonly name?: string | undefined;
   readonly slug?: string | undefined;
@@ -126,7 +126,10 @@ export interface OrgRepository {
     workspaceSlug: string,
     change: SpaceChange & { readonly archived?: boolean },
   ): Promise<SpaceWrite>;
-  /** The org's members by email, for its owners and admins; empty for anyone else. */
+  /**
+   * The org's members by email, for its owners and admins; empty for anyone else. Someone with
+   * a role in one of its workspaces but no org row counts as a plain member.
+   */
   members(userId: string, orgId: string): Promise<OrgMemberRow[]>;
   /**
    * Another member's org role (admin or member) and, when given, their exact roles in the

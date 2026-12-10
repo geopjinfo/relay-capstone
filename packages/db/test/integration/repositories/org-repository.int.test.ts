@@ -479,4 +479,56 @@ describe('org members (REQ-733)', () => {
     );
     expect(a.rows).toEqual([{ user_id: ADM, role: 'owner' }]);
   });
+
+  it('REQ-733: someone with only a workspace role counts as a member, and dropping a workspace revokes their keys there', async () => {
+    const WSO = 'usr_m_wso';
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${WSO}', 'wso@example.com');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_m_c', 'org_m', 'C', 'ccc');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_m_c', '${ADM}', 'owner'), ('ws_m_c', '${WSO}', 'editor'), ('ws_m_b', '${WSO}', 'viewer');
+      INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id)
+      VALUES ('key_m_c', 'ws_m_c', 'k', 'rly_test_wsokey01', decode(repeat('03', 32), 'hex'),
+              '{workflows:read}', '${WSO}');
+      UPDATE users SET last_workspace_id = 'ws_m_c' WHERE id = '${WSO}';
+    `);
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === WSO)).toMatchObject({
+      orgRole: 'member',
+      workspaces: [
+        { workspaceId: 'ws_m_b', role: 'viewer' },
+        { workspaceId: 'ws_m_c', role: 'editor' },
+      ],
+    });
+    expect(
+      await orgs.updateMember(ADM, 'org_m', WSO, {
+        workspaces: [{ workspaceId: 'ws_m_b', role: 'viewer' }],
+      }),
+    ).toBe('done');
+    const after = await db.pool.query(
+      `SELECT (SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = 'key_m_c') AS revoked,
+              (SELECT last_workspace_id FROM users WHERE id = '${WSO}') AS last,
+              (SELECT count(*)::int FROM org_memberships WHERE user_id = '${WSO}') AS org`,
+    );
+    expect(after.rows[0]).toEqual({ revoked: true, last: null, org: 0 });
+    expect(await orgs.updateMember(ADM, 'org_m', WSO, { orgRole: 'admin' })).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === WSO)?.orgRole).toBe('admin');
+    expect(await orgs.removeMember(ADM, 'org_m', WSO)).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).map((r) => r.userId)).toEqual([ADM]);
+  });
+
+  it("REQ-733: a sole workspace owner can't be removed from an org with no owner to take it", async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name, slug) VALUES ('org_m3', 'Ownerless', 'ownerless-m');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_m_o', 'org_m3', 'O', 'ooo');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${ADM}', 'org_m3', 'admin'), ('${MEM}', 'org_m3', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_m_o', '${MEM}', 'owner');
+    `);
+    expect(await orgs.removeMember(ADM, 'org_m3', MEM)).toBe('last_owner');
+    const kept = await db.pool.query(
+      `SELECT count(*)::int AS n FROM org_memberships WHERE org_id = 'org_m3' AND user_id = '${MEM}'`,
+    );
+    expect(kept.rows[0]).toEqual({ n: 1 });
+  });
 });

@@ -105,6 +105,7 @@ function refused<T>(res: Exclude<SpaceWrite, 'done'>, denied: Result<T>): Result
 }
 
 const NO_MEMBER = 'Member not found';
+const OWNER_ONLY = 'Only the owner hands the organization to someone else';
 
 function memberOut(m: OrgMemberRow): OrgMember {
   return {
@@ -329,12 +330,14 @@ export function createOrgService(deps: {
       const org = await memberOf(user, orgSlug);
       if (!org.ok) return org;
       if (org.value.role !== 'owner') {
-        return fail('forbidden', 'Only the owner hands the organization to someone else');
+        return fail('forbidden', OWNER_ONLY);
       }
       const res = await deps.orgs.transferOrg(user.id, org.value.orgId, userId);
       if (res === 'done') return ok(null);
       if (res === 'protected') return fail('invalid_request', 'You already own this organization');
-      return memberRefused(res, '');
+      // denied here means someone moved ownership on while this ran.
+      if (res === 'denied') return fail('forbidden', OWNER_ONLY);
+      return memberRefused(res, OWNER_ONLY);
     },
   };
 }

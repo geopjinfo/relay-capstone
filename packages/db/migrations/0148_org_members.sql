@@ -7,6 +7,11 @@
 -- rows together in user id order, then the workspace member advisory locks in workspace id order
 -- (the ones 0043's trigger tries), then workspace_memberships, api_keys and users rows. Taking
 -- the advisory locks before any workspace_memberships row lock is what 0043 asks of writers.
+--
+-- Someone who joined one workspace by a workspace invite has a role there but no org row. They
+-- count as a plain org member here, as the switcher already lists them (0143), so the org page
+-- shows, changes and removes them too; changing their org role or transferring to them writes
+-- the org row they lacked.
 SET lock_timeout = '5s';
 
 DO $$
@@ -21,7 +26,19 @@ BEGIN
       )
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
-      SELECT u.id, u.email, u.display_name, om.role, om.created_at,
+      WITH people AS (
+        SELECT om.user_id, om.role, om.created_at FROM org_memberships om
+         WHERE om.org_id = p_org_id
+        UNION ALL
+        SELECT m.user_id, 'member', min(m.created_at) FROM workspace_memberships m
+          JOIN workspaces w ON w.id = m.workspace_id
+         WHERE w.org_id = p_org_id
+           AND NOT EXISTS (
+             SELECT 1 FROM org_memberships om
+              WHERE om.org_id = p_org_id AND om.user_id = m.user_id)
+         GROUP BY m.user_id
+      )
+      SELECT u.id, u.email, u.display_name, p.role, p.created_at,
              EXISTS (
                SELECT 1 FROM user_credentials c
                 WHERE c.user_id = u.id
@@ -33,10 +50,9 @@ BEGIN
                  FROM workspace_memberships m
                  JOIN workspaces w ON w.id = m.workspace_id
                 WHERE w.org_id = p_org_id AND m.user_id = u.id), '[]'::jsonb)
-        FROM org_memberships om
-        JOIN users u ON u.id = om.user_id
-       WHERE om.org_id = p_org_id
-         AND EXISTS (
+        FROM people p
+        JOIN users u ON u.id = p.user_id
+       WHERE EXISTS (
            SELECT 1 FROM org_memberships me
             WHERE me.user_id = p_user AND me.org_id = p_org_id AND me.role IN ('owner', 'admin'))
        ORDER BY lower(u.email), u.id
@@ -74,6 +90,12 @@ BEGIN
       IF v_caller IS NULL OR v_caller NOT IN ('owner', 'admin') THEN
         RETURN 'denied';
       END IF;
+      IF v_target IS NULL AND EXISTS (
+        SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE w.org_id = p_org_id AND m.user_id = p_target)
+      THEN
+        v_target := 'member';
+      END IF;
       IF v_target IS NULL THEN
         RETURN 'not_member';
       END IF;
@@ -95,12 +117,26 @@ BEGIN
           PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || v_ws, 0));
         END LOOP;
         BEGIN
-          DELETE FROM workspace_memberships m
-           USING workspaces w
-           WHERE w.id = m.workspace_id AND w.org_id = p_org_id AND m.user_id = p_target
-             AND NOT EXISTS (
-               SELECT 1 FROM jsonb_array_elements(p_workspaces) e
-                WHERE e->>'workspace_id' = m.workspace_id);
+          -- A workspace they lose takes their keys and remembered pick with it, as removal does.
+          WITH dropped AS (
+            DELETE FROM workspace_memberships m
+             USING workspaces w
+             WHERE w.id = m.workspace_id AND w.org_id = p_org_id AND m.user_id = p_target
+               AND NOT EXISTS (
+                 SELECT 1 FROM jsonb_array_elements(p_workspaces) e
+                  WHERE e->>'workspace_id' = m.workspace_id)
+            RETURNING m.workspace_id)
+          UPDATE api_keys k SET revoked_at = now()
+           WHERE k.workspace_id IN (SELECT workspace_id FROM dropped)
+             AND k.created_by_user_id = p_target AND k.revoked_at IS NULL;
+          UPDATE users SET last_workspace_id = NULL
+           WHERE id = p_target
+             AND last_workspace_id IN (
+               SELECT w.id FROM workspaces w
+                WHERE w.org_id = p_org_id
+                  AND NOT EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(p_workspaces) e
+                     WHERE e->>'workspace_id' = w.id));
           INSERT INTO workspace_memberships (workspace_id, user_id, role)
           SELECT e->>'workspace_id', p_target, e->>'role'
             FROM jsonb_array_elements(p_workspaces) e
@@ -118,8 +154,9 @@ BEGIN
         END;
       END IF;
       IF p_org_role IS NOT NULL THEN
-        UPDATE org_memberships SET role = p_org_role
-         WHERE org_id = p_org_id AND user_id = p_target AND role <> p_org_role;
+        INSERT INTO org_memberships (user_id, org_id, role) VALUES (p_target, p_org_id, p_org_role)
+        ON CONFLICT (user_id, org_id) DO UPDATE SET role = EXCLUDED.role
+          WHERE org_memberships.role <> EXCLUDED.role;
       END IF;
       RETURN 'done';
     END
@@ -152,6 +189,12 @@ BEGIN
       IF v_caller IS NULL OR (p_target <> p_user AND v_caller NOT IN ('owner', 'admin')) THEN
         RETURN 'denied';
       END IF;
+      IF v_target IS NULL AND EXISTS (
+        SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE w.org_id = p_org_id AND m.user_id = p_target)
+      THEN
+        v_target := 'member';
+      END IF;
       IF v_target IS NULL THEN
         RETURN 'not_member';
       END IF;
@@ -166,7 +209,8 @@ BEGIN
       LOOP
         PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || v_ws, 0));
       END LOOP;
-      -- The org has at most one owner; transfer swaps it under these same row locks.
+      -- Normally one owner; with several (an operator can make more), the first by id. A transfer
+      -- running now may still move the role on, which leaves the hand-off with a fellow admin.
       SELECT user_id INTO v_owner FROM org_memberships
        WHERE org_id = p_org_id AND role = 'owner' ORDER BY user_id LIMIT 1;
       IF EXISTS (
@@ -232,11 +276,18 @@ BEGIN
       IF v_caller IS DISTINCT FROM 'owner' THEN
         RETURN 'denied';
       END IF;
+      IF v_target IS NULL AND EXISTS (
+        SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE w.org_id = p_org_id AND m.user_id = p_target)
+      THEN
+        v_target := 'member';
+      END IF;
       IF v_target IS NULL THEN
         RETURN 'not_member';
       END IF;
-      UPDATE org_memberships SET role = CASE WHEN user_id = p_target THEN 'owner' ELSE 'admin' END
-       WHERE org_id = p_org_id AND user_id IN (p_user, p_target);
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES (p_target, p_org_id, 'owner')
+      ON CONFLICT (user_id, org_id) DO UPDATE SET role = 'owner';
+      UPDATE org_memberships SET role = 'admin' WHERE org_id = p_org_id AND user_id = p_user;
       RETURN 'done';
     END
     $body$
