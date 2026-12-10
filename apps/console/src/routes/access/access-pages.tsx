@@ -2,14 +2,14 @@ import { useEffect, useState, type JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { useSignInOptions } from '../../hooks/use-access.js';
-import { AccessLayout, hashParams } from './access-shared.js';
+import { AccessLayout, forgetToken, hashParams, takeInvite } from './access-shared.js';
 import { InvitePage } from './invite-page.js';
 import { ResetConfirmPage, ResetRequestPage } from './reset-page.js';
 import { SignupPage } from './signup-page.js';
 import { CheckInboxPage, VerifyTokenPage } from './verify-page.js';
 
 /** The signed-out v3 addresses (REQ-720..723, REQ-732), outside the router and the sign-in gate. */
-export const ACCESS_HASH = /^#\/(signup|verify|reset|invite\/[^/?]+)\/?(\?.*)?$/;
+export const ACCESS_HASH = /^#\/(signup|verify|reset|invite(?:\/[^/?]+)?)\/?(\?.*)?$/;
 
 export type AccessRoute =
   | { name: 'signup'; invite: string | null }
@@ -17,7 +17,8 @@ export type AccessRoute =
   | { name: 'verify'; token: string }
   | { name: 'reset_request' }
   | { name: 'reset_confirm'; token: string }
-  | { name: 'invite'; token: string };
+  | { name: 'invite'; token: string }
+  | { name: 'invite_missing' };
 
 export function parseAccessHash(hash: string): AccessRoute | null {
   const match = ACCESS_HASH.exec(hash);
@@ -32,6 +33,7 @@ export function parseAccessHash(hash: string): AccessRoute | null {
       : { name: 'verify', token };
   if (head === 'reset')
     return token === null ? { name: 'reset_request' } : { name: 'reset_confirm', token };
+  if (head === 'invite') return { name: 'invite_missing' };
   try {
     return { name: 'invite', token: decodeURIComponent(head.slice('invite/'.length)) };
   } catch {
@@ -41,6 +43,12 @@ export function parseAccessHash(hash: string): AccessRoute | null {
 
 function Signup(props: { invite: string | null }): JSX.Element {
   const [sentTo, setSentTo] = useState<string | null>(null);
+  // From the invite page the token comes in memory; an older `?invite=` link is read once and
+  // dropped from the address bar.
+  const [invite] = useState(() => props.invite ?? takeInvite());
+  useEffect(() => {
+    if (props.invite !== null) forgetToken('/signup');
+  }, [props.invite]);
   const options = useSignInOptions();
   if (sentTo !== null) return <CheckInboxPage email={sentTo} />;
   if (options.isPending) return <Loading />;
@@ -52,7 +60,7 @@ function Signup(props: { invite: string | null }): JSX.Element {
     );
   }
   // An invite opens sign-up even where the install is otherwise invite only.
-  if (options.data === null || (!options.data.signup && props.invite === null)) {
+  if (options.data === null || (!options.data.signup && invite === null)) {
     return (
       <AccessLayout title="Sign-up isn't open here">
         <p>This Relay joins people by invite. Ask an administrator to invite you.</p>
@@ -62,7 +70,7 @@ function Signup(props: { invite: string | null }): JSX.Element {
       </AccessLayout>
     );
   }
-  return <SignupPage options={options.data} inviteToken={props.invite} onSent={setSentTo} />;
+  return <SignupPage options={options.data} inviteToken={invite} onSent={setSentTo} />;
 }
 
 function Page(props: { route: AccessRoute }): JSX.Element {
@@ -80,6 +88,15 @@ function Page(props: { route: AccessRoute }): JSX.Element {
       return <ResetConfirmPage token={route.token} />;
     case 'invite':
       return <InvitePage token={route.token} />;
+    case 'invite_missing':
+      return (
+        <AccessLayout title="Open your invite link">
+          <p>Open the invite link from your email again. It isn&apos;t kept in this address.</p>
+          <p>
+            <a href="#/sign-in">Sign in</a>
+          </p>
+        </AccessLayout>
+      );
   }
 }
 

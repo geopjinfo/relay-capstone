@@ -78,3 +78,17 @@ export function hashParams(hash: string): URLSearchParams {
 export function forgetToken(path: string): void {
   window.history.replaceState(window.history.state, '', `#${path}`);
 }
+
+// An invite token handed from the invite page to sign-up in memory, never through the URL.
+let heldInvite: string | null = null;
+
+export function holdInvite(token: string): void {
+  heldInvite = token;
+}
+
+/** The invite handed over by `holdInvite`, once. */
+export function takeInvite(): string | null {
+  const token = heldInvite;
+  heldInvite = null;
+  return token;
+}

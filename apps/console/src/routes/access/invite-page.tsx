@@ -1,10 +1,10 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button, buttonClass } from '../../components/button.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
-import { AccessLayout, failureText } from './access-shared.js';
+import { AccessLayout, failureText, forgetToken, holdInvite } from './access-shared.js';
 
 const ORG_ROLE_NAMES = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 
@@ -17,6 +17,11 @@ export function InvitePage(props: { token: string }): JSX.Element {
   const preview = useInvitePreview(props.token);
   const [state, setState] = useState<'idle' | 'busy' | 'joined' | 'needs_sign_in'>('idle');
   const [failure, setFailure] = useState<string | null>(null);
+
+  // The token stays in this page's memory; the address bar and history keep only #/invite.
+  useEffect(() => {
+    forgetToken('/invite');
+  }, []);
 
   if (preview.isPending) return <Loading />;
   if (preview.isError) {
@@ -63,7 +68,6 @@ export function InvitePage(props: { token: string }): JSX.Element {
     );
   }
 
-  const signUpHref = `#/signup?invite=${encodeURIComponent(props.token)}`;
   return (
     <AccessLayout title={`Join ${invite.org_name} on Relay`}>
       <p>
@@ -101,7 +105,13 @@ export function InvitePage(props: { token: string }): JSX.Element {
         <Button variant="primary" aria-disabled={state === 'busy'} onClick={accept}>
           {state === 'busy' ? 'Joining...' : 'Accept invite'}
         </Button>
-        <a className={buttonClass('secondary')} href={signUpHref}>
+        <a
+          className={buttonClass('secondary')}
+          href="#/signup"
+          onClick={() => {
+            holdInvite(props.token);
+          }}
+        >
           Create an account to join
         </a>
       </div>

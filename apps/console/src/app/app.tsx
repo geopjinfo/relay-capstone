@@ -30,7 +30,7 @@ const AccessPages = lazy(() => import('../routes/access/access-pages.js'));
 const TRY_HASH = /^#\/try\/?$/;
 
 /** Kept here, not imported, so the access pages stay out of the first-load chunk. */
-const ACCESS_HASH = /^#\/(signup|verify|reset|invite\/[^/?]+)\/?(\?.*)?$/;
+const ACCESS_HASH = /^#\/(signup|verify|reset|invite(?:\/[^/?]+)?)\/?(\?.*)?$/;
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);

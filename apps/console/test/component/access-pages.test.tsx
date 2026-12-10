@@ -111,6 +111,7 @@ describe('v3 sign-up (REQ-720)', () => {
     expect(body(view.calls.find((c) => c.method === 'POST'))).toMatchObject({
       invite_token: INVITE,
     });
+    expect(window.location.href).not.toContain(INVITE);
   });
 });
 
@@ -193,6 +194,8 @@ describe('v3 accept invite (REQ-732)', () => {
       [`POST ${path}/accept`]: () => new Response(null, { status: 204 }),
     });
     await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    // The live token is dropped from the address bar and history as soon as the page reads it.
+    expect(window.location.hash).toBe('#/invite');
     expect(screen.getByText(/Ada Lovelace invited grace@acme.io as member/)).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Production' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Accept invite' }));
@@ -211,13 +214,26 @@ describe('v3 accept invite (REQ-732)', () => {
   });
 
   it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {
-    await open(`#/invite/${INVITE}`, {
+    const user = userEvent.setup();
+    const view = await open(`#/invite/${INVITE}`, {
       [`GET ${path}`]: () => json(200, PREVIEW),
+      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false, providers: [] }),
+      'POST /signup': () => json(202, { status: 'verification_sent' }),
     });
-    expect(await screen.findByRole('link', { name: 'Create an account to join' })).toHaveAttribute(
-      'href',
-      `#/signup?invite=${INVITE}`,
-    );
+    const join = await screen.findByRole('link', { name: 'Create an account to join' });
+    expect(join).toHaveAttribute('href', '#/signup');
+    await user.click(join);
+    await screen.findByText(/no new organization is made/);
+    expect(window.location.href).not.toContain(INVITE);
+    await user.type(screen.getByLabelText('Your name'), 'Grace');
+    await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
+    await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your inbox' });
+    expect(body(view.calls.find((c) => c.method === 'POST'))).toMatchObject({
+      invite_token: INVITE,
+    });
     act(() => {
       window.location.hash = '#/invite/rly_inv_gone';
       window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
@@ -225,6 +241,15 @@ describe('v3 accept invite (REQ-732)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('expired, was revoked');
     });
+  });
+});
+
+describe('v3 invite address without its token (REQ-732)', () => {
+  it('REQ-732: a reload of #/invite asks for the emailed link again', async () => {
+    await open('#/invite', {});
+    expect(
+      await screen.findByRole('heading', { name: 'Open your invite link' }),
+    ).toBeInTheDocument();
   });
 });
 

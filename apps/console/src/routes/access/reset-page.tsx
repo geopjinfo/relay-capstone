@@ -146,7 +146,8 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
         </Button>
       </form>
       <p>
-        <a href="#/reset">Ask for a new link</a>
+        {/* The address already reads #/reset once the token is dropped, so this link differs. */}
+        <a href="#/reset?again">Ask for a new link</a>
       </p>
     </AccessLayout>
   );
