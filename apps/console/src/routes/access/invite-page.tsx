@@ -1,4 +1,4 @@
-import type { InvitePreview, WorkspaceRole } from '@relay/contract';
+import type { WorkspaceRole } from '@relay/contract';
 import { useEffect, useId, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button, buttonClass } from '../../components/button.js';
@@ -7,7 +7,13 @@ import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
 import { rememberInvite } from '../../app/pending-invite.js';
-import { AccessLayout, failureText, forgetToken, holdInvite } from './access-shared.js';
+import {
+  AccessLayout,
+  failureText,
+  forgetToken,
+  holdInvite,
+  FailureLine,
+} from './access-shared.js';
 
 const ORG_ROLE_NAMES = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 const WORKSPACE_ROLE_WORDS: Record<WorkspaceRole, string> = {
@@ -18,34 +24,21 @@ const WORKSPACE_ROLE_WORDS: Record<WorkspaceRole, string> = {
   owner: 'Owner: everything, including deleting the workspace',
 };
 
+/** Why an accept was refused, by what the person can do about it (D-2294). */
 type AcceptFailure =
   | { kind: 'line'; text: string }
+  | { kind: 'unverified' }
   | { kind: 'member' }
   | { kind: 'sign_in' };
 
-export function acceptFailure(error: unknown, invite: InvitePreview): AcceptFailure {
+export function acceptFailure(error: unknown): AcceptFailure {
   if (error instanceof ApiError) {
-    if (error.status === 403 && error.code === 'email_unverified') {
-      return {
-        kind: 'line',
-        text: `Verify ${invite.email} first. The link is in the email Relay sent when the account was made.`,
-      };
-    }
+    if (error.status === 403 && error.code === 'email_unverified') return { kind: 'unverified' };
     if (error.status === 403) return { kind: 'sign_in' };
+    // TODO(REQ-732): match the already_member code once the console's contract carries it.
     if (error.status === 409) return { kind: 'member' };
   }
   return { kind: 'line', text: failureText(error) };
-}
-
-function AlreadyMember(props: { orgName: string }): JSX.Element {
-  return (
-    <AccessLayout title={`You're already in ${props.orgName}`}>
-      <p role="status">Open Relay to use this organization.</p>
-      <p>
-        <a href="#/">Open Relay</a>
-      </p>
-    </AccessLayout>
-  );
 }
 
 /**
@@ -96,7 +89,7 @@ export function InvitePage(props: { token: string }): JSX.Element {
           setState('needs_sign_in');
           return;
         }
-        const refused = acceptFailure(error, invite);
+        const refused = acceptFailure(error);
         if (refused.kind === 'member') {
           setState('member');
           return;
@@ -116,7 +109,17 @@ export function InvitePage(props: { token: string }): JSX.Element {
       </AccessLayout>
     );
   }
-  if (state === 'member') return <AlreadyMember orgName={invite.org_name} />;
+  // Same AccessLayout element as the main view, so the new heading takes focus.
+  if (state === 'member') {
+    return (
+      <AccessLayout title={`You're already in ${invite.org_name}`}>
+        <p role="status">Open Relay to use this organization.</p>
+        <p>
+          <a href="#/">Open Relay</a>
+        </p>
+      </AccessLayout>
+    );
+  }
 
   const verifyHref = `#/verify?email=${encodeURIComponent(invite.email)}`;
   const signInFailure = failure?.kind === 'sign_in';
@@ -151,12 +154,11 @@ export function InvitePage(props: { token: string }): JSX.Element {
           This invite expires on <Time value={invite.expires_at} />.
         </p>
       </Panel>
-      {failure?.kind === 'line' && (
+      <FailureLine text={failure?.kind === 'line' ? failure.text : null} />
+      {failure?.kind === 'unverified' && (
         <p role="alert">
-          {failure.text}{' '}
-          {failure.text.startsWith('Verify ') && (
-            <a href={verifyHref}>Resend verification email</a>
-          )}
+          Verify {invite.email} first. The link is in the email Relay sent when the account was
+          made. <a href={verifyHref}>Send it again</a>
         </p>
       )}
       {signInFailure && (

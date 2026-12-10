@@ -519,7 +519,7 @@ describe('v3 accept invite (REQ-732)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Verify grace@acme.io first. The link is in the email Relay sent when the account was made.',
     );
-    expect(screen.getByRole('link', { name: 'Resend verification email' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Send it again' })).toHaveAttribute(
       'href',
       '#/verify?email=grace%40acme.io',
     );
@@ -568,9 +568,7 @@ describe('v3 accept invite (REQ-732)', () => {
     expect(
       screen.getByRole('cell', { name: 'Viewer: sees workflows and runs' }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('cell', { name: 'Approver: decides approvals' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Approver: decides approvals' })).toBeInTheDocument();
     expect(
       screen.getByRole('cell', { name: 'Editor: builds and runs workflows' }),
     ).toBeInTheDocument();
