@@ -108,6 +108,11 @@ export interface AuditReadRepository {
    * check the actor is an org owner or admin first.
    */
   orgPage(filter: OrgAuditFilter, limit: number, after?: AuditPageKey): Promise<OrgAuditPage>;
+  /**
+   * The user's role in the org of the scope's workspace, or null when they aren't in it; the
+   * org routes' gate (REQ-767).
+   */
+  orgRole(userId: string): Promise<'owner' | 'admin' | 'member' | null>;
   /** As `export`, across the org. */
   orgExport(
     filter: OrgAuditFilter,
@@ -288,6 +293,18 @@ export function createAuditReadRepository(
     async export(filter, max) {
       const rows = await filtered(filter, max + 1).execute();
       return rows.length > max ? 'too_many' : rows.map(toRecord);
+    },
+
+    async orgRole(userId) {
+      const row = await db
+        .selectFrom('org_memberships')
+        .select('role')
+        .where('user_id', '=', userId)
+        .where('org_id', '=', (eb) =>
+          eb.selectFrom('workspaces').select('org_id').where('id', '=', ws),
+        )
+        .executeTakeFirst();
+      return row?.role ?? null;
     },
 
     async orgPage(filter, limit, after) {

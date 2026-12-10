@@ -1,6 +1,8 @@
 import type {
   AuditEventRecord,
   AuditFilter,
+  OrgAuditEventRecord,
+  OrgAuditFilter,
   AuditPageKey,
   AuditReadRepository,
   AuditRepository,
@@ -17,6 +19,13 @@ import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 export type AuditEventView = AuditEventRecord;
 export type AuditFilterView = AuditFilter;
 export type AuditVerifyView = AuditVerifyReport;
+export type OrgAuditEventView = OrgAuditEventRecord;
+export type OrgAuditFilterView = OrgAuditFilter;
+
+export interface OrgAuditEventPage {
+  readonly events: readonly OrgAuditEventView[];
+  readonly nextCursor: string | null;
+}
 
 export interface AuditReadRepositories {
   readonly auditRead: AuditReadRepository;
@@ -37,9 +46,25 @@ export interface AuditReadService {
     format: 'jsonl' | 'csv',
     source: AuditSource,
   ): Promise<Result<readonly AuditEventView[]>>;
+  /** The org's events across its workspaces (REQ-767); org owners and admins only. */
+  orgList(
+    filter: OrgAuditFilterView,
+    limit: number,
+    cursor: string | undefined,
+    source: AuditSource,
+  ): Promise<Result<OrgAuditEventPage>>;
+  /** As `export`, across the org; recorded in the caller's workspace. */
+  orgExport(
+    filter: OrgAuditFilterView,
+    format: 'jsonl' | 'csv',
+    source: AuditSource,
+  ): Promise<Result<readonly OrgAuditEventView[]>>;
 }
 
 const CURSOR_LIST = 'audit';
+// Its own cursor kind, so a workspace list's cursor can't page the org's list or back.
+const CURSOR_ORG_LIST = 'org-audit';
+const ORG_ADMINS_ONLY = "Only the organization's owners and admins read its audit";
 
 /**
  * The audit trail's read side (REQ-215b): a filtered, newest-first list with an opaque cursor,
@@ -58,15 +83,22 @@ export function createAuditReadService(deps: {
       'range_too_large',
       `the range holds more than ${String(max)} events to ${what}; narrow it with from and to`,
     );
+  // undefined: no cursor; null: one this api didn't issue for this list.
+  const keyOf = (kind: string, cursor: string | undefined): AuditPageKey | undefined | null => {
+    if (cursor === undefined) return undefined;
+    const parts = decodePageCursor(kind, 2, cursor);
+    return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
+  };
+  // A workspace role is not an org role: an admin of one workspace may be a plain org member,
+  // and an API key or the demo token speaks for no one in the org.
+  const orgAdmin = async (auditRead: AuditReadRepository, source: AuditSource) =>
+    source.actorType === 'user' &&
+    source.actorId !== null &&
+    ['owner', 'admin'].includes((await auditRead.orgRole(source.actorId)) ?? 'none');
   return {
     async list(filter, limit, cursor) {
-      let after: AuditPageKey | undefined;
-      if (cursor !== undefined) {
-        const parts = decodePageCursor(CURSOR_LIST, 2, cursor);
-        const key = parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
-        if (key === null) return fail('invalid_request', 'cursor is not one this api issued');
-        after = key;
-      }
+      const after = keyOf(CURSOR_LIST, cursor);
+      if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
       return deps.uow.transaction(async ({ auditRead }) => {
         const page = await auditRead.page(filter, limit, after);
         return ok({
@@ -93,6 +125,37 @@ export function createAuditReadService(deps: {
         await recordAudit(audit, source, {
           area: 'data',
           action: 'audit_exported',
+          targetType: 'workspace',
+          targetId: workspaceOf(deps.workspaceId),
+          summary: { format, rows: rows.length, filter: { ...filter } },
+        });
+        return ok(rows);
+      }),
+
+    async orgList(filter, limit, cursor, source) {
+      const after = keyOf(CURSOR_ORG_LIST, cursor);
+      if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      return deps.uow.transaction(async ({ auditRead }) => {
+        if (!(await orgAdmin(auditRead, source))) return fail('forbidden', ORG_ADMINS_ONLY);
+        const page = await auditRead.orgPage(filter, limit, after);
+        return ok({
+          events: page.events,
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor(CURSOR_ORG_LIST, [page.next.occurredAt, page.next.id]),
+        });
+      });
+    },
+
+    orgExport: (filter, format, source) =>
+      deps.uow.transaction(async ({ auditRead, audit }) => {
+        if (!(await orgAdmin(auditRead, source))) return fail('forbidden', ORG_ADMINS_ONLY);
+        const rows = await auditRead.orgExport(filter, deps.exportMax);
+        if (rows === 'too_many') return tooLarge('export', deps.exportMax);
+        await recordAudit(audit, source, {
+          area: 'data',
+          action: 'org_audit_exported',
           targetType: 'workspace',
           targetId: workspaceOf(deps.workspaceId),
           summary: { format, rows: rows.length, filter: { ...filter } },
