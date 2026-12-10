@@ -46,9 +46,11 @@ export interface OrgWorkspaceRow {
 /**
  * How a create or change went: `slug_taken` is the slug's unique index refusing it, `limit` a
  * caller who already owns the most orgs one account may, and `last_active` an archive that would
- * leave the org no active workspace.
+ * leave the org no active workspace, and `default_workspace` an archive of the install's default
+ * workspace.
  */
-export type SpaceWrite = 'done' | 'denied' | 'slug_taken' | 'limit' | 'last_active';
+export type SpaceWrite =
+  'done' | 'denied' | 'slug_taken' | 'limit' | 'last_active' | 'default_workspace';
 
 /** A field left undefined is kept as it is. */
 export interface SpaceChange {
@@ -198,6 +200,7 @@ const WRITE_RESULTS: readonly SpaceWrite[] = [
   'slug_taken',
   'limit',
   'last_active',
+  'default_workspace',
 ];
 
 function spaceWrite(value: unknown): SpaceWrite {

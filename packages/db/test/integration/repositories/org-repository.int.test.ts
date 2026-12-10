@@ -335,4 +335,20 @@ describe('org and workspace changes (REQ-730)', () => {
       orgs.createWorkspace(BEN, 'org_acme', { id: 'ws_acme_ops', name: 'Dup id', slug: 'dup-id' }),
     ).rejects.toThrow();
   });
+
+  it("REQ-730: the install's default workspace is never archived", async () => {
+    await db.pool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${ANA}', 'org_default', 'owner')
+       ON CONFLICT DO NOTHING`,
+    );
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_def2', 'org_default', 'Two', 'two')`,
+    );
+    expect(await orgs.updateWorkspace(ANA, 'org_default', 'default', { archived: true })).toBe(
+      'default_workspace',
+    );
+    expect(await orgs.updateWorkspace(ANA, 'org_default', 'default', { name: 'Main' })).toBe(
+      'done',
+    );
+  });
 });
