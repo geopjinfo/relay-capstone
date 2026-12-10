@@ -169,6 +169,7 @@ export const queryKeys = {
   orgUsage: (org: string) => ['orgs', org, 'usage'] as const,
   orgMembers: (org: string) => ['orgs', org, 'members'] as const,
   orgWorkspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
+  orgSso: (org: string) => ['orgs', org, 'sso'] as const,
   /** The org's support-access grants (REQ-781). */
   supportGrants: () => ['support-access'] as const,
   /** The platform operator's views (REQ-780, REQ-781), all under one prefix. */
