@@ -341,8 +341,12 @@ describe('legal pages (REQ-784)', () => {
     expect(privacy).toMatch(
       /Your account: [^.]*the secret behind your authenticator app’s one-time codes/,
     );
+    // Or set up later from the account page (REQ-725), sealed the same way.
+    expect(source('apps/api/src/services/totp-enrolment-service.ts')).toMatch(
+      /deps\.vault\.seal\(user\.id, secret\)/,
+    );
     expect(privacy).toMatch(
-      /second factor is set up when a password account is created, and the secret is encrypted when the install has a secrets key configured/,
+      /second factor is set up when a password account is created, or later from your account page, and the secret is encrypted when the install has a secrets key configured/,
     );
     expect(privacy).not.toMatch(/no second factor|no two-factor/i);
   });

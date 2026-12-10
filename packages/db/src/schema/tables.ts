@@ -277,13 +277,23 @@ export interface ApiKeysTable {
 export interface UserCredentialsTable {
   user_id: string;
   password_hash: string;
-  /** The raw secret, or null when it is sealed (REQ-276). */
+  /** The raw secret, or null when it is sealed (REQ-276) or TOTP is off (D-2130). */
   totp_secret: Buffer | null;
   totp_sealed: Buffer | null;
   totp_kek_id: string | null;
   totp_last_step: ColumnType<string, number | string | undefined, number | string>;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+/** A TOTP set-up waiting for its first code (REQ-725, D-2130). */
+export interface TotpEnrolmentsTable {
+  user_id: string;
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
+  created_at: CreatedAt;
+  expires_at: Date;
 }
 
 export type SessionMethodColumn = 'local' | 'oidc';
@@ -1499,6 +1509,7 @@ export interface Database {
   org_memberships: OrgMembershipsTable;
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
+  totp_enrolments: TotpEnrolmentsTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
   email_outbox: EmailOutboxTable;
