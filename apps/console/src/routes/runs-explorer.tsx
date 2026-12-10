@@ -38,6 +38,8 @@ import { retryLabel, retryOf } from '../app/run-retry.js';
 import { useView } from '../app/view.js';
 import { explainRunError } from '../copy/errors.js';
 import { PageHeader } from '../components/page-header.js';
+import { Panel, PANEL_PAD } from '../components/panel.js';
+import { STATUS_SWATCH } from '../components/status-chip.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -70,17 +72,6 @@ function RunRow(props: {
       data-arrived={props.arrived ? '' : undefined}
       className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${props.entering ? 'row-enter' : ''} ${props.arrived ? 'row-arrive' : ''}`}
     >
-      <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
-        <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
-      </td>
-      <td role="cell" data-label="Workflow" className={CELL}>
-        <span className="grid">
-          <span>{run.workflow_name}</span>
-          <span className="font-mono text-xs text-fg-muted md:whitespace-nowrap">
-            {run.workflow_id}
-          </span>
-        </span>
-      </td>
       <td role="cell" data-label="Status" className={CELL}>
         <span className="grid justify-items-start gap-0.5">
           <LiveStatusChip status={run.status} labelled />
@@ -106,14 +97,31 @@ function RunRow(props: {
           )}
         </span>
       </td>
-      <td role="cell" data-label="Trigger" className={`${CELL} md:whitespace-nowrap`}>
-        {run.trigger_type}
+      <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
+        <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
       </td>
-      <td role="cell" data-label="Created" className={CELL}>
+      <td role="cell" data-label="Workflow" className={CELL}>
+        <span className="grid">
+          <span className="font-medium">{run.workflow_name}</span>
+          <span className="font-mono text-xs text-fg-muted md:whitespace-nowrap">
+            {run.workflow_id}
+          </span>
+        </span>
+      </td>
+      <td role="cell" data-label="Created" className={`${CELL} md:whitespace-nowrap`}>
         <Time value={run.created_at} />
       </td>
-      <td role="cell" data-label="Duration" className={CELL}>
+      <td
+        role="cell"
+        data-label="Duration"
+        className={`${CELL} md:text-right md:whitespace-nowrap`}
+      >
         <Duration ms={run.duration_ms} />
+      </td>
+      <td role="cell" data-label="Trigger" className={`${CELL} md:whitespace-nowrap`}>
+        <span className="rounded-control border border-border px-1.5 py-px font-mono text-xs text-fg-muted">
+          {run.trigger_type}
+        </span>
       </td>
     </tr>
   );
@@ -192,12 +200,20 @@ export function RunsExplorer(props: {
     });
   };
 
+  // The count of the window, as the app preview's eyebrow, once /stats has it (D-2351).
+  const total = filter.range === null ? undefined : counts.data?.runs.total;
+  const eyebrow =
+    filter.workflowId !== null
+      ? 'One workflow'
+      : total === undefined || filter.range === null
+        ? 'Every workflow'
+        : `${String(total)} run${total === 1 ? '' : 's'} in the ${TIME_RANGES[filter.range].label.toLowerCase()}`;
   return (
-    <section aria-labelledby="runs-title">
+    <section aria-labelledby="runs-title" className="@container">
       <PageHeader
         titleId="runs-title"
         title={filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
-        eyebrow={filter.workflowId === null ? 'Every workflow' : 'One workflow'}
+        eyebrow={eyebrow}
         help={<ConceptHelp term="Run" />}
       />
       <ContextualHint screen="runs" heading={() => document.getElementById('runs-title')} />
@@ -206,19 +222,23 @@ export function RunsExplorer(props: {
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
         </p>
       )}
-      {/* A filter bar above the list (D-2163): facets as chip rows, so the list keeps the width. */}
-      <div className="grid gap-4">
+      {/*
+        A filter bar above the list on a narrow page (D-2163); from 64rem of page a column
+        beside it, as the app preview lays Runs out (D-2351).
+      */}
+      <div className="mt-4 grid gap-4 @5xl:grid-cols-[13rem_minmax(0,1fr)] @5xl:items-start @5xl:gap-6">
         <aside
           aria-label="Filters"
-          className="grid content-start gap-2 border-b border-border pb-3"
+          className="grid content-start gap-2 border-b border-border pb-3 @5xl:gap-5 @5xl:border-b-0 @5xl:pb-0"
         >
           <FacetGroup
-            layout="bar"
+            layout="side"
             legend="Status"
             options={RUN_STATUS_FILTERS.map((s) => ({
               value: s,
               label: s,
               count: byStatus?.[s],
+              swatch: STATUS_SWATCH[s],
             }))}
             selected={filter.status}
             onChange={(status) => {
@@ -226,7 +246,7 @@ export function RunsExplorer(props: {
             }}
           />
           <FacetGroup
-            layout="bar"
+            layout="side"
             legend="Trigger"
             single
             anyLabel="Any"
@@ -242,7 +262,7 @@ export function RunsExplorer(props: {
           />
           {production && (
             <FacetGroup
-              layout="bar"
+              layout="side"
               legend="Retries"
               options={[{ value: 'retrying', label: 'Has a step retrying' }]}
               selected={filter.retrying ? ['retrying'] : []}
@@ -282,12 +302,23 @@ export function RunsExplorer(props: {
             onMove={views.move}
           />
         </aside>
-        <div className="grid min-w-0 content-start gap-3">
+        <Panel
+          titleId="run-list-title"
+          title="Matching runs"
+          flush
+          actions={
+            rows.length > 0 && (
+              <span className="font-mono text-xs text-fg-muted tabular-nums">
+                {`${String(held.visible.length)}${history.hasMore ? '+' : ''} shown`}
+              </span>
+            )
+          }
+        >
           <form
             role="search"
             aria-label="Find runs"
             onSubmit={search}
-            className="flex flex-wrap items-end gap-3"
+            className={`flex flex-wrap items-end gap-3 border-b border-border ${PANEL_PAD}`}
           >
             <label className={LABEL}>
               Run ID starts with
@@ -342,57 +373,64 @@ export function RunsExplorer(props: {
               </Button>
             )}
           </form>
-          {qInvalid && (
-            <p id="run-q-error" className="m-0 text-sm text-danger-text">
-              Use letters, digits, _ or - only.
-            </p>
-          )}
-          {first.isPending && <Loading />}
-          {first.isError && <ErrorBanner error={first.error} />}
-          {first.isSuccess &&
-            rows.length === 0 &&
-            !isFiltered(filter) &&
-            filter.workflowId === null && <TeachingEmptyState copy={EMPTY_STATES.runs} />}
-          {first.isSuccess &&
-            rows.length === 0 &&
-            !isFiltered(filter) &&
-            filter.workflowId !== null && (
+          <div className={`grid gap-3 empty:hidden ${PANEL_PAD}`}>
+            {qInvalid && (
+              <p id="run-q-error" className="m-0 text-sm text-danger-text">
+                Use letters, digits, _ or - only.
+              </p>
+            )}
+            {first.isPending && <Loading />}
+            {first.isError && <ErrorBanner error={first.error} />}
+            {first.isSuccess &&
+              rows.length === 0 &&
+              !isFiltered(filter) &&
+              filter.workflowId === null && <TeachingEmptyState copy={EMPTY_STATES.runs} />}
+            {first.isSuccess &&
+              rows.length === 0 &&
+              !isFiltered(filter) &&
+              filter.workflowId !== null && (
+                <EmptyState
+                  title="No runs of this workflow yet"
+                  action={
+                    <a
+                      href={hrefFor({ name: 'workflow', workflowId: filter.workflowId })}
+                      className={buttonClass('secondary')}
+                    >
+                      Open the workflow
+                    </a>
+                  }
+                >
+                  A run starts when its trigger fires or someone presses Run now.
+                </EmptyState>
+              )}
+            {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
               <EmptyState
-                title="No runs of this workflow yet"
+                title="No matching runs"
                 action={
-                  <a
-                    href={hrefFor({ name: 'workflow', workflowId: filter.workflowId })}
-                    className={buttonClass('secondary')}
-                  >
-                    Open the workflow
-                  </a>
+                  <Button variant="secondary" onClick={clear}>
+                    Clear filters
+                  </Button>
                 }
               >
-                A run starts when its trigger fires or someone presses Run now.
+                No run matches these filters.
               </EmptyState>
             )}
-          {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
-            <EmptyState
-              title="No matching runs"
-              action={
-                <Button variant="secondary" onClick={clear}>
-                  Clear filters
-                </Button>
-              }
-            >
-              No run matches these filters.
-            </EmptyState>
-          )}
-          {held.fresh > 0 && (
-            <Button variant="secondary" className="justify-self-start" onClick={showNew}>
-              {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
-            </Button>
-          )}
+            {held.fresh > 0 && (
+              <Button variant="secondary" className="justify-self-start" onClick={showNew}>
+                {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
+              </Button>
+            )}
+          </div>
           {rows.length > 0 && (
             // The shell wraps anywhere for 320 px reflow (REQ-256). Beside the facets that let
             // the table shrink its columns below their words ("Queue/d", #642), so from md up
             // cells break only between words and a long id scrolls the table instead.
-            <div className="table-scroll" role="region" aria-label="Run list" tabIndex={0}>
+            <div
+              className="table-scroll max-md:p-2"
+              role="region"
+              aria-label="Run list"
+              tabIndex={0}
+            >
               <table role="table" className="max-md:block md:wrap-break-word">
                 <caption className="visually-hidden">
                   {filter.sort === 'longest'
@@ -402,22 +440,22 @@ export function RunsExplorer(props: {
                 <thead role="rowgroup" className="max-md:sr-only">
                   <tr role="row">
                     <th role="columnheader" scope="col">
+                      Status
+                    </th>
+                    <th role="columnheader" scope="col">
                       Run
                     </th>
                     <th role="columnheader" scope="col">
                       Workflow
                     </th>
                     <th role="columnheader" scope="col">
-                      Status
+                      Created
+                    </th>
+                    <th role="columnheader" scope="col" className="md:text-right">
+                      Duration
                     </th>
                     <th role="columnheader" scope="col">
                       Trigger
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Created
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Duration
                     </th>
                   </tr>
                 </thead>
@@ -435,18 +473,20 @@ export function RunsExplorer(props: {
               </table>
             </div>
           )}
-          {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-          {history.hasMore && (
-            <Button
-              variant="secondary"
-              className="justify-self-start"
-              onClick={history.loadMore}
-              disabled={history.loadingMore}
-            >
-              {history.loadingMore ? 'Loading more...' : 'Load more'}
-            </Button>
-          )}
-        </div>
+          <div className={`grid gap-3 border-t border-border empty:hidden ${PANEL_PAD}`}>
+            {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
+            {history.hasMore && (
+              <Button
+                variant="secondary"
+                className="justify-self-start"
+                onClick={history.loadMore}
+                disabled={history.loadingMore}
+              >
+                {history.loadingMore ? 'Loading more...' : 'Load more'}
+              </Button>
+            )}
+          </div>
+        </Panel>
       </div>
     </section>
   );

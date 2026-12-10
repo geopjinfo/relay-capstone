@@ -188,6 +188,28 @@ describe('runs list v2', () => {
     expect(paths(calls)).toContain(`/runs?createdFrom=${enc(DAY_AGO)}`);
   });
 
+  it('REQ-246: with a range the page eyebrow counts the runs in it, as the app preview does (D-2351)', async () => {
+    renderSignedIn({
+      hash: '#/runs?range=24h',
+      routes: {
+        [`GET /runs?createdFrom=${enc(DAY_AGO)}`]: () => json(200, page([fast, slow])),
+        [`GET /stats?from=${enc(DAY_AGO)}`]: () => json(200, stats(DAY_AGO)),
+      },
+    });
+    expect(await screen.findByText('11 runs in the last 24 hours')).toBeInTheDocument();
+    // Status first, then the run, as in the preview; the run link is still each row's first link.
+    const heads = within(screen.getByRole('table')).getAllByRole('columnheader');
+    expect(heads.map((h) => h.textContent)).toEqual([
+      'Status',
+      'Run',
+      'Workflow',
+      'Created',
+      'Duration',
+      'Trigger',
+    ]);
+    expect(screen.getByRole('heading', { level: 2, name: 'Matching runs' })).toBeInTheDocument();
+  });
+
   it('REQ-246: with no range, one press counts the last 24 hours (#662)', async () => {
     const user = userEvent.setup();
     renderSignedIn({

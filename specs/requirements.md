@@ -1194,6 +1194,7 @@ Depends on REQ-237. Decision D-1140.
 - Saved views name the current filters and list them as links; they live in this browser's localStorage (`relay.views.runs`, at most 20, one per name; anything else stored there is skipped). Nothing filtered means nothing to save; Clear filters keeps the workflow and the sort.
 - Dense rows: run id (shortened, with copy), workflow name and id, status with the error code, trigger, created time and duration. Under 768 px each row is a card with its column names. Load more and polling work as in v1 for the filtered list.
 - No match shows a named empty state whose action clears the filters. The "has a step retrying" facet comes with REQ-369.
+- The runs list follows the app preview (D-2351). With a range, the page eyebrow counts its runs ("11 runs in the last 24 hours"). From 64rem of page width the facets stand in a column beside the list, each status with its colour square; narrower, they stay the chip bar above it. The search, the list and Load more sit in one "Matching runs" panel with the shown count, and the columns read Status, Run, Workflow, Created, Duration (right-aligned) and Trigger (as a pill).
 
 ### REQ-245 Run detail (v2 Must, G4b)
 - A signed-in session gets the v2 run detail at `#/runs/:id`, loaded as its own chunk; a token tab keeps v1's page, its markup and its calls exactly. Both poll `GET /runs/{runId}` every 2 s until the run ends, and the open step comes from that one read: picking a step calls nothing.

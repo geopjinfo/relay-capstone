@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Runs list in the app preview's layout (REQ-246, D-2351): a count eyebrow, a facet column with status colours beside the list from 64rem of page, the list in a panel, and status-first columns.
 - Full nav with Off marks (REQ-241, D-2350): the main nav always lists every feature in the app preview's groups and order, marks one that is off with an "Off" badge and opens a page that says how to turn it on, and keeps role-only links (Builder, Audit log, Operator) to the roles that can use them.
 - Initials avatar (REQ-241, D-2287): the user button leads with the person's initials on the accent, as in the app preview. The overview's change against the window before now follows the window as it rolls, isn't hidden for ten minutes after one failed read, and shows "from 0" when there was nothing before.
 - Runs chart in status colours (REQ-248, D-2286): the overview's bars stack failed, needs approval, succeeded and other runs in their own colours, as in the app preview.
