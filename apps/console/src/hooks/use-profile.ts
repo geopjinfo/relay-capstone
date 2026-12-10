@@ -47,6 +47,14 @@ export function multiTenancyEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Per-org SSO pages exist only when multi-tenancy and `RELAY_ORG_SSO` are on (REQ-736). */
+export function orgSsoEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    multiTenancyEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_ORG_SSO' && value) === true
+  );
+}
+
 /** The api serves the gateway's log only in production with `RELAY_AI_GATEWAY` on (REQ-419). */
 export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   return (

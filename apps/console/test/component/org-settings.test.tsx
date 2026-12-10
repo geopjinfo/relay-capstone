@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AccessPolicy, MyOrgs, OrgUsage } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -26,6 +26,18 @@ const MY_ORGS: MyOrgs = {
   ],
   last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
   can_create_org: true,
+};
+const TENANCY_FLAGS = {
+  profile: 'production',
+  flags: [
+    {
+      name: 'RELAY_TENANCY',
+      value: true,
+      source: 'env',
+      graded: 'forced_off',
+      description: 'Multi-tenant mode',
+    },
+  ],
 };
 const USAGE: OrgUsage = {
   plan: 'team',
@@ -153,6 +165,99 @@ describe('v3 usage and limits (REQ-755)', () => {
 });
 
 describe('v3 sign-in and access policy (REQ-729)', () => {
+  it("REQ-729: in multi mode the org's policy shows its domains' proof and can't open to anyone", async () => {
+    const user = userEvent.setup();
+    const orgPolicy: AccessPolicy = {
+      ...POLICY,
+      mode: 'allowed_domains',
+      domains: ['acme.io', 'acme.dev', 'acme.co.uk'],
+      domain_status: [
+        { domain: 'acme.io', state: 'verified', txt_name: null, txt_value: null },
+        {
+          domain: 'acme.dev',
+          state: 'pending',
+          txt_name: '_relay-challenge.acme.dev',
+          txt_value: 'relay-domain-verification=abc123',
+        },
+        { domain: 'acme.co.uk', state: 'unclaimed', txt_name: null, txt_value: null },
+      ],
+      sso: { provider: 'saml', issuer: 'https://idp.acme.io', enforced: false },
+    };
+    const view = open('access', {
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_TENANCY',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'Multi-tenant mode',
+            },
+          ],
+        }),
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/access': () => json(200, orgPolicy),
+      'PUT /orgs/acme/access': () => json(200, orgPolicy),
+    });
+    await pageHeading('Sign-in and access');
+    expect(await screen.findByRole('radio', { name: /Allowed email domains/ })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: /^Anyone/ })).not.toBeInTheDocument();
+    const chips = within(screen.getByRole('list', { name: 'Domains that can join' }));
+    expect(chips.getAllByRole('listitem').map((chip) => chip.textContent)).toEqual([
+      'acme.ioVerified',
+      'acme.devWaiting for DNS',
+      'acme.co.ukNot claimed',
+    ]);
+    const steps = within(screen.getByRole('region', { name: 'Domains not proved yet' }));
+    expect(steps.getByText('_relay-challenge.acme.dev')).toBeInTheDocument();
+    expect(steps.getByText('relay-domain-verification=abc123')).toBeInTheDocument();
+    expect(steps.getByText(/Add it under Single sign-on/)).toBeInTheDocument();
+    expect(steps.queryByText('acme.io')).not.toBeInTheDocument();
+    expect(screen.getByText(/SAML through/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(view.calls.some((c) => c.method === 'PUT' && c.path === '/orgs/acme/access')).toBe(
+        true,
+      );
+    });
+    expect(view.calls.some((c) => c.path === '/settings/access')).toBe(false);
+  });
+
+  it("REQ-729: an org member gets the reason and the org's policy is never read", async () => {
+    const view = open('access', {
+      'GET /ops/flags': () => json(200, TENANCY_FLAGS),
+      'GET /me/orgs': () =>
+        json(200, { ...MY_ORGS, orgs: MY_ORGS.orgs.map((o) => ({ ...o, role: 'member' })) }),
+      'GET /orgs/acme/access': () => json(200, POLICY),
+    });
+    await pageHeading('Sign-in and access');
+    expect(
+      await screen.findByText('Only org owners and admins can view who may join.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Who may join' })).not.toBeInTheDocument();
+    expect(view.calls.some((c) => c.path === '/orgs/acme/access')).toBe(false);
+  });
+
+  it("REQ-729: an org saved as 'anyone' shows as invite only and saves that", async () => {
+    const user = userEvent.setup();
+    const view = open('access', {
+      'GET /ops/flags': () => json(200, TENANCY_FLAGS),
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/access': () => json(200, { ...POLICY, mode: 'anyone' }),
+      'PUT /orgs/acme/access': () => json(200, { ...POLICY, mode: 'invite_only' }),
+    });
+    await pageHeading('Sign-in and access');
+    expect(await screen.findByRole('radio', { name: /^Invite only/ })).toBeChecked();
+    expect(screen.getByText(/was set to let anyone join/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const put = view.calls.find((c) => c.method === 'PUT');
+      expect(JSON.parse(put?.body ?? '{}')).toMatchObject({ mode: 'invite_only' });
+    });
+  });
+
   it('REQ-729: switches to allowed domains and saves the cleaned list', async () => {
     const user = userEvent.setup();
     const view = open('access', {

@@ -1,6 +1,7 @@
 import type {
   AccessPolicyWrite,
   MyOrgs,
+  OrgSsoWrite,
   OrgInviteCreate,
   SwitcherOrg,
   SwitcherWorkspace,
@@ -9,13 +10,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localSlugProblem } from '@relay/contract/tenancy-rules';
 import {
+  addOrgSsoDomain,
   checkSlug,
   createOrg,
   createWorkspace,
+  deleteOrgSso,
+  deleteOrgSsoDomain,
+  getOrgSso,
   getOrgWorkspaces,
+  patchOrgSsoEnforced,
+  putOrgSso,
   renameWorkspace,
   setWorkspaceArchived,
   type SpaceCreate,
+  verifyOrgSsoDomain,
   getAccessPolicy,
   getMyOrgs,
   getOrgMembers,
@@ -134,18 +142,20 @@ export function useOrgUsage(orgSlug: string | null) {
   });
 }
 
-export function useAccessPolicy() {
+/** The join policy: the install's in single mode (`orgSlug` null), the org's in multi mode. */
+export function useAccessPolicy(orgSlug: string | null = null) {
   const { client } = useApi();
   const cache = useQueryClient();
+  const key = orgSlug === null ? queryKeys.accessPolicy() : queryKeys.orgAccessPolicy(orgSlug);
   const policy = useQuery({
-    queryKey: queryKeys.accessPolicy(),
-    queryFn: ({ signal }) => getAccessPolicy(client, signal),
+    queryKey: key,
+    queryFn: ({ signal }) => getAccessPolicy(client, orgSlug, signal),
     retry: false,
   });
   const save = useMutation({
-    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
+    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, orgSlug, write),
     onSuccess: async (saved) => {
-      cache.setQueryData(queryKeys.accessPolicy(), saved);
+      cache.setQueryData(key, saved);
       // The change is an audit event, so an open audit log shows it.
       await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
@@ -226,6 +236,56 @@ export function useOrgWorkspaces(orgSlug: string | null) {
     },
   });
   return { workspaces, change };
+}
+
+/** Every org SSO change except setting the provider, which can carry a client secret. */
+export type OrgSsoChange =
+  | { kind: 'remove-provider' }
+  | { kind: 'set-enforced'; enforced: boolean }
+  | { kind: 'add-domain'; domain: string }
+  | { kind: 'verify-domain'; domain: string }
+  | { kind: 'remove-domain'; domain: string };
+
+export function useOrgSso(orgSlug: string | null, enabled: boolean) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  const key = queryKeys.orgSso(org);
+  const sso = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => getOrgSso(client, org, signal),
+    enabled: enabled && orgSlug !== null,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: async (c: OrgSsoChange): Promise<void> => {
+      switch (c.kind) {
+        case 'remove-provider':
+          return deleteOrgSso(client, org);
+        case 'set-enforced':
+          await patchOrgSsoEnforced(client, org, c.enforced);
+          return;
+        case 'add-domain':
+          await addOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'verify-domain':
+          await verifyOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'remove-domain':
+          return deleteOrgSsoDomain(client, org, c.domain);
+      }
+    },
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: key });
+    },
+  });
+  // A plain call, not a mutation: the client secret must never sit in mutation variables or
+  // devtools (as with secrets, use-secrets.ts). Resolves once the page reads the provider again.
+  const saveProvider = async (body: OrgSsoWrite): Promise<void> => {
+    await putOrgSso(client, org, body);
+    await cache.invalidateQueries({ queryKey: key });
+  };
+  return { sso, change, saveProvider };
 }
 
 export function useCreateWorkspace(orgSlug: string | null) {

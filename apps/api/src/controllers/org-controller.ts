@@ -7,6 +7,7 @@ import type {
   OrgInviteCreate,
   OrgMember,
   OrgMembers,
+  OrgMemberRemoval,
   OrgMemberUpdate,
   OrgUpdate,
   OrgUsage,
@@ -67,6 +68,18 @@ export interface OrgController {
     orgSlug: string,
     userId: string,
   ): Promise<HttpResult<null | ErrorBody>>;
+  /** What removing this member would do, for the confirm dialog (REQ-733). */
+  memberRemoval(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+  ): Promise<HttpResult<OrgMemberRemoval | ErrorBody>>;
+  /** Puts a just-removed member back as they were (REQ-733). */
+  restoreMember(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+  ): Promise<HttpResult<OrgMember | ErrorBody>>;
   transferOrg(
     token: string | null,
     orgSlug: string,
@@ -187,6 +200,22 @@ export function createOrgController(deps: {
       return answer(
         SUCCESS_STATUS.removeOrgMember,
         await deps.orgs.removeMember(who.user, orgSlug, userId),
+      );
+    },
+    async memberRemoval(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.getOrgMemberRemoval,
+        await deps.orgs.removalImpact(who.user, orgSlug, userId),
+      );
+    },
+    async restoreMember(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.undoOrgMemberRemoval,
+        await deps.orgs.undoRemoval(who.user, orgSlug, userId),
       );
     },
     async transferOrg(token, orgSlug, userId) {
