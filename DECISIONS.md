@@ -7725,3 +7725,15 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** A separate cold reviewer signed off migration 0197 on the owner's behalf in its second round, under the standing delegation for SQL and lock changes. Checked: the new empty table and its foreign keys under `lock_timeout`, the `updated_by` index for `ON DELETE SET NULL`, CHECKs matching the contract, every function SECURITY DEFINER with a pinned `search_path` and granted only to `relay_api`, a lock-free reader, the org setter's order users, then `org_memberships` FOR SHARE, then the policy row (D-2212), and the install setter's users FOR KEY SHARE, policy row, then audit insert in one transaction with no network call. Its two conditions hold: `relay_org_role_locked` takes the users row (FOR NO KEY UPDATE) before the membership FOR SHARE, and the gate renumbers past 0196 with both migration lists updated.
 - **Why:** round one asked for the install setter's lock to drop from FOR NO KEY UPDATE to FOR KEY SHARE, for the org setter to refuse `anyone` itself, and for a stored `anyone` to read as invite only; all three are in.
 - **Trade-off:** the reviewer noted that an org delete taking `organizations` before its cascade into `org_memberships` could meet a concurrent setter in the other order and lose one side to a deadlock error; orgs are archived rather than deleted today, so this is left as a note.
+
+## D-2296 Usage says what each limit does before it is reached
+- **Date:** 2026-12-10
+- **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
+- **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
+- **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
+
+## D-2297 A pending invite's time left is a native meter
+- **Date:** 2026-12-10
+- **Decision:** each pending invite row on Admin > Organization members carries a `<meter>` of the time left between its `created_at` and `expires_at`, with `low` at a quarter and `optimum` at full, so the browser colours it amber near the end. The time is read once per mount, not ticked.
+- **Why:** App Preview audit (members row, P2): an admin should see at a glance which invites are about to lapse and need a resend.
+- **Trade-off:** no draining animation and no live tick; the console bans inline styles, and a native meter carries the state for assistive tech without one.

@@ -77,12 +77,57 @@ describe('v3 usage and limits (REQ-755)', () => {
     expect(runs.getByText('Production')).toBeInTheDocument();
     const spend = within(screen.getByRole('region', { name: 'AI spend' }));
     expect(spend.getByText('$12.34 of $10.00')).toBeInTheDocument();
-    expect(spend.getByText(/At the limit/)).toBeInTheDocument();
+    expect(spend.getByText('At the limit now.')).toBeInTheDocument();
     const members = within(screen.getByRole('region', { name: 'Members' }));
     expect(members.getByText('4 (no limit)')).toBeInTheDocument();
     expect(members.queryByRole('meter')).not.toBeInTheDocument();
     expect(view.calls.some((c) => c.path === '/orgs/acme/usage')).toBe(true);
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-755: each limited line says what happens at 100%', async () => {
+    const usage: OrgUsage = {
+      ...USAGE,
+      lines: [
+        { metric: 'runs', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'steps', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'ai_spend_micros', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'members', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'workspaces', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'workflows', used: 1, limit: 10, by_workspace: [] },
+        { metric: 'storage_bytes', used: 1, limit: 10, by_workspace: [] },
+      ],
+    };
+    open('usage', {
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/usage': () => json(200, usage),
+    });
+    await pageHeading('Usage and limits');
+    expect(
+      await screen.findByText(
+        'At the limit, new runs are refused until the next UTC month. Runs already going finish.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Shown for reference; steps aren't held to the limit yet."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "At the limit, AI steps on Relay's key fail until the next UTC month. Steps on your own key keep running.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "At the limit, invites can't be sent or accepted until someone is removed or the plan grows.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('At the limit, no new workspace can be made. Archived ones still count.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('At the limit, no new workflow can be made.')).toBeInTheDocument();
+    expect(
+      screen.getByText("Shown for reference; storage isn't held to the limit yet."),
+    ).toBeInTheDocument();
   });
 
   it('REQ-755: numbers no rollup has counted read as counted live', async () => {
@@ -132,6 +177,43 @@ describe('v3 sign-in and access policy (REQ-729)', () => {
       'https://id.acme.io',
     );
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-729: the join modes are cards and allowed domains show as chips', async () => {
+    const user = userEvent.setup();
+    open('access', { 'GET /settings/access': () => json(200, POLICY) });
+    await pageHeading('Sign-in and access');
+    const allowed = await screen.findByRole('radio', { name: /Allowed email domains/ });
+    const allowedCard = allowed.closest('label');
+    if (allowedCard === null) throw new Error('allowed_domains radio has no label');
+    expect(allowedCard).toHaveClass(
+      'grid',
+      'grid-cols-[auto_1fr]',
+      'rounded-control',
+      'border',
+      'border-border',
+      'p-3',
+      'cursor-pointer',
+      'has-[:checked]:border-accent',
+      'has-[:checked]:bg-accent/5',
+      'has-[:focus-visible]:outline-2',
+    );
+    await user.click(allowed);
+    await user.type(screen.getByLabelText('Domains'), 'Acme.io, acme.co.uk');
+    const chips = within(screen.getByRole('list', { name: 'Domains that can join' }));
+    expect(chips.getByText('acme.io')).toHaveClass(
+      'rounded-control',
+      'border',
+      'border-border',
+      'px-2',
+      'py-0.5',
+      'text-sm',
+      'font-mono',
+    );
+    expect(chips.getByText('acme.co.uk')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Domains'));
+    await user.type(screen.getByLabelText('Domains'), 'https://acme.io');
+    expect(screen.queryByRole('list', { name: 'Domains that can join' })).not.toBeInTheDocument();
   });
 
   it('REQ-729: a bad domain or an empty list is caught before saving', async () => {
