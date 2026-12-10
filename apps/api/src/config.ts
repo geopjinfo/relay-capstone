@@ -87,6 +87,8 @@ export const API_ENV_SCHEMA = z
     DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
     DATABASE_LOCK_TIMEOUT_MS: int().default(2_000),
+    // REQ-746: 0 leaves the request hold cap off.
+    DATABASE_HOLD_CAP_MS: int(0, 600_000).default(0),
     // Loopback for host runs; compose sets 0.0.0.0 inside the container network.
     RELAY_API_HOST: z.string().min(1).default('127.0.0.1'),
     RELAY_API_PORT: int(1, 65_535).default(8_080),
@@ -447,6 +449,8 @@ export interface ApiConfig {
   readonly tenancy: TenancyMode;
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
+  /** DATABASE_HOLD_CAP_MS (REQ-746): the longest a request's transaction may hold a connection; null is off. */
+  readonly holdCapMs: number | null;
   readonly stepCeiling: number;
   /** The worker-wide retry rule, the same env as the worker's (REQ-386 explains it). */
   readonly retry: {
@@ -1022,6 +1026,7 @@ export function loadApiConfig(
       idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
       lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
     },
+    holdCapMs: e.DATABASE_HOLD_CAP_MS === 0 ? null : e.DATABASE_HOLD_CAP_MS,
     http: {
       host: e.RELAY_API_HOST,
       port: e.RELAY_API_PORT,

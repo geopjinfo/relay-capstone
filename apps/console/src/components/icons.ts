@@ -13,6 +13,7 @@ export {
   Check,
   CircleCheck,
   CircleDot,
+  CircleQuestionMark,
   CircleSlash,
   CircleX,
   Clock,

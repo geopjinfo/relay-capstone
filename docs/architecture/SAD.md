@@ -1625,6 +1625,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node's `--env-fil
 | `DATABASE_STATEMENT_TIMEOUT_MS` | int, positive | 5000 | no | api, worker | default |
 | `DATABASE_IDLE_TX_TIMEOUT_MS` | int, positive | 15000 | no | api, worker | default |
 | `DATABASE_LOCK_TIMEOUT_MS` | int, positive. Set on the api pool only | 2000 | no | api | default |
+| `DATABASE_HOLD_CAP_MS` | int, 0 to 600000. 0 is off; otherwise a request transaction holding its connection longer is cancelled, rolled back and answered 503 `database_busy` (REQ-746, [D-2101](../../DECISIONS.md)) | 0 | no | api | default |
 | `RELAY_API_HOST` | string | 127.0.0.1 ([D-091](../../DECISIONS.md)) | no | api | 0.0.0.0 |
 | `RELAY_TRUSTED_PROXIES` | comma-separated IPs or CIDR ranges of the TLS proxy, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed (REQ-269, [D-301](../../DECISIONS.md)); refused under `graded` | none: trust no proxy | no | api | unset |
 | `RELAY_API_PORT` | int, 1 to 65535 | 8080 | no | api | 8080 |

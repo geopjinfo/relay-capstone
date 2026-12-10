@@ -17,7 +17,7 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
     path: '/terms.html',
     title: 'Terms of service',
     label: 'Terms',
-    version: '2026-12-09',
+    version: '2026-12-10',
   },
   {
     id: 'privacy',
@@ -31,9 +31,9 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
     path: '/acceptable-use.html',
     title: 'Acceptable use policy',
     label: 'Acceptable use',
-    version: '2026-12-09',
+    version: '2026-12-10',
   },
 ];
 
 /** Where anyone reports abuse of a Relay install that George Joseph runs. */
-export const ABUSE_ADDRESS = 'abuse@georgepj.me';
+export const ABUSE_ADDRESS = 'info@georgepj.me';

@@ -285,7 +285,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
 - Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
 - 0036 can't be prebuilt: it adds `runs.failure_of` and indexes it in one migration, and it validates two `runs` checks while holding the `ADD COLUMN` lock. On a large `runs` table every read and write of `runs` waits for those scans, so stop the workers and apis for the upgrade window, or measure the scan time on a restored copy first.
 
-### Undoing 0036 or 0037
+### Undoing 0036, 0037 or 0142
 
 Migrations are forward-only, and the previous release runs on both new schemas, so rolling back the app doesn't need either undone. If one must go, do it as the schema owner with the workers stopped, then the migration's row leaves `pgmigrations` in the same transaction.
 
@@ -317,6 +317,16 @@ ALTER ROLE relay_api RESET idle_in_transaction_session_timeout;
 ALTER ROLE relay_worker RESET idle_in_transaction_session_timeout;
 ALTER ROLE relay_purge RESET idle_in_transaction_session_timeout;
 DELETE FROM pgmigrations WHERE name = '0037_jobs_hygiene';
+COMMIT;
+```
+
+0142: one short transaction as the schema owner. Like 0037's, the resets are cluster-wide and also clear a value an operator set on purpose; login roles keep their own setting.
+```sql
+BEGIN;
+ALTER ROLE relay_api RESET statement_timeout;
+ALTER ROLE relay_worker RESET statement_timeout;
+ALTER ROLE relay_purge RESET statement_timeout;
+DELETE FROM pgmigrations WHERE name = '0142_role_statement_timeouts';
 COMMIT;
 ```
 
@@ -408,6 +418,12 @@ CREATE ROLE relay_worker_login LOGIN PASSWORD '<from the secret store>' IN ROLE 
 ```
 
 Migration 0037 sets a 30-second idle transaction default on the group roles. PostgreSQL applies role defaults at login. For each deployment login, including the purge login, run `ALTER ROLE relay_api_login SET idle_in_transaction_session_timeout = '30s';` with its actual role name and reconnect. Relay pools set their own `DATABASE_IDLE_TX_TIMEOUT_MS` at connection startup, with a default of 15000. Set that variable to 30000 for a pool that should use 30 seconds. Behind PgBouncer the login setting wins, because PgBouncer drops the startup parameter: set each login to its pool's `DATABASE_IDLE_TX_TIMEOUT_MS` rather than 30 seconds, as the PgBouncer procedure below says. Where the group roles were precreated for a schema owner without `CREATEROLE` (D-285), the migration can't alter them: it logs `could not set idle_in_transaction_session_timeout on role …` and carries on. Run the same `ALTER ROLE` on each group role as its owner.
+
+Migration 0142 sets a 5-second `statement_timeout` default on the same group roles (REQ-746, D-2101), matching every pool's `DATABASE_STATEMENT_TIMEOUT_MS` default. As with 0037 it reaches a login only when set on the login itself: run `ALTER ROLE relay_api_login SET statement_timeout = '5s';` for each login, using its pool's `DATABASE_STATEMENT_TIMEOUT_MS` if that isn't 5000, and reconnect. A pool's startup value still wins where it gets through; behind PgBouncer the login setting is what holds. A failed alter logs `could not set statement_timeout on role …`; run it as the role's owner.
+
+**Hold cap.** `DATABASE_HOLD_CAP_MS` on the api (0, off, by default) bounds how long one request's transaction may keep a pooled connection. Past it the api cancels the running statement from a one-connection pool of its own (`relay-api-hold-cap` in `pg_stat_activity`), rolls back and answers 503 `database_busy` with `Retry-After: 1`, logging `request transaction passed the hold cap`. Before turning it on, read the slowest legitimate request transaction from the "p95 latency by route" panel and set the cap well above it (a few seconds), never below `DATABASE_LOCK_TIMEOUT_MS`, or lock waits that would have answered on their own become cap failures. A burst of those log lines with steady traffic means one tenant's requests are slow in the database: find them with `SELECT pid, now() - xact_start, query FROM pg_stat_activity WHERE application_name = 'relay-api' ORDER BY 2 DESC;`. The worker, the purge jobs and the api's own background jobs (the bulk processor, the scheduler, the child-run and failure routers, the approval and AI sweepers) never use the cap. E-032 has the drill's numbers.
+
+Behind PgBouncer in transaction mode the cap's one-connection pool still needs a server connection from PgBouncer for each cancel. When `default_pool_size` is full of the very transactions the cap is cutting, the cancel queues there too, so a capped request can take up to about the cap plus the query timeout (6 s) plus the connect timeout (2 s) to answer, not the cap alone. Give the api's PgBouncer database a `reserve_pool_size` (with a short `reserve_pool_timeout`, such as 1 s) so the cancel gets a spare server connection, or point the api at Postgres directly for that pool's DSN. A `hold cap cancel failed` warning in the log means a cancel didn't get through; the transaction is still rolled back once its statement ends.
 
 Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the cluster, not the database, and every role can connect to every database by default: give each environment its own cluster, or run `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` to that environment's logins only, so a staging login can't reach production's tables. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The api's role also sees only the workspace its transaction names (REQ-219): an api query that returns nothing it should, or fails with `new row violates row-level security policy "<table>_api_workspace" for table "<table>"`, ran without `set_config('relay.workspace_id', …)` or wrote another workspace's row. Treat it as a bug in that code path, not a grant to add. The worker's role is held the same way (REQ-714, D-2019): every worker transaction sets the leased run's workspace, or `*` for claims, queue gauges and outbound webhooks. A worker log line naming `UnscopedWorkerError`, a run whose steps find no secret, connection or workflow they should, or `new row violates row-level security policy "<table>_worker_workspace"` means a worker code path ran outside its lease's scope or wrote another workspace's row: a bug, never a policy to loosen. The graded compose stack connects every process as the owner, so none of this applies there.
 

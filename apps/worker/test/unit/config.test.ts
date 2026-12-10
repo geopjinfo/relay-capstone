@@ -28,10 +28,8 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-701: tenancy is single by default; multi needs production, the SSRF guard, a mail sender', () => {
     expect(loadWorkerConfig(BASE).tenancy).toBe('single');
-    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual([
-      'RELAY_TENANCY',
-      'RELAY_SSRF_GUARD',
-    ]);
+    // Graded refuses multi itself, so the multi-only checks never run there.
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual(['RELAY_TENANCY']);
     const prod = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
     const err = errorFor({ ...prod, RELAY_SSRF_GUARD: 'false' });
     expect(err.variables).toEqual(['RELAY_SSRF_GUARD', 'RELAY_EMAIL_TRANSPORT']);
@@ -602,8 +600,23 @@ describe('worker config', () => {
     expect(errorFor({ ...multi, RELAY_SSRF_ALLOWLIST: 'billing.internal:8443' }).variables).toEqual(
       ['RELAY_SSRF_ALLOWLIST'],
     );
-    // The guard is forced off under graded, so graded can never run multi.
-    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toContain('RELAY_SSRF_GUARD');
+    // Graded never reaches multi: the REQ-701 tenancy refuses it, so the SSRF policy stays single.
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual(['RELAY_TENANCY']);
+  });
+
+  it('REQ-764: multi mode with the guard off reports RELAY_SSRF_GUARD once, read from the REQ-701 tenancy', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      RELAY_SSRF_GUARD: 'false',
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+    });
+    expect(err.variables).toEqual(['RELAY_SSRF_GUARD']);
+    const lines = err.message.split('\n').filter((l) => l.trim().startsWith('RELAY_SSRF_GUARD:'));
+    expect(lines).toEqual(['  RELAY_SSRF_GUARD: must be on with RELAY_TENANCY=multi']);
   });
 
   it('REQ-764: RELAY_TENANCY and RELAY_SSRF_DENY reject values they do not know', () => {
