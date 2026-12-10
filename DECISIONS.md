@@ -7847,3 +7847,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
+## D-2390 Run timeline Replay at 4x
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks for a Replay button that plays a run's waterfall again at 4x, so the story of a run can be shown in a demo.
+- **Decision:** a finished run's waterfall gets a ghost "Replay at 4x" button. Each press remounts the bars, which draw in with CSS from their own start: delay and length are the bar's place on the timeline times the run's length / 4, held between 0.6 s and 8 s so a sub-second run still reads and an hour-long one doesn't stall a demo. The timing is set with `style.setProperty` before paint (CSP allows CSSOM writes). No button while the run is going (its bars already draw in as they arrive) or when motion is reduced, since the replay is motion only.
+- **Trade-off:** the cap means a long run replays faster than 4x; the label stays "4x" because that is what a demo-length run gets.

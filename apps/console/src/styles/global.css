@@ -1060,6 +1060,21 @@
   transform-origin: 0 50%;
 }
 
+/* Replay at 4x (D-2390): each bar draws from its own start, timed in run-waterfall.tsx. */
+.waterfall-replay .waterfall-bar {
+  animation: waterfall-replay var(--replay-length, 0ms) linear var(--replay-delay, 0ms) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes waterfall-replay {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 /*
  * The overview chart (REQ-357): on its first reveal each bar grows up from the baseline in four
  * steps, like the plotter pen; a chart for a newly chosen range fades in instead. A poll redraws
