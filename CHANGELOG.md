@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Side-channel leak suite, part two (REQ-762, D-2171): every GET probe answers tenant B's id exactly as it answers an id nobody holds, every id-filtered list and export given B's value shows none of B, and B's lists show none of A after A has warmed every cache.
 - Side-channel leak suite, part one (REQ-762, D-2170): in multi mode, tenant A's SSE stream, its change-feed webhook deliveries and its request log lines carry none of tenant B's runs or ids while B runs alongside; filtered and resumed streams are checked too.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Noisy-neighbour drill in own workspaces (REQ-740, D-2110): `pnpm drill:noisy-neighbour` now seeds each tenant as its own org and workspace by default (`--workspaces default` keeps E-033's shared workspace); the rerun is EXPERIMENTS.md E-034.
