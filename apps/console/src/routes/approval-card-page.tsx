@@ -119,10 +119,16 @@ function DecisionBar(props: {
   onConfirm: (decision: Decision, comment: string | undefined) => void;
   /** Lets a swipe on the card ask for the approve confirm, as a tap on Approve does. */
   handle: Ref<BarHandle>;
+  /** Told when the bar leaves or returns to its first step, so the swipe is only on there. */
+  onIdle: (idle: boolean) => void;
 }): JSX.Element {
-  const { approval, sending, failure, say, onConfirm } = props;
+  const { approval, sending, failure, say, onConfirm, onIdle } = props;
   const view = useView();
-  const [step, setStep] = useState<Step>('idle');
+  const [step, setStepOnly] = useState<Step>('idle');
+  const setStep = (next: Step): void => {
+    setStepOnly(next);
+    onIdle(next === 'idle');
+  };
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const approveRef = useRef<HTMLButtonElement>(null);
@@ -142,10 +148,11 @@ function DecisionBar(props: {
   useEffect(() => {
     if (failure === null || failure === lastFailure.current) return;
     lastFailure.current = failure;
-    setStep('idle');
+    setStepOnly('idle');
+    onIdle(true);
     setInvalid(false);
     focusNext.current = () => approveRef.current;
-  }, [failure]);
+  }, [failure, onIdle]);
 
   const open = (decision: Decision): void => {
     setStep(decision);
@@ -319,8 +326,11 @@ function ApprovalCard(props: {
   const heading = useRef<HTMLHeadingElement>(null);
   const bar = useRef<BarHandle>(null);
   const surface = useRef<HTMLDivElement>(null);
+  // The swipe asks for the approve confirm, so it is off once the bar is on a confirm or the
+  // reject reason: a sideways brush there would read as approving.
+  const [barIdle, setBarIdle] = useState(true);
   const swipe = useSwipeApprove(surface, {
-    enabled: query.data?.status === 'pending' && !props.sending,
+    enabled: query.data?.status === 'pending' && !props.sending && barIdle,
     onApprove: () => {
       bar.current?.approve();
     },
@@ -400,7 +410,9 @@ function ApprovalCard(props: {
         <div
           ref={surface}
           data-swipe-surface=""
-          className={swipe.active ? 'relative grid touch-pan-y gap-4 bg-bg' : 'grid gap-4'}
+          className={
+            swipe.active ? 'relative grid touch-pan-y touch-pinch-zoom gap-4 bg-bg' : 'grid gap-4'
+          }
         >
           <figure className="m-0 grid gap-2">
             <WorkflowName runId={approval.run_id} workflowId={approval.workflow_id} />
@@ -483,6 +495,7 @@ function ApprovalCard(props: {
       {pending && (
         <DecisionBar
           handle={bar}
+          onIdle={setBarIdle}
           approval={approval}
           sending={props.sending}
           failure={props.failure}

@@ -8,7 +8,9 @@ const SLOP = 8;
 const ARM_SHARE = 0.35;
 const ARM_MAX = 120;
 /** Past the release point the card follows at a third of the finger: the resistance. */
-const RESIST = 0.35;
+const RESIST = 1 / 3;
+/** The release point never drops below this, so a jittery tap on a narrow card can't arm. */
+const ARM_MIN = 48;
 
 /** How far the card moves for a finger `dx` px to the right, with resistance past `arm`. */
 export function swipeOffset(dx: number, arm: number): number {
@@ -18,12 +20,21 @@ export function swipeOffset(dx: number, arm: number): number {
 
 /** The drag distance that arms an approve for a surface this wide. */
 export function armDistance(width: number): number {
-  return Math.min(ARM_MAX, Math.max(48, width * ARM_SHARE));
+  return Math.min(ARM_MAX, Math.max(ARM_MIN, width * ARM_SHARE));
 }
 
-/** A finger or stylus is the main pointer. */
-function coarsePointer(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+/** The device has a finger or stylus, even when a mouse or trackpad is its main pointer. */
+function touchScreen(): boolean {
+  return (
+    typeof window.matchMedia === 'function' && window.matchMedia('(any-pointer: coarse)').matches
+  );
+}
+
+/** Chromium refuses vibrate() before the page has had a tap, and logs a warning for it. */
+function buzz(): void {
+  if (!('vibrate' in navigator)) return;
+  if ('userActivation' in navigator && !navigator.userActivation.hasBeenActive) return;
+  navigator.vibrate(10);
 }
 
 interface Drag {
@@ -57,7 +68,7 @@ export function useSwipeApprove(
   const [armed, setArmed] = useState(false);
   // Read at render: the Motion setting re-renders the app when it changes (REQ-348). Touch
   // screens only: with a mouse the same drag selects text, and the buttons are right there.
-  const active = enabled && !prefersReducedMotion() && coarsePointer();
+  const active = enabled && !prefersReducedMotion() && touchScreen();
 
   useEffect(() => {
     const el = surface.current;
@@ -79,20 +90,23 @@ export function useSwipeApprove(
       setArmed(false);
       if (d === null) return;
       d.hold?.cancel();
-      if (!approveNow && d.at > 0) {
+      if (d.at > 0) {
         animate(
           el,
           { transform: [`translateX(${String(d.at)}px)`, 'translateX(0)'] },
-          {
-            speed: 'fast',
-          },
+          { speed: 'fast' },
         );
       }
       if (approveNow) approve.current();
     };
 
     const down = (e: PointerEvent): void => {
-      if (!e.isPrimary || e.button !== 0 || e.pointerType === 'mouse' || drag !== null) return;
+      // A second finger is a pinch, not a swipe: drop the drag and let the browser zoom.
+      if (drag !== null) {
+        if (e.pointerId !== drag.id) end(false);
+        return;
+      }
+      if (!e.isPrimary || e.button !== 0 || e.pointerType === 'mouse') return;
       drag = {
         id: e.pointerId,
         x: e.clientX,
@@ -108,12 +122,12 @@ export function useSwipeApprove(
       if (d === null || e.pointerId !== d.id) return;
       const dx = e.clientX - d.x;
       const dy = e.clientY - d.y;
+      if (Math.abs(dy) > SLOP && Math.abs(dy) >= Math.abs(dx)) {
+        // A scroll, however it started: let the page have it, and put the card back.
+        end(false);
+        return;
+      }
       if (!d.sideways) {
-        if (Math.abs(dy) > SLOP && Math.abs(dy) >= Math.abs(dx)) {
-          // A scroll: let the page have it.
-          drag = null;
-          return;
-        }
         if (dx <= SLOP) return;
         d.sideways = true;
         if ('setPointerCapture' in el) el.setPointerCapture(e.pointerId);
@@ -125,7 +139,7 @@ export function useSwipeApprove(
         d.armed = nowArmed;
         setArmed(nowArmed);
         // A short buzz where the device has one, as the preview's haptic-style snap.
-        if (nowArmed && 'vibrate' in navigator) navigator.vibrate(10);
+        if (nowArmed) buzz();
       }
     };
     const up = (e: PointerEvent): void => {
@@ -147,6 +161,7 @@ export function useSwipeApprove(
       el.removeEventListener('pointercancel', cancel);
       drag?.hold?.cancel();
       drag = null;
+      setArmed(false);
     };
   }, [active, surface]);
 
