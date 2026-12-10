@@ -582,54 +582,36 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
     });
   });
 
-  it('REQ-733: an undo for someone still in the org skips the plan count and answers already_member', async () => {
-    const u = undoing({ undo: 'already_member', members: [bob], used: 2 });
-    const res = await u.service.undoRemoval(ANA, 'acme', 'usr_bob');
-    expect(res.ok ? null : res.error.code).toBe('already_member');
-    expect(toErrorResult(res.ok ? { code: 'internal_error', message: '' } : res.error).status).toBe(
-      409,
+  it("REQ-733: on a full plan the undo's own refusal comes first: nothing to undo is 404, someone back already 409", async () => {
+    const none = await undoing({ undo: 'not_found', members: [], used: 2 }).service.undoRemoval(
+      ANA,
+      'acme',
+      'usr_bob',
     );
-    expect(u.reads).toEqual([]);
+    expect(none.ok ? null : none.error.code).toBe('not_found');
+    const back = await undoing({
+      undo: 'already_member',
+      members: [bob],
+      used: 2,
+    }).service.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(back.ok ? null : back.error.code).toBe('already_member');
+    expect(
+      toErrorResult(back.ok ? { code: 'internal_error', message: '' } : back.error).status,
+    ).toBe(409);
   });
 
-  it('REQ-733: a full plan refuses the undo before it runs; with room it answers the member', async () => {
+  it('REQ-733: a full plan refuses an undo that would go through, counted in the same transaction; with room it answers the member', async () => {
     const full = undoing({ undo: 'done', members: [], used: 2 });
     const refused = await full.service.undoRemoval(ANA, 'acme', 'usr_bob');
-    expect(refused.ok ? null : refused.error.code).toBe('plan_limit_reached');
-    expect(full.undone).toEqual([]);
-    // The first read (still in?) finds no bob; the re-read after the undo does.
-    let reads = 0;
-    const svc = createOrgService({
-      orgs: {
-        ...repo({ access: admin }).orgs,
-        anchorWorkspace: () => Promise.resolve('ws_one'),
-        members: () => Promise.resolve((reads += 1) === 1 ? [] : [bob]),
-      },
-      multi: () => true,
-      newId,
-      planLimits: {
-        log,
-        uow: () => ({
-          transaction: (fn) =>
-            fn({
-              plans: {
-                current: () =>
-                  Promise.resolve({
-                    planKey: 'team',
-                    limits: { ...UNLIMITED_PLAN.limits, members: 2 },
-                  }),
-              },
-              planUsage: { used: () => Promise.resolve(1) },
-              orgs: {
-                createWorkspace: () => Promise.reject(new Error('not for the undo')),
-                undoRemoval: () => Promise.resolve('done'),
-              },
-            }),
-        }),
-      },
+    expect(refused.ok ? null : refused.error).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.members', message: '2 of 2 used' }],
     });
-    const back = await svc.undoRemoval(ANA, 'acme', 'usr_bob');
-    expect(back.ok ? back.value : null).toMatchObject({ user_id: 'usr_bob', org_role: 'member' });
+    expect(full.reads).toEqual(['members']);
+    const room = undoing({ undo: 'done', members: [bob], used: 1 });
+    const res = await room.service.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(res.ok ? res.value : null).toMatchObject({ user_id: 'usr_bob', org_role: 'member' });
+    expect(room.undone).toEqual([['usr_ana', 'org_a', 'usr_bob']]);
   });
 
   it('REQ-733: no anchor workspace is an internal error; a role lost meanwhile is 403; a member gone again is 404', async () => {

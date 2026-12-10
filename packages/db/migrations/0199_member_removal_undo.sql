@@ -165,6 +165,7 @@ BEGIN
       END IF;
       SELECT * INTO v_removal FROM org_member_removals
        WHERE org_id = p_org_id AND user_id = p_target AND closed_at IS NULL
+         -- The contract's MEMBER_REMOVAL_UNDO_SECONDS, which the dialog shows.
          AND removed_at > now() - interval '15 minutes'
        ORDER BY removed_at DESC
        LIMIT 1

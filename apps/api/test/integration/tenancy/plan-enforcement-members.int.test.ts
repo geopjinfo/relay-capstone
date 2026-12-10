@@ -337,6 +337,9 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
       .insertInto('org_memberships')
       .values({ user_id: bo.id, org_id: made.id, role: 'member' })
       .execute();
+    // Full, but nothing to undo for Cy: the undo's own answer, not the plan's.
+    const nothing = await send(h, ana, `/orgs/plan-undo/members/${cy.id}/restore`);
+    expect(nothing.statusCode, nothing.body).toBe(404);
     const removed = await h.app.inject({
       method: 'DELETE',
       url: `/orgs/plan-undo/members/${bo.id}`,

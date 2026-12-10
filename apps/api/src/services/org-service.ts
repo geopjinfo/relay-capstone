@@ -493,14 +493,14 @@ export function createOrgService(deps: {
         const { uow, log } = deps.planLimits;
         const anchor = await deps.orgs.anchorWorkspace(user.id, orgId);
         if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
-        // Their seat may have been given to someone else since, so it is counted again; someone
-        // still in the org takes no seat and gets the undo's own answer.
-        const stillIn = async () =>
-          (await deps.orgs.members(user.id, orgId)).some((m) => m.userId === userId);
+        // Their seat may have been given to someone else since, so it is counted again, before
+        // the undo writes. The undo's own refusal comes first, so nothing to undo is never
+        // answered as a full plan; both roll back the transaction.
         done = await uow(anchor).transaction(async (repos) => {
-          const planned = await planAdmits(repos, 'members', log, stillIn);
-          if (!planned.ok) return planned;
-          return undo(repos.orgs);
+          const planned = await planAdmits(repos, 'members', log);
+          const res = await undo(repos.orgs);
+          if (!res.ok) return res;
+          return planned.ok ? res : planned;
         });
       }
       if (!done.ok) return done;

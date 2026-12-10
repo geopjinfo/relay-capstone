@@ -182,6 +182,7 @@ export type OwnershipTransfer = z.infer<typeof OwnershipTransfer>;
 export const OrgMemberParams = z.strictObject({ slug: z.string().min(1).max(100), userId: UserId });
 
 /** How long a removal can be undone (REQ-733 part two, D-2404). */
+/** How long a removal can be undone; migration 0199's undo function holds the same window. */
 export const MEMBER_REMOVAL_UNDO_SECONDS = 15 * 60;
 
 /**
