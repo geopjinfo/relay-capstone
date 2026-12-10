@@ -3230,6 +3230,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; First event, Previous event, Next event, Last event and the Event field (REQ-354's shared playback bar) move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
 - Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
+- Cards answer a hovering pointer (D-2277): a card lifts 2 px and its edge darkens; touch keeps it still and cut motion keeps only the edge change. Picking a trigger or step filter cross-fades the grid in once (opacity only); typing in the search box filters in place. The preview sheet slides in from its edge on the spring and fades out in place; cut motion only fades.
 
 ### REQ-343 Use-template wizard (v2 Must, G7d, size M)
 

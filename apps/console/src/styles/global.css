@@ -628,6 +628,68 @@
 }
 
 /*
+ * Template cards (D-2277): a card lifts 2 px and its edge darkens under a pointer that can hover,
+ * so the grid reads as pickable; touch and cut motion keep the edge change only. A side sheet
+ * slides in from its edge on the spring and fades out in place; cut motion only fades.
+ */
+.card-lift {
+  transition:
+    transform var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+  }
+
+  @variant motion-cut {
+    transition: border-color var(--dur-base) var(--ease);
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+.sheet-slide {
+  transition:
+    opacity var(--dur-base) var(--ease),
+    transform var(--dur-slow) var(--ease-spring);
+
+  @variant motion-cut {
+    transition: opacity var(--dur-fast) var(--ease);
+    transform: none;
+  }
+}
+
+.sheet-slide[data-starting-style] {
+  opacity: 0;
+  transform: translateX(2rem);
+}
+
+.sheet-slide[data-ending-style] {
+  opacity: 0;
+  transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
+}
+
+/* A new trigger or step filter cross-fades the template grid in, once per change. */
+.grid-swap {
+  animation: grid-swap var(--dur-base) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes grid-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
  * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
  * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
  * so a poll, filter or sort never replays it. Cut motion shows them at once.
