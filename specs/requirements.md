@@ -5443,3 +5443,13 @@ Part one (D-2006): webhooks.
 - Single mode does no lookup and answers exactly as v1 (the pack's webhook path, secret header and response bodies are unchanged).
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
+
+## v3 T8 hosted operations
+
+### REQ-784 Legal pages and abuse address (v3 Should, T8)
+Decision D-2104.
+- The site builds three static pages, `/terms.html`, `/privacy.html` and `/acceptable-use.html`, with the landing page's stylesheet, no script and the site's strict CSP.
+- Each page shows its version and date ("Version 2026-12-09"). The versions come from one module, `apps/site/src/legal.ts`, so a later sign-up can store the version a user accepted; a test keeps each page equal to it.
+- The landing page footer links the three pages and shows the abuse report address; each legal page's footer links the other two and the address, and the acceptable use page says how to report abuse there. The address is one constant, `ABUSE_ADDRESS`.
+- The pages name George Joseph, as an individual, as the operator; say there is no warranty, no service level and that the service may change or stop; ask that no production workloads or sensitive personal data be sent; and say only what the code does today. The privacy notice lists what the hosted trial keeps (account, work, audit events, request logs with the client IP, opt-in prompt capture), every `__Host-relay_*` cookie the api sets, the single sign-on providers in `OIDC_PRESETS`, that AI steps use the operator's model key unless a workspace adds its own, retention, and the site's optional page counting exactly as the analytics Caddyfile does it. Controls not built yet (export, account deletion, terms acceptance, support access, plan limits) are named as planned. Tests pin the cookie names, the providers, the client IP and the operator's model key against the code.
+- Each page passes axe's WCAG 2.2 AA rules in both themes at 1280 and 375 px, and every sentence passes the brand claims check (REQ-307).
