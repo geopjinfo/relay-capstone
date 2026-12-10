@@ -6628,3 +6628,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** on the builder route, a signed-in shell hides the nav column from md up and drops the 80rem cap on the page, as the app preview's focus mode does. The builder's title and "Back to the workflow" link move into one slim bar at the top of the page. The top bar with the user menu, environment and Help stays, and so does the wrapped nav row on phones. A token tab's builder notice keeps the normal frame.
 - **Why:** the design audit ranked the cramped builder third: with the nav column and the cap, a 1280 px screen gave the editor about 1040 px, too narrow for the three panes. Full width lets the canvas, Steps and form sit side by side from 1280 px. Keeping the global top bar keeps sign-out and the environment in view everywhere (REQ-241).
 - **Trade-off:** Publish and Test run stay in the editor's own toolbar for now. Moving them into the bar needs the editor's state lifted out, which is a bigger change for a later pass.
+
+## D-1985 The audit table scrolls instead of squeezing, and the detail splits only when open
+- **Date:** 2026-12-10
+- **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
+- **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
+- **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.

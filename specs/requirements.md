@@ -1327,6 +1327,7 @@ Decision D-1421. Met by the builder REQs under ADR-0004 (REQ-310 to REQ-332).
 - Export as CSV or JSONL is a link to `GET /audit-events/export` with the same filters, sent with the session cookie. With no time range the page says an export over 50,000 events is refused.
 - A workflow's detail page shows its audit history (`targetId` = the workflow id) for a signed-in session, linking each event to the audit log. Without `audit:read` the audit log says only admins and owners can read it, with no table or export links, and the workflow page's history shows one quiet line; neither shows an error. The history loads as a lazy chunk. API key and member history come with REQ-252's settings screens.
 
+- The audit table needs about 48rem (Actor, Action and Target at least 8, 9 and 10rem): in a narrower slot it scrolls inside its own region named by its caption, and its headers, times, channels and outcomes never wrap. On the Audit log page the event detail sits beside the table only while an event is open and the page's content slot is at least 64rem wide; otherwise it follows the table. At 1280 px, open or closed, every column stays at least 56 px wide and Action and Target at least 120 px (D-1985).
 ### REQ-371 Decisions log, api part (v2 Should, G7, size S)
 
 Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded has no such route, and `GET /approvals/decisions` there is the v1 approval lookup that answers 404.
