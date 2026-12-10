@@ -155,9 +155,14 @@ function DecisionBar(props: {
     onConfirm('reject', trimmed);
   };
 
-  // A suggestion fills an empty field and adds to a typed reason, never replacing it.
+  // A suggestion fills an empty field and adds to a typed reason when it fits, never replacing it.
   const pick = (text: string): void => {
-    setReason((typed) => (typed.trim() === '' ? text : `${typed.trimEnd()} ${text}`));
+    setReason((typed) => {
+      if (typed.trim() === '') return text;
+      const joined = `${typed.trimEnd()} ${text}`;
+      // Past the comment limit (REQ-214) the api would refuse it; keep what was typed.
+      return joined.length > COMMENT_MAX ? typed : joined;
+    });
     if (invalid) setInvalid(false);
     reasonRef.current?.focus();
   };

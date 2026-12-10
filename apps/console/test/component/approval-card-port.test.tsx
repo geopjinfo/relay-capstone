@@ -102,6 +102,17 @@ describe('approval card in the app preview layout (REQ-363, D-2461)', () => {
     expect(reason).toHaveValue('Seen this one. Duplicate');
   });
 
+  it('REQ-363: a suggestion that would pass the 1,000-character limit leaves the typed reason', async () => {
+    const user = userEvent.setup();
+    await openCard('apr_1', [a1]);
+    await user.click(within(bar()).getByRole('button', { name: 'Reject' }));
+    const reason = screen.getByRole('textbox', { name: /Reason/ });
+    await user.click(reason);
+    await user.paste('x'.repeat(995));
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(reason).toHaveValue('x'.repeat(995));
+  });
+
   it('REQ-363: Reject opens a reason sheet whose suggested reasons fill the field', async () => {
     const user = userEvent.setup();
     const { calls } = await openCard('apr_1', [a1]);
