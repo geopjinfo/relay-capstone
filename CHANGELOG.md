@@ -754,6 +754,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A failed gateway key revoke always returns focus to its Revoke button, even on a busy machine where the next frame came before the button was enabled again (REQ-423, #996).
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
 - The Audit log table no longer collapses at 1280 px: it scrolls in its own region when narrow, and the event detail only takes a column while it is open and there is room (D-1985, REQ-257).
