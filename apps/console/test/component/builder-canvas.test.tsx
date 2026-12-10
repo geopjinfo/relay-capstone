@@ -166,12 +166,13 @@ describe('builder canvas', () => {
     });
   });
 
-  it('REQ-315: the minimap sits bottom left, away from the toolbar at top right', async () => {
+  it('REQ-315: the minimap sits bottom right, away from the toolbar at top right and the attribution at bottom left', async () => {
     const { container } = render(
       <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
     );
     await screen.findByText('classify');
-    expect(element(container, '.react-flow__minimap')).toHaveClass('bottom', 'left');
+    expect(element(container, '.react-flow__minimap')).toHaveClass('bottom', 'right');
+    expect(element(container, '.react-flow__attribution')).toHaveClass('bottom', 'left');
     expect(screen.getByRole('toolbar', { name: 'Canvas' })).toHaveClass('top', 'right');
   });
 
