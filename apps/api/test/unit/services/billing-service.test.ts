@@ -1,5 +1,5 @@
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BillingAccount } from '@relay/db';
 import {
   createBillingService,
@@ -66,6 +66,25 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
     ]);
   });
 
+  it('REQ-771: a second checkout on the same UTC day replays one session; the next day is a new one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-10T23:59:00Z'));
+      const first = setup({ customerId: 'cus_a' });
+      await first.service.checkout('team', log, TEST_SOURCE);
+      await first.service.checkout('team', log, TEST_SOURCE);
+      vi.setSystemTime(new Date('2026-12-11T00:01:00Z'));
+      await first.service.checkout('team', log, TEST_SOURCE);
+      expect(first.calls.map((c) => c.args[0])).toMatchObject([
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-10' },
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-10' },
+        { idempotencyKey: 'relay-checkout-org_a-cus_a-2026-12-11' },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('REQ-771: a known customer is reused, and a canceled org can subscribe again', async () => {
     const { service, calls } = setup({ customerId: 'cus_old', status: 'canceled' });
     expect((await service.checkout('team', log, TEST_SOURCE)).ok).toBe(true);
@@ -97,9 +116,12 @@ describe('billing checkout and portal (REQ-771 part three)', () => {
     expect(none.calls).toEqual([]);
   });
 
-  it('REQ-771: a Stripe failure propagates and nothing is audited', async () => {
+  it('REQ-771: a Stripe failure in checkout or the portal propagates and nothing is audited', async () => {
     const { service, audited } = setup({}, new Error('stripe 500'));
     await expect(service.checkout('team', log, TEST_SOURCE)).rejects.toThrow('stripe 500');
     expect(audited).toEqual([]);
+    const portal = setup({ customerId: 'cus_old' }, new Error('stripe 500'));
+    await expect(portal.service.portal(log, TEST_SOURCE)).rejects.toThrow('stripe 500');
+    expect(portal.audited).toEqual([]);
   });
 });

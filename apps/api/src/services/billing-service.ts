@@ -110,7 +110,9 @@ export function createBillingService(deps: {
           planKey,
           successUrl: `${deps.returnUrl}?checkout=done`,
           cancelUrl: `${deps.returnUrl}?checkout=cancelled`,
-          idempotencyKey: `relay-checkout-${randomUUID()}`,
+          // One key per org, customer and UTC day: a double click or a second tab replays the
+          // same session instead of opening a second one that could also be paid.
+          idempotencyKey: `relay-checkout-${acct.orgId}-${forCustomer}-${new Date().toISOString().slice(0, 10)}`,
         }),
       );
       await audited(source, 'checkout_started', acct.orgId, planKey);

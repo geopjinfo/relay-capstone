@@ -1023,16 +1023,7 @@ export function loadApiConfig(
             webhookSecrets: e.STRIPE_WEBHOOK_SECRET.split(',')
               .map((s) => s.trim())
               .filter((s) => s.length > 0),
-            checkout:
-              e.STRIPE_SECRET_KEY !== undefined &&
-              e.STRIPE_TEAM_PRICE_ID !== undefined &&
-              publicUrlOf(e.RELAY_PUBLIC_URL) !== null
-                ? {
-                    secretKey: e.STRIPE_SECRET_KEY,
-                    teamPriceId: e.STRIPE_TEAM_PRICE_ID,
-                    returnUrl: `${publicUrlOf(e.RELAY_PUBLIC_URL) ?? ''}/#/billing`,
-                  }
-                : null,
+            checkout: checkoutOf(e),
           }
         : null,
     emailApprovals:
@@ -1154,6 +1145,21 @@ function publicUrlOf(raw: string | undefined): string | null {
   const url = raw === undefined ? null : URL.parse(raw);
   if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
   return url.href.replace(/\/+$/, '');
+}
+
+function checkoutOf(e: {
+  readonly STRIPE_SECRET_KEY?: string | undefined;
+  readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly RELAY_PUBLIC_URL?: string | undefined;
+}) {
+  const base = publicUrlOf(e.RELAY_PUBLIC_URL);
+  return e.STRIPE_SECRET_KEY === undefined || e.STRIPE_TEAM_PRICE_ID === undefined || base === null
+    ? null
+    : {
+        secretKey: e.STRIPE_SECRET_KEY,
+        teamPriceId: e.STRIPE_TEAM_PRICE_ID,
+        returnUrl: `${base}/#/billing`,
+      };
 }
 
 /** Checkout needs its key, the plan's price and a URL to send the browser back to (REQ-771). */

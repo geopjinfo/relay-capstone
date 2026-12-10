@@ -160,6 +160,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',
+  // TODO: the org owner role once org roles exist (T3); single mode has one workspace per org.
   'billing:manage': 'owner',
 };
 
