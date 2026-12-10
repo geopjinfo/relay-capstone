@@ -1768,6 +1768,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
 - Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
+- Confirm, decision and form dialogs spring in: they fade in at `--dur-base` while scaling from 0.96 on `--ease-spring` over `--dur-slow`, and leave by fading at three quarters without moving; the scrim fades with them. Under cut motion (REQ-348) only a short fade is left (D-2155).
 - The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
 - Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
 - A bare `border` class draws the `--border` hairline, never the text colour (Tailwind v4 defaults to `currentColor`), so a panel without a colour class still reads as a hairline. Links keep a 1 px underline in a 40% tint of the link colour that goes solid on hover and focus; the main nav's links carry no underline (D-1980).
@@ -1820,6 +1821,7 @@ Depends on REQ-301. Decision D-1508.
 
 ### REQ-347 Motion tokens and rules (v2 Must, G7e)
 - `tokens.css` defines theme-free motion tokens: `--dur-instant` 80 ms, `--dur-fast` 120 ms, `--dur-base` 160 ms, `--dur-watch` 240 ms (watched state only), `--dur-exit-factor` 0.75, `--ease` `cubic-bezier(0.4, 0, 0.2, 1)` with no overshoot, `--ease-progress` `steps(8, end)`, and a loop cap of 3 cycles or 5 s. The dark theme never redefines them.
+- ADR-0013 adds `--dur-slow` 420 ms (a reveal, a count-up, an overlay settling) and `--ease-spring`, the overlay spring (stiffness 520, damping 34) sampled as a CSS `linear()` over `--dur-slow`; `MOTION.slow`, `MOTION.spring` and `springAt()` mirror them, and a test checks the samples against the spring (D-2155).
 - `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
 - Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
 - ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
