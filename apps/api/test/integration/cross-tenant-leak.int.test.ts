@@ -307,6 +307,7 @@ async function callUnknown(
     const v = paramValue(path, param, t) ?? '';
     if (SHARED_PARAMS.has(param)) return encodeURIComponent(v);
     const other = unknownLike(v);
+    if (other === v) throw new Error(`${op}: {${param}} ${v} has nothing to change`);
     swaps.push([other, v]);
     return encodeURIComponent(other);
   });
