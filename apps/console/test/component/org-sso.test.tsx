@@ -93,6 +93,7 @@ const EMPTY_SSO: OrgSso = {
   join_role: 'viewer',
   mfa: 'amr',
   enforced: false,
+  break_glass: [],
   domains: [],
   updated_at: null,
 };
