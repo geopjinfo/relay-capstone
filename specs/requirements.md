@@ -5318,6 +5318,17 @@ The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) li
 - A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
 - The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
 
+### REQ-725 TOTP from the account page (v3 Must, T2)
+Part one (D-2130): setting TOTP up and turning it off. Requiring it before an org's second member, an admin role or a BYOK key is the org routes' check (T3).
+- `POST /account/totp {password}` checks the current password (wrong: `password_incorrect`), then stores a new 20-byte secret aside in `totp_enrolments` (sealed under the KEK when one is set, as REQ-276 does) and answers it once as base32 and an `otpauth://` link, with `Cache-Control: no-store`. It lapses after 10 minutes; a new one replaces it; a lapsed one is deleted when next read and swept an hour after lapsing. An account that already has TOTP gets `totp_already_enabled`; one with no password (provider sign-in only) gets `password_required`.
+- `POST /account/totp/confirm {code}` turns TOTP on only if the code matches that secret: the secret moves into `user_credentials` with the code's step recorded as used, so the confirming code can't also sign in. A wrong code or a lapsed set-up is `totp_code_invalid`. Two confirms at once store one secret.
+- `DELETE /account/totp {code}` turns TOTP off with a current, unused code; with TOTP already off it does nothing and answers 204. Single mode refuses it (`totp_required`): local login there always uses TOTP. Multi mode refuses it while anyone else shares one of the person's orgs, as an org member or a member of any of its workspaces (D-V3-6).
+- In multi mode a local account with no TOTP that shares an org gets 403 on every workspace request (and on Slack or Teams approvals) until it turns TOTP on, with a message pointing at the account page; the account routes stay open so it can.
+- The api role still can't write the TOTP secret columns (REQ-276): turning TOTP on and off runs through owner's `SECURITY DEFINER` functions fenced on an empty slot and on the expected secret and an unused step.
+- Wrong codes, a missing or lapsed set-up and a wrong password feed a throttle of their own (the sign-in policy's numbers, 5 failures in 15 minutes lock for 15) and get `rate_limited` with `Retry-After`; they never lock sign-in.
+- In multi mode a local account with no TOTP signs in on its password alone; in single mode such an account is refused. Turning TOTP on and off writes `totp_enabled` and `totp_disabled` audit rows.
+- The routes act on the signed-in person, not a workspace: they read the session cookie themselves, need the CSRF header, and exist with the production profile and local login in either mode.
+
 ### REQ-728 Transactional email outbox (v3 Must, T2)
 Part one (D-2052) is the outbox and its drain; part two adds the verify, reset and invite templates and the RUNBOOK's SPF and DKIM steps.
 - `email_outbox` holds an account email (template `verify_email`, `reset_password` or `invite`, one address, subject, text and optional html). The api only inserts, inside the transaction that needs the email, so a send is queued if and only if the change commits.
