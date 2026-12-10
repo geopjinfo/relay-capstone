@@ -7616,3 +7616,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
 - **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
 - **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
+
+## D-2299 Switcher and slug suggestion follow-ups
+- **Date:** 2026-12-10
+- **Decision:** the switcher's create entries wait for the list's `onOpenChangeComplete(false)` before opening their dialog; the Combobox gets `filter={null}` (the list is filtered by name in the component) and `null` for no selected workspace. This also records two D-2295 changes its entry left out: archived workspaces, hidden before, are now listed and disabled, and the trigger is now a `combobox` named by `aria-label`. `nextSlug` counts with BigInt, treats only `-<n>` without a leading zero as a number, and returns null (no button) when no slug fits the rules.
+- **Why:** cold review of #1121 and #1123: the popup's focus return raced the dialog's focus, Base UI's default filter compares item values (workspace ids), and a long numeric suffix became `1e+30`.
+- **Trade-off:** a dialog opens one close-animation later than before. A suggestion is still a guess, one click and one check per number.
