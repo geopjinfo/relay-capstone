@@ -8,6 +8,7 @@ import type {
   OrgMembers,
   OrgMemberUpdate,
   OrgUpdate,
+  OrgUsage,
   OrgWorkspace,
   OrgWorkspaces,
   SlugCheck,
@@ -80,6 +81,7 @@ export interface OrgController {
     orgSlug: string,
     inviteId: string,
   ): Promise<HttpResult<null | ErrorBody>>;
+  getUsage(token: string | null, orgSlug: string): Promise<HttpResult<OrgUsage | ErrorBody>>;
 }
 
 /**
@@ -210,6 +212,11 @@ export function createOrgController(deps: {
         SUCCESS_STATUS.revokeOrgInvite,
         await deps.invites.revoke(who.user, orgSlug, inviteId),
       );
+    },
+    async getUsage(token, orgSlug) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.getOrgUsage, await deps.orgs.usage(who.user, orgSlug));
     },
   };
 }

@@ -281,6 +281,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     body: { email: 'leak@probe.example', org_role: 'member', workspaces: [] },
   }),
   'DELETE /orgs/{slug}/invites/{inviteId}': probe(),
+  // B's usage, named by B's slug: missing to A, as its members are (REQ-755).
+  'GET /orgs/{slug}/usage': probe(),
   'GET /orgs/{slug}/sso': probe(),
   'PUT /orgs/{slug}/sso': probe({
     body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },

@@ -349,6 +349,8 @@ export {
   createAccountRepository,
   type DeleteAccountOutcome,
   type NewSignUp,
+  type NewProviderSignUp,
+  type ProviderSignUpOutcome,
   type SignUpOutcome,
   type UnlinkOutcome,
   type SoleOwnedOrg,
@@ -454,6 +456,17 @@ export {
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
+  createOrgUsageRepository,
+  ORG_USAGE_METRICS,
+  ORG_USAGE_TIMEOUT_MS,
+  OrgUsageTimeoutError,
+  type OrgUsageAiMeter,
+  type OrgUsageCount,
+  type OrgUsageMetric,
+  type OrgUsagePeriod,
+  type OrgUsageRepository,
+} from './repositories/org-usage-repository.js';
+export {
   createOrgRepository,
   type MyOrg,
   type MyWorkspace,
@@ -510,8 +523,11 @@ export {
   createOrgSuspensionRepository,
   type OperatorActor,
   type OperatorActiveGrant,
+  type OperatorGrantHistoryItem,
+  type OperatorGrantState,
   type OperatorOrg,
   type OperatorOrgDetail,
+  type OperatorOrgSummary,
   type OperatorRepository,
   type OrgSuspensionRepository,
   type SetLimitsOutcome,

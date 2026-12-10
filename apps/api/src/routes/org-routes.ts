@@ -11,6 +11,7 @@ import {
   OrgMembers,
   OrgMemberUpdate,
   OrgUpdate,
+  OrgUsage,
   OwnershipTransfer,
   OrgWorkspace,
   OrgWorkspaces,
@@ -253,6 +254,20 @@ export function orgRoutes(
             reply,
             await controller.revokeInvite(token(req), req.params.slug, req.params.inviteId),
           ),
+      );
+      // This month's use against the plan, for owners and admins (REQ-755).
+      app.get(
+        '/orgs/:slug/usage',
+        {
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            // 503 database_busy: the read ran past its timeout (D-2321).
+            response: { 200: OrgUsage, ...reads, 503: ErrorBody },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.getUsage(token(req), req.params.slug)),
       );
       app.post(
         '/orgs/:slug/transfer',

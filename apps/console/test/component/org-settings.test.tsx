@@ -84,6 +84,15 @@ describe('v3 usage and limits (REQ-755)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-755: numbers no rollup has counted read as counted live', async () => {
+    open('usage', {
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/usage': () => json(200, { ...USAGE, counted_at: null }),
+    });
+    await screen.findByRole('region', { name: 'Runs' });
+    expect(screen.getByText(/Counted live\./)).toBeInTheDocument();
+  });
+
   it('REQ-755: an api without org plans says so instead of failing', async () => {
     open('usage', {});
     expect(await screen.findByText(/doesn't offer them yet/)).toBeInTheDocument();

@@ -89,6 +89,7 @@ import {
   createOrgRepository,
   createOrgInviteRepository,
   createOrgSsoRepository,
+  createOrgUsageRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
   createPlanUsageRepository,
@@ -2081,6 +2082,7 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      terms: createTermsAcceptanceRepository(ex),
     }),
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
@@ -2310,6 +2312,17 @@ export function wireApi(w: Wiring): WiredApi {
           clients: w.signInProviders ?? [],
           uow: totpUow,
           lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+          // Sign-up with a provider (REQ-720, D-2202): the REQ-724 limits without the captcha.
+          signup: {
+            open: (w.signup?.mode ?? 'open') === 'open',
+            termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            newTenantId,
+            guard: createSignupGuard({
+              buckets: rateLimitBucketsFor(w),
+              disposableDomains: loadDisposableDomains(),
+            }),
+          },
+          ...ssoEnforcement,
         })
       : undefined;
   // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
@@ -2376,11 +2389,13 @@ export function wireApi(w: Wiring): WiredApi {
               users: createUserRepository(ex),
               account: createAccountRepository(ex),
               audit: createAuditRepository(ex),
+              ...(orgSsoEnforcement() ? { orgSso: createOrgSsoSignInRepository(ex) } : {}),
             }),
             { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
           ),
           hasher: w.passwords ?? createArgon2Hasher(),
           publicUrl: w.publicUrl ?? '',
+          ...ssoEnforcement,
         })
       : null;
   // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
@@ -2411,6 +2426,7 @@ export function wireApi(w: Wiring): WiredApi {
           }),
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
+          ...ssoEnforcement,
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
@@ -2423,7 +2439,9 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              signup: signupService !== undefined && signupMode === 'open',
+              signup:
+                (signupService !== undefined || providerSignIn !== undefined) &&
+                signupMode === 'open',
               password_reset: accountEmail !== null && localOn,
               captcha_site_key:
                 signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),
@@ -3246,6 +3264,18 @@ export function wireApi(w: Wiring): WiredApi {
                         },
                       }
                     : {}),
+                  // The usage page (REQ-755) in both modes, read in one of the org's workspaces.
+                  usage: {
+                    uow: (workspaceId: string) =>
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          plans: createOrgPlanRepository(ex, { workspaceId }),
+                          usage: createOrgUsageRepository(ex, { counters: planCounters }),
+                        }),
+                        { ...hooks, workspaceId },
+                      ),
+                  },
                 }),
               }),
               { ...eventsDep, invites: orgInvites !== undefined },

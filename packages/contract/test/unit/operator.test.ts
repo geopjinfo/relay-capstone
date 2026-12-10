@@ -4,10 +4,14 @@ import {
   OperatorActiveGrant,
   OperatorLimitsOverride,
   OperatorOrgDetail,
+  OperatorOrgList,
   OperatorLimitsRequest,
   OperatorOverride,
   OperatorRequestLimitsOverride,
   OperatorSuspendRequest,
+  SupportGrantHistory,
+  SupportGrantHistoryItem,
+  SupportGrantHistoryQuery,
 } from '../../src/index.js';
 
 describe('operator contract (REQ-780)', () => {
@@ -63,5 +67,44 @@ describe('operator contract (REQ-780)', () => {
     expect(OperatorActiveGrant.safeParse({ ...grant, scope: 'write' }).success).toBe(false);
     expect(OperatorActiveGrant.safeParse({ ...grant, token: 'x' }).success).toBe(false);
     expect(OperatorOrgDetail.shape.active_grant.safeParse(null).success).toBe(true);
+  });
+
+  it("REQ-781: a history item is the grant's ids, times and state, with the read-only scope, and nothing else", () => {
+    expect(Object.keys(SupportGrantHistoryItem.shape).sort()).toEqual(
+      ['created_at', 'expires_at', 'granted_by', 'id', 'revoked_at', 'scope', 'state'].sort(),
+    );
+    const item = {
+      id: 'sgr_1',
+      granted_by: 'usr_owner',
+      scope: 'org_read_only',
+      created_at: '2026-12-10T10:00:00.000Z',
+      expires_at: '2026-12-10T12:00:00.000Z',
+      revoked_at: '2026-12-10T11:00:00.000Z',
+      state: 'revoked',
+    };
+    expect(SupportGrantHistory.parse({ grants: [item] })).toEqual({ grants: [item] });
+    for (const state of ['active', 'expired', 'revoked']) {
+      expect(SupportGrantHistoryItem.safeParse({ ...item, state }).success, state).toBe(true);
+    }
+    expect(SupportGrantHistoryItem.safeParse({ ...item, state: 'pending' }).success).toBe(false);
+    expect(SupportGrantHistoryItem.safeParse({ ...item, token: 'x' }).success).toBe(false);
+    expect(SupportGrantHistoryItem.safeParse({ ...item, revoked_by: 'usr_x' }).success).toBe(false);
+    expect(SupportGrantHistoryItem.safeParse({ ...item, revoked_at: null }).success).toBe(true);
+  });
+
+  it('REQ-781: the history takes a limit from 1 to 100, 50 when left out', () => {
+    expect(SupportGrantHistoryQuery.parse({})).toEqual({ limit: 50 });
+    expect(SupportGrantHistoryQuery.parse({ limit: '100' })).toEqual({ limit: 100 });
+    for (const limit of ['0', '101', '1.5', 'x']) {
+      expect(SupportGrantHistoryQuery.safeParse({ limit }).success, limit).toBe(false);
+    }
+    expect(SupportGrantHistoryQuery.safeParse({ limit: '5', cursor: 'x' }).success).toBe(false);
+  });
+
+  it('REQ-781: each org list row says whether a support grant is active; the detail has the grant itself', () => {
+    const row = OperatorOrgList.shape.orgs.element;
+    expect(row.shape.support_active.safeParse(true).success).toBe(true);
+    expect(row.shape.support_active.safeParse(undefined).success).toBe(false);
+    expect('support_active' in OperatorOrgDetail.shape).toBe(false);
   });
 });
