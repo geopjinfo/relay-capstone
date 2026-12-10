@@ -633,7 +633,7 @@ export function createJobRepository(
     },
 
     async claimFair(owner, leaseMs, orgCap, features = []) {
-      if (orgCap !== null && (!Number.isSafeInteger(orgCap) || orgCap < 1)) {
+      if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
         throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
       }
       const feats = [...features];
