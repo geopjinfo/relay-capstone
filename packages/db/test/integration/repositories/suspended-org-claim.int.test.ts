@@ -80,7 +80,7 @@ type Claim = 'claimFair' | 'claimNext' | 'claimKeyed' | 'claimBatch';
 async function claim(kind: Claim, filter?: ClaimFilter): Promise<string[]> {
   return kdb.transaction().execute(async (trx) => {
     await sql`SET LOCAL ROLE relay_worker`.execute(trx);
-    // The claims run across workspaces (REQ-714); scoped, 0178's worker policies hide every job.
+    // Claims run unscoped, as the worker's claim transaction does (0178).
     await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
     const jobs = createRepositories(trx).jobs;
     const f = filter === undefined ? [] : ([filter] as const);
@@ -233,7 +233,6 @@ describe('claim with suspended orgs', () => {
       await holder.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [first]);
       const taken = await kdb.transaction().execute(async (trx) => {
         await sql`SET LOCAL ROLE relay_worker`.execute(trx);
-        // The claims run across workspaces (REQ-714); scoped, 0178's worker policies hide every job.
         await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
         await sql`SET LOCAL lock_timeout = '200ms'`.execute(trx);
         const c = await createRepositories(trx).jobs.claimFair('w-sc', 30_000, null, [], MULTI);
