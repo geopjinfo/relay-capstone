@@ -7217,6 +7217,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** writing the check before the worker's policies fixed what "the worker runs under RLS" means: the same reads, inserts, blind writes and moves the api is held to. Any later widening has to appear as a named exception in review.
 - **Trade-off:** the PR can't pass on main until the worker's policies (REQ-714 part two) merge, so it is queued right behind them. The worker writes a workspace key on only two tables, so its move check has a floor of 2, not 4.
 
+## D-2217 The single-mode org check waits for the database instead of stopping startup
+- **Date:** 2026-12-10
+- **Decision:** REQ-783's startup check now tells a connection error (no SQLSTATE, or class 08) from a database error. On a connection error the api logs a warning, starts, and re-runs the check every 5 seconds until the database answers; a refusal then logs the same error and exits 1, as at startup. A missing `relay_org_count()` (42883) or a denied login (42501) still stops startup at once.
+- **Why:** REQ-091's image check starts the api with a database URL that points nowhere and expects `/health` to answer, which the graded gate runs on every change; exiting on an unreachable database broke it. Waiting keeps REQ-783's guarantee: nothing tenant-related is served while the database is down, and the first time it answers, a second org stops the api.
+- **Trade-off:** a single-mode api can be up for up to 5 seconds after the database comes back before it refuses a second org, and requests in that window run in single mode. The retry timer is unref'd and not tied to graceful shutdown, which ends the process anyway.
+
 ## D-2162 Run callouts take a leading rule and an icon instead of a coloured box
 - **Date:** 2026-12-10
 - **Decision:** `run-callouts.tsx` draws its four callouts through one `Note`: the `--border` hairline on three edges, a 2 px rule on the leading edge in the tone's solid colour (`danger`, `warning`, or `border-strong` for a plain wait), the tone's existing subtle tint, and an aria-hidden Lucide icon (CircleX, Hand, RotateCw, Hourglass) in a column before the text. Labels, roles and text are unchanged.
