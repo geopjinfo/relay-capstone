@@ -1,0 +1,39 @@
+{{- $r := .Values.noisyNeighbourRule | default dict }}
+{{- if dig "enabled" false $r }}
+{{- if ne (dig "env" "RELAY_TENANCY" "" (.Values.worker | default dict) | toString) "multi" }}
+{{- fail "noisyNeighbourRule needs worker.env.RELAY_TENANCY=multi: single workers export no per-org metrics" }}
+{{- end }}
+{{- $share := $r.dueShare | float64 }}
+{{- if or (le $share 0.0) (ge $share 1.0) }}
+{{- fail "noisyNeighbourRule.dueShare must be above 0 and below 1" }}
+{{- end }}
+{{- $wait := $r.queueWaitP95Seconds | float64 }}
+{{- if le $wait 0.0 }}
+{{- fail "noisyNeighbourRule.queueWaitP95Seconds must be above 0" }}
+{{- end }}
+{{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
+{{- $sel := printf "namespace=%q,deployment=%q" .Release.Namespace $name -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}-noisy-neighbour
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  groups:
+    - name: {{ $name }}-noisy-neighbour
+      rules:
+        - alert: RelayNoisyNeighbour
+          expr: >-
+            max by (org_id) (relay_org_jobs_due{ {{- $sel }},org_id!="other"})
+            > {{ $share }} * scalar(sum(max by (org_id) (relay_org_jobs_due{ {{- $sel -}} })))
+            and max by (org_id) (relay_org_jobs_due{ {{- $sel }},org_id!="other"})
+            < scalar(sum(max by (org_id) (relay_org_jobs_due{ {{- $sel -}} })))
+            and on () histogram_quantile(0.95, sum by (le) (rate(relay_queue_wait_seconds_bucket{ {{- $sel -}} }[5m]))) > {{ $wait }}
+          for: {{ $r.for | default "10m" }}
+          labels: { severity: ticket }
+          annotations:
+            summary: 'Org {{`{{ $labels.org_id }}`}} holds over {{ mulf $share 100 }}% of all due work ({{`{{ $value }}`}} jobs) and queue wait p95 is over {{ $wait }} s'
+            description: 'Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour.'
+{{- end }}

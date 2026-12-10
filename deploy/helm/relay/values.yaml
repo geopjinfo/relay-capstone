@@ -120,6 +120,17 @@ keda:
   # Jobs per worker replica before KEDA adds one. Defaults to worker.concurrency.
   jobsPerReplica: null
 
+# An opt-in PrometheusRule (Prometheus Operator) for RelayNoisyNeighbour (REQ-785, RUNBOOK
+# "Noisy neighbour"). It needs worker.env.RELAY_TENANCY=multi: only a multi worker exports the
+# per-org due work and queue-wait metrics it reads. Fires when one org holds more than dueShare
+# of all due work, some other org has due work, and queue-wait p95 is over queueWaitP95Seconds,
+# all for `for`.
+noisyNeighbourRule:
+  enabled: false
+  dueShare: 0.5
+  queueWaitP95Seconds: 30
+  for: 10m
+
 # Optional ingress NetworkPolicies (needs a CNI that enforces them). Off by default. Probes come
 # from the node's kubelet, which CNIs generally admit whatever the policy; check yours.
 networkPolicy:

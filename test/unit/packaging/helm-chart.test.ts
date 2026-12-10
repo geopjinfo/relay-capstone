@@ -110,6 +110,44 @@ describe('Helm due-work scaling (REQ-643)', () => {
   });
 });
 
+describe('Helm noisy-neighbour rule (REQ-785)', () => {
+  const rule = record(v['noisyNeighbourRule']);
+  const template = read('templates/noisy-neighbour-prometheus-rule.yaml');
+  const blockExpr = (yaml: string): string =>
+    /^( *)expr: >-\n((?:\1 +\S[^\n]*\n)+)/m.exec(yaml)?.[2]?.trim().replace(/\s+/g, ' ') ?? '';
+
+  it('REQ-785: the PrometheusRule is opt-in, multi only, with the standalone defaults', () => {
+    expect(rule).toEqual({ enabled: false, dueShare: 0.5, queueWaitP95Seconds: 30, for: '10m' });
+    expect(template).toContain('kind: PrometheusRule');
+    expect(template).toContain('alert: RelayNoisyNeighbour');
+    expect(template).toContain('noisyNeighbourRule needs worker.env.RELAY_TENANCY=multi');
+    expect(template).toContain(
+      "description: 'Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour.'",
+    );
+  });
+
+  it('REQ-785: at its defaults the chart expression is the standalone one scoped to the release', () => {
+    const scope = 'namespace="default",deployment="relay-worker"';
+    const chartExpr = blockExpr(template)
+      .replaceAll('{ {{- $sel }},', `{${scope},`)
+      .replaceAll('{ {{- $sel -}} }', `{${scope}}`)
+      .replace('{{ $share }}', String(rule['dueShare']))
+      .replace('{{ $wait }}', String(rule['queueWaitP95Seconds']));
+    const alerts = readFileSync(
+      `${root}ops/observability/prometheus/rules/relay-alerts.rules.yml`,
+      'utf8',
+    );
+    const standalone = alerts.split('alert: RelayNoisyNeighbour\n')[1]?.split('      - alert:')[0];
+    const scoped = blockExpr(standalone ?? '')
+      .replaceAll('relay_org_jobs_due{', `relay_org_jobs_due{${scope},`)
+      .replaceAll('relay_org_jobs_due)', `relay_org_jobs_due{${scope}})`)
+      .replace('relay_queue_wait_seconds_bucket[', `relay_queue_wait_seconds_bucket{${scope}}[`);
+    expect(chartExpr).toContain('relay_org_jobs_due{namespace="default"');
+    expect(chartExpr).toBe(scoped);
+    expect(standalone).toContain(`for: ${String(rule['for'])}`);
+  });
+});
+
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */
 describe('Helm chart (REQ-270)', () => {
   const api = record(v['api']);

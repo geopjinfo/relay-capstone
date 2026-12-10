@@ -95,6 +95,26 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If the budget prevents adding replicas or due work still grows at the new ceiling, follow the scale ladder. [Kubernetes (Helm)](#kubernetes-helm), [ADR-0008](adr/0008-queue-and-scaling.md).
 
+## Noisy neighbour
+
+Multi mode only (REQ-785, D-2232). Not yet run against a live multi-mode stack: the alert is checked by promtool's rule tests, the query below by reading the schema.
+
+**You see.** `RelayNoisyNeighbour` (ticket), labelled with the `org_id` it names: for 10 minutes that org has held over 50% of all due ready jobs (`max by (org_id) (relay_org_jobs_due)`, summed over the top N and `other`), at least one other org has had due work too, and the due-to-claim p95 across every org (`relay_queue_wait_seconds`) has been over 30 s. On Grafana's Relay overview, the "Fair share (multi mode)" row shows the same three things: queue wait p50/p95/p99, total due work, and the top orgs by due work. Without fair claiming, the other orgs wait behind that org's whole backlog: in the REQ-740 drill (E-033, E-034) a one-run-a-second org waited 59 to 186 s at p95 behind a 10,000-run flood, and adding workers shortened that only as fast as the flood drained.
+
+**Check.**
+- Is it still one org? The "Top orgs by due work" panel, or `sort_desc(max by (org_id) (relay_org_jobs_due))` in Prometheus. The gauge is up to 30 s stale and names only the `RELAY_ORG_DUE_TOP_N` largest orgs (default 10); `other` is everyone else and never fires the alert.
+- Are other orgs actually waiting? The histogram has no org label, so its p95 includes the big org's own claims, which wait behind its own backlog even with a fair claim. Read each org's oldest due job as the database owner (row-level security hides other orgs from the api role): `SELECT org_id, count(*) AS due, now() - min(run_at) AS oldest FROM jobs WHERE state = 'ready' AND run_at <= now() GROUP BY org_id ORDER BY due DESC LIMIT 20;` (priority credit left out). If only the named org has old jobs, its neighbours are being served and the ticket can wait.
+- Is it a flood or the workers? If every org's oldest job is old and the backlog isn't one org's, see Queue backlog and Workers saturated instead.
+
+**Do.**
+- Short burst that is draining: wait. A 10,000-run flood drained in 1 to 3.5 minutes in E-034; the 10-minute `for` keeps those from ticketing.
+- Find out why the org is flooding (a webhook loop, a schedule set too tight, a bulk re-run) and ask its owner to stop it; cancel unwanted runs ([Bulk cancel and re-run](#bulk-cancel-and-re-run)).
+- Platform operator (REQ-780, `RELAY_OPERATOR_USER_IDS`): `PUT /operator/orgs/{orgId}/limits` lowers the org's limits, and `POST /operator/orgs/{orgId}/suspend` with a reason refuses its new triggers, webhooks and scheduled fires. Suspending does not stop the claim of jobs already queued (REQ-780 part two), so the backlog still drains in front of everyone else. **Not on main yet:** the operator api is on branch `feature/platform-operator`, unmerged.
+- Fair claim (REQ-742, `RELAY_FAIR_CLAIM=true` on every worker, with `RELAY_FAIR_ORG_CAP` for a per-org running cap): round robin across orgs with due work, so a neighbour waits about one claim cycle instead of the whole backlog. **Not on main yet:** it is on branch `feature/fair-claim-worker`, unmerged, and off by default until its drill passes. With it on, expect the alert to keep firing while the big org's own jobs wait; use the Check query to confirm the others are served.
+- Adding workers (Workers saturated) shortens everyone's wait only as fast as the flood drains; it doesn't make the claim fair.
+
+**Tuning.** Compose: the thresholds sit in `ops/observability/prometheus/rules/relay-alerts.rules.yml`; change them there and in the matching `tests/relay-rules.test.yml` case, then `pnpm obs:check`. Helm: `noisyNeighbourRule.enabled=true` renders an opt-in PrometheusRule (Prometheus Operator) for the release's workers, with `dueShare` (0.5), `queueWaitP95Seconds` (30) and `for` (10m); it refuses to render unless `worker.env.RELAY_TENANCY` is `multi`.
+
 ## Mock world down
 
 **You see.** Steps failing or in `retry_wait`; `relay_step_attempt_failures_total{class="transient"}` rising; `upstream_network` or `upstream_http` in step errors.
@@ -1670,7 +1690,7 @@ Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a 
 - **Request errors.** The health and readiness probes aren't counted, so the compose healthcheck can't dilute an outage. Group the 5xx by route on the dashboard's "Requests by status" and "p95 latency by route". 503 `database_busy` or `database_unavailable` points at Postgres (see Postgres down, Database connections exhausted); 503 `queue_full` at Queue admission; a 500 has an `error` log line with the request id.
 - **Schedule-to-start.** Workers are short or slow: see Queue backlog. `RelayWorkersShort` (p95 over 5 s) and `RelayQueueBackingUp` usually fire beside it.
 
-The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
+The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted), and in multi mode `RelayNoisyNeighbour` (Noisy neighbour). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
 
 ### Alert routing
 

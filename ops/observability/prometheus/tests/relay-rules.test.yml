@@ -388,3 +388,111 @@ tests:
         exp_annotations:
           summary: Requests or claims have waited for a database connection for 5 minutes
           description: "RUNBOOK: Database connections exhausted."
+
+  # REQ-785: two workers export the same per-org read; org_a holds almost all due work while
+  # org_b waits, and every claim waits 30 to 60 s, so the ticket names org_a after 10 minutes.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w2",org_id="org_a"}'
+      values: '8990x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '40x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w2",org_id="org_b"}'
+      values: '40x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: RelayNoisyNeighbour
+      exp_alerts:
+      - exp_labels:
+          severity: ticket
+          org_id: org_a
+        exp_annotations:
+          summary: Org org_a holds over 50% of all due work (9000 jobs) and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+
+  # REQ-785: the same backlog with claims inside 0.5 s (the fair claim serving org_b) is no alert.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '40x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="0.5"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+
+  # REQ-785: one org alone has no neighbour to delay, however slow its claims.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+
+  # REQ-785: `other` is many orgs, so holding most of the due work names no one.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_c"}'
+      values: '40x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_d"}'
+      values: '40x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '9000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+
+  # REQ-785: an even split has no org over half.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_e"}'
+      values: '4000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_f"}'
+      values: '4000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '1000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
