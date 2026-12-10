@@ -36,11 +36,14 @@ const CELL =
  * The time links to the event's detail; the page and every history tab share it, each saying
  * where that link goes.
  */
-export function AuditTable(props: {
-  events: readonly AuditEvent[];
+export function AuditTable<E extends AuditEvent>(props: {
+  events: readonly E[];
   caption: string;
   selectedId?: string | null;
-  detailHref: (event: AuditEvent) => string;
+  /** Without it the time is plain text: the org page has no detail panel. */
+  detailHref?: (event: E) => string;
+  /** Adds a Workspace column, as the org audit page shows (REQ-735). */
+  workspaceLabel?: (event: E) => string;
 }): JSX.Element {
   return (
     // Six columns need about 48rem; a narrower slot scrolls the table rather than squeezing a
@@ -53,6 +56,11 @@ export function AuditTable(props: {
             <th role="columnheader" scope="col">
               Time
             </th>
+            {props.workspaceLabel && (
+              <th role="columnheader" scope="col">
+                Workspace
+              </th>
+            )}
             <th role="columnheader" scope="col">
               Actor
             </th>
@@ -83,11 +91,20 @@ export function AuditTable(props: {
               >
                 <td role="cell" data-label="Time" className={`${CELL} md:whitespace-nowrap`}>
                   {/* The name starts with the id and keeps the visible time (WCAG 2.5.3). */}
-                  <a href={props.detailHref(event)} data-event-link={event.id}>
-                    <span className="visually-hidden">Event {event.id}, </span>
+                  {props.detailHref ? (
+                    <a href={props.detailHref(event)} data-event-link={event.id}>
+                      <span className="visually-hidden">Event {event.id}, </span>
+                      <Time value={event.occurred_at} />
+                    </a>
+                  ) : (
                     <Time value={event.occurred_at} />
-                  </a>
+                  )}
                 </td>
+                {props.workspaceLabel && (
+                  <td role="cell" data-label="Workspace" className={`${CELL} md:min-w-[8rem]`}>
+                    {props.workspaceLabel(event)}
+                  </td>
+                )}
                 <td
                   role="cell"
                   data-label="Actor"

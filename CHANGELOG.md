@@ -18,6 +18,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Status chips cross-fade when a run's status changes while you watch (REQ-352, D-2279).
 - Tab underlines slide to the picked tab in the step inspector and the Fields and JSON switch (REQ-360, D-2280).
 - Workspace in every console cache entry (v3, REQ-718, D-2290): a query read in one workspace never answers in another, a late answer after a switch is dropped, and a switch reads each shown page once in the new workspace.
+- Org audit page (REQ-735, D-2220): Admin > Org audit, on multi-tenant installs, lets org owners and admins read the audit across the org's workspaces with a workspace column and filter, the workspace page's other filters, load more and CSV or JSONL export.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
@@ -853,6 +854,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - The REQ-754 operator-key upload test now uploads on a `relay_api` login, as production does, since knowledge-base uploads no longer need a grant that login lacks.
 - Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.
+- Nested fields in the step inspector no longer squeeze their values into one letter per line: rows stack once their column is narrow (REQ-360, D-2281).
 - The api starts and answers `/health` with no database again (REQ-783, REQ-091, D-2217): when the single-mode org check can't reach the database it logs a warning and runs again every 5 seconds, and the first answer still refuses a second org. A missing `relay_org_count()` or a denied login still stops startup.
 - A new org's free plan row now carries the plan's request limits (REQ-756, REQ-730, D-2216): migration 0177 redefines `relay_create_org` with `requests_per_window` and `api_key_requests_per_window`, and fills both into existing free plan rows that lack them, so the row matches the plan catalog instead of falling back to the operator's default.
 - Knowledge base uploads work when the api logs in as `relay_api` (multi mode): the upload no longer row-locks the base, which needs UPDATE the role doesn't hold, and checks after the insert that the base is still the one it read. Prism's prompt-capture purge runs as `prism_gateway` again for the same reason (D-2250).
