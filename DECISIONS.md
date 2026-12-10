@@ -7732,23 +7732,11 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** cold review of #1121 and #1123: the popup's focus return raced the dialog's focus, Base UI's default filter compares item values (workspace ids), and a long numeric suffix became `1e+30`.
 - **Trade-off:** a dialog opens one close-animation later than before. A suggestion is still a guess, one click and one check per number.
 
-## D-2287 The frame shows an initials avatar; the approvals nav count waits
-- **Date:** 2026-12-10
-- **Decision:** the user button gets an accent square with up to two initials. The preview's amber count on the Approvals nav item is not built yet: it needs the pending list on every page, a second polled read where the inbox already reads it under its own key, and the console's tests pin each page's exact reads. It should come from the live event stream instead. Folded in from the D-2285 review: the previous-window query is keyed by the window and not cached on failure, a count from zero reads "from 0", and the success-rate trend starts at the first real rate.
-- **Why:** George found the frame greyer than the preview; the avatar is its spot of colour that costs nothing extra.
-- **Trade-off:** the preview's workspace card and queue mini-chart are left out: the console has no workspace name outside multi-tenancy (where the org switcher already shows it), and queue depth is admin-only (`/ops/health`), so a sidebar widget would be empty or wrong for most roles.
-
 ## D-2301 Batch 111 carries #1090's fair-claim plan cap as merged with the suspended-org claim
 - **Date:** 2026-12-10
 - **Decision:** #1090 (REQ-744, migration 0193_worker_org_plans) reached batch 111 only after its lane merged main 5b7364aa2, where #1099's suspended-org queue-depth and KEDA statements sit beside the fair claim it changes. The merged branch was cold-reviewed again against that main, under the SQL and lock sign-off George delegated on 2026-12-03: two separate reviewers, no blockers. The one should-fix (a `limits` or `limits_override` that isn't an object leaves the org uncapped instead of capped at 0) and the nits go to a follow-up issue, not another round.
 - **Why:** the earlier three review rounds read the claim before the merge with #1099, so the statement as it lands on main had not been read; the gate doesn't resolve claim SQL itself.
 - **Trade-off:** until the follow-up lands, a plan whose stored limits object is itself malformed runs that org without a plan cap; a malformed `running_jobs` value inside a well-formed object still caps it at 0.
-
-## D-2350 Show every feature in the nav, mark the ones that are off
-- **Date:** 2026-12-10
-- **Context:** the nav hid each add-on page until its flag was on, so a member on a default install never learned Templates, the AI pages or Organization existed, and the demo shots showed a much shorter menu than the app preview.
-- **Decision:** every feature page keeps its nav link in the preview's groups and order. A page whose flag is off is marked Off (only once the flags are read, so nothing flashes) and opens a teaching state naming the flag, with a link to Settings > Features. Role-only pages stay hidden from roles the api would refuse (Builder below editor, Audit log below admin, Operator for non-operators), since showing a link that always fails teaches nothing. Settings and Organization show to every member because every member may read them. Labels follow the preview (Usage and cost, Request log, Evals); page titles keep their names. Builder links the new-workflow page, since the builder itself needs a workflow. AI add-ons is not in the preview but is a real page, so it joins the AI group.
-- **Trade-off:** a default install shows six Off items. That is the point: each one is a feature the operator can turn on.
 
 ## D-2353 Follow an arrow-key move at once and give the moved card its focus back
 - **Date:** 2026-12-10
