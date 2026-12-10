@@ -223,6 +223,7 @@ describe('initial migration', () => {
       '0184_suspended_org_claim',
       '0185_operator_active_grant',
       '0192_org_usage',
+      '0193_plan_storage',
     ]);
   });
 

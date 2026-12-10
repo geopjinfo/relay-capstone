@@ -73,6 +73,13 @@ export class OrgUsageTimeoutError extends DatabaseFailureError {
   }
 }
 
+/** Rethrows a statement or lock timeout as OrgUsageTimeoutError, anything else as it is. */
+export function rethrowUsageTimeout(err: unknown, timeoutMs: number): never {
+  if (sqlState(err) === STATEMENT_TIMEOUT || sqlState(err) === LOCK_TIMEOUT)
+    throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
+  throw err;
+}
+
 const usageRow = z.object({
   metric: z.enum(ORG_USAGE_METRICS),
   workspace_id: z.string().nullable(),
@@ -96,11 +103,7 @@ export function createOrgUsageRepository(
   opts: { readonly counters: boolean; readonly timeoutMs?: number },
 ): OrgUsageRepository {
   const timeoutMs = opts.timeoutMs ?? ORG_USAGE_TIMEOUT_MS;
-  const timedOut = (err: unknown): never => {
-    if (sqlState(err) === STATEMENT_TIMEOUT || sqlState(err) === LOCK_TIMEOUT)
-      throw new OrgUsageTimeoutError(timeoutMs, { cause: err });
-    throw err;
-  };
+  const timedOut = (err: unknown): never => rethrowUsageTimeout(err, timeoutMs);
   return {
     async bound() {
       // Local to the transaction, so the pooled connection keeps its own timeout afterwards.
