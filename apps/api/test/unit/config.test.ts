@@ -1263,6 +1263,7 @@ describe('stripe billing config (REQ-771)', () => {
     expect(loadApiConfig(env).billing?.checkout).toEqual({
       secretKey: 'k'.repeat(32),
       teamPriceId: 'price_Team123',
+      teamYearlyPriceId: null,
       returnUrl: 'https://relay.example.com/console/#/billing',
     });
     const without = (name: keyof typeof env) =>
@@ -1272,6 +1273,29 @@ describe('stripe billing config (REQ-771)', () => {
     expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
     expect(errorFor({ ...env, STRIPE_TEAM_PRICE_ID: 'prod_x' }).variables).toEqual([
       'STRIPE_TEAM_PRICE_ID',
+    ]);
+  });
+
+  it('REQ-771: a yearly price is offered only beside the monthly one, and must differ from it', () => {
+    const env = {
+      ...READY,
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_Team123',
+      STRIPE_TEAM_YEARLY_PRICE_ID: 'price_TeamYear1',
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
+    };
+    expect(loadApiConfig(env).billing?.checkout?.teamYearlyPriceId).toBe('price_TeamYear1');
+    const alone = Object.fromEntries(
+      Object.entries(env).filter(
+        ([k]) => k !== 'STRIPE_TEAM_PRICE_ID' && k !== 'STRIPE_SECRET_KEY',
+      ),
+    );
+    expect(errorFor(alone).variables).toEqual(['STRIPE_TEAM_YEARLY_PRICE_ID']);
+    expect(errorFor({ ...env, STRIPE_TEAM_YEARLY_PRICE_ID: 'price_Team123' }).variables).toEqual([
+      'STRIPE_TEAM_YEARLY_PRICE_ID',
+    ]);
+    expect(errorFor({ ...env, STRIPE_TEAM_YEARLY_PRICE_ID: 'prod_x' }).variables).toEqual([
+      'STRIPE_TEAM_YEARLY_PRICE_ID',
     ]);
   });
 
