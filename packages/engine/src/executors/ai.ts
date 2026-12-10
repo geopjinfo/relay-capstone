@@ -206,7 +206,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       // A routed step's repair call goes to the version its first call got (REQ-416).
       let route = ctx.aiRoute;
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
-        const response = await deps.provider.complete(
+        const response = await (ctx.aiProvider ?? deps.provider).complete(
           {
             model: model.model,
             ...(route === undefined ? {} : { route }),
@@ -287,6 +287,15 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     },
   };
   return guarded(unguarded);
+}
+
+/**
+ * A provider-given name as a 200-character text column holds it: cut by code point, as
+ * char_length counts, and never empty. A long model name must not fail a booking or a checkpoint.
+ */
+export function boundedName(value: string, fallback: string): string {
+  const name = value.length > 0 ? value : fallback.length > 0 ? fallback : 'unknown';
+  return Array.from(name).slice(0, 200).join('');
 }
 
 /** The route version a gateway answer names, when it is a well-formed one. */

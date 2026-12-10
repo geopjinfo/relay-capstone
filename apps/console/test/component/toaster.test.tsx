@@ -213,4 +213,33 @@ describe('toasts (REQ-353)', () => {
     expect(source).not.toContain('motion-reduce:');
     expect(source).not.toMatch(/transition-all|height|top-|left-[0-9]/);
   });
+
+  it('REQ-353: a toast with Undo shows how long it lasts as a line that runs down', async () => {
+    show({ title: 'Step deleted', action: { label: 'Undo', onAction: () => undefined } });
+    const toast = await within(region()).findByRole('dialog');
+    const line = toast.querySelector('[data-countdown]');
+    expect(line).not.toBeNull();
+    // Decoration only: the 8 s are in WCAG 2.2.1's hands, not the line's.
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(line).toHaveClass('toast-countdown');
+  });
+
+  it('REQ-353: a plain toast and an error have no countdown line', async () => {
+    show({ title: 'Saved' });
+    const plain = await within(region()).findByRole('dialog');
+    expect(plain.querySelector('[data-countdown]')).toBeNull();
+  });
+
+  it('REQ-353: the countdown runs as long as the toast, pauses with it, and is cut under reduced motion', () => {
+    const css = readFileSync(join(process.cwd(), 'apps/console/src/styles/global.css'), 'utf8');
+    const rule = /\.toast-countdown \{[^}]*\}/.exec(css)?.[0] ?? '';
+    expect(rule).toContain(`toast-countdown ${String(TOAST_TIMEOUT.withAction)}ms linear 1 both`);
+    expect(rule).toContain('transform-origin: 0 50%');
+    // Base UI pauses the timer while the stack is hovered or focused; the line waits with it.
+    expect(css).toMatch(/\[data-expanded\] \.toast-countdown \{\s*animation-play-state: paused;/);
+    expect(css).toMatch(/\.toast-countdown \{\s*@variant motion-cut \{\s*display: none;/);
+    const frames = /@keyframes toast-countdown \{[\s\S]*?\n\}/.exec(css)?.[0] ?? '';
+    expect(frames).toContain('scaleX(1)');
+    expect(frames).toContain('scaleX(0)');
+  });
 });

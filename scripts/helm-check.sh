@@ -61,6 +61,17 @@ fi
 render multi 1.30.0 -f /c/relay/values-multi.yaml --set worker.env.RELAY_SSRF_DENY=203.0.113.9
 grep -A1 'name: RELAY_TENANCY' "$out/multi.yaml" | grep -Fxq '              value: "multi"'
 grep -A1 'name: RELAY_SSRF_ALLOWLIST' "$out/multi.yaml" | grep -Fxq '              value: ""'
+# REQ-785: the noisy-neighbour PrometheusRule is opt-in and reads the release's workers only.
+render multi-noisy-neighbour 1.30.0 -f /c/relay/values-multi.yaml --set worker.env.RELAY_SSRF_DENY=203.0.113.9,noisyNeighbourRule.enabled=true
+grep -Fq 'alert: RelayNoisyNeighbour' "$out/multi-noisy-neighbour.yaml"
+grep -Fq 'max_over_time(relay_org_jobs_due{namespace="default",deployment="relay-worker",org_id!="other"}[2m])) >= 10000' "$out/multi-noisy-neighbour.yaml"
+render multi-noisy-neighbour-tuned 1.30.0 -f /c/relay/values-multi.yaml --set worker.env.RELAY_SSRF_DENY=203.0.113.9,noisyNeighbourRule.enabled=true,noisyNeighbourRule.dueShare=0.57,noisyNeighbourRule.for=1h30m
+grep -Fq 'over 57% of all due work' "$out/multi-noisy-neighbour-tuned.yaml"
+grep -Fxq '          for: 1h30m' "$out/multi-noisy-neighbour-tuned.yaml"
+if grep -Fq 'RelayNoisyNeighbour' "$out/multi.yaml"; then
+  echo 'the noisy-neighbour PrometheusRule must be disabled by default' >&2
+  exit 1
+fi
 render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
 # REQ-642: exactly 100 connections, with an unused KEDA ceiling that would exceed the budget.
 render scaling-at-budget 1.30.0 --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15,keda.maxReplicas=100
@@ -81,6 +92,7 @@ python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.35.0 "$out/pinned-keda.yaml" --pinned --keda
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/single-api.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/multi.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/multi-noisy-neighbour.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol-no-metrics.yaml"
 # One api replica gets no disruption budget, which would block every node drain.
@@ -110,6 +122,10 @@ refuse 'keda.minReplicas must be at least 1' "${base[@]}" "${keda[@]}" --set ked
 refuse 'keda.secret is required' "${base[@]}" --set keda.enabled=true
 refuse 'keda.prometheus.serverAddress is required' "${base[@]}" --set keda.enabled=true,keda.trigger=prometheus
 refuse 'keda.trigger must be postgresql or prometheus' "${base[@]}" --set keda.enabled=true,keda.trigger=invalid
+refuse 'noisyNeighbourRule needs worker.env.RELAY_TENANCY=multi' "${base[@]}" --set noisyNeighbourRule.enabled=true
+refuse 'noisyNeighbourRule.dueShare must be above 0 and below 1' "${base[@]}" -f /c/relay/values-multi.yaml --set noisyNeighbourRule.enabled=true,noisyNeighbourRule.dueShare=1
+refuse 'noisyNeighbourRule.queueWaitP95Seconds must be above 0' "${base[@]}" -f /c/relay/values-multi.yaml --set noisyNeighbourRule.enabled=true,noisyNeighbourRule.queueWaitP95Seconds=0
+refuse 'noisyNeighbourRule.for must be a Prometheus duration' "${base[@]}" -f /c/relay/values-multi.yaml --set noisyNeighbourRule.enabled=true,noisyNeighbourRule.for=10min
 # REQ-642: KEDA uses its ceiling, and static Deployments use their configured replica count.
 refuse 'requires 104 connections, but postgres.maxConnections is 100' "${base[@]}" "${keda[@]}" --set keda.maxReplicas=14
 refuse 'requires 107 connections, but postgres.maxConnections is 100' "${base[@]}" --set worker.replicas=11,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15

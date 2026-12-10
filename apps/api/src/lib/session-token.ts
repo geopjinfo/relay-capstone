@@ -90,4 +90,9 @@ export interface SessionVerifier {
   requiresTotpEnrolment?(userId: string, role: WorkspaceRole): Promise<boolean | 'shared_org'>;
   /** Records activity; debounced and fire-and-forget, so it never fails or slows a request. */
   touch(sessionId: string): void;
+  /**
+   * Multi mode: remembers the workspace a signed-in request acted in, for the switcher's last
+   * used (REQ-731). Fire-and-forget and debounced like `touch`, so it never fails or slows a request.
+   */
+  rememberWorkspace?(userId: string, workspaceId: string): void;
 }

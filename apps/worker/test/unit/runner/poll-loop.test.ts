@@ -3,17 +3,19 @@ import { DatabaseFailureError, LeaseLostError, retryPolicy, type Lease } from '@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DrainDeadlineError, startPollLoop } from '../../../src/runner/poll-loop.js';
-import type { LeaseService } from '../../../src/services/lease-service.js';
+import type { ClaimedLease, LeaseService } from '../../../src/services/lease-service.js';
+import { workerScope } from '../../../src/tenancy/worker-scope.js';
 
 const log = pino({ level: 'silent' });
 const retry = retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 });
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const lease = (runId: string): Lease => ({
+const lease = (runId: string, workspaceId = 'ws_default'): ClaimedLease => ({
   runId,
   leaseVersion: 1,
   owner: 'w',
   leaseMs: 1_000,
   reclaimed: false,
+  workspaceId,
 });
 
 interface FakeLeases extends LeaseService {
@@ -31,7 +33,7 @@ interface FakeLeases extends LeaseService {
   dbReleaseAnswers: (Error | null)[];
 }
 
-function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
+function fakeLeases(queue: (ClaimedLease | Error)[]): FakeLeases {
   const released: string[] = [];
   const poisoned: FakeLeases['poisoned'] = [];
   const fake: FakeLeases = {
@@ -41,7 +43,7 @@ function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
     claimMany: (limit: number) => {
       fake.batchLimits.push(limit);
       return Promise.resolve(
-        queue.splice(0, limit).filter((entry): entry is Lease => !(entry instanceof Error)),
+        queue.splice(0, limit).filter((entry): entry is ClaimedLease => !(entry instanceof Error)),
       );
     },
     released,
@@ -85,6 +87,32 @@ function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
 }
 
 describe('poll loop', () => {
+  it("REQ-714: a run's handler and heartbeats act in the run's own workspace", async () => {
+    const leases = fakeLeases([lease('run_a', 'ws_a'), lease('run_b', 'ws_b')]);
+    const beats: string[] = [];
+    leases.heartbeat = () => {
+      beats.push(workerScope());
+      return Promise.resolve();
+    };
+    const seen: string[] = [];
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 2, retry },
+      {
+        leases: { ...leases, settings: { ...leases.settings, heartbeatMs: 5 } },
+        logger: log,
+        runHandler: async (l) => {
+          seen.push(`${l.runId}:${workerScope()}`);
+          await tick(30);
+        },
+      },
+    );
+    await tick(80);
+    await loop.stop();
+    expect(seen.sort()).toEqual(['run_a:ws_a', 'run_b:ws_b']);
+    expect(beats.length).toBeGreaterThan(0);
+    expect(beats.every((ws) => ws === 'ws_a' || ws === 'ws_b')).toBe(true);
+  });
+
   it('REQ-007: holds at most WORKER_CONCURRENCY runs and claims again when a slot frees', async () => {
     const leases = fakeLeases([lease('run_a'), lease('run_b'), lease('run_c')]);
     let running = 0;
@@ -150,7 +178,7 @@ describe('poll loop', () => {
 
   it('REQ-645: stop returns every lease from an in-flight batch', async () => {
     const leases = fakeLeases([]);
-    let returnBatch: ((leases: Lease[]) => void) | undefined;
+    let returnBatch: ((leases: ClaimedLease[]) => void) | undefined;
     leases.claimMany = () =>
       new Promise((resolve) => {
         returnBatch = resolve;
@@ -274,7 +302,7 @@ describe('poll loop', () => {
   });
   it('REQ-007: reclaiming its own lapsed run keeps both handlers counted until each ends', async () => {
     const first = lease('run_a');
-    const again: Lease = { ...first, leaseVersion: 2, reclaimed: true };
+    const again: ClaimedLease = { ...first, leaseVersion: 2, reclaimed: true };
     const leases = fakeLeases([first, again, lease('run_b')]);
     let finishFirst = (): void => undefined;
     let finishAgain = (): void => undefined;

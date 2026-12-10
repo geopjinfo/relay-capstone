@@ -43,6 +43,9 @@ const B: LeakTenant = {
   operationId: 'b_op',
   webhookId: 'whk_b',
   deliveryId: 'msg_b',
+  orgSlug: 'b-org',
+  workspaceSlug: 'b-ws',
+  ssoDomain: 'b.example',
   settingValue: 1,
   orgSettingValue: 2,
 };

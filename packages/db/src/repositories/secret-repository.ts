@@ -1,3 +1,4 @@
+import { WorkspaceKeyShreddedError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, SecretStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
@@ -50,6 +51,8 @@ export interface SecretRepository {
   revoke(name: string, version: number): Promise<SecretRevokeOutcome>;
   /** The newest active version of each name; a name with none is missing from the map. */
   currentVersions(names: readonly string[]): Promise<ReadonlyMap<string, number>>;
+  /** The workspace's org, which picks its KEK when the org has its own (REQ-763). */
+  orgId(): Promise<string>;
   /** The workspace key without a lock, for reads that open values (webhook signing). */
   readKey(): Promise<WorkspaceKey | null>;
   /** Up to `limit` active versions of `name`, newest first, with their sealed values. */
@@ -77,6 +80,17 @@ const toVersion = (r: VersionRow): SecretVersion => ({
   revokedAt: r.revoked_at,
 });
 
+// kek_id has to match its hex check; a shredded row never names a real KEK.
+const SHREDDED_KEK_ID = '0000000000000000';
+
+type KeyRow = { kek_id: string; wrapped_key: Buffer; shredded_at: Date | null };
+
+function liveKey(workspaceId: string, row: KeyRow | undefined): WorkspaceKey | null {
+  if (row === undefined) return null;
+  if (row.shredded_at !== null) throw new WorkspaceKeyShreddedError(workspaceId);
+  return { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+}
+
 export function createSecretRepository(
   db: Kysely<Database>,
   scope: WorkspaceScope,
@@ -86,11 +100,11 @@ export function createSecretRepository(
   async function lockKey(): Promise<WorkspaceKey | null> {
     const row = await db
       .selectFrom('workspace_keys')
-      .select(['kek_id', 'wrapped_key'])
+      .select(['kek_id', 'wrapped_key', 'shredded_at'])
       .where('workspace_id', '=', ws)
       .forUpdate()
       .executeTakeFirst();
-    return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+    return liveKey(ws, row);
   }
 
   return {
@@ -200,13 +214,22 @@ export function createSecretRepository(
       return new Map(rows.map((r) => [r.name, r.version]));
     },
 
+    async orgId() {
+      const row = await db
+        .selectFrom('workspaces')
+        .select('org_id')
+        .where('id', '=', ws)
+        .executeTakeFirstOrThrow();
+      return row.org_id;
+    },
+
     async readKey() {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', ws)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(ws, row);
     },
 
     activeVersions: (name, limit) =>
@@ -243,10 +266,10 @@ export function createSecretReader(db: Kysely<Database>): SecretReader {
     async key(workspaceId) {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', workspaceId)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(workspaceId, row);
     },
     async version(workspaceId, name, version) {
       const row = await db
@@ -264,7 +287,20 @@ export function createSecretReader(db: Kysely<Database>): SecretReader {
 /** A workspace key that is not wrapped under the current KEK, for the rewrap tool. */
 export interface StaleWorkspaceKey extends WorkspaceKey {
   readonly workspaceId: string;
+  readonly orgId: string;
 }
+
+/**
+ * Which KEK each key should be under (REQ-763): its org's own KEK when the org has one, else the
+ * install's. A plain id means every org uses that one.
+ */
+export interface KekTargets {
+  readonly install: string;
+  readonly orgs: Readonly<Record<string, string>>;
+}
+
+const targetsOf = (t: string | KekTargets): KekTargets =>
+  typeof t === 'string' ? { install: t, orgs: {} } : t;
 
 /**
  * Workspace keys across every workspace, for the operator's rewrap tool after a KEK rotation
@@ -272,39 +308,63 @@ export interface StaleWorkspaceKey extends WorkspaceKey {
  */
 export interface WorkspaceKeyRepository {
   /**
-   * Up to `limit` keys not wrapped under `kekId`, by workspace id after `after`, locked, skipping
-   * any another rewrap holds.
+   * Up to `limit` keys not wrapped under their target KEK, by workspace id after `after`, locked,
+   * skipping any another rewrap holds; only `orgId`'s when given.
    */
-  lockStale(kekId: string, after: string, limit: number): Promise<readonly StaleWorkspaceKey[]>;
+  lockStale(
+    target: string | KekTargets,
+    after: string,
+    limit: number,
+    orgId?: string,
+  ): Promise<readonly StaleWorkspaceKey[]>;
   /** Stores the new wrap only if the row still has the old KEK id; false when it changed. */
   rewrap(key: StaleWorkspaceKey, next: WorkspaceKey): Promise<boolean>;
-  /** Keys not wrapped under `kekId`, counted without locks; what a rewrap left behind. */
-  countStale(kekId: string): Promise<number>;
+  /** Keys not wrapped under their target, counted without locks; what a rewrap left behind. */
+  countStale(target: string | KekTargets, orgId?: string): Promise<number>;
   /**
    * Whether this connection's role sees every workspace's key: it owns the table, bypasses RLS
    * or is a superuser. The api's role sees none outside a request, so a rewrap as the api would
    * find nothing and report success.
    */
   seesEveryWorkspace(): Promise<boolean>;
+  /**
+   * Destroys the data key of every workspace in the org that still has a live one (REQ-763) and
+   * returns those workspace ids; a second call finds none. Owner only: the api can't set
+   * shredded_at.
+   */
+  shredOrg(orgId: string): Promise<readonly string[]>;
+  /** A typo in the operator's org id must fail, not shred nothing and report success. */
+  orgExists(orgId: string): Promise<boolean>;
 }
 
 export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKeyRepository {
+  // Live keys not under their target KEK; the org decides the target when it has its own KEK.
+  const staleKeys = (target: string | KekTargets, orgId: string | undefined) => {
+    const t = targetsOf(target);
+    const q = db
+      .selectFrom('workspace_keys as k')
+      .innerJoin('workspaces as w', 'w.id', 'k.workspace_id')
+      .where('k.shredded_at', 'is', null)
+      .where(
+        sql<boolean>`k.kek_id <> coalesce(${JSON.stringify(t.orgs)}::jsonb ->> w.org_id, ${t.install})`,
+      );
+    return orgId === undefined ? q : q.where('w.org_id', '=', orgId);
+  };
   return {
-    async lockStale(kekId, after, limit) {
-      const rows = await db
-        .selectFrom('workspace_keys')
-        .select(['workspace_id', 'kek_id', 'wrapped_key'])
-        .where('kek_id', '<>', kekId)
-        .where('workspace_id', '>', after)
-        .orderBy('workspace_id')
+    async lockStale(target, after, limit, orgId) {
+      const rows = await staleKeys(target, orgId)
+        .select(['k.workspace_id', 'k.kek_id', 'k.wrapped_key', 'w.org_id'])
+        .where('k.workspace_id', '>', after)
+        .orderBy('k.workspace_id')
         .limit(limit)
-        .forUpdate()
+        .forUpdate(['k'])
         .skipLocked()
         .execute();
       return rows.map((r) => ({
         workspaceId: r.workspace_id,
         kekId: r.kek_id,
         wrappedKey: r.wrapped_key,
+        orgId: r.org_id,
       }));
     },
 
@@ -318,13 +378,62 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
       return Number(res.numUpdatedRows) === 1;
     },
 
-    async countStale(kekId) {
-      const row = await db
-        .selectFrom('workspace_keys')
+    async countStale(target, orgId) {
+      const row = await staleKeys(target, orgId)
         .select((eb) => eb.fn.countAll<string>().as('n'))
-        .where('kek_id', '<>', kekId)
         .executeTakeFirstOrThrow();
       return Number(row.n);
+    },
+
+    async shredOrg(orgId) {
+      // A workspace that never sealed anything gets a shredded row too, so its first write later
+      // can't mint a fresh live key (createKey's insert does nothing on conflict).
+      const tombstones = await db
+        .insertInto('workspace_keys')
+        .columns(['workspace_id', 'kek_id', 'wrapped_key', 'shredded_at'])
+        .expression((eb) =>
+          eb
+            .selectFrom('workspaces')
+            .select([
+              'id',
+              sql<string>`${SHREDDED_KEK_ID}`.as('kek_id'),
+              sql<Buffer>`''::bytea`.as('wrapped_key'),
+              sql<Date>`now()`.as('shredded_at'),
+            ])
+            .where('org_id', '=', orgId)
+            .where((w2) =>
+              w2.not(
+                w2.exists(
+                  w2
+                    .selectFrom('workspace_keys as k')
+                    .select('k.workspace_id')
+                    .whereRef('k.workspace_id', '=', 'workspaces.id'),
+                ),
+              ),
+            ),
+        )
+        .onConflict((oc) => oc.column('workspace_id').doNothing())
+        .returning('workspace_id')
+        .execute();
+      const rows = await db
+        .updateTable('workspace_keys')
+        .set({ wrapped_key: Buffer.alloc(0), shredded_at: sql<Date>`now()` })
+        .where('shredded_at', 'is', null)
+        .where('workspace_id', 'in', (eb) =>
+          eb.selectFrom('workspaces').select('id').where('org_id', '=', orgId),
+        )
+        .returning('workspace_id')
+        .execute();
+      return [...tombstones, ...rows].map((r) => r.workspace_id).sort();
+    },
+
+    async orgExists(orgId) {
+      const row = await db
+        .selectFrom('organizations')
+        .select('id')
+        .where('id', '=', orgId)
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     async seesEveryWorkspace() {

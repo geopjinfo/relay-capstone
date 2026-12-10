@@ -46,7 +46,46 @@ export interface AccountRepository {
    * to sign in (no password and no other link): then `last_method`, and nothing changes.
    */
   unlinkIdentity(userId: string, issuer: string): Promise<UnlinkOutcome>;
+  /** Marks the email verified, keeping the first time it was; false for an unknown user. */
+  markEmailVerified(userId: string): Promise<boolean>;
+  /**
+   * Deletes the user through an owner's function, unless they are the only owner of an org or a
+   * workspace: then `sole_owner`, and nothing changes. `busy` when they became an owner of
+   * another org while it ran; retrying is safe. Keys they made are revoked, not deleted.
+   */
+  deleteAccount(userId: string): Promise<DeleteAccountOutcome>;
+  /**
+   * Creates an unverified account with a password and, when `org` is given, a personal org with
+   * a default workspace it owns, all through an owner's function; nothing is written unless all
+   * of it is (REQ-720).
+   */
+  signUp(account: NewSignUp): Promise<SignUpOutcome>;
+  /** Ends every session of the user, such as after a password reset; how many ended. */
+  endAllSessions(userId: string): Promise<number>;
 }
+
+export interface NewSignUp {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string;
+  readonly passwordHash: string;
+  readonly org: {
+    readonly id: string;
+    readonly name: string;
+    readonly slug: string;
+    readonly workspaceId: string;
+  } | null;
+}
+
+export type SignUpOutcome = 'created' | 'email_taken' | 'slug_taken';
+const SIGN_UP_OUTCOMES: readonly string[] = ['created', 'email_taken', 'slug_taken'];
+const isSignUpOutcome = (v: unknown): v is SignUpOutcome =>
+  typeof v === 'string' && SIGN_UP_OUTCOMES.includes(v);
+
+export type DeleteAccountOutcome = 'deleted' | 'not_found' | 'sole_owner' | 'busy';
+const DELETE_OUTCOMES: readonly string[] = ['deleted', 'not_found', 'sole_owner', 'busy'];
+const isDeleteOutcome = (v: unknown): v is DeleteAccountOutcome =>
+  typeof v === 'string' && DELETE_OUTCOMES.includes(v);
 
 export type UnlinkOutcome = 'unlinked' | 'not_linked' | 'last_method';
 const UNLINK_OUTCOMES: readonly string[] = ['unlinked', 'not_linked', 'last_method'];
@@ -123,6 +162,38 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
         .where('id', '<>', keepSessionId)
         .executeTakeFirst();
       return Number(res.numDeletedRows);
+    },
+
+    async markEmailVerified(userId) {
+      const res = await db
+        .updateTable('users')
+        .set({ email_verified_at: sql<Date>`coalesce(email_verified_at, now())` })
+        .where('id', '=', userId)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async endAllSessions(userId) {
+      const res = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
+      return Number(res.numDeletedRows);
+    },
+
+    async signUp(a) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_sign_up(${a.userId}, ${a.email}, ${a.displayName}, ${a.passwordHash},
+          ${a.org?.id ?? null}, ${a.org?.name ?? null}, ${a.org?.slug ?? null},
+          ${a.org?.workspaceId ?? null}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isSignUpOutcome(outcome)) throw new Error('relay_sign_up answered unexpectedly');
+      return outcome;
+    },
+
+    async deleteAccount(userId) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_delete_account(${userId}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isDeleteOutcome(outcome)) throw new Error('relay_delete_account answered unexpectedly');
+      return outcome;
     },
 
     async unlinkIdentity(userId, issuer) {

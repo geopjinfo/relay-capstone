@@ -316,7 +316,7 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
         return calls.length === 0 ? failed : { ...failed, tokens: sum(calls), attempts: calls };
       };
       const call = async (n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> => {
-        const response = await deps.provider.complete(
+        const response = await (ctx.aiProvider ?? deps.provider).complete(
           {
             model,
             messages,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { attemptHold, budgetExceeded, usd } from '../../../src/services/budget-hold.js';
+import {
+  attemptHold,
+  budgetExceeded,
+  planLimitReached,
+  usd,
+} from '../../../src/services/budget-hold.js';
 
 const SETTINGS = { model: 'gpt-6-luna', maxTokens: 1_000, timeoutMs: 30_000 };
 
@@ -75,5 +80,23 @@ describe('AI budget holds (REQ-417)', () => {
     });
     expect(over.kind === 'failed' && over.error.message).toContain('the AI cap on each run');
     expect(over.kind === 'failed' && over.error.message).toContain('leave $0.000000');
+  });
+
+  it("REQ-752: the plan refusal is permanent and names the plan's limit, its spend, holds and the step cost", () => {
+    const result = planLimitReached({
+      limitMicros: '10000000',
+      spentMicros: '9990000',
+      heldMicros: '20000',
+      holdMicros: '30000',
+    });
+    expect(result).toEqual({
+      kind: 'failed',
+      class: 'permanent',
+      error: {
+        code: 'plan_limit_reached',
+        message:
+          "the org's plan allows $10.000000 of AI spend a month (plan.limits.ai_spend_micros_per_month): $9.990000 spent and $0.020000 held by steps running now leave $0.000000, and this step can cost up to $0.030000; the limit resets with the next UTC month, or move to a larger plan",
+      },
+    });
   });
 });

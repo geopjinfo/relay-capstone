@@ -55,6 +55,7 @@ export const FULL_PRODUCTION = {
   RELAY_BYOK_GATEWAY_KEY: 'b'.repeat(32),
   RELAY_BYOK_MODELS: 'openai/gpt-4o-mini',
   RELAY_BILLING: 'true',
+  RELAY_ORG_SSO: 'true',
   STRIPE_WEBHOOK_SECRET: 'whsec_' + 'w'.repeat(32),
   STRIPE_SECRET_KEY: 'k'.repeat(32),
   STRIPE_TEAM_PRICE_ID: 'price_Team123',

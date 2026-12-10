@@ -2,8 +2,17 @@ import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
 
-export const USAGE_METERS = ['runs', 'steps', 'ai_spend_micros'] as const;
+export const USAGE_METERS = [
+  'runs',
+  'steps',
+  'ai_spend_micros',
+  // The part of ai_spend_micros a tenant ran on the operator's model key (REQ-754).
+  'ai_operator_spend_micros',
+] as const;
 export type UsageMeter = (typeof USAGE_METERS)[number];
+/** The meters Stripe can be sent (REQ-772); operator-key spend is not billed to the org (D-2187). */
+export const STRIPE_USAGE_METERS = ['runs', 'steps', 'ai_spend_micros'] as const;
+export type StripeUsageMeter = (typeof STRIPE_USAGE_METERS)[number];
 
 /** A UTC calendar day, `YYYY-MM-DD`. */
 export const usageDay = z.iso.date();
@@ -58,7 +67,7 @@ export function createUsageRepository(db: Kysely<Database>): UsageRepository {
 export interface PendingMeterReport {
   readonly orgId: string;
   readonly day: string;
-  readonly meter: UsageMeter;
+  readonly meter: StripeUsageMeter;
   readonly value: number;
   readonly customerId: string;
 }
@@ -67,7 +76,7 @@ const pendingRow = z.object({
   org_id: z.string(),
   // Read as text: pg parses a date to local midnight, which shifts it off UTC.
   day: usageDay,
-  meter: z.enum(USAGE_METERS),
+  meter: z.enum(STRIPE_USAGE_METERS),
   value: z.coerce.number().int().nonnegative(),
   customer_id: z.string(),
 });
@@ -80,7 +89,7 @@ export interface MeterReportRepository {
    */
   pending(
     since: string,
-    meters: readonly UsageMeter[],
+    meters: readonly StripeUsageMeter[],
     limit: number,
     after?: Pick<PendingMeterReport, 'day' | 'orgId' | 'meter'>,
   ): Promise<readonly PendingMeterReport[]>;

@@ -94,6 +94,7 @@ import type {
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
+  FailureStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -165,6 +166,20 @@ export async function getWorkflowStats(
 ): Promise<WorkflowStats> {
   const qs = workflowId === null ? '' : `?${new URLSearchParams({ workflowId }).toString()}`;
   return (await client.request<WorkflowStats>(`/stats/workflows${qs}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** Failed runs in the window grouped by error code (REQ-238); production with failure routing on. */
+export async function getFailureStats(
+  client: ApiClient,
+  query: { from: string | null; workflowId: string | null },
+  signal?: AbortSignal,
+): Promise<FailureStats> {
+  const params = new URLSearchParams();
+  if (query.from !== null) params.set('from', query.from);
+  if (query.workflowId !== null) params.set('workflowId', query.workflowId);
+  const qs = params.size === 0 ? '' : `?${params.toString()}`;
+  return (await client.request<FailureStats>(`/stats/failures${qs}`, signal ? { signal } : {}))
     .body;
 }
 

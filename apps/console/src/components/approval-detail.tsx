@@ -1,5 +1,5 @@
 import { useEffect, useRef, type JSX } from 'react';
-import type { Approval } from '@relay/contract';
+import type { Approval, RedactedDefinition } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { useView } from '../app/view.js';
 import type { Decision } from '../api/endpoints.js';
@@ -83,6 +83,29 @@ function ApprovalContext(props: { approval: Approval }): JSX.Element {
 }
 
 /**
+ * What a decision does next, in one line (REQ-247): approving runs the gate's `next` step from
+ * the run's own definition snapshot, rejecting ends the run as cancelled. Null when the snapshot
+ * has no such node, so the pane never guesses.
+ */
+export function nextStepText(
+  definition: RedactedDefinition,
+  approval: Pick<Approval, 'node_id' | 'step_seq'>,
+  simple: boolean,
+): string | null {
+  const gate = definition.nodes.find((n) => n.id === approval.node_id);
+  if (gate === undefined) return null;
+  const reject = 'Reject and the run ends as cancelled.';
+  const nextId = gate.next ?? null;
+  if (nextId === null) return `Approve and the run finishes here. ${reject}`;
+  const next = definition.nodes.find((n) => n.id === nextId);
+  if (simple || next === undefined) {
+    return `Approve and the run goes on to the step ${nextId}. ${reject}`;
+  }
+  const seq = String(approval.step_seq + 1);
+  return `Approve and the run goes on to ${nextId} (${next.type}) as step ${seq}. ${reject}`;
+}
+
+/**
  * One approval in the inbox's detail pane (REQ-247): the message, where it sits, who decided it
  * and the context. A pending one offers Approve (primary) and Reject (destructive); each opens
  * the confirm. Focus moves to the heading when the pane opens on a new approval.
@@ -102,6 +125,9 @@ export function ApprovalDetail(props: {
   const pending = approval.status === 'pending';
   const simple = useView() === 'simple';
   const runHref = hrefFor({ name: 'run', runId: approval.run_id });
+  const run = useRunSummary(approval.run_id);
+  const next =
+    pending && run.data !== undefined ? nextStepText(run.data.definition, approval, simple) : null;
   return (
     <aside
       aria-labelledby="approval-detail-title"
@@ -214,22 +240,31 @@ export function ApprovalDetail(props: {
         </TechnicalDetails>
       )}
       {pending && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              onDecide('approve');
-            }}
-          >
-            Approve
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              onDecide('reject');
-            }}
-          >
-            Reject
-          </Button>
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              aria-describedby={next === null ? undefined : 'approval-next-step'}
+              onClick={() => {
+                onDecide('approve');
+              }}
+            >
+              Approve
+            </Button>
+            <Button
+              variant="destructive"
+              aria-describedby={next === null ? undefined : 'approval-next-step'}
+              onClick={() => {
+                onDecide('reject');
+              }}
+            >
+              Reject
+            </Button>
+          </div>
+          {next !== null && (
+            <p id="approval-next-step" className="m-0 text-sm text-fg-muted">
+              {next}
+            </p>
+          )}
         </div>
       )}
       <ApprovalContext approval={approval} />

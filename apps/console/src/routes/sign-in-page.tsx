@@ -10,6 +10,7 @@ import { useSignIn } from '../hooks/use-sign-in.js';
 
 /** The OIDC start route; a full navigation, since the provider's page is not ours. */
 export const OIDC_START_PATH = '/auth/oidc/start';
+export const SAML_START_PATH = '/auth/saml/start';
 
 const PROVIDER_ERRORS: Record<SignInError, string> = {
   sso_unavailable: "The sign-in provider didn't answer. Try again in a minute.",
@@ -25,6 +26,8 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'That provider account belongs to a different Relay account. Sign in with that account, or with your email and password.',
   reauth_required:
     'Linking a provider needs a recent sign-in. Sign in again, then link it under Account within 10 minutes.',
+  sso_not_configured: 'No organization has single sign-on for that email domain.',
+  sso_required: 'Your organization signs you in through its own provider. Use Sign in with SSO.',
 };
 
 function inviteInHash(): string | null {
@@ -130,6 +133,16 @@ export function SignInPage(props: {
             }}
           >
             Sign in with SSO
+          </a>
+        </p>
+      )}
+      {props.methods.saml === true && (
+        <p>
+          <a
+            className={buttonClass(props.methods.oidc ? 'secondary' : 'primary')}
+            href={SAML_START_PATH}
+          >
+            Sign in with SAML
           </a>
         </p>
       )}

@@ -134,6 +134,10 @@ function Toaster(): JSX.Element {
                 <X {...ICON} />
               </Toast.Close>
             </Toast.Content>
+            {/* How long Undo lasts, as a line that runs down with the timer (D-2154). */}
+            {toast.actionProps !== undefined && (toast.timeout ?? 0) > 0 && (
+              <span aria-hidden="true" data-countdown="" className="toast-countdown col-span-2" />
+            )}
           </Toast.Root>
         ))}
       </Toast.Viewport>

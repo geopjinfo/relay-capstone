@@ -45,6 +45,10 @@ export type Route =
   | { name: 'describe' }
   | { name: 'new_workflow' }
   | { name: 'support_desk' }
+  /** The platform operator's orgs (REQ-780); a signed-in operator's page, never v1's. */
+  | { name: 'operator_orgs' }
+  /** One org for the operator, with what support access lets them read (REQ-780, REQ-781). */
+  | { name: 'operator_org'; orgId: string }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
 
@@ -178,6 +182,10 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':
       return '#/showcases/support';
+    case 'operator_orgs':
+      return '#/operator/orgs';
+    case 'operator_org':
+      return `#/operator/orgs/${encodeURIComponent(route.orgId)}`;
     case 'sign_in':
       return route.error === null
         ? '#/sign-in'

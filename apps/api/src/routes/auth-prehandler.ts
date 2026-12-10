@@ -43,8 +43,16 @@ export interface PlatformAuthOptions {
   readonly access?: AccessResolver | null;
   /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
   readonly events?: SecurityEventSink | null;
-  /** Counts each API key's requests, production only (REQ-260); null is no limit. */
+  /**
+   * Counts each API key's requests, production only (REQ-260), and in multi mode each signed-in
+   * user's (REQ-787); null is no limit.
+   */
   readonly rateLimiter?: RateLimiter | null;
+  /**
+   * The org of the request's workspace, for the org bucket every session and key request of the
+   * org shares in multi mode (REQ-756); null or absent counts no org.
+   */
+  readonly orgOf?: (() => Promise<string | null>) | null;
   /** Metadata for registered routes. Access checks still use the current actor. */
   readonly routePermissions?: Cache<RoutePermission>;
 }
@@ -138,6 +146,18 @@ export function createPlatformAuth(
   const access = opts.access ?? null;
   const events = opts.events ?? null;
   const rateLimiter = opts.rateLimiter ?? null;
+  const orgOf = opts.orgOf ?? null;
+  // Multi mode only (REQ-756): single mode's one org is the install, and its pins stay still.
+  const countOrg = async (req: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
+    if (rateLimiter === null || orgOf === null || tenancyMode() !== 'multi') return true;
+    const orgId = await orgOf();
+    if (orgId === null) return true;
+    const rate = await rateLimiter.check('org', orgId);
+    if (rate.allowed) return true;
+    events?.record(req, 'rate_limited', { reason: 'org' });
+    await sendRateLimited(reply, rate.retryAfterSeconds);
+    return false;
+  };
   if (sessions !== null && access === null) {
     throw new Error('sessions need an access resolver to check roles (REQ-213)');
   }
@@ -145,7 +165,18 @@ export function createPlatformAuth(
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
-      return sessionAuth(sessions, access, events, req, reply, opts.routePermissions);
+      return sessionAuth(
+        {
+          sessions,
+          access,
+          events,
+          rateLimiter,
+          countOrg,
+          routePermissions: opts.routePermissions,
+        },
+        req,
+        reply,
+      );
     }
     // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
     if (header === undefined) return unauthorized(reply);
@@ -200,6 +231,9 @@ export function createPlatformAuth(
         return sendRateLimited(reply, rate.retryAfterSeconds);
       }
     }
+    // Then the org's shared bucket: only requests the key's own limit let through, so one runaway
+    // key can't spend the allowance of the org's other keys and members.
+    if (!(await countOrg(req, reply))) return;
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
     // req.log already carries api_key_id.
     const denied = (reason: string): void => {
@@ -240,13 +274,18 @@ export function createPlatformAuth(
  * workflow grant could allow what the role doesn't, or a project grant could deny what it does.
  */
 async function sessionAuth(
-  sessions: SessionVerifier,
-  access: AccessResolver,
-  events: SecurityEventSink | null,
+  deps: {
+    readonly sessions: SessionVerifier;
+    readonly access: AccessResolver;
+    readonly events: SecurityEventSink | null;
+    readonly rateLimiter: RateLimiter | null;
+    readonly countOrg: (req: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
+    readonly routePermissions: Cache<RoutePermission> | undefined;
+  },
   req: FastifyRequest,
   reply: FastifyReply,
-  routePermissions: Cache<RoutePermission> | undefined,
 ): Promise<void> {
+  const { sessions, access, events, rateLimiter, countOrg, routePermissions } = deps;
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) {
     if (sessionCookieSent(req.headers.cookie)) {
@@ -278,6 +317,16 @@ async function sessionAuth(
   }
   req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
   reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
+  // Multi mode (REQ-787, D-2111): every request a signed-in user makes counts, refused ones too,
+  // in one bucket per user however many sessions they open. Single mode's sessions belong to the
+  // install's own people and stay unlimited.
+  if (multi && rateLimiter !== null) {
+    const rate = await rateLimiter.check('session', found.userId);
+    if (!rate.allowed) {
+      events?.record(req, 'rate_limited', { reason: 'session' });
+      return sendRateLimited(reply, rate.retryAfterSeconds);
+    }
+  }
   if (!csrfHeaderOk(req)) {
     // req.log already carries user_id.
     events?.record(req, 'csrf_rejected', { reason: 'platform_route' });
@@ -291,6 +340,9 @@ async function sessionAuth(
     if (multi) return notFound(reply);
     return forbidden(reply, 'You are not a member of this workspace');
   }
+  // Only a member's requests count against the org (REQ-756): a header naming someone else's
+  // workspace must not spend that org's allowance.
+  if (!(await countOrg(req, reply))) return;
   const enrol = await sessions.requiresTotpEnrolment?.(found.userId, member.role);
   if (enrol !== undefined && enrol !== false) {
     events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });
@@ -338,6 +390,7 @@ async function sessionAuth(
   }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
+  if (multi) sessions.rememberWorkspace?.(found.userId, access.workspaceId);
   actors.set(req, actor);
   setRequestTenant({ workspaceId: access.workspaceId });
   // A re-check doesn't count as use: an open stream alone doesn't keep a session alive.

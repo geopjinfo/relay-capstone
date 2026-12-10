@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { ORG_DUE_CAP } from '@relay/db';
 import { describe, expect, it } from 'vitest';
 import { API_ENV_SCHEMA } from '../../../apps/api/src/config.js';
 import { WORKER_ENV_SCHEMA } from '../../../apps/worker/src/config.js';
@@ -96,6 +97,62 @@ describe('Helm due-work scaling (REQ-643)', () => {
     expect(chartExpr).toBeDefined();
     expect(chartExpr).toBe(scopedExpr);
     expect(expressions(readPrometheus('tests/relay-rules.test.yml'))).toContain(chartExpr);
+  });
+
+  it('REQ-745: both KEDA triggers scale on total due work, never on the per-org gauge', () => {
+    const chartQuery = template.match(/query: >-\n((?: {10}[^\n]+\n)+)/)?.[1] ?? '';
+    // One count over every org's jobs: no org filter or grouping, the REQ-643 statement.
+    expect(chartQuery).toMatch(/^\s*SELECT count\(\*\) FROM \(SELECT 1 FROM jobs WHERE/);
+    expect(chartQuery).not.toMatch(/org_id|GROUP BY/);
+    const promQuery = template.match(/query: >-\n {10}(max\([^\n]+)\n/)?.[1] ?? '';
+    expect(promQuery).toMatch(/^max\(relay_jobs_due_or_leased\{/);
+    expect(template).not.toContain('relay_org_jobs_due');
+    expect(read('templates/worker-prometheus-rule.yaml')).not.toContain('relay_org_jobs_due');
+  });
+});
+
+describe('Helm noisy-neighbour rule (REQ-785)', () => {
+  const rule = record(v['noisyNeighbourRule']);
+  const template = read('templates/noisy-neighbour-prometheus-rule.yaml');
+  const blockExpr = (yaml: string): string =>
+    /^( *)expr: >-\n((?:\1 +\S[^\n]*\n)+)/m.exec(yaml)?.[2]?.trim().replace(/\s+/g, ' ') ?? '';
+
+  it('REQ-785: the PrometheusRule is opt-in, multi only, with the standalone defaults', () => {
+    expect(rule).toEqual({ enabled: false, dueShare: 0.5, queueWaitP95Seconds: 30, for: '10m' });
+    expect(template).toContain('kind: PrometheusRule');
+    expect(template).toContain('alert: RelayNoisyNeighbour');
+    expect(template).toContain('noisyNeighbourRule needs worker.env.RELAY_TENANCY=multi');
+    expect(template).toContain(
+      "description: 'Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour.'",
+    );
+  });
+
+  it('REQ-785: at its defaults the chart expression is the standalone one scoped to the release', () => {
+    const scope = 'namespace="default",deployment="relay-worker"';
+    const chartExpr = blockExpr(template)
+      .replaceAll('{ {{- $sel }},', `{${scope},`)
+      .replaceAll('{ {{- $sel -}} }', `{${scope}}`)
+      .replace('{{ $share }}', String(rule['dueShare']))
+      .replace('{{ $cap }}', String(ORG_DUE_CAP))
+      .replace('{{ $wait }}', String(rule['queueWaitP95Seconds']));
+    const alerts = readFileSync(
+      `${root}ops/observability/prometheus/rules/relay-alerts.rules.yml`,
+      'utf8',
+    );
+    const standalone = alerts.split('alert: RelayNoisyNeighbour\n')[1]?.split('      - alert:')[0];
+    const scoped = blockExpr(standalone ?? '')
+      .replaceAll('relay_org_jobs_due{', `relay_org_jobs_due{${scope},`)
+      .replaceAll('relay_org_jobs_due[', `relay_org_jobs_due{${scope}}[`)
+      .replace('relay_queue_wait_seconds_bucket[', `relay_queue_wait_seconds_bucket{${scope}}[`);
+    expect(chartExpr).toContain('max_over_time(relay_org_jobs_due{namespace="default"');
+    expect(chartExpr).toBe(scoped);
+    expect(standalone).toContain(`for: ${String(rule['for'])}`);
+  });
+
+  it('REQ-785: the chart fixes the cap branch at ORG_DUE_CAP and refuses a `for` that is no duration', () => {
+    expect(template).toContain(`{{- $cap := ${String(ORG_DUE_CAP)} }}`);
+    expect(template).toContain('noisyNeighbourRule.for must be a Prometheus duration');
+    expect(template).toContain('{{ printf "%.4g" (mulf $share 100) }}%');
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newWorkflowId } from '../../../src/lib/workflow-id.js';
+import { newWorkflowId } from '../../../src/seed/workflow-id.js';
 
 describe('newWorkflowId', () => {
   it('REQ-705: wf_ and a 26-character ULID, ordered by creation time', () => {

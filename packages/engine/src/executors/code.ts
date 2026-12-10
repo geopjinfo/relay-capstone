@@ -77,7 +77,20 @@ export function codeExecutor(deps: CodeExecutorDeps): NodeExecutor {
         }
         seed = { clock: ctx.runCreatedAtMs, random: randomSeedFor(step.runId, step.stepSeq) };
       }
-      const outcome = await deps.runner.run({ source, language, input, seed });
+      const plan = ctx.runtimeLimits;
+      const limits = {
+        ...(plan?.code_step_time_ms == null ? {} : { timeMs: plan.code_step_time_ms }),
+        ...(plan?.code_step_memory_bytes == null
+          ? {}
+          : { memoryBytes: plan.code_step_memory_bytes }),
+      };
+      const outcome = await deps.runner.run({
+        source,
+        language,
+        input,
+        seed,
+        ...(Object.keys(limits).length === 0 ? {} : { limits }),
+      });
       if (!outcome.ok) {
         return codeFailure(`${outcome.reason}: ${outcome.message}`, {
           reason: outcome.reason,

@@ -327,6 +327,12 @@ Local Docker Compose. Ports are published on `127.0.0.1` only, and every image i
 
 The full diagram and which env each container gets are in [SAD.md section 13](docs/architecture/SAD.md#deployment-view).
 
+### Tenancy
+
+One build serves one org or many. `RELAY_TENANCY=single`, the default, is the install described above: one org (`org_default`) with one workspace (`ws_default`), and the graded profile only ever runs this way. `RELAY_TENANCY=multi` serves many orgs from the same api, workers and Postgres: the org is the account, plan and billing boundary, the workspace is the isolation boundary that row-level security enforces, an API key acts in its own workspace, a signed-in request names its workspace in `X-Relay-Workspace`, and another tenant's resources answer 404 ([ADR-0012](docs/adr/0012-tenancy-model.md)).
+
+Multi mode needs the production profile and refuses to start without an api database login that RLS holds, the SSRF guard on with no allowlist, and an email sender, or with the demo token or the hosted trial on. Turn it on with `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`, or `deploy/helm/relay/values-multi.yaml` on Kubernetes, after setting what [RUNBOOK, Multi mode](docs/RUNBOOK.md#multi-mode) lists. Sign-up, org creation and the platform operator role are still in progress, so a multi install on `main` serves the orgs already in its database. How it is built: [SAD, Tenancy in multi mode](docs/architecture/SAD.md#tenancy-in-multi-mode-v3-adr-0012). Running it, limits, troubleshooting and upgrading: [RUNBOOK, Multi-mode operations](docs/RUNBOOK.md#multi-mode-operations). Per-tenant numbers: [CAPACITY.md](docs/CAPACITY.md#per-tenant-numbers).
+
 ## Design decisions
 
 Every decision, with its reason and trade-off, is in [DECISIONS.md](DECISIONS.md); the larger ones are ADRs in [docs/adr/](docs/adr/). The ones that shape the engine:

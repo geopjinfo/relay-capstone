@@ -26,6 +26,7 @@ function setup(
   sampler?: AuthSampler,
   log?: { warn(obj: object, msg: string): void; error?(obj: object, msg: string): void },
   verify: () => Promise<boolean> = () => Promise.resolve(false),
+  ssoRequired?: (email: string) => Promise<boolean>,
 ) {
   const admitted: Buffer[] = [];
   const calls = { verify: 0, findLoginCandidate: 0, recordFailure: 0, admitted };
@@ -81,6 +82,7 @@ function setup(
     throttlePolicy: DEFAULT_LOGIN_THROTTLE,
     ...(sampler === undefined ? {} : { sampler }),
     ...(log === undefined ? {} : { log }),
+    ...(ssoRequired === undefined ? {} : { ssoRequired }),
   });
   return { calls, service, audit };
 }
@@ -119,6 +121,26 @@ describe('login service throttle', () => {
     });
     // An unknown email still costs one verify, so timing doesn't tell it apart.
     expect(calls.verify).toBe(1);
+  });
+});
+
+describe('login under org SSO enforcement (REQ-736 part three)', () => {
+  it('REQ-736: an email whose org enforces its provider is told to use SSO, before any password check', async () => {
+    const asked: string[] = [];
+    const { calls, service } = setup({ allowed: true }, undefined, undefined, undefined, (e) => {
+      asked.push(e);
+      return Promise.resolve(e.toLowerCase().endsWith('@example.com'));
+    });
+    expect(await service.login(attempt)).toMatchObject({
+      ok: false,
+      error: { code: 'sso_required' },
+      notes: [{ event: 'login_failed', reason: 'sso_required' }],
+    });
+    expect(asked).toEqual(['ops@example.com']);
+    expect(calls).toMatchObject({ verify: 0, findLoginCandidate: 0, recordFailure: 0 });
+    expect(await service.login({ ...attempt, email: 'ops@other.test' })).toMatchObject({
+      error: { code: 'unauthorized' },
+    });
   });
 });
 

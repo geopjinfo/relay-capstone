@@ -8,6 +8,7 @@ import type {
   Database,
 } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
+import { setWorkspace } from '../datasource/workspace-session.js';
 
 export type AuditActorType = AuditActorTypeColumn;
 export type AuditChannel = AuditChannelColumn;
@@ -172,6 +173,8 @@ async function sealPass(db: Kysely<Database>): Promise<SealOutcome> {
         ok: boolean;
       }>`SELECT pg_try_advisory_xact_lock(${SEALER_LOCK}) AS ok`.execute(trx);
       if (lock.rows[0]?.ok !== true) return { ran: false, seals: 0, events: 0 };
+      // The seal chain covers every workspace's events, so the pass acts across them (REQ-714).
+      await setWorkspace(trx, '*');
       const bounds = await sql<{ from: string; to: string }>`
         SELECT coalesce((SELECT max(tx_to) FROM audit_seals), '0'::xid8)::text AS "from",
                pg_snapshot_xmin(pg_current_snapshot())::text AS "to"`.execute(trx);

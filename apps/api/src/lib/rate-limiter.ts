@@ -10,12 +10,29 @@ export interface RateLimitPolicy {
   readonly limits: RateLimits;
 }
 
+/**
+ * Requests a signed-in user may make per window in multi mode (REQ-787, D-2111). The console's
+ * fastest poll is a run page's 2 s, a few queries at a time, and it stops in a background tab, so a
+ * busy user stays well under a few hundred a minute; 1,200 leaves room for several open windows
+ * and page loads that fan out. An operator setting only (`RELAY_RATE_SESSION`), never a tenant's.
+ */
+export const DEFAULT_SESSION_RATE_LIMIT = 1_200;
+
+/**
+ * Platform requests an org's sessions and keys may make together per window in multi mode when
+ * its plan sets none (REQ-756, D-2189): five users at the session limit, the team plan's value.
+ * An operator setting (`RELAY_RATE_ORG`); a plan's `requests_per_window` replaces it per org.
+ */
+export const DEFAULT_ORG_RATE_LIMIT = 6_000;
+
 export const DEFAULT_RATE_LIMITS: RateLimitPolicy = {
   windowSeconds: 60,
   limits: {
     hook_ip: RUNTIME_SETTINGS.hook_ip.default,
     hook_workflow: RUNTIME_SETTINGS.hook_workflow.default,
     api_key: RUNTIME_SETTINGS.api_key.default,
+    session: DEFAULT_SESSION_RATE_LIMIT,
+    org: DEFAULT_ORG_RATE_LIMIT,
   },
 };
 

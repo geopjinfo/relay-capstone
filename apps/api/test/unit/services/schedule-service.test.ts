@@ -165,6 +165,19 @@ describe('schedule service (REQ-233)', () => {
     expect(await svc.fireNext(log)).toBe('idle');
   });
 
+  it('REQ-752: a fire past the plan is recorded as a failed occurrence and the schedule moves on', async () => {
+    const store = fakeStore([row('wf_planned', 0)]);
+    const { svc, counted } = service(store, () =>
+      Promise.resolve(fail('plan_limit_reached', 'the plan allows 3 runs per month')),
+    );
+    expect(await svc.fireNext(log)).toBe('failed');
+    expect(counted).toEqual(['failed']);
+    expect(store.rows[0]?.nextFireAt.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(store.rows[0]?.lastFiredAt).toBeNull();
+    expect(store.deferred).toEqual([]);
+    expect(await svc.fireNext(log)).toBe('idle');
+  });
+
   it('REQ-233: a fire that throws is rolled back, held back, and never stalls the other schedules', async () => {
     const store = fakeStore([row('wf_broken', 3), row('wf_a', 2), row('wf_b', 1)]);
     const fine = runs();

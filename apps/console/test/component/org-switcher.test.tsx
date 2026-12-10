@@ -62,7 +62,9 @@ function open(routes: Record<string, Responder> = {}) {
   });
 }
 
-const switcher = (name: RegExp) => screen.findByRole('button', { name });
+// A closing dialog or menu keeps the page inert for its exit animation, which can outlast
+// findByRole's default second on a busy run.
+const switcher = (name: RegExp) => screen.findByRole('button', { name }, { timeout: 3_000 });
 const workspaceOf = (calls: Recorded[], path: string): string | null =>
   calls.findLast((c) => c.path === path)?.headers.get('x-relay-workspace') ?? null;
 
@@ -162,13 +164,22 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     markFreshSignIn();
     const view = open();
     const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
+    // Enter before the dialog has taken focus goes to the page behind it on a busy run.
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
     await user.keyboard('{Enter}');
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    // Dialogs fade out on close and the trigger is inert until this one has left.
+    await waitFor(
+      () => {
+        expect(dialog).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
     const trigger = await switcher(/Acme \/ Production/);
     await waitFor(() => {
       expect(trigger).toHaveFocus();
     });
-    expect(dialog).not.toBeInTheDocument();
     expect(workspaceOf(view.calls, '/runs')).toBeNull();
   });
 
@@ -245,10 +256,18 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const user = userEvent.setup();
     const before = view.calls.length;
     await user.click(await switcher(/Acme \/ Production/));
-    await user.keyboard('{Escape}');
+    // Escape before the menu has opened and taken focus would be lost on a busy run.
     await waitFor(() => {
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(screen.getByRole('menu')).toHaveFocus();
     });
+    await user.keyboard('{Escape}');
+    // The menu's exit animation can outlast waitFor's default second when the suite is busy.
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
     // The last used one was already served, so pinning it doesn't re-read the pages.
     expect(view.calls.slice(before).filter((c) => c.path === '/runs')).toEqual([]);
   });

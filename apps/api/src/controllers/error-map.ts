@@ -58,6 +58,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   comment_limit_reached: 409,
   test_case_limit_reached: 409,
   template_exists: 409,
+  slug_taken: 409,
+  domain_taken: 409,
+  sso_required: 403,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -77,6 +80,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   provider_key_required: 400,
   model_upstream_failed: 502,
+  ai_key_required: 403,
   secrets_unavailable: 503,
   secret_missing: 422,
   connection_secrets_required: 422,
@@ -119,6 +123,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_key_taken: 409,
   run_key_missing: 409,
   approval_context_mismatch: 409,
+  plan_limit_reached: 409,
+  org_queue_full: 429,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -135,6 +141,11 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   password_incorrect: 400,
   totp_enrolment_required: 403,
   last_sign_in_method: 409,
+  sole_org_owner: 409,
+  signup_refused: 400,
+  signup_unavailable: 503,
+  terms_outdated: 409,
+  email_unverified: 403,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -203,6 +214,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
   template_exists:
     'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  slug_taken:
+    'Creating or renaming an org or workspace with an address another one already has; pick another (production profile)',
+  domain_taken:
+    'Claiming or verifying an email domain that another org has already proved it owns (production profile, multi mode)',
+  sso_required:
+    "A password sign-in for an email whose org enforces its own single sign-on; sign in through the org's provider (production profile, multi mode)",
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:
@@ -234,6 +251,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "Bring your own key: the call needs the caller's model key in x-relay-provider-key, and a model this server offers (REQ-653, production profile)",
   model_upstream_failed:
     "Bring your own key: the model provider refused the caller's key or the call failed or timed out; nothing was kept (REQ-653, production profile)",
+  ai_key_required:
+    "Multi mode: the NL compiler or a knowledge-base embedding would spend the operator's model key, and the org's plan doesn't grant operator_ai_key; nothing was called or stored (REQ-754, production profile)",
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
@@ -334,6 +353,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
   run_key_missing:
     'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
+  plan_limit_reached: "A limit of the organization's plan is used up (REQ-752)",
+  org_queue_full:
+    "Too many of the organization's runs are already waiting for a worker; retry after Retry-After seconds (REQ-743)",
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:
@@ -357,6 +379,16 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
   last_sign_in_method:
     'This provider is the only way to sign in to the account; add a password or link another first',
+  signup_refused:
+    'Sign-up refused a throwaway email address or a failed bot check; use another address or try the check again',
+  signup_unavailable:
+    'The bot check service did not answer, so sign-up is paused; try again shortly',
+  email_unverified:
+    'The account has not verified its email yet; open the emailed link or ask for a new one (multi mode)',
+  terms_outdated:
+    'The terms changed while the form was open; read the current version and accept it',
+  sole_org_owner:
+    'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };
 
 /**
@@ -364,6 +396,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
  * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
  */
 export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  rate_limited:
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks, API keys and, with RELAY_TENANCY=multi, each signed-in user (REQ-787) and each org, its sessions and keys together (REQ-756); simulations running at once)',
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
+  plan_limit_reached:
+    "Multi mode: the organization's plan limit is used up, so a trigger, webhook, schedule, re-run or recovery past the month's runs, or a new workflow past the plan's workflows, is refused; details name the limit key with what is used and what the plan allows. Retrying doesn't help: runs start again next UTC month, and a larger plan lifts either limit; from 80% a successful answer carries Relay-Plan-Warning (REQ-752, production profile)",
 };

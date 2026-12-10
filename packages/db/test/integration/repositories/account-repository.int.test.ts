@@ -203,3 +203,276 @@ describe('account repository (REQ-726, D-2132)', () => {
     ).rejects.toThrow(/permission denied/);
   });
 });
+
+describe('account repository for emailed links (REQ-721, REQ-723, D-2136)', () => {
+  it('REQ-721: marking an address verified keeps the first time, and an unknown user is false', async () => {
+    const id = await newUser();
+    const first = new Date('2026-12-01T00:00:00Z');
+    expect(await account.markEmailVerified(id)).toBe(true);
+    await ownerPool.query('UPDATE users SET email_verified_at = $2 WHERE id = $1', [id, first]);
+    expect(await account.markEmailVerified(id)).toBe(true);
+    const row = await ownerPool.query<{ email_verified_at: Date }>(
+      'SELECT email_verified_at FROM users WHERE id = $1',
+      [id],
+    );
+    expect(row.rows[0]?.email_verified_at.toISOString()).toBe(first.toISOString());
+    expect(await account.markEmailVerified(`usr_${randomUUID()}`)).toBe(false);
+  });
+
+  it("REQ-723: ending all sessions ends only that user's", async () => {
+    const id = await newUser();
+    const other = await newUser();
+    for (const user of [id, id, other]) {
+      await ownerPool.query(
+        `INSERT INTO sessions (id, token_sha256, user_id, method, expires_at)
+         VALUES ($1, $2, $3, 'local', now() + interval '1 hour')`,
+        [`ses_${randomUUID()}`, randomBytes(32), user],
+      );
+    }
+    expect(await account.endAllSessions(id)).toBe(2);
+    const left = await ownerPool.query<{ user_id: string }>(
+      'SELECT user_id FROM sessions WHERE user_id = ANY($1)',
+      [[id, other]],
+    );
+    expect(left.rows.map((r) => r.user_id)).toEqual([other]);
+  });
+
+  it('REQ-721: the api role can mark an address verified but still not change the email', async () => {
+    const id = await newUser();
+    await expect(
+      apiPool.query("UPDATE users SET email = 'x@example.com' WHERE id = $1", [id]),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('account repository deleting an account (REQ-726, D-2138)', () => {
+  it("REQ-726: an account goes with its links and memberships, unless it is an org's only owner", async () => {
+    const id = await newUser();
+    const solo = await newOrg([id]);
+    expect(await account.deleteAccount(id)).toBe('sole_owner');
+    const other = await newUser();
+    await ownerPool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ($1, $2, 'owner')`,
+      [other, solo],
+    );
+    await ownerPool.query(
+      `INSERT INTO user_identities (issuer, subject, user_id) VALUES ('https://github.com', $1, $1)`,
+      [id],
+    );
+    expect(await account.deleteAccount(id)).toBe('deleted');
+    const left = await ownerPool.query(
+      `SELECT (SELECT count(*) FROM users WHERE id = $1)::int AS users,
+              (SELECT count(*) FROM user_identities WHERE user_id = $1)::int AS links,
+              (SELECT count(*) FROM org_memberships WHERE user_id = $1)::int AS memberships`,
+      [id],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, links: 0, memberships: 0 });
+    expect(await account.deleteAccount(id)).toBe('not_found');
+  });
+
+  it('REQ-726: the two owners of an org deleting at once leave one of them', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const outcomes = await Promise.all([account.deleteAccount(a), account.deleteAccount(b)]);
+    expect([...outcomes].sort()).toEqual(['deleted', 'sole_owner']);
+    const owners = await ownerPool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM org_memberships WHERE org_id = $1 AND role = 'owner'`,
+      [org],
+    );
+    expect(owners.rows[0]?.n).toBe(1);
+  });
+
+  it("REQ-726: a workspace's only owner stays, and the keep-owner trigger never fires", async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    await ownerPool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'editor')`,
+      [ws, a, b],
+    );
+    expect(await account.deleteAccount(a)).toBe('sole_owner');
+    expect(await account.deleteAccount(b)).toBe('deleted');
+  });
+
+  it('REQ-726: two owners of one workspace deleting at once leave one of them', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const c = await newUser();
+    const org = await newOrg([a, b, c]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    await ownerPool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'owner')`,
+      [ws, a, b],
+    );
+    const outcomes = await Promise.all([account.deleteAccount(a), account.deleteAccount(b)]);
+    expect([...outcomes].sort()).toEqual(['deleted', 'sole_owner']);
+    const owners = await ownerPool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM workspace_memberships WHERE workspace_id = $1 AND role = 'owner'`,
+      [ws],
+    );
+    expect(owners.rows[0]?.n).toBe(1);
+  });
+
+  it('REQ-726: a membership change holding a workspace lock answers busy, never a trigger error', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    // The membership arrives after the function's first read: a row lock that still lets the
+    // join's key-share check through holds the function at its user lock meanwhile.
+    const rowHolder = await db.pool.connect();
+    const lockHolder = await db.pool.connect();
+    try {
+      await rowHolder.query('BEGIN');
+      await rowHolder.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [a]);
+      const pending = account.deleteAccount(a);
+      await new Promise((r) => setTimeout(r, 200));
+      await ownerPool.query(
+        `INSERT INTO workspace_memberships (workspace_id, user_id, role)
+         VALUES ($1, $2, 'owner'), ($1, $3, 'owner')`,
+        [ws, a, b],
+      );
+      await lockHolder.query('BEGIN');
+      await lockHolder.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('relay.members:' || $1::text, 0))`,
+        [ws],
+      );
+      await rowHolder.query('COMMIT');
+      expect(await pending).toBe('busy');
+      await lockHolder.query('COMMIT');
+      expect(await account.deleteAccount(a)).toBe('deleted');
+    } finally {
+      rowHolder.release();
+      lockHolder.release();
+    }
+  });
+
+  it('REQ-726: the api role still cannot delete a user itself', async () => {
+    const id = await newUser();
+    await expect(apiPool.query('DELETE FROM users WHERE id = $1', [id])).rejects.toThrow(
+      /permission denied/,
+    );
+  });
+});
+
+describe('account repository signing up (REQ-720, D-2200)', () => {
+  const HASHED = HASH;
+  const signUp = (email: string, org: boolean, slug = `p-${randomUUID().slice(0, 8)}`) => {
+    const userId = `usr_${randomUUID()}`;
+    return {
+      userId,
+      run: () =>
+        account.signUp({
+          userId,
+          email,
+          displayName: 'Ada',
+          passwordHash: HASHED,
+          org: org
+            ? {
+                id: `org_${randomUUID().slice(0, 8)}`,
+                name: 'Ada',
+                slug,
+                workspaceId: `ws_${randomUUID().slice(0, 8)}`,
+              }
+            : null,
+        }),
+    };
+  };
+
+  it('REQ-720: the api role creates an unverified account with a personal org it owns', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const s = signUp(email, true);
+    expect(await s.run()).toBe('created');
+    const row = await ownerPool.query<{ verified: Date | null; personal: boolean; hash: string }>(
+      `SELECT u.email_verified_at AS verified, o.personal, c.password_hash AS hash
+         FROM users u JOIN user_credentials c ON c.user_id = u.id
+         JOIN org_memberships m ON m.user_id = u.id AND m.role = 'owner'
+         JOIN organizations o ON o.id = m.org_id WHERE u.id = $1`,
+      [s.userId],
+    );
+    expect(row.rows).toEqual([{ verified: null, personal: true, hash: HASHED }]);
+  });
+
+  it('REQ-720: a taken email or org slug writes nothing at all', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const first = signUp(email, true);
+    expect(await first.run()).toBe('created');
+    const again = signUp(email.toUpperCase(), true);
+    expect(await again.run()).toBe('email_taken');
+    const slug = `taken-${randomUUID().slice(0, 8)}`;
+    expect(await signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug).run()).toBe(
+      'created',
+    );
+    const clash = signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug);
+    expect(await clash.run()).toBe('slug_taken');
+    const left = await ownerPool.query(
+      `SELECT (SELECT count(*) FROM users WHERE id = ANY($1))::int AS users,
+              (SELECT count(*) FROM user_credentials WHERE user_id = ANY($1))::int AS creds`,
+      [[again.userId, clash.userId]],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, creds: 0 });
+  });
+
+  it('REQ-720: a slug clash inside one transaction rolls back only that try, and the next one commits', async () => {
+    const slug = `clash-${randomUUID().slice(0, 8)}`;
+    expect(await signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug).run()).toBe(
+      'created',
+    );
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const userId = `usr_${randomUUID()}`;
+    const org = (s: string) => ({
+      id: `org_${randomUUID().slice(0, 8)}`,
+      name: 'Ada',
+      slug: s,
+      workspaceId: `ws_${randomUUID().slice(0, 8)}`,
+    });
+    const outcomes = await createDb(apiPool)
+      .transaction()
+      .execute(async (trx) => {
+        const repo = createAccountRepository(trx);
+        const base = { userId, email, displayName: 'Ada', passwordHash: HASHED };
+        return [
+          await repo.signUp({ ...base, org: org(slug) }),
+          await repo.signUp({ ...base, org: org(`${slug}-b`) }),
+        ];
+      });
+    expect(outcomes).toEqual(['slug_taken', 'created']);
+    const orgs = await ownerPool.query<{ slug: string }>(
+      `SELECT o.slug FROM org_memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = $1`,
+      [userId],
+    );
+    expect(orgs.rows).toEqual([{ slug: `${slug}-b` }]);
+  });
+
+  it('REQ-720: from an invite there is no org, and only an argon2id hash is taken', async () => {
+    const s = signUp(`${randomUUID().slice(0, 8)}@example.com`, false);
+    expect(await s.run()).toBe('created');
+    const orgs = await ownerPool.query('SELECT 1 FROM org_memberships WHERE user_id = $1', [
+      s.userId,
+    ]);
+    expect(orgs.rowCount).toBe(0);
+    await expect(
+      account.signUp({
+        userId: `usr_${randomUUID()}`,
+        email: `${randomUUID().slice(0, 8)}@example.com`,
+        displayName: 'x',
+        passwordHash: 'plain',
+        org: null,
+      }),
+    ).rejects.toThrow(/argon2id/);
+  });
+});

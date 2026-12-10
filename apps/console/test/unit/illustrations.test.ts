@@ -82,4 +82,48 @@ describe('illustration files (REQ-306)', () => {
       expect(SUBJECTS).toContain(state.illustration);
     }
   });
+
+  it('REQ-306: every line is measured as length 1, so the page can draw it once like a pen', () => {
+    for (const set of SETS) {
+      for (const subject of SUBJECTS) {
+        const shapes =
+          read(set, subject).match(/<(path|rect|circle|line|polyline|polygon|ellipse)\b[^>]*>/g) ??
+          [];
+        expect(shapes.length, `${set}/${subject}`).toBeGreaterThan(0);
+        for (const shape of shapes) expect(shape, `${set}/${subject}`).toContain('pathLength="1"');
+      }
+    }
+  });
+
+  it('REQ-306: a dashed line keeps its dashes once measured as length 1', () => {
+    for (const set of SETS) {
+      for (const subject of SUBJECTS) {
+        for (const m of read(set, subject).matchAll(/stroke-dasharray="([^"]+)"/g)) {
+          // Dashes are in pathLength units: a dash of 1 or more covers the whole line.
+          const dashes = (m[1] ?? '')
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+          for (const d of dashes) expect(d, `${set}/${subject}`).toBeLessThan(0.5);
+        }
+      }
+    }
+  });
+
+  it('REQ-306: the drawing plots once in pen steps, ink then accent, and is simply drawn under cut motion', () => {
+    const css = readFileSync(
+      join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src/styles/global.css'),
+      'utf8',
+    );
+    expect(css).toMatch(
+      /\.illustration-draw use \{[^}]*stroke-dasharray: 1;[^}]*animation: illustration-draw calc\(var\(--dur-watch\) \* 2\) var\(--ease-progress\) 1 both;/,
+    );
+    expect(css).toMatch(
+      /\.illustration-draw use:last-of-type \{[^}]*animation-delay: calc\(var\(--dur-watch\) \* 2\);/,
+    );
+    expect(css).toMatch(/\.illustration-draw use \{\s*@variant motion-cut \{\s*animation: none;/);
+    const frames = /@keyframes illustration-draw \{[\s\S]*?\n\}/.exec(css)?.[0] ?? '';
+    expect(frames).toMatch(/from \{\s*stroke-dashoffset: 1;/);
+    expect(frames).toMatch(/to \{\s*stroke-dashoffset: 0;/);
+  });
 });

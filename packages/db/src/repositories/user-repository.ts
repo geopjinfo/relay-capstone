@@ -22,6 +22,8 @@ export interface LoginCandidate extends UserRecord {
   /** Null when the account has no TOTP: multi mode lets it be off (D-V3-6, D-2130). */
   readonly totp: StoredTotp | null;
   readonly totpLastStep: number;
+  /** False until the person spends a verify or reset link (REQ-721). */
+  readonly emailVerified: boolean;
 }
 
 /** A user who signs in only through the OIDC provider: no password or TOTP secret. */
@@ -120,6 +122,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
           'u.email',
           'u.display_name',
           'u.disabled_at',
+          'u.email_verified_at',
           'c.password_hash',
           'c.totp_secret',
           'c.totp_sealed',
@@ -137,6 +140,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         passwordHash: row.password_hash,
         totp: storedTotp(row),
         totpLastStep: Number(row.totp_last_step),
+        emailVerified: row.email_verified_at !== null,
       };
     },
 

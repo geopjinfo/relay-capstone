@@ -2,6 +2,7 @@ import { LeaseLostError, type Lease } from '@relay/engine';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { startHeartbeat } from '../../../src/runner/heartbeat.js';
+import { UnscopedWorkerError } from '../../../src/tenancy/worker-scope.js';
 
 const lease: Lease = {
   runId: 'run_1',
@@ -151,5 +152,33 @@ describe('heartbeat', () => {
     await hb.stop();
     expect(kept).toBeGreaterThan(0);
     expect(beats).toBe(atEnd);
+  });
+
+  it('REQ-714: a beat with no workspace scope is logged as an error, not a database blip', async () => {
+    vi.useFakeTimers();
+    const lines: string[] = [];
+    const logged = pino(
+      { level: 'warn' },
+      {
+        write: (line: string) => {
+          lines.push(line);
+        },
+      },
+    );
+    const hb = startHeartbeat(lease, 10, {
+      beat: () => Promise.reject(new UnscopedWorkerError('no scope')),
+      onLost: () => undefined,
+      log: logged,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(15);
+      await hb.stop();
+      expect(
+        lines.some((l) => /"level":50.*"msg":"heartbeat ran with no workspace scope"/.test(l)),
+      ).toBe(true);
+      expect(lines.some((l) => l.includes('"msg":"heartbeat failed"'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

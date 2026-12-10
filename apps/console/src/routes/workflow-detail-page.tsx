@@ -4,8 +4,10 @@ import { hrefFor } from '../app/router.js';
 import { useSignedIn, useWorkspaceRole } from '../app/use-signed-in.js';
 import { buttonClass } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { FactStrip, type Fact } from '../components/fact-strip.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
+import { PageHeader } from '../components/page-header.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
 import { TechnicalDetails } from '../components/technical-details.js';
@@ -51,26 +53,51 @@ function edges(node: NodeDefinition): string {
 // "Open in builder" below stays for everyone (D-1818).
 const READ_ONLY_ROLES: ReadonlySet<WorkspaceRole> = new Set<WorkspaceRole>(['approver', 'viewer']);
 
-function Detail(props: { workflow: Workflow; signedIn: boolean; canEdit: boolean }): JSX.Element {
-  const { workflow, signedIn } = props;
-  const { definition } = workflow;
-  const json = (
+function NodesTable(props: { nodes: readonly NodeDefinition[] }): JSX.Element {
+  return (
     <>
-      <h2>Definition</h2>
-      <JsonView value={definition} label="Workflow definition" />
+      <h2>Nodes</h2>
+      <div className="table-scroll" role="region" aria-label="Workflow nodes" tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Id</th>
+              <th scope="col">Type</th>
+              <th scope="col">Goes to</th>
+            </tr>
+          </thead>
+          <tbody>
+            {props.nodes.map((node) => (
+              <tr key={node.id}>
+                <td>{node.id}</td>
+                <td>{node.type}</td>
+                <td>{edges(node)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
+}
+
+function DefinitionJson(props: { workflow: Workflow }): JSX.Element {
+  return (
+    <>
+      <h2>Definition</h2>
+      <JsonView value={props.workflow.definition} label="Workflow definition" />
+    </>
+  );
+}
+
+/** A token tab's page, v1's markup as graded (REQ-029). */
+function TokenDetail(props: { workflow: Workflow }): JSX.Element {
+  const { workflow } = props;
+  const { definition } = workflow;
   return (
     <>
       <h1 id="workflow-title">{workflow.name}</h1>
       {workflow.description !== null && <p>{workflow.description}</p>}
-      {signedIn && props.canEdit && (
-        <p>
-          <a href={hrefFor({ name: 'builder', workflowId: workflow.id })} className={buttonClass()}>
-            Edit in builder
-          </a>
-        </p>
-      )}
       <dl>
         <dt>Id</dt>
         <dd>{workflow.id}</dd>
@@ -100,29 +127,73 @@ function Detail(props: { workflow: Workflow; signedIn: boolean; canEdit: boolean
       <p>
         <a href={hrefFor({ name: 'runs', workflowId: workflow.id })}>Runs of this workflow</a>
       </p>
-      <h2>Nodes</h2>
-      <div className="table-scroll" role="region" aria-label="Workflow nodes" tabIndex={0}>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Id</th>
-              <th scope="col">Type</th>
-              <th scope="col">Goes to</th>
-            </tr>
-          </thead>
-          <tbody>
-            {definition.nodes.map((node) => (
-              <tr key={node.id}>
-                <td>{node.id}</td>
-                <td>{node.type}</td>
-                <td>{edges(node)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {/* A token tab keeps v1's markup (REQ-029); a signed-in Simple view tucks the JSON away. */}
-      {signedIn ? <TechnicalDetails about="workflow definition">{json}</TechnicalDetails> : json}
+      <NodesTable nodes={definition.nodes} />
+      <DefinitionJson workflow={workflow} />
+    </>
+  );
+}
+
+/**
+ * A signed-in page as in the app preview (D-2161): the page header with the workflow's actions,
+ * a fact strip, then the graph, with the nodes table and the JSON after it for those who need
+ * them. A Simple view tucks the JSON away (REQ-359).
+ */
+function SignedInDetail(props: { workflow: Workflow; canEdit: boolean }): JSX.Element {
+  const { workflow } = props;
+  const { definition } = workflow;
+  const { limits } = definition;
+  const facts: Fact[] = [
+    { term: 'Status', value: <StatusChip status={workflow.status} /> },
+    { term: 'Trigger', value: definition.trigger.type, mono: true },
+    { term: 'Entry', value: definition.entry, mono: true },
+    { term: 'Step cap', value: limits.max_steps, mono: true },
+    ...(limits.timeout_seconds === undefined
+      ? []
+      : [{ term: 'Timeout', value: `${String(limits.timeout_seconds)} s`, mono: true }]),
+    ...(limits.max_ai_tokens === undefined
+      ? []
+      : [{ term: 'AI token cap', value: limits.max_ai_tokens, mono: true }]),
+  ];
+  return (
+    <>
+      <PageHeader
+        titleId="workflow-title"
+        title={workflow.name}
+        eyebrow={<span className="font-mono normal-case">{workflow.id}</span>}
+        actions={
+          <>
+            <a href={hrefFor({ name: 'runs', workflowId: workflow.id })}>Runs of this workflow</a>
+            <a href={hrefFor({ name: 'workflow_tests', workflowId: workflow.id })}>Test cases</a>
+            {props.canEdit && (
+              <a
+                href={hrefFor({ name: 'builder', workflowId: workflow.id })}
+                className={buttonClass()}
+              >
+                Edit in builder
+              </a>
+            )}
+          </>
+        }
+      />
+      {workflow.description !== null && <p className="mt-0">{workflow.description}</p>}
+      <FactStrip facts={facts} />
+      <section aria-labelledby="workflow-graph-title" className="mt-6 grid gap-2">
+        <h2 id="workflow-graph-title" className="m-0">
+          Graph
+        </h2>
+        <p className="m-0 text-sm">
+          <a href={hrefFor({ name: 'builder', workflowId: workflow.id })}>Open in builder</a>
+        </p>
+        <SectionBoundary fallback="The graph couldn't be drawn. The nodes table below lists every node.">
+          <Suspense fallback={<Loading />}>
+            <WorkflowGraph definition={definition} />
+          </Suspense>
+        </SectionBoundary>
+      </section>
+      <NodesTable nodes={definition.nodes} />
+      <TechnicalDetails about="workflow definition">
+        <DefinitionJson workflow={workflow} />
+      </TechnicalDetails>
     </>
   );
 }
@@ -171,28 +242,15 @@ export function WorkflowDetailPage(props: {
       {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.data !== undefined && (
-        <Detail workflow={masked(workflow.data)} signedIn={signedIn} canEdit={canEdit} />
-      )}
+      {workflow.data !== undefined &&
+        (signedIn ? (
+          <SignedInDetail workflow={masked(workflow.data)} canEdit={canEdit} />
+        ) : (
+          <TokenDetail workflow={masked(workflow.data)} />
+        ))}
       {/* v2, for a signed-in session only: a token tab keeps v1's page and calls (REQ-257). */}
       {signedIn && workflow.data !== undefined && (
         <>
-          <section aria-labelledby="workflow-graph-title" className="grid gap-2">
-            <h2 id="workflow-graph-title">Graph</h2>
-            <p className="m-0 flex flex-wrap gap-3 text-sm">
-              <a href={hrefFor({ name: 'builder', workflowId: workflow.data.id })}>
-                Open in builder
-              </a>
-              <a href={hrefFor({ name: 'workflow_tests', workflowId: workflow.data.id })}>
-                Test cases
-              </a>
-            </p>
-            <SectionBoundary fallback="The graph couldn't be drawn. The nodes table above lists every node.">
-              <Suspense fallback={<Loading />}>
-                <WorkflowGraph definition={masked(workflow.data).definition} />
-              </Suspense>
-            </SectionBoundary>
-          </section>
           <Suspense fallback={<Loading />}>
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
           </Suspense>

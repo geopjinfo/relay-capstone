@@ -291,6 +291,21 @@ describe('code executor', () => {
     ]);
   });
 
+  it("REQ-765: the run's plan limits go to the runner as the step's time and memory", async () => {
+    const fake = runner({ ok: true, output: { total: 3 } });
+    await codeExecutor({ runner: fake.runner }).execute(planned(), {
+      ...ctx,
+      runtimeLimits: { code_step_time_ms: 250, code_step_memory_bytes: 8_388_608 },
+    });
+    await codeExecutor({ runner: fake.runner }).execute(planned(), {
+      ...ctx,
+      runtimeLimits: { extension_nodes: ['code'] },
+    });
+    expect(fake.calls[0]?.limits).toEqual({ timeMs: 250, memoryBytes: 8_388_608 });
+    // A plan that sets neither leaves the request as it was, so the sandbox's defaults apply.
+    expect(fake.calls[1]).not.toHaveProperty('limits');
+  });
+
   it('REQ-497: an output that misses output_schema is a permanent code_error, with no repair call', async () => {
     const fake = runner({ ok: true, output: { total: 'three' } });
     const result = await codeExecutor({ runner: fake.runner }).execute(planned(), ctx);

@@ -106,6 +106,12 @@ export function routeOf(
     case '/new':
       if (signedIn) return { name: 'new_workflow' };
       break;
+    case '/operator/orgs':
+      if (signedIn) return { name: 'operator_orgs' };
+      break;
+    case '/operator/orgs/$orgId':
+      if (signedIn) return { name: 'operator_org', orgId: params['orgId'] ?? '' };
+      break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

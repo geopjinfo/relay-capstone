@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
   <title>A request card with a button to approve it</title>
   <g id="ink" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="32" y="12" width="96" height="72" rx="8"/>
-    <path d="M46 30 H100 M46 44 H86"/>
-    <rect x="46" y="58" width="30" height="14" rx="7"/>
+    <rect pathLength="1" x="32" y="12" width="96" height="72" rx="8"/>
+    <path pathLength="1" d="M46 30 H100 M46 44 H86"/>
+    <rect pathLength="1" x="46" y="58" width="30" height="14" rx="7"/>
   </g>
   <g id="accent" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="84" y="58" width="30" height="14" rx="7" fill="currentColor"/>
+    <rect pathLength="1" x="84" y="58" width="30" height="14" rx="7" fill="currentColor"/>
   </g>
 </svg>

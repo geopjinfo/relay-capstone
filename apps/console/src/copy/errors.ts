@@ -145,6 +145,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Ask an admin to mint the run key under AI routes, then re-run.',
     action: 'workflow',
   },
+  ai_key_required: {
+    title:
+      "The AI step needs a model key, and neither the workspace nor the organization's plan provides one.",
+    safe: 'The model was not called and nothing was sent.',
+    next: 'Ask an admin to add an AI route with its own key, or an org owner to move to a plan that includes AI, then re-run.',
+    action: 'workflow',
+  },
   code_error: {
     title: "A code step's program failed or returned something its output schema does not allow.",
     safe: 'The code runs in a sandbox with no network, so it sent nothing.',
@@ -232,6 +239,24 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     safe: 'Nothing was sent.',
     next: 'Make the base again or upload its documents under the current model, then re-run.',
     action: 'workflow',
+  },
+  not_in_plan: {
+    title: "This step's type isn't part of your organization's plan.",
+    safe: 'Nothing was sent.',
+    next: 'Ask an org owner to change the plan, or take the step out of the workflow, then re-run.',
+    action: 'workflow',
+  },
+  plan_limit_reached: {
+    title: "Your organization's AI spend reached its plan's monthly limit.",
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: 'Wait for the next month, or ask an org owner to move to a larger plan, then re-run.',
+    action: 'none',
+  },
+  plan_limit_unreadable: {
+    title: "Your organization's plan has an AI spend limit Relay can't read.",
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: "Ask the platform operator to correct the plan's AI spend limit, then re-run.",
+    action: 'none',
   },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',

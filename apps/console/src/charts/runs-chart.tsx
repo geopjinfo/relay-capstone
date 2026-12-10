@@ -64,6 +64,21 @@ const PLOT = 100;
 const GAP = 1;
 /** A segment that holds runs never draws thinner than this. */
 const MIN_SEGMENT = 1;
+/** An empty bucket's baseline tick, about 1 px: an hour with no runs reads as zero, not missing. */
+const EMPTY_TICK = 0.6;
+
+/** The column with the most failed runs (the earliest on a tie), or null when none failed. */
+function peakFailure(columns: readonly Column[]): number | null {
+  let peak: number | null = null;
+  columns.forEach((c, i) => {
+    if (
+      c.by_status.failed > 0 &&
+      (peak === null || c.by_status.failed > (columns[peak]?.by_status.failed ?? 0))
+    )
+      peak = i;
+  });
+  return peak;
+}
 
 /**
  * The bars, as one SVG stretched over the plot: attributes rather than inline styles, which the
@@ -96,8 +111,19 @@ function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
         </pattern>
       </defs>
       {columns.map((c, i) => {
-        if (c.total === 0) return null;
         const x = i * COLUMN + (COLUMN - BAR) / 2;
+        if (c.total === 0)
+          return (
+            <rect
+              key={c.start}
+              data-series="empty"
+              className="chart-empty"
+              x={x}
+              y={PLOT - EMPTY_TICK}
+              width={BAR}
+              height={EMPTY_TICK}
+            />
+          );
         const failed = c.by_status.failed;
         const other = c.total - failed;
         const height = Math.max((c.total / max) * PLOT, MIN_SEGMENT);
@@ -200,6 +226,8 @@ export function RunsChart(props: {
   };
 
   const half = max / 2;
+  const peak = peakFailure(columns);
+  const peakColumn = peak === null ? undefined : columns[peak];
   return (
     <figure
       className={`m-0 grid gap-2${entrance === undefined || entered ? '' : ` chart-enter-${entrance}`}`}
@@ -214,6 +242,12 @@ export function RunsChart(props: {
           <span aria-hidden="true" className="chart-other inline-block size-3 rounded-control" />
           Other runs
         </span>
+        {peakColumn !== undefined && (
+          <span data-peak-summary="" className="text-fg-muted">
+            Most failures: {peakColumn.by_status.failed} at {bucketName(peakColumn.start, bucket)}{' '}
+            UTC
+          </span>
+        )}
       </figcaption>
       {/*
        * The hovered or focused column's numbers, in a line above the plot so they never cover
@@ -226,7 +260,8 @@ export function RunsChart(props: {
           <span className="text-fg-muted">Point at or focus a column for its numbers.</span>
         )}
       </p>
-      <div className="grid grid-cols-[auto_1fr] gap-x-2">
+      {/* Room above the plot for the peak's mark, so it never sits on the numbers line. */}
+      <div className="grid grid-cols-[auto_1fr] gap-x-2 pt-5">
         {/* The y-axis: top, middle when it's a whole number, and zero. */}
         <div
           aria-hidden="true"
@@ -271,6 +306,23 @@ export function RunsChart(props: {
             ))}
           </ol>
           <Bars columns={columns} max={max} />
+          {/* The peak's mark sits at the top of its column, so it never covers a bar; the caption says it in words. */}
+          {peak !== null && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex">
+              {columns.map((c, i) => (
+                <span key={c.start} className="relative min-w-0 flex-1">
+                  {i === peak && (
+                    <span
+                      data-peak=""
+                      className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-full pb-0.5 text-xs font-medium whitespace-nowrap text-danger-text tabular-nums"
+                    >
+                      {c.by_status.failed} failed
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <span />
         <div aria-hidden="true" className="flex gap-0.5 text-xs text-fg-muted">

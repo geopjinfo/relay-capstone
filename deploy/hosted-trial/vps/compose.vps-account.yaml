@@ -1,5 +1,7 @@
 # The hosted trial's demo account and add-ons (REQ-652, REQ-653, D-1974). deploy.sh loads it after
 # compose.vps.yaml when the env file says RELAY_VPS_ACCOUNT=true.
+# Deprecated (REQ-719, D-2196): compose.vps-org.yaml points the edge at the demo org on the shared
+# multi-mode stack instead; this file goes once that cut-over has run for a while.
 #
 # The demo account: a small Relay of its own (api, one worker, mock services and the scripted
 # model) on database relay_account in the trial's Postgres, so its workspace shares nothing with

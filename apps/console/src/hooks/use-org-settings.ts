@@ -29,7 +29,7 @@ import {
   type OrgMemberUpdate,
 } from '../api/org-settings.js';
 import { useApi } from '../api/api-context.js';
-import { queryKeys } from './query-keys.js';
+import { outsideOperator, queryKeys } from './query-keys.js';
 
 const NO_STORE = {
   get: (): string | null => null,
@@ -44,7 +44,7 @@ export function useActiveWorkspace(): string | null {
 
 /**
  * Moves this tab to a workspace (REQ-731): later calls carry it, and every cached read, which
- * belonged to the old one, is reset. Null when the console has no workspace store.
+ * belonged to the old one, is reset, save the operator's (REQ-781). Null when the console has no workspace store.
  */
 export function useEnterWorkspace(): ((workspaceId: string) => void) | null {
   const { workspace } = useApi();
@@ -52,7 +52,7 @@ export function useEnterWorkspace(): ((workspaceId: string) => void) | null {
   if (workspace === undefined) return null;
   return (workspaceId) => {
     workspace.set(workspaceId);
-    void cache.resetQueries();
+    void cache.resetQueries({ predicate: outsideOperator });
   };
 }
 
@@ -78,7 +78,8 @@ export function useSettleWorkspace(orgs: MyOrgs | null | undefined): void {
     if (shown === undefined) workspace.clear();
     else workspace.set(shown);
     // With no pick the api served its last used workspace, so pinning that one changes nothing.
-    if (active !== null || shown !== orgs.last_used?.workspace_id) void cache.resetQueries();
+    if (active !== null || shown !== orgs.last_used?.workspace_id)
+      void cache.resetQueries({ predicate: outsideOperator });
   }, [workspace, cache, orgs, active]);
 }
 

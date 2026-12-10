@@ -1,7 +1,8 @@
 import type { AccountDelete } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { use } from 'react';
+import { use, useCallback } from 'react';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import { queryKeys } from './query-keys.js';
 import { SessionsContext } from '../app/shell.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
@@ -59,6 +60,12 @@ export function useDeleteAccount() {
   const sessions = use(SessionsContext);
   return useMutation({
     mutationFn: (body: AccountDelete) => deleteAccount(client, body),
+    onError: async (error) => {
+      // The account's owned orgs changed since it was read; re-read so the card lists them.
+      if (error instanceof ApiError && error.code === 'sole_org_owner') {
+        await cache.invalidateQueries({ queryKey: queryKeys.account() });
+      }
+    },
     onSuccess: async () => {
       const now = sessions?.get();
       if (now?.status !== 'signed_in') return;
@@ -70,8 +77,10 @@ export function useDeleteAccount() {
 }
 
 /**
- * TOTP set-up and turn-off (REQ-725). The secret from `begin` lives only in the mutation's
- * result, never in the query cache, so it is gone once the card resets or unmounts.
+ * TOTP set-up and turn-off (REQ-725). `begin` is a plain call, not a mutation, so the new secret
+ * and the password never sit in the mutation cache: the secret lives only in the set-up form's
+ * state and is gone once it resets or unmounts. The code mutations keep nothing after they
+ * settle either.
  */
 export function useTotp() {
   const { client } = useApi();
@@ -79,16 +88,18 @@ export function useTotp() {
   const refresh = async (): Promise<void> => {
     await cache.invalidateQueries({ queryKey: queryKeys.account() });
   };
-  const begin = useMutation({ mutationFn: (password: string) => beginTotp(client, password) });
+  const begin = useCallback((password: string) => beginTotp(client, password), [client]);
   const confirm = useMutation({
     mutationFn: (code: string) => confirmTotp(client, code),
     onSuccess: refresh,
+    gcTime: 0,
   });
   const disable = useMutation({
     mutationFn: (code: string) => disableTotp(client, code),
     onSuccess: refresh,
+    gcTime: 0,
   });
-  return { begin, confirm, disable };
+  return { begin, confirm, disable, refresh };
 }
 
 /** Unlinking a provider (REQ-722); the account is re-read so the card shows what is left. */

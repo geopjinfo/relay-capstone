@@ -3,14 +3,15 @@
 // reports B's queue wait (due time to claim) at each worker count and how long A took to drain.
 // Usage: DATABASE_URL=<a migrated database, as a superuser> pnpm drill:noisy-neighbour
 //   [--runs 10000] [--workers 1,3] [--b-interval-ms 1000] [--batch 1000] [--timeout-ms 1800000]
-//   [--workspaces own|default]
+//   [--workspaces own|default] [--claim default|fair] [--org-cap N]
+//   [--profile graded|production] [--kill]
 // Each worker count gets its own two tenants, so phases never share rows. A phase that stops early
 // deletes its unfinished jobs, and the drill refuses to start while any job is due, so leftovers
 // from a killed run can't be claimed ahead of the next run's flood.
 // `own` (the default) gives each tenant its own org and workspace; the worker sets each job's
 // workspace on its first fence (REQ-714), so steps land in the run's workspace. `default` puts both
 // tenants' workflows in ws_default, the mode E-033 ran in before REQ-714 (D-2102, D-2110).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,6 +24,7 @@ import {
   portOption,
   reportRow,
   waitSummary,
+  workerClaimEnv,
 } from './noisy-neighbour-plan.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -35,13 +37,21 @@ const STOP_GRACE_MS = 10_000;
 // Printed by mock_world.py only once its socket is bound (pack/scripts/mock_world.py main()).
 const WORLD_BANNER = 'Mock world on http://localhost:';
 // One step that touches only the mock world, so the measured time is queueing, not the step.
+// Each run's message names its workflow and input, so the duplication check, which groups side
+// effects by payload, counts one per run (REQ-742's kill -9 phase).
 const definition = (id) => ({
   id,
   name: 'Noisy-neighbour drill',
   trigger: { type: 'manual' },
   entry: 'done',
   limits: { max_steps: 5 },
-  nodes: [{ id: 'done', type: 'notify', params: { channel: 'chat', to: '#drill', message: 'x' } }],
+  nodes: [
+    {
+      id: 'done',
+      type: 'notify',
+      params: { channel: 'chat', to: `#${id}`, message: '{{trigger.body.n}}' },
+    },
+  ],
 });
 
 async function seedTenant(db, tag, side, ownWorkspace) {
@@ -166,13 +176,13 @@ async function waitHealthy(url, timeoutMs) {
   throw new Error(`mock world at ${url} never became healthy`);
 }
 
-function startWorker(id, databaseUrl, worldUrl) {
+function startWorker(id, databaseUrl, worldUrl, claimEnv) {
   const child = spawn(
     process.execPath,
     ['--conditions=@relay/source', '--import', 'tsx', WORKER_ENTRY],
     {
       cwd: REPO_ROOT,
-      // The compose worker's defaults (concurrency 1, claim batch 1), so the baseline is the shipped claim.
+      // The compose worker's defaults (concurrency 1, claim batch 1); --claim fair and --profile add only their env.
       env: {
         PATH: process.env.PATH ?? '',
         NODE_ENV: 'development',
@@ -183,6 +193,7 @@ function startWorker(id, databaseUrl, worldUrl) {
         MOCK_WORLD_URL: worldUrl,
         AI_MODEL: 'alpha-small',
         AI_API_KEY: 'mock-key',
+        ...claimEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -225,6 +236,11 @@ function startWorker(id, databaseUrl, worldUrl) {
     /** Why the worker is gone, or undefined while it runs. */
     gone: () => gone,
     stop: () => stopChild(child, exited),
+    /** kill -9 with no warning, as a crash would; resolves once the process is gone. */
+    crash: () => {
+      child.kill('SIGKILL');
+      return exited;
+    },
   };
 }
 
@@ -289,7 +305,7 @@ async function phase(db, options, workerCount, world, databaseUrl, log) {
   const a = await seedTenant(db, tag, 'a', ownWorkspaces);
   const b = await seedTenant(db, tag, 'b', ownWorkspaces);
   const workers = Array.from({ length: workerCount }, (_, i) =>
-    startWorker(`nn-${tag}-${i + 1}`, databaseUrl, worldUrl),
+    startWorker(`nn-${tag}-${i + 1}`, databaseUrl, worldUrl, workerClaimEnv(options)),
   );
   let drained = false;
   try {
@@ -301,6 +317,7 @@ async function phase(db, options, workerCount, world, databaseUrl, log) {
     const deadline = Date.now() + timeoutMs;
     let next = Date.now();
     let bTriggered = 0;
+    let crashed = false;
     for (;;) {
       if (Date.now() > deadline)
         throw new Error(`phase ${workerCount} did not drain in ${timeoutMs} ms`);
@@ -313,6 +330,21 @@ async function phase(db, options, workerCount, world, databaseUrl, log) {
       }
       const aNow = await counts(db, a);
       if (aNow.ended === aNow.total) break;
+      if (options.kill && !crashed && aNow.ended * 3 >= aNow.total) {
+        // A third of the flood in: crash one worker mid-lease and start its replacement, so its
+        // leases are reclaimed under the claim being measured.
+        crashed = true;
+        await workers[0].crash();
+        log(`phase ${workerCount} worker(s): kill -9 of worker 1 at ${aNow.ended} A runs ended`);
+        const replacement = startWorker(
+          `nn-${tag}-r1`,
+          databaseUrl,
+          worldUrl,
+          workerClaimEnv(options),
+        );
+        workers[0] = replacement;
+        await replacement.ready;
+      }
       await sleep(Math.min(TICK_MS, Math.max(0, next - Date.now())));
     }
     for (;;) {
@@ -352,6 +384,18 @@ async function phase(db, options, workerCount, world, databaseUrl, log) {
   };
 }
 
+/** Every side effect the phases sent hit the mock world once, kill -9 included (REQ-742). */
+function duplicationCheck(worldUrl, log) {
+  const check = spawnSync('python3', ['pack/scripts/duplication_check.py', '--url', worldUrl], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  const out = `${check.stdout ?? ''}${check.stderr ?? ''}`.trim();
+  if (check.status !== 0) throw new Error(`duplication_check failed after kill -9:\n${out}`);
+  log(`duplication_check after kill -9: ${out.split('\n').at(-1)}`);
+}
+
 /** Runs every phase in order and returns one report per worker count. */
 export async function runDrill(options, databaseUrl, { worldPort = 9219, log = console.log } = {}) {
   // statement_timeout: a stuck query fails the drill instead of hanging it.
@@ -365,6 +409,7 @@ export async function runDrill(options, databaseUrl, { worldPort = 9219, log = c
       for (const count of options.workers) {
         reports.push(await phase(db, options, count, world, databaseUrl, log));
       }
+      if (options.kill) duplicationCheck(world.url, log);
       return reports;
     } finally {
       await world.stop();
@@ -391,6 +436,10 @@ export async function main(
         batch: { type: 'string' },
         'timeout-ms': { type: 'string' },
         workspaces: { type: 'string' },
+        claim: { type: 'string' },
+        profile: { type: 'string' },
+        'org-cap': { type: 'string' },
+        kill: { type: 'boolean' },
         'world-port': { type: 'string', default: '9219' },
       },
     });
