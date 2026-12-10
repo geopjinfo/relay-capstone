@@ -1287,6 +1287,7 @@ Depends on REQ-248 and REQ-354. Decision D-1587.
 - Outbound webhooks lists endpoints, subscriptions and status. Admins and owners can create or edit endpoints, enable or disable them, rotate their signing secrets and delete them. The signing secret can be copied once after creation or rotation and is discarded on copy, dismissal or leaving the page. Recent deliveries can be filtered by state and queued for redelivery.
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
+- A setting that applies or saves says so on the control (D-2272): each Appearance field shows "Saved" with a check that draws once beside it after a change, as its own polite status; a runtime setting (REQ-434) shows the same mark beside its Save button, hidden from assistive tech there because the page's status line already announces the save. Motion-cut shows the check without drawing it.
 
 ### REQ-255 Workflow editor is the no-code builder (v2 Must, G4b)
 Decision D-1421. Met by the builder REQs under ADR-0004 (REQ-310 to REQ-332).
@@ -4805,6 +4806,7 @@ Part two, the panels (D-1507):
 - The overview shows "AI spend this month" with the same totals and only the budgets reached or projected to be reached, and a link to the usage page, for a signed-in session in production with `RELAY_COST_LEDGER` on. Anywhere else it shows nothing and makes no call.
 - A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
 - A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
+- Under the totals the usage page draws the month as one meter: spent so far as a solid bar, the projection beyond it as a lighter bar with its likely range as a thin line, and the workspace budget as a rule, all on a scale that runs a tenth past the largest. The bar grows in, the projection fades in after it, and a budget the projection crosses turns red and pulses once; motion-cut shows the end state. One sentence (spent, projected, budget) is its accessible name and its caption. Nothing is drawn while the month has no spend, projection or budget (D-2271).
 
 ### REQ-598 Spend anomaly flags (v2 Should, G8, size M)
 
