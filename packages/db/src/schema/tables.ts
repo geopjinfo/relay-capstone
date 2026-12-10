@@ -1373,6 +1373,28 @@ interface OrgSettingsTable {
 }
 
 /** An org's plan (REQ-750); limits holds only the keys the plan sets. */
+/** An org's own OIDC provider (REQ-736); written only by owner's functions. */
+interface OrgSsoTable {
+  org_id: string;
+  issuer: string;
+  client_id: string;
+  client_secret_sealed: Buffer;
+  client_secret_kek: string;
+  join_role: string;
+  enforced: Generated<boolean>;
+  updated_at: Generated<Date>;
+  updated_by: string | null;
+}
+
+/** An email domain an org claims, verified by a DNS TXT record (REQ-736). */
+interface OrgDomainsTable {
+  org_id: string;
+  domain: string;
+  challenge: string;
+  created_at: Generated<Date>;
+  verified_at: Date | null;
+}
+
 interface OrgPlansTable {
   org_id: string;
   plan_key: string;
@@ -1488,6 +1510,8 @@ export interface Database {
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   org_plans: OrgPlansTable;
+  org_sso: OrgSsoTable;
+  org_domains: OrgDomainsTable;
   org_usage_daily: OrgUsageDailyTable;
   org_billing: OrgBillingTable;
   workflows: WorkflowsTable;

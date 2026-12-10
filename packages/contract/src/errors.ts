@@ -60,6 +60,7 @@ export const API_ERROR_CODES = [
   'test_case_limit_reached',
   'template_exists',
   'slug_taken',
+  'domain_taken',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -209,6 +210,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // Workspace templates are production-only (REQ-345), so graded routes never send these.
   'template_exists',
   'slug_taken',
+  'domain_taken',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',

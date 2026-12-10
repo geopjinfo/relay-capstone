@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -81,6 +81,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createOrgRepository,
+  createOrgSsoRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -274,6 +275,7 @@ import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import { orgRoutes } from './routes/org-routes.js';
+import { orgSsoRoutes } from './routes/org-sso-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -394,9 +396,12 @@ import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { createOrgController } from './controllers/org-controller.js';
+import { createOrgSsoController } from './controllers/org-sso-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
+import { createOrgSsoService } from './services/org-sso-service.js';
+import { createTxtResolver } from './lib/dns-txt.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -2744,6 +2749,29 @@ export function wireApi(w: Wiring): WiredApi {
                   orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
+      // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
+      // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
+      ...(production &&
+      loginRoutes.length > 0 &&
+      flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+      w.totpSealer !== undefined
+        ? [
+            orgSsoRoutes(
+              createOrgSsoController({
+                sessions: loginService,
+                sso: createOrgSsoService({
+                  orgs: orgStore,
+                  multi: () => tenancyMode() === 'multi',
+                  sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
+                  sealer: w.totpSealer,
+                  dns: createTxtResolver({ timeoutMs: 3_000 }),
+                  newChallenge: () => randomBytes(24).toString('base64url'),
                 }),
               }),
               eventsDep,
