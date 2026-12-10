@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        app: [api, worker, chaos, site]
+        app: [api, worker, chaos, site, prism-lite]
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/relay-trial-${{ matrix.app }}
       # The landing page bakes its own and the trial's addresses in at build time.
@@ -119,7 +119,7 @@ jobs:
       - name: Tag the commit's images trial
         # The api goes last: deploy.sh reads the commit from it, and by then the rest point there too.
         run: |
-          apps="worker chaos"
+          apps="worker chaos prism-lite"
           if [ "${SITE}" = true ]; then apps="${apps} site"; fi
           apps="${apps} api"
           for app in ${apps}; do

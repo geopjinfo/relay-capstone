@@ -430,3 +430,19 @@ export {
 export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';
 export { createMockEmbedder, mockEmbed, MOCK_EMBEDDING_MODEL } from './retrieval/mock-embedder.js';
 export { chunkText, CHUNK_CHARS, CHUNK_OVERLAP_CHARS, MAX_CHUNKS } from './retrieval/chunk.js';
+export {
+  PLAN_LIMIT_KEYS,
+  parsePlanLimits,
+  planLimitsSchema,
+  UNLIMITED_PLAN,
+  UNLIMITED_PLAN_KEY,
+  type OrgPlan,
+  type PlanLimitKey,
+  type PlanLimits,
+} from './plans/plan-limits.js';
+export {
+  catalogPlan,
+  PLAN_CATALOG,
+  SELF_SERVE_PLAN_KEYS,
+  type CatalogPlan,
+} from './plans/plan-catalog.js';

@@ -21,6 +21,7 @@ import { PageErrorBoundary } from '../components/error-boundary.js';
 import {
   useAiRequestsNav,
   useAiEvalsNav,
+  useAiAddonsNav,
   useAiUsageNav,
   useBootFlags,
   multiTenancyEnabled,
@@ -106,6 +107,7 @@ export function Shell(): JSX.Element {
   const aiNav = useAiRequestsNav(signedIn);
   const usageNav = useAiUsageNav(signedIn);
   const evalsNav = useAiEvalsNav(signedIn);
+  const addonsNav = useAiAddonsNav(signedIn);
   const templatesNav = useTemplatesNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
@@ -328,6 +330,16 @@ export function Shell(): JSX.Element {
                   label: 'AI evals',
                   href: hrefFor({ name: 'ai_evals' }),
                   current: route.name === 'ai_evals',
+                },
+              ]
+            : []),
+          // Only where the api offers them: production with RELAY_BYOK on (REQ-653).
+          ...(addonsNav
+            ? [
+                {
+                  label: 'AI add-ons',
+                  href: hrefFor({ name: 'ai_addons' }),
+                  current: route.name === 'ai_addons',
                 },
               ]
             : []),

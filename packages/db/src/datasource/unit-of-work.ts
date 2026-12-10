@@ -32,9 +32,11 @@ export interface UnitOfWorkHooks {
 export interface UnitOfWorkOptions extends UnitOfWorkHooks {
   /**
    * Sets `relay.workspace_id` at the start of every transaction (REQ-219), which the workspace
-   * row-level security policies hold the api role to. The worker leaves it unset.
+   * row-level security policies hold the api role to. The worker leaves it unset. A function is
+   * read at the start of each transaction, so one unit of work can serve the request's own
+   * workspace (REQ-712).
    */
-  readonly workspaceId?: string;
+  readonly workspaceId?: string | (() => string);
 }
 
 const DEADLOCK = '40P01';
@@ -84,7 +86,9 @@ export function createUnitOfWork<R>(
     const trx = await db.startTransaction().setIsolationLevel('read committed').execute();
     let result: T;
     try {
-      if (hooks.workspaceId !== undefined) await setWorkspace(trx, hooks.workspaceId);
+      const workspaceId =
+        typeof hooks.workspaceId === 'function' ? hooks.workspaceId() : hooks.workspaceId;
+      if (workspaceId !== undefined) await setWorkspace(trx, workspaceId);
       result = await fn(createRepositories(trx));
     } catch (err) {
       await trx

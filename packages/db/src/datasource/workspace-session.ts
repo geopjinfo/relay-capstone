@@ -30,3 +30,15 @@ export function withWorkspace<T>(
       return fn(trx);
     });
 }
+
+/**
+ * Whether the connected role skips the workspace policies: a superuser, a BYPASSRLS role or the
+ * owner of the tenant tables. A multi-tenant api refuses to start on such a role (REQ-701).
+ */
+export async function roleBypassesRls(db: Kysely<Database>): Promise<boolean> {
+  const res = await sql<{ bypass: boolean }>`
+    SELECT r.rolsuper OR r.rolbypassrls OR pg_has_role(current_user, c.relowner, 'USAGE') AS bypass
+      FROM pg_roles r, pg_class c
+     WHERE r.rolname = current_user AND c.oid = 'workflows'::regclass`.execute(db);
+  return res.rows[0]?.bypass !== false;
+}

@@ -5,11 +5,13 @@ import { hashKey, type KeyPolicy } from './domain/keys.js';
 import type { PackData } from './domain/pack-data.js';
 import { seedPack, type SeedResult } from './repositories/catalog-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
+import { BYOK_KEY_ID, BYOK_ONLY } from './services/byok-targets.js';
 
 /** Prism-lite's own SQL files; same depth from src and dist. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations', import.meta.url));
 
 export const DEMO_KEY_ID = 'demo';
+export { BYOK_KEY_ID } from './services/byok-targets.js';
 
 /** What a pack key may use: the showcase features, with the config's retry count (D-1091). */
 export function showcasePolicy(pack: PackData): KeyPolicy {
@@ -25,6 +27,15 @@ export interface MigrateOptions {
   readonly databaseUrl: string;
   /** Upserted as key `demo` with both aliases, when given. */
   readonly demoKey?: {
+    readonly key: string;
+    readonly rpmLimit: number;
+    readonly monthlyBudgetMicros: bigint;
+  };
+  /**
+   * Upserted as key `byok` with no aliases, when given (REQ-653): it can only call the byok
+   * allowlist, and only with a caller's own provider key.
+   */
+  readonly byokKey?: {
     readonly key: string;
     readonly rpmLimit: number;
     readonly monthlyBudgetMicros: bigint;
@@ -71,7 +82,8 @@ export async function migrateAndSeed(options: MigrateOptions): Promise<MigrateRe
     await client.end();
   }
   const names = applied.map((m) => m.name);
-  if (options.demoKey === undefined && options.pack === undefined) return { applied: names };
+  if (options.demoKey === undefined && options.byokKey === undefined && options.pack === undefined)
+    return { applied: names };
   const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 1 });
   try {
     if (options.demoKey !== undefined) {
@@ -81,6 +93,15 @@ export async function migrateAndSeed(options: MigrateOptions): Promise<MigrateRe
         allowedModels: ['fast', 'smart'],
         rpmLimit: options.demoKey.rpmLimit,
         monthlyBudgetMicros: options.demoKey.monthlyBudgetMicros,
+      });
+    }
+    if (options.byokKey !== undefined) {
+      await createKeyRepository(pool).upsert({
+        id: BYOK_KEY_ID,
+        keyHash: hashKey(options.byokKey.key),
+        allowedModels: [BYOK_ONLY],
+        rpmLimit: options.byokKey.rpmLimit,
+        monthlyBudgetMicros: options.byokKey.monthlyBudgetMicros,
       });
     }
     if (options.pack === undefined) return { applied: names };
