@@ -183,6 +183,9 @@ describe('initial migration', () => {
       '0142_role_statement_timeouts',
       '0143_jobs_org_id',
       '0144_jobs_org_validate',
+      '0145_totp_enrolment',
+      '0146_session_rate_scope',
+      '0147_account_settings',
     ]);
   });
 

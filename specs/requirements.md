@@ -5322,6 +5322,17 @@ The token store behind verify (REQ-721), reset (REQ-723) and invite (REQ-732) li
 - A resend waits 60 s after the last one, and at most 5 go per subject and 5 per address (any case) an hour.
 - The api may spend or retire a token (`used_at` is its only UPDATE grant) and delete long-expired rows; the worker and purge can't read the table.
 
+### REQ-725 TOTP from the account page (v3 Must, T2)
+Part one (D-2130): setting TOTP up and turning it off. Requiring it before an org's second member, an admin role or a BYOK key is the org routes' check (T3).
+- `POST /account/totp {password}` checks the current password (wrong: `password_incorrect`), then stores a new 20-byte secret aside in `totp_enrolments` (sealed under the KEK when one is set, as REQ-276 does) and answers it once as base32 and an `otpauth://` link, with `Cache-Control: no-store`. It lapses after 10 minutes; a new one replaces it; a lapsed one is deleted when next read and swept an hour after lapsing. An account that already has TOTP gets `totp_already_enabled`; one with no password (provider sign-in only) gets `password_required`.
+- `POST /account/totp/confirm {code}` turns TOTP on only if the code matches that secret: the secret moves into `user_credentials` with the code's step recorded as used, so the confirming code can't also sign in. A wrong code or a lapsed set-up is `totp_code_invalid`. Two confirms at once store one secret.
+- `DELETE /account/totp {code}` turns TOTP off with a current, unused code; with TOTP already off it does nothing and answers 204. Single mode refuses it (`totp_required`): local login there always uses TOTP. Multi mode refuses it while anyone else shares one of the person's orgs, as an org member or a member of any of its workspaces (D-V3-6).
+- In multi mode a local account with no TOTP that shares an org gets 403 on every workspace request (and on Slack or Teams approvals) until it turns TOTP on, with a message pointing at the account page; the account routes stay open so it can.
+- The api role still can't write the TOTP secret columns (REQ-276): turning TOTP on and off runs through owner's `SECURITY DEFINER` functions fenced on an empty slot and on the expected secret and an unused step.
+- Wrong codes, a missing or lapsed set-up and a wrong password feed a throttle of their own (the sign-in policy's numbers, 5 failures in 15 minutes lock for 15) and get `rate_limited` with `Retry-After`; they never lock sign-in.
+- In multi mode a local account with no TOTP signs in on its password alone; in single mode such an account is refused. Turning TOTP on and off writes `totp_enabled` and `totp_disabled` audit rows.
+- The routes act on the signed-in person, not a workspace: they read the session cookie themselves, need the CSRF header, and exist with the production profile and local login in either mode.
+
 ### REQ-728 Transactional email outbox (v3 Must, T2)
 Part one (D-2052) is the outbox and its drain; part two adds the verify, reset and invite templates and the RUNBOOK's SPF and DKIM steps.
 - `email_outbox` holds an account email (template `verify_email`, `reset_password` or `invite`, one address, subject, text and optional html). The api only inserts, inside the transaction that needs the email, so a send is queued if and only if the change commits.
@@ -5370,6 +5381,15 @@ Part two (D-2109): the ASVS L2 re-run in multi mode.
 - The B17 rows whose REQs are done move to Built or Partial with their tests.
 - `test/unit/tooling/asvs-report.test.ts` fails when a row has no multi-mode verdict, the summary counts drift from the rows, a changed row isn't a finding, a gap names no REQ, or the run section loses its commit or leak-suite pass counts.
 
+### REQ-787 Per-session request rate limit in multi mode (v3 Must, T6)
+Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue admission and the claim stay with REQ-743 and REQ-742.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request with a session cookie counts against its user in the REQ-260 buckets (scope `session`, migration 0146), over the same `RELAY_RATE_WINDOW_SECONDS` window. All of a user's sessions share the one bucket, so signing in again buys no more requests.
+- The limit is `RELAY_RATE_SESSION` (1 to 1,000,000, default 1,200 a window). It is an environment value, not a runtime setting, so no org or workspace admin can raise it.
+- The request is counted once its session is found, before the CSRF, membership, TOTP and role checks, so refused requests count too. A cookie that finds no session is not counted.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
+- Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
+- The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
@@ -5393,6 +5413,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 
 ### REQ-726 Account and org lifecycle (v3 Must, T2)
 - `GET /account` lists the account, its linked Google and GitHub identities, whether TOTP is on or will be required, and the orgs the user is the only owner of.
+- `PATCH /account` renames the person (1 to 120 characters after trimming) and answers with the account. `POST /account/password` needs the current password when the account has one and sets a first one on a provider-only account; the new one is at least 12 characters, differs from the current and contains neither the product name nor part of the email. A change ends every other session of the user, keeps the one that made it, and is refused with `revision_conflict` if the password changed in between. Wrong current passwords are throttled per account apart from sign-in. In single mode only an operator adds a password (403), and `totp_required` is true for every password account; in multi mode it is true for a password account once an org is shared (D-V3-6). Only Google and GitHub links are listed; an install's own OIDC issuer is not. The answers carry `Cache-Control: no-store`.
+- A TOTP-less local account in a shared org is refused workspace requests with 403 `totp_enrolment_required`, its own code, so the console can send the person to set it up.
 - `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
 - Console `#/settings/account`, from the user menu (D-2096): email and whether it is verified; display name; change password with the current one, or set one on a provider-only account, at least 12 characters and different from the current; sign-in methods with linked providers and two-step state, warning when an org will require it; Delete account lists the orgs the user solely owns and stays off until they're handed over, otherwise asks for the email (any case) and a 6-digit code when two-step is on, then returns to sign-in. An api without `/account` says so.
 - A saved display name shows in the user menu at once. Deleting leaves the way sign-out does: polls stop and the session's other tabs are told to leave; a refused deletion keeps the dialog open with the api's words (D-2122).

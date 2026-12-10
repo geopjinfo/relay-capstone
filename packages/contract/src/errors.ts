@@ -131,6 +131,14 @@ export const API_ERROR_CODES = [
   'token_invalid',
   'token_expired',
   'token_used',
+  // TOTP set up and turned off from the account page (REQ-725).
+  'totp_code_invalid',
+  'totp_already_enabled',
+  'totp_required',
+  'password_required',
+  'password_incorrect',
+  // A multi-mode account without TOTP whose org is shared: it turns TOTP on at #/account.
+  'totp_enrolment_required',
 ] as const;
 
 /**
@@ -214,6 +222,13 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'token_invalid',
   'token_expired',
   'token_used',
+  // The account page's TOTP routes are v3 production routes (REQ-725).
+  'totp_code_invalid',
+  'totp_already_enabled',
+  'totp_required',
+  'password_required',
+  'password_incorrect',
+  'totp_enrolment_required',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',

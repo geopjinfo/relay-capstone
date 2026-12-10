@@ -9,6 +9,7 @@ import {
   hashSessionToken,
   sessionCookieSent,
   sessionTokenFrom,
+  ACCOUNT_TOTP_MESSAGE,
   TOTP_ENROLMENT_MESSAGE,
   type SessionVerifier,
 } from '../lib/session-token.js';
@@ -42,7 +43,10 @@ export interface PlatformAuthOptions {
   readonly access?: AccessResolver | null;
   /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
   readonly events?: SecurityEventSink | null;
-  /** Counts each API key's requests, production only (REQ-260); null is no limit. */
+  /**
+   * Counts each API key's requests, production only (REQ-260), and in multi mode each signed-in
+   * user's (REQ-787); null is no limit.
+   */
   readonly rateLimiter?: RateLimiter | null;
   /** Metadata for registered routes. Access checks still use the current actor. */
   readonly routePermissions?: Cache<RoutePermission>;
@@ -96,6 +100,16 @@ async function forbidden(reply: FastifyReply, message: string): Promise<void> {
   await reply.code(ERROR_STATUS.forbidden).send(errorBody({ code: 'forbidden', message }));
 }
 
+/**
+ * Its own code, so the console can send the person to their account page (REQ-726). Sign-in uses
+ * the same word for an admin an operator must enrol; the console tells them apart by the route.
+ */
+async function totpEnrolmentRequired(reply: FastifyReply): Promise<void> {
+  await reply
+    .code(ERROR_STATUS.totp_enrolment_required)
+    .send(errorBody({ code: 'totp_enrolment_required', message: ACCOUNT_TOTP_MESSAGE }));
+}
+
 // The table's CHECK keeps stored scopes inside the contract set; this narrows the type.
 // Methods a browser may send cross-site without a preflight that change nothing (RFC 9110 9.2.1).
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -134,7 +148,11 @@ export function createPlatformAuth(
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
-      return sessionAuth(sessions, access, events, req, reply, opts.routePermissions);
+      return sessionAuth(
+        { sessions, access, events, rateLimiter, routePermissions: opts.routePermissions },
+        req,
+        reply,
+      );
     }
     // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
     if (header === undefined) return unauthorized(reply);
@@ -229,13 +247,17 @@ export function createPlatformAuth(
  * workflow grant could allow what the role doesn't, or a project grant could deny what it does.
  */
 async function sessionAuth(
-  sessions: SessionVerifier,
-  access: AccessResolver,
-  events: SecurityEventSink | null,
+  deps: {
+    readonly sessions: SessionVerifier;
+    readonly access: AccessResolver;
+    readonly events: SecurityEventSink | null;
+    readonly rateLimiter: RateLimiter | null;
+    readonly routePermissions: Cache<RoutePermission> | undefined;
+  },
   req: FastifyRequest,
   reply: FastifyReply,
-  routePermissions: Cache<RoutePermission> | undefined,
 ): Promise<void> {
+  const { sessions, access, events, rateLimiter, routePermissions } = deps;
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) {
     if (sessionCookieSent(req.headers.cookie)) {
@@ -267,6 +289,16 @@ async function sessionAuth(
   }
   req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
   reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
+  // Multi mode (REQ-787, D-2111): every request a signed-in user makes counts, refused ones too,
+  // in one bucket per user however many sessions they open. Single mode's sessions belong to the
+  // install's own people and stay unlimited.
+  if (multi && rateLimiter !== null) {
+    const rate = await rateLimiter.check('session', found.userId);
+    if (!rate.allowed) {
+      events?.record(req, 'rate_limited', { reason: 'session' });
+      return sendRateLimited(reply, rate.retryAfterSeconds);
+    }
+  }
   if (!csrfHeaderOk(req)) {
     // req.log already carries user_id.
     events?.record(req, 'csrf_rejected', { reason: 'platform_route' });
@@ -280,9 +312,12 @@ async function sessionAuth(
     if (multi) return notFound(reply);
     return forbidden(reply, 'You are not a member of this workspace');
   }
-  if (await sessions.requiresTotpEnrolment?.(found.userId, member.role)) {
+  const enrol = await sessions.requiresTotpEnrolment?.(found.userId, member.role);
+  if (enrol !== undefined && enrol !== false) {
     events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });
-    return forbidden(reply, TOTP_ENROLMENT_MESSAGE);
+    return enrol === 'shared_org'
+      ? totpEnrolmentRequired(reply)
+      : forbidden(reply, TOTP_ENROLMENT_MESSAGE);
   }
   const actor: Actor = {
     kind: 'session',
@@ -331,8 +366,9 @@ async function sessionAuth(
     const again = await sessions.find(tokenHash);
     if (again === null) return false;
     const now = await access.accessOf(again.userId);
-    if (now === null || (await sessions.requiresTotpEnrolment?.(again.userId, now.role)))
-      return false;
+    if (now === null) return false;
+    const enrolNow = await sessions.requiresTotpEnrolment?.(again.userId, now.role);
+    if (enrolNow !== undefined && enrolNow !== false) return false;
     const fresh: Actor = { ...actor, role: now.role, grants: now.grants, caps: now.caps };
     return decide(fresh, route.action, checked).allowed;
   });

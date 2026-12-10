@@ -249,6 +249,8 @@ export interface UsersTable {
   display_name: string | null;
   created_at: CreatedAt;
   disabled_at: Timestamp | null;
+  /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
+  email_verified_at: Defaulted<Date | null>;
 }
 
 export interface OrgMembershipsTable {
@@ -277,13 +279,23 @@ export interface ApiKeysTable {
 export interface UserCredentialsTable {
   user_id: string;
   password_hash: string;
-  /** The raw secret, or null when it is sealed (REQ-276). */
+  /** The raw secret, or null when it is sealed (REQ-276) or TOTP is off (D-2130). */
   totp_secret: Buffer | null;
   totp_sealed: Buffer | null;
   totp_kek_id: string | null;
   totp_last_step: ColumnType<string, number | string | undefined, number | string>;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+/** A TOTP set-up waiting for its first code (REQ-725, D-2130). */
+export interface TotpEnrolmentsTable {
+  user_id: string;
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
+  created_at: CreatedAt;
+  expires_at: Date;
 }
 
 export type SessionMethodColumn = 'local' | 'oidc';
@@ -350,6 +362,8 @@ export interface UserIdentitiesTable {
   subject: string;
   user_id: string;
   created_at: CreatedAt;
+  /** The provider's verified email at linking, shown on the account page (D-2132). */
+  email: Defaulted<string | null>;
 }
 
 export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
@@ -1128,7 +1142,7 @@ export interface WebhookDeliveriesTable {
 /** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
 export interface RateLimitBucketsTable {
   bucket_sha256: Buffer;
-  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'signup_ip' | 'signup_net';
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'session' | 'signup_ip' | 'signup_net';
   window_started_at: Defaulted<Date>;
   hits: Defaulted<number>;
   updated_at: Defaulted<Date>;
@@ -1499,6 +1513,7 @@ export interface Database {
   org_memberships: OrgMembershipsTable;
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
+  totp_enrolments: TotpEnrolmentsTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
   email_outbox: EmailOutboxTable;

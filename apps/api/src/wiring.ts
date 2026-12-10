@@ -76,6 +76,8 @@ import {
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
   createUserRepository,
+  createTotpRepository,
+  createAccountRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -272,6 +274,10 @@ import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
+import { accountRoutes } from './routes/account-routes.js';
+import { createAccountController } from './controllers/account-controller.js';
+import { createAccountService } from './services/account-service.js';
+import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -653,7 +659,12 @@ export interface Wiring {
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
-  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
+  readonly oidcPolicy?: {
+    /** The install's own issuer, kept off the account page's list of links (REQ-726). */
+    readonly issuer?: string;
+    readonly hostedDomain?: string;
+    readonly groupRoles?: GroupRoles;
+  };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -1433,7 +1444,9 @@ export function wireApi(w: Wiring): WiredApi {
     ? createRateLimiter({
         repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
-        limitFor: async (scope) => (await settings.runtime(scope)).value,
+        // The session limit (REQ-787) is the operator's alone; the others are runtime settings.
+        limitFor: async (scope) =>
+          scope === 'session' ? ratePolicy.limits.session : (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -1841,6 +1854,17 @@ export function wireApi(w: Wiring): WiredApi {
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
+  // The account page (REQ-725, REQ-726). Like login it acts before any workspace is chosen.
+  const totpUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      totp: createTotpRepository(ex),
+      account: createAccountRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+  );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
@@ -1862,6 +1886,15 @@ export function wireApi(w: Wiring): WiredApi {
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
+            // Multi mode: a local account that shares an org sets TOTP up before it acts in a
+            // workspace (D-V3-6); the account page, outside this check, is where it does so.
+            if (tenancyMode() === 'multi') {
+              const { must } = await totpUow.transaction(async ({ totp }) => ({
+                ok: true,
+                must: await totp.mustEnrol(userId),
+              }));
+              if (must) return 'shared_org' as const;
+            }
             if (
               !roleAllows(role, 'settings:manage') ||
               !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
@@ -1904,6 +1937,8 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    // Multi mode lets TOTP wait until an org needs it (D-V3-6); single mode keeps it required.
+    totpOptional: tenancyMode() === 'multi',
     ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
       ? {}
       : {
@@ -1972,6 +2007,39 @@ export function wireApi(w: Wiring): WiredApi {
                       loginService,
                     )
                   : null,
+            },
+          ),
+        ]
+      : [];
+  // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
+  // Lapsed TOTP set-ups go within ten minutes of their hour's grace.
+  const TOTP_SWEEP_MS = 10 * 60_000;
+  const totpEnrolment = createTotpEnrolmentService({
+    uow: totpUow,
+    vault: createTotpVault(w.totpSealer ?? null),
+    hasher: w.passwords ?? createArgon2Hasher(),
+    tenancy: tenancyMode(),
+    log: w.logger,
+  });
+  const accountRouteList =
+    production && localOn
+      ? [
+          accountRoutes(
+            createAccountController({
+              sessions: loginService,
+              totp: totpEnrolment,
+              account: createAccountService({
+                uow: totpUow,
+                hasher: w.passwords ?? createArgon2Hasher(),
+                tenancy: tenancyMode(),
+                ...(w.oidcPolicy?.issuer === undefined
+                  ? {}
+                  : { installIssuer: w.oidcPolicy.issuer }),
+              }),
+            }),
+            {
+              ...eventsDep,
+              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
             },
           ),
         ]
@@ -2602,8 +2670,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...(sessions.requiresTotpEnrolment === undefined
       ? {}
       : {
-          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
-            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+          mustEnrolTotp: async (userId: string, role: WorkspaceRole) =>
+            ((await sessions.requiresTotpEnrolment?.(userId, role)) ?? false) !== false,
         }),
   };
   const teams = teamsRoutesFor(w, hooks, {
@@ -2717,6 +2785,7 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...accountRouteList,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
