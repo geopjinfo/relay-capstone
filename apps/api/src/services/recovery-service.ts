@@ -12,7 +12,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
-import { PAYMENT_OVERDUE, planRecovery, recoveryRefusal } from './recovery-plan.js';
+import { ORG_SUSPENDED, PAYMENT_OVERDUE, planRecovery, recoveryRefusal } from './recovery-plan.js';
 import { jobQueueRules } from './concurrency-key.js';
 import { planAdmits, type PlanRepositories } from './plan-gate.js';
 import type { ServiceFailure } from './result.js';
@@ -34,6 +34,8 @@ type RecoveryResult =
         created?: z.infer<typeof RecoveryCreated>;
         /** Set when the refusal is a held workflow's cap (REQ-385), not queue admission. */
         heldCap?: number;
+        /** Set when the refusal is the org's suspension (REQ-780), for the 403's message. */
+        suspendedAt?: Date;
         /** Set when the org's plan has no runs left this month (REQ-752). */
         planRefusal?: ServiceFailure;
       };
@@ -63,6 +65,8 @@ interface RecoveryDeps {
    * null otherwise. Read in its own transaction before the recovery one, like the caller's tenant.
    */
   readonly overdueSince?: () => Promise<Date | null>;
+  /** Multi mode (REQ-780): when the operator suspended the org, or null. Read as overdueSince is. */
+  readonly suspendedSince?: () => Promise<Date | null>;
   /** Multi mode (REQ-752, D-2183): the child counts against the org plan's runs per month. */
   readonly planLimits?: { readonly log: Logger };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
@@ -120,6 +124,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
     const caller =
       operation.kind === 'confirm' ? ((await deps.callerTenant?.(operation.actor)) ?? null) : null;
     const overdue = (await deps.overdueSince?.()) ?? null;
+    const suspendedAt = (await deps.suspendedSince?.()) ?? null;
     const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
       // Job first. Existing approval rows are only read after the run is known terminal.
       const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
@@ -181,7 +186,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
       if (!(await repos.recovery.workersMatch(ceilingFeature, features))) {
         return ok({ plan: recoveryRefusal('worker_step_ceiling_unverified') });
       }
-      // A recovered run is a new run, so dunning refuses it as it refuses a re-run (REQ-773).
+      // A recovered run is a new run, so dunning (REQ-773) and suspension (REQ-780) refuse it.
+      if (suspendedAt !== null) return ok({ plan: recoveryRefusal(ORG_SUSPENDED), suspendedAt });
       if (overdue !== null) return ok({ plan: recoveryRefusal(PAYMENT_OVERDUE) });
       // And the plan's month counts it as it counts a re-run (REQ-752).
       if (deps.planLimits !== undefined) {

@@ -114,9 +114,10 @@ export interface WorkflowRepository {
   create(definition: WorkflowDefinition, slug?: string): Promise<CreateOutcome>;
   /**
    * Seeds only: inserts as published, with the definition as version 1, unless the id exists, so
-   * an API edit survives (D-026).
+   * an API edit survives (D-026). With `slug`, the id is server-picked and a slug taken in the
+   * workspace counts as present (REQ-719).
    */
-  insertPublishedIfAbsent(definition: WorkflowDefinition): Promise<boolean>;
+  insertPublishedIfAbsent(definition: WorkflowDefinition, slug?: string): Promise<boolean>;
   get(id: string): Promise<WorkflowRecord | null>;
   /** `get` with the row locked FOR UPDATE: an api edit that reads stored values before it writes. */
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
@@ -275,7 +276,7 @@ export function createWorkflowRepository(
         : { kind: 'created', workflow: toWorkflow(row) };
     },
 
-    async insertPublishedIfAbsent(definition) {
+    async insertPublishedIfAbsent(definition, slug) {
       const row = await db
         .insertInto('workflows')
         .values({
@@ -287,6 +288,7 @@ export function createWorkflowRepository(
           published_at: sql<Date>`now()`,
           published_version: 1,
           workspace_id: ws,
+          ...(slug === undefined ? {} : { slug }),
         })
         // No target: a seed id that a multi-mode workflow already holds as its slug is skipped too.
         .onConflict((oc) => oc.doNothing())

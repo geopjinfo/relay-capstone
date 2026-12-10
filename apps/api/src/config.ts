@@ -15,7 +15,11 @@ import {
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
-import { DEFAULT_SESSION_RATE_LIMIT, type RateLimitPolicy } from './lib/rate-limiter.js';
+import {
+  DEFAULT_ORG_RATE_LIMIT,
+  DEFAULT_SESSION_RATE_LIMIT,
+  type RateLimitPolicy,
+} from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -164,6 +168,8 @@ export const API_ENV_SCHEMA = z
     // Each signed-in user's requests in multi mode (REQ-787, D-2111); not a runtime setting, so a
     // tenant admin can't raise the limit that protects the other tenants.
     RELAY_RATE_SESSION: int(1, 1_000_000).default(DEFAULT_SESSION_RATE_LIMIT),
+    // Each org's platform requests in multi mode when its plan sets none (REQ-756, D-2189).
+    RELAY_RATE_ORG: int(1, 1_000_000).default(DEFAULT_ORG_RATE_LIMIT),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -176,6 +182,13 @@ export const API_ENV_SCHEMA = z
     RELAY_GOOGLE_CLIENT_SECRET: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_ID: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_SECRET: z.string().min(1).max(255).optional(),
+    // Public sign-up (REQ-720, REQ-724, D-2200): production, multi mode. `invite_only` takes only
+    // sign-ups that carry an org invite. The Turnstile pair turns the bot check on.
+    RELAY_SIGNUP: z.enum(['open', 'invite_only']).default('open'),
+    RELAY_TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    RELAY_TURNSTILE_SECRET: z.string().min(1).max(255).optional(),
+    // Let sign-ups through while Cloudflare can't be reached, rather than pause them.
+    RELAY_TURNSTILE_FAIL_OPEN: bool.default(false),
     // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
@@ -195,6 +208,17 @@ export const API_ENV_SCHEMA = z
       .string()
       .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
       .default('groups'),
+    // Platform operators (REQ-780, D-2180): comma-separated user ids, multi mode only.
+    RELAY_OPERATOR_USER_IDS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .regex(
+          /^usr_[A-Za-z0-9_-]{1,64}(,usr_[A-Za-z0-9_-]{1,64}){0,19}$/,
+          'must be 1 to 20 comma-separated user ids (usr_...)',
+        )
+        .optional(),
+    ),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
@@ -466,6 +490,8 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
   readonly tenancy: TenancyMode;
+  /** RELAY_OPERATOR_USER_IDS (REQ-780): the platform operators; empty means no operator routes. */
+  readonly operatorUserIds: readonly string[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   /** DATABASE_HOLD_CAP_MS (REQ-746): the longest a request's transaction may hold a connection; null is off. */
@@ -531,6 +557,15 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** RELAY_TERMS_VERSION (REQ-727). */
   readonly termsVersion: string;
+  /** Public sign-up (REQ-720, REQ-724). The Turnstile secret is never logged. */
+  readonly signup: {
+    readonly mode: 'open' | 'invite_only';
+    readonly turnstile: {
+      readonly siteKey: string;
+      readonly secret: string;
+      readonly failOpen: boolean;
+    } | null;
+  };
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
@@ -691,6 +726,7 @@ export const API_SECRET_FILES = [
   'RELAY_OIDC_CLIENT_SECRET',
   'RELAY_GOOGLE_CLIENT_SECRET',
   'RELAY_GITHUB_CLIENT_SECRET',
+  'RELAY_TURNSTILE_SECRET',
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
@@ -747,6 +783,16 @@ export function loadApiConfig(
       : []),
     ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
+      : []),
+    // Per-org SSO seals client secrets under the secrets KEK (REQ-736).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_ORG_SSO') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_ORG_SSO', message: 'needs RELAY_SECRETS=true and a secrets KEK' }]
+      : []),
+    // A single-mode install has one org and its owner; an operator above it has nothing to run.
+    ...(!multi && (env['RELAY_OPERATOR_USER_IDS'] ?? '').trim() !== ''
+      ? [{ path: 'RELAY_OPERATOR_USER_IDS', message: 'needs RELAY_TENANCY=multi' }]
       : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
@@ -922,6 +968,20 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && profile.profile === 'production'
       ? signInProviderIssues(parsed.data, profile.flags)
       : []),
+    // Half a Turnstile pair would show a widget nothing checks, or check tokens nobody sends.
+    ...(parsed.success &&
+    (parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined) !==
+      (parsed.data.RELAY_TURNSTILE_SECRET === undefined)
+      ? [
+          {
+            path:
+              parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined
+                ? 'RELAY_TURNSTILE_SITE_KEY'
+                : 'RELAY_TURNSTILE_SECRET',
+            message: 'set RELAY_TURNSTILE_SITE_KEY and RELAY_TURNSTILE_SECRET together',
+          },
+        ]
+      : []),
     ...(parsed.success &&
     profile.ok &&
     flagOn(profile.flags, 'RELAY_BILLING') &&
@@ -1045,6 +1105,7 @@ export function loadApiConfig(
         ? [...profile.flags, tenancy.flag]
         : profile.flags,
     tenancy: multi ? 'multi' : 'single',
+    operatorUserIds: multi ? [...new Set(e.RELAY_OPERATOR_USER_IDS?.split(',') ?? [])] : [],
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     retry: {
@@ -1105,6 +1166,7 @@ export function loadApiConfig(
             hook_workflow: e.RELAY_RATE_HOOK_WORKFLOW,
             api_key: e.RELAY_RATE_API_KEY,
             session: e.RELAY_RATE_SESSION,
+            org: e.RELAY_RATE_ORG,
           },
         }
       : null,
@@ -1153,6 +1215,17 @@ export function loadApiConfig(
     signInProviders: signInProvidersOf(e, profile.profile === 'production'),
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
     termsVersion: e.RELAY_TERMS_VERSION,
+    signup: {
+      mode: e.RELAY_SIGNUP,
+      turnstile:
+        e.RELAY_TURNSTILE_SITE_KEY !== undefined && e.RELAY_TURNSTILE_SECRET !== undefined
+          ? {
+              siteKey: e.RELAY_TURNSTILE_SITE_KEY,
+              secret: e.RELAY_TURNSTILE_SECRET,
+              failOpen: e.RELAY_TURNSTILE_FAIL_OPEN,
+            }
+          : null,
+    },
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&

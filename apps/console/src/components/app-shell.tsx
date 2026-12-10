@@ -1,5 +1,6 @@
-import { Fragment, useRef, type JSX, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import type { RelayProfile } from '@relay/contract';
+import { animate } from '../motion/animate.js';
 import { ICON, type LucideIcon } from './icons.js';
 import { TraceMark } from './trace-mark.js';
 
@@ -50,6 +51,8 @@ export function AppShell(props: {
 }): JSX.Element {
   const focus = props.focus === true;
   const main = useRef<HTMLElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  useSlidingMark(nav, props.nav.find((item) => item.current)?.href ?? null);
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       {/* An href of #main would be read as a console route, so the link moves focus itself. */}
@@ -76,6 +79,7 @@ export function AppShell(props: {
       <div className="flex flex-1 flex-col md:flex-row">
         {/* One scrolling strip on a phone; below 24rem (320 px, 400% zoom) it wraps, as reflow (WCAG 1.4.10) asks. */}
         <nav
+          ref={nav}
           aria-label="Main"
           className={`flex flex-nowrap gap-1 overflow-x-auto border-b border-border bg-surface px-2 py-2 max-[24rem]:flex-wrap max-[24rem]:overflow-x-visible md:w-52 md:shrink-0 md:flex-col md:items-stretch md:gap-px md:overflow-x-visible md:border-r md:border-b-0 ${focus ? 'md:hidden' : ''}`}
         >
@@ -96,11 +100,18 @@ export function AppShell(props: {
                 <a
                   href={item.href}
                   aria-current={item.current ? 'page' : undefined}
-                  className="flex min-h-8 shrink-0 items-center gap-2.5 rounded-control max-sm:px-1.5 whitespace-nowrap md:whitespace-normal border-b-2 border-transparent md:border-b-0 md:border-l-2 px-2 font-medium text-fg-muted no-underline hover:bg-hover hover:text-fg aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:text-fg"
+                  className="flex min-h-8 shrink-0 items-center gap-2.5 rounded-control max-sm:px-1.5 whitespace-nowrap md:whitespace-normal border-b-2 border-transparent md:border-b-0 md:border-l-2 px-2 font-medium text-fg-muted no-underline hover:bg-hover hover:text-fg aria-[current=page]:bg-subtle aria-[current=page]:text-fg forced-colors:aria-[current=page]:border-[CanvasText] relative"
                 >
                   {/* Words only on a phone, so the four everyday sections fit the strip without scrolling. */}
                   <Icon {...ICON} size={16} className="shrink-0 max-sm:hidden" />
                   {item.label}
+                  {item.current && (
+                    <span
+                      data-nav-mark=""
+                      aria-hidden="true"
+                      className="absolute origin-top-left bg-primary forced-colors:hidden max-md:inset-x-0 max-md:-bottom-0.5 max-md:h-0.5 md:inset-y-0 md:-left-0.5 md:w-0.5"
+                    />
+                  )}
                 </a>
               </Fragment>
             );
@@ -118,4 +129,59 @@ export function AppShell(props: {
       </div>
     </div>
   );
+}
+
+/** Where the mark sat, relative to the nav, so a page scroll between two moves doesn't count. */
+interface MarkBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function markBox(nav: HTMLElement): MarkBox | null {
+  const mark = nav.querySelector('[data-nav-mark]');
+  if (mark === null) return null;
+  const outer = nav.getBoundingClientRect();
+  const box = mark.getBoundingClientRect();
+  return { x: box.left - outer.left, y: box.top - outer.top, width: box.width, height: box.height };
+}
+
+/**
+ * The current section's mark slides from the section left behind (ADR-0013): the new mark
+ * starts where the old one was, by transform alone, and settles at `--dur-base`. The first paint
+ * and cut motion (REQ-348) just show it in place.
+ */
+function useSlidingMark(
+  nav: { readonly current: HTMLElement | null },
+  current: string | null,
+): void {
+  const last = useRef<MarkBox | null>(null);
+  useLayoutEffect(() => {
+    const root = nav.current;
+    if (root === null) return;
+    const before = last.current;
+    const after = markBox(root);
+    last.current = after;
+    const mark = root.querySelector('[data-nav-mark]');
+    if (before === null || after === null || mark === null) return;
+    const dx = before.x - after.x;
+    const dy = before.y - after.y;
+    if (dx === 0 && dy === 0) return;
+    const sx = after.width === 0 ? 1 : before.width / after.width;
+    const sy = after.height === 0 ? 1 : before.height / after.height;
+    const motion = animate(
+      mark,
+      {
+        transform: [
+          `translate(${String(dx)}px, ${String(dy)}px) scale(${String(sx)}, ${String(sy)})`,
+          'none',
+        ],
+      },
+      { speed: 'base' },
+    );
+    return () => {
+      motion.stop();
+    };
+  }, [nav, current]);
 }

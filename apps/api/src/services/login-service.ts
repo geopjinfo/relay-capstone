@@ -148,7 +148,7 @@ const MAX_USER_AGENT = 256;
  * transaction. The token is returned once, for the cookie; only its hash is stored.
  */
 export async function openSession(
-  sessions: SessionRepository,
+  sessions: Pick<SessionRepository, 'create'>,
   user: SessionDetails['user'],
   method: SessionMethod,
   opts: {
@@ -180,6 +180,8 @@ export async function openSession(
 // a wrong code, a reused code or a disabled user (REQ-211).
 const WRONG = 'Email, password or code is wrong';
 const THROTTLED = 'Too many sign-in attempts. Try again later.';
+const SSO_REQUIRED =
+  'Your organization signs you in through its own provider. Use Sign in with SSO.';
 // Stale throttle rows deleted per login; enough to keep up with any rate one api can serve.
 const SWEEP_BATCH = 50;
 
@@ -224,6 +226,16 @@ export function createLoginService(deps: {
    * such an account is refused, since single mode requires TOTP for every local login.
    */
   readonly totpOptional?: boolean;
+  /**
+   * Multi mode (REQ-721, D-2200): an account that hasn't spent its verify link yet doesn't sign
+   * in; with the right password it is told to check its inbox, and no failure is counted.
+   */
+  readonly requireVerifiedEmail?: boolean;
+  /**
+   * Whether an org enforces its own provider for this email's domain (REQ-736 part three). The
+   * domain's enforcement is public through /auth/sso/start, so asking first reveals no account.
+   */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -281,6 +293,29 @@ export function createLoginService(deps: {
           notes: [{ event: 'login_throttled', reason: admission.reason }],
         };
       }
+      const ssoRequired = (userId?: string): LoginOutcome => {
+        const who = userId === undefined ? {} : { userId };
+        // Sampled as an unknown email when no account is named yet: the answer is the domain's.
+        audited(
+          trail,
+          { outcome: 'denied', method: 'local', reason: 'sso_required', accountRef, ...who },
+          userId === undefined ? 'unknown_email' : undefined,
+        );
+        return {
+          ok: false,
+          error: { code: 'sso_required', message: SSO_REQUIRED },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'sso_required', ...who }],
+        };
+      };
+      // Lowercased here as the account lookup does, so a database collation can't read the
+      // domain differently from the lookup.
+      if (
+        deps.ssoRequired !== undefined &&
+        (await deps.ssoRequired(attempt.email.trim().toLowerCase()))
+      ) {
+        return ssoRequired();
+      }
       const refuse = async (reason: string, userId?: string): Promise<LoginOutcome> => {
         const locked = await deps.uow.transaction(async ({ throttle }) => ({
           ok: true,
@@ -311,6 +346,16 @@ export function createLoginService(deps: {
         candidate: await users.findLoginCandidate(attempt.email),
       }));
       const candidate = read.candidate;
+      // The stored address is the one that counts; it can differ from what was typed only by
+      // case or Unicode folding, so this asks again only then.
+      if (
+        candidate !== null &&
+        deps.ssoRequired !== undefined &&
+        candidate.email.toLowerCase() !== attempt.email.trim().toLowerCase() &&
+        (await deps.ssoRequired(candidate.email.toLowerCase()))
+      ) {
+        return ssoRequired(candidate.id);
+      }
       /** `step` null: a password-only sign-in, which records no TOTP step; `mfa` says why. */
       const signIn = async (
         user: NonNullable<typeof candidate>,
@@ -363,6 +408,24 @@ export function createLoginService(deps: {
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
       if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);
+      if (deps.requireVerifiedEmail === true && !candidate.emailVerified) {
+        audited(trail, {
+          outcome: 'denied',
+          method: 'local',
+          reason: 'email_unverified',
+          accountRef,
+          userId: candidate.id,
+        });
+        return {
+          ok: false,
+          error: {
+            code: 'email_unverified',
+            message: 'Verify your email first: open the link we sent, or ask for a new one',
+          },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'email_unverified', userId: candidate.id }],
+        };
+      }
       if (demoAccount !== undefined) {
         // Asked on every sign-in, so a role raised after setup turns the password-only path off.
         if (!(await demoAccount.mayUsePasswordOnly(candidate.id))) {

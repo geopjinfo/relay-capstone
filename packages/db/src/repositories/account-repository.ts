@@ -54,9 +54,33 @@ export interface AccountRepository {
    * another org while it ran; retrying is safe. Keys they made are revoked, not deleted.
    */
   deleteAccount(userId: string): Promise<DeleteAccountOutcome>;
+  /**
+   * Creates an unverified account with a password and, when `org` is given, a personal org with
+   * a default workspace it owns, all through an owner's function; nothing is written unless all
+   * of it is (REQ-720).
+   */
+  signUp(account: NewSignUp): Promise<SignUpOutcome>;
   /** Ends every session of the user, such as after a password reset; how many ended. */
   endAllSessions(userId: string): Promise<number>;
 }
+
+export interface NewSignUp {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string;
+  readonly passwordHash: string;
+  readonly org: {
+    readonly id: string;
+    readonly name: string;
+    readonly slug: string;
+    readonly workspaceId: string;
+  } | null;
+}
+
+export type SignUpOutcome = 'created' | 'email_taken' | 'slug_taken';
+const SIGN_UP_OUTCOMES: readonly string[] = ['created', 'email_taken', 'slug_taken'];
+const isSignUpOutcome = (v: unknown): v is SignUpOutcome =>
+  typeof v === 'string' && SIGN_UP_OUTCOMES.includes(v);
 
 export type DeleteAccountOutcome = 'deleted' | 'not_found' | 'sole_owner' | 'busy';
 const DELETE_OUTCOMES: readonly string[] = ['deleted', 'not_found', 'sole_owner', 'busy'];
@@ -152,6 +176,16 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
     async endAllSessions(userId) {
       const res = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
       return Number(res.numDeletedRows);
+    },
+
+    async signUp(a) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_sign_up(${a.userId}, ${a.email}, ${a.displayName}, ${a.passwordHash},
+          ${a.org?.id ?? null}, ${a.org?.name ?? null}, ${a.org?.slug ?? null},
+          ${a.org?.workspaceId ?? null}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isSignUpOutcome(outcome)) throw new Error('relay_sign_up answered unexpectedly');
+      return outcome;
     },
 
     async deleteAccount(userId) {

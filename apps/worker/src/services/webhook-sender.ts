@@ -6,6 +6,7 @@ import {
   SecretIntegrityError,
   SecretsUnavailableError,
   UpstreamError,
+  WorkspaceKeyShreddedError,
   type EmailTransport,
   type SecretCipher,
 } from '@relay/engine';
@@ -142,24 +143,38 @@ export function emailKey(d: Pick<ClaimedDelivery, 'id' | 'redeliveries'>, to: st
   return `${d.id}.${String(d.redeliveries)}.${recipient}`;
 }
 
+/** The opened signing key of a delivery, or why there is none. */
+type SigningKey = Buffer | 'unavailable' | 'corrupt' | 'shredded';
+
 export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
   const now = deps.now ?? Date.now;
   const random = deps.random ?? Math.random;
 
   /** The opened signing key of each claimed delivery, by delivery id; or why there is none. */
-  async function keysFor(
-    batch: readonly ClaimedDelivery[],
-  ): Promise<Map<string, Buffer | 'unavailable' | 'corrupt'>> {
-    const out = new Map<string, Buffer | 'unavailable' | 'corrupt'>();
+  async function keysFor(batch: readonly ClaimedDelivery[]): Promise<Map<string, SigningKey>> {
+    const out = new Map<string, SigningKey>();
     const workspaces = [...new Set(batch.map((d) => d.workspaceId))];
+    // One shredded workspace must not fail the batch for every other tenant in it (REQ-763).
+    const keyOf = async (secretReads: SecretReader, ws: string) => {
+      try {
+        return await secretReads.key(ws);
+      } catch (err) {
+        if (err instanceof WorkspaceKeyShreddedError) return 'shredded' as const;
+        throw err;
+      }
+    };
     const wrapped = await deps.uow.transaction(async ({ secretReads }) => ({
       ok: true,
       keys: await Promise.all(
-        workspaces.map(async (ws) => [ws, await secretReads.key(ws)] as const),
+        workspaces.map(async (ws) => [ws, await keyOf(secretReads, ws)] as const),
       ),
     }));
     for (const [ws, stored] of wrapped.keys) {
       const mine = batch.filter((d) => d.workspaceId === ws);
+      if (stored === 'shredded') {
+        for (const d of mine) out.set(d.id, 'shredded');
+        continue;
+      }
       if (stored === null) {
         for (const d of mine) out.set(d.id, 'corrupt');
         continue;
@@ -195,10 +210,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
     return out;
   }
 
-  async function attempt(
-    d: ClaimedDelivery,
-    key: Buffer | 'unavailable' | 'corrupt' | undefined,
-  ): Promise<Attempt> {
+  async function attempt(d: ClaimedDelivery, key: SigningKey | undefined): Promise<Attempt> {
     // An email channel signs nothing, so its secret's state doesn't hold it back (REQ-463).
     if (d.kind === 'email') {
       if (Buffer.isBuffer(key)) key.fill(0);
@@ -210,6 +222,9 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       return sendTeams(d);
     }
     if (key === 'unavailable' || key === undefined) return { kind: 'release' };
+    // The org was crypto-shredded; nothing will ever sign this again, so don't keep retrying.
+    if (key === 'shredded')
+      return { kind: 'failed', status: null, error: 'the workspace key was shredded' };
     if (key === 'corrupt')
       return { kind: 'failed', status: null, error: 'the signing secret does not open; rotate it' };
     // jsonb hands back the same content each time; this string is what is signed and sent.

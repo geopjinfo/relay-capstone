@@ -21,6 +21,7 @@ import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
+import { useRowEntrance } from '../motion/use-row-entrance.js';
 
 // Under 768 px each row is a card: cells stack, each led by its column name (as the runs list).
 const CELL =
@@ -172,6 +173,7 @@ export function WorkflowsExplorer(props: {
     props.project === undefined || (flagsRead && (folder === undefined || current !== undefined)),
   );
   const stats = useWorkflowStats(null);
+  const entering = useRowEntrance(missing ? [] : list.workflows.map((w) => w.id));
   const byId = new Map((stats.data?.workflows ?? []).map((w) => [w.workflow_id, w]));
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError;
@@ -261,7 +263,7 @@ export function WorkflowsExplorer(props: {
               <tr
                 role="row"
                 key={w.id}
-                className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+                className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${entering.has(w.id) ? 'row-enter' : ''}`}
               >
                 <td role="cell" data-label="Workflow" className={CELL}>
                   <span className="grid">

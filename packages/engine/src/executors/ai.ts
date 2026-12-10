@@ -206,7 +206,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       // A routed step's repair call goes to the version its first call got (REQ-416).
       let route = ctx.aiRoute;
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
-        const response = await deps.provider.complete(
+        const response = await (ctx.aiProvider ?? deps.provider).complete(
           {
             model: model.model,
             ...(route === undefined ? {} : { route }),

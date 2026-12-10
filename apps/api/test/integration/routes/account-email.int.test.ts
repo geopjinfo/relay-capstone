@@ -18,7 +18,10 @@ const hasher = createArgon2Hasher();
 
 const codeOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error.code;
 
-async function person(h: ApiHarness, opts: { verified?: boolean; disabled?: boolean } = {}) {
+async function person(
+  h: ApiHarness,
+  opts: { verified?: boolean; disabled?: boolean; password?: boolean } = {},
+) {
   const suffix = randomUUID().slice(0, 8);
   const id = `usr_${randomUUID()}`;
   const email = `${suffix}@example.com`;
@@ -31,11 +34,15 @@ async function person(h: ApiHarness, opts: { verified?: boolean; disabled?: bool
       disabled_at: opts.disabled === true ? new Date() : null,
     })
     .execute();
+  if (opts.password !== false) await addPassword(h, id);
+  return { id, email };
+}
+
+async function addPassword(h: ApiHarness, userId: string): Promise<void> {
   await h.db
     .insertInto('user_credentials')
-    .values({ user_id: id, password_hash: await hasher.hash(PASSWORD), totp_secret: null })
+    .values({ user_id: userId, password_hash: await hasher.hash(PASSWORD), totp_secret: null })
     .execute();
-  return { id, email };
 }
 
 async function sessionsOf(h: ApiHarness, userId: string): Promise<number> {
@@ -113,7 +120,7 @@ describe('emailed reset and verify links in multi mode (REQ-721, REQ-723, D-2136
       local: true,
       oidc: false,
       providers: [],
-      signup: false,
+      signup: true,
       password_reset: true,
       captcha_site_key: null,
       terms_version: '2026-12-09',
@@ -273,7 +280,7 @@ describe('emailed reset and verify links in multi mode (REQ-721, REQ-723, D-2136
   });
 
   it('REQ-721: resend queues a verify link for an unverified address and the link verifies it', async () => {
-    const u = await person(h);
+    const u = await person(h, { password: false });
     expect((await post('/signup/resend', { email: u.email })).statusCode).toBe(202);
     const token = await linkToken(h, u.email, 'verify_email');
     expect((await post('/signup/verify', { token })).statusCode).toBe(204);
@@ -302,8 +309,27 @@ describe('emailed reset and verify links in multi mode (REQ-721, REQ-723, D-2136
     expect((await post('/signup/resend', { email: nobody })).statusCode).toBe(202);
   });
 
+  it('REQ-721: resend for an account with a password queues a reset link and retires earlier verify links', async () => {
+    const u = await person(h, { password: false });
+    await post('/signup/resend', { email: u.email });
+    const verify = await linkToken(h, u.email, 'verify_email');
+    await addPassword(h, u.id);
+    expect((await post('/signup/resend', { email: u.email })).statusCode).toBe(202);
+    const templates = (await mailTo(h, u.email)).map((m) => m.template).sort();
+    expect(templates).toEqual(['reset_password', 'verify_email']);
+    const res = await post('/signup/verify', { token: verify });
+    expect(res.statusCode).toBe(400);
+    expect(codeOf(res.body)).toBe('token_used');
+    const row = await h.db
+      .selectFrom('users')
+      .select('email_verified_at')
+      .where('id', '=', u.id)
+      .executeTakeFirstOrThrow();
+    expect(row.email_verified_at).toBeNull();
+  });
+
   it('REQ-721: a verify link sent before the email changed does not verify the new address', async () => {
-    const u = await person(h);
+    const u = await person(h, { password: false });
     await post('/signup/resend', { email: u.email });
     const token = await linkToken(h, u.email, 'verify_email');
     await h.db

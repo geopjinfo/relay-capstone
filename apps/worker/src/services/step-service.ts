@@ -64,6 +64,7 @@ import {
 } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SentToken } from './oauth2-tokens.js';
+import type { AiKeyChoice, AiKeyPolicy } from './ai-key-policy.js';
 import type { RunKeyResolver } from './run-key-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
@@ -109,6 +110,11 @@ export interface StepServiceDeps {
    * present only when this worker can open the secrets store.
    */
   readonly runKeys?: RunKeyResolver;
+  /**
+   * Multi mode on a worker with a real key: which key an unrouted model step may use (REQ-754).
+   * Absent in single mode, where every step runs on the install's key as before.
+   */
+  readonly aiKeys?: AiKeyPolicy;
   /**
    * RELAY_AI_NODE_MODELS: per-node models and their allowlist (REQ-289). A run pins its
    * workflow's choices at its first claim and keeps them (D-1506).
@@ -678,6 +684,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     /** Null when no executor ran: a resumed wait, or a result the planner decided. */
     elapsedMs: number | null,
     dispatchProvedNoEffect = false,
+    /** Multi mode: the key the attempt's calls ran on, when the policy chose one (REQ-754). */
+    aiKey?: 'operator' | 'mock',
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
     const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
@@ -732,9 +740,16 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
                     spent,
                   );
 
+    // A tenant-mock call spends nothing, so it is never booked: no AI spend, budget or meter
+    // counts it, whatever ai_prices says of the model it names (REQ-754, D-2186).
     const calls =
-      deps.costLedger === true
-        ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
+      deps.costLedger === true && aiKey !== 'mock'
+        ? ledgerCalls(
+            { stepSeq: planned.stepSeq, nodeId: planned.node.id },
+            attempt,
+            result,
+            aiKey === 'operator',
+          )
         : [];
 
     const holds =
@@ -820,6 +835,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
+    /** Multi mode: the key an unrouted model step was given before its hold (REQ-754). */
+    keyChoice?: Exclude<AiKeyChoice, { kind: 'refused' }>,
   ): Promise<{ result: StepResult; elapsedMs: number | null; blockedBeforeExecutor?: true }> {
     if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
@@ -942,6 +959,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       runCreatedAtMs: p.run.createdAt.getTime(),
       ...(p.run.runtimeLimits === undefined ? {} : { runtimeLimits: p.run.runtimeLimits }),
       ...(aiRoute === undefined ? {} : { aiRoute }),
+      ...(keyChoice?.kind === 'mock' ? { aiProvider: keyChoice.provider } : {}),
       ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
       workspaceId: p.run.workspaceId,
@@ -1021,6 +1039,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       openStep: p.openStep,
       scope: scopeOf(p),
       stepCeiling,
+      ...(p.run.runtimeLimits?.agent_turns == null
+        ? {}
+        : { agentTurnCap: p.run.runtimeLimits.agent_turns }),
       ...(await gateReads(p)),
       ...(await guardApprovalRead(p)),
       ...(await toolApprovalRead(p)),
@@ -1196,6 +1217,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
     }
+    // Multi mode: the key is decided before the hold, so a refused step holds nothing and fails
+    // ai_key_required, and a mock step is never priced at the operator's model (REQ-754).
+    const keyChoice =
+      deps.aiKeys !== undefined &&
+      isModelStep(planned) &&
+      planned.result === undefined &&
+      routeOf(p.run, planned) === undefined
+        ? await deps.aiKeys.choose(p.run.workspaceId)
+        : undefined;
+    if (keyChoice?.kind === 'refused')
+      return commitResult(lease, ctx, p, planned, keyChoice.result, attempt, null);
     // A routed step runs on the workspace's own key, so only an unrouted one spends the
     // operator's and is held to the org plan (REQ-752).
     const planHold = deps.planAiSpend !== undefined && routeOf(p.run, planned) === undefined;
@@ -1222,19 +1254,29 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         const refused = modelNotAllowed(planned.node.id, choice.model);
         return commitResult(lease, ctx, p, planned, refused, attempt, null);
       }
-      // Priced at the model an unrouted node will ask for, not AI_MODEL (REQ-289).
-      const refused = await holdBudget(
-        lease,
-        ctx,
-        planned,
-        attempt,
-        { ...holdSettings, model: choice.model },
-        { budgets: deps.aiBudgets !== undefined, plan: planHold },
-      );
+      // Priced at the model an unrouted node will ask for, not AI_MODEL (REQ-289). A tenant-mock
+      // step spends nothing, so it holds nothing (REQ-754).
+      const refused =
+        keyChoice?.kind === 'mock'
+          ? null
+          : await holdBudget(
+              lease,
+              ctx,
+              planned,
+              attempt,
+              { ...holdSettings, model: choice.model },
+              { budgets: deps.aiBudgets !== undefined, plan: planHold },
+            );
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
-    const { result, elapsedMs, blockedBeforeExecutor } = await execute(p, planned, attempt, ctx);
+    const { result, elapsedMs, blockedBeforeExecutor } = await execute(
+      p,
+      planned,
+      attempt,
+      ctx,
+      keyChoice,
+    );
     // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
     if (isAborted(ctx)) return { done: true, aborted: true };
     // A reclaimed dispatching row can already have been sent by its previous lease holder.
@@ -1250,7 +1292,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       planned.isSideEffect &&
       open?.status !== 'dispatching' &&
       (blockedBeforeExecutor === true || refusedBeforeSend);
-    return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs, proved);
+    return commitResult(
+      lease,
+      ctx,
+      p,
+      planned,
+      result,
+      attempt,
+      elapsedMs,
+      proved,
+      keyChoice?.kind,
+    );
   }
 
   /**

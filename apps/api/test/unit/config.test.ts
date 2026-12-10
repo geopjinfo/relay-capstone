@@ -52,6 +52,23 @@ describe('api config', () => {
     ).toContain('RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi');
   });
 
+  it('REQ-780: RELAY_OPERATOR_USER_IDS lists the platform operators in multi mode only', () => {
+    const multi = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    expect(loadApiConfig(multi).operatorUserIds).toEqual([]);
+    expect(
+      loadApiConfig({ ...multi, RELAY_OPERATOR_USER_IDS: 'usr_op1,usr_op2,usr_op1' })
+        .operatorUserIds,
+    ).toEqual(['usr_op1', 'usr_op2']);
+    expect(errorFor({ ...multi, RELAY_OPERATOR_USER_IDS: 'op@example.com' }).variables).toEqual([
+      'RELAY_OPERATOR_USER_IDS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', RELAY_OPERATOR_USER_IDS: 'usr_op1' })
+        .message,
+    ).toContain('RELAY_OPERATOR_USER_IDS: needs RELAY_TENANCY=multi');
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).operatorUserIds).toEqual([]);
+  });
+
   it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');
@@ -283,12 +300,23 @@ describe('api config', () => {
     }
   });
 
+  it("REQ-756: RELAY_RATE_ORG sets an org's request limit where its plan sets none, 6000 by default", () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).rateLimits?.limits.org).toBe(6_000);
+    const set = loadApiConfig({ ...prod, RELAY_RATE_ORG: '40' });
+    expect(set.rateLimits?.limits.org).toBe(40);
+    expect(set.settingsEnv.overrides).toEqual({});
+    for (const bad of ['0', '1000001', 'lots']) {
+      expect(errorFor({ ...prod, RELAY_RATE_ORG: bad }).variables).toEqual(['RELAY_RATE_ORG']);
+    }
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig(prod).rateLimits).toEqual({
       windowSeconds: 60,
-      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200 },
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200, org: 6_000 },
     });
     expect(
       loadApiConfig({
@@ -300,7 +328,7 @@ describe('api config', () => {
       }).rateLimits,
     ).toEqual({
       windowSeconds: 10,
-      limits: { hook_ip: 5, hook_workflow: 50, api_key: 20, session: 1_200 },
+      limits: { hook_ip: 5, hook_workflow: 50, api_key: 20, session: 1_200, org: 6_000 },
     });
     expect(loadApiConfig({ ...prod, RELAY_RATE_LIMITS: 'false' }).rateLimits).toBeNull();
     expect(
@@ -1839,6 +1867,26 @@ describe('terms version config (REQ-727)', () => {
     expect(loadApiConfig({ ...env, RELAY_TERMS_VERSION: 'v2.1' }).termsVersion).toBe('v2.1');
     expect(errorFor({ ...env, RELAY_TERMS_VERSION: 'v 2' }).variables).toEqual([
       'RELAY_TERMS_VERSION',
+    ]);
+  });
+});
+
+describe('sign-up config (REQ-720, REQ-724)', () => {
+  it('REQ-724: sign-up is open by default; the Turnstile pair goes together', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: STRONG };
+    expect(loadApiConfig(env).signup).toEqual({ mode: 'open', turnstile: null });
+    const both = loadApiConfig({
+      ...env,
+      RELAY_SIGNUP: 'invite_only',
+      RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample',
+      RELAY_TURNSTILE_SECRET: 'turnstile-secret',
+    });
+    expect(both.signup).toEqual({
+      mode: 'invite_only',
+      turnstile: { siteKey: '0x4AAAAexample', secret: 'turnstile-secret', failOpen: false },
+    });
+    expect(errorFor({ ...env, RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample' }).variables).toEqual([
+      'RELAY_TURNSTILE_SECRET',
     ]);
   });
 });

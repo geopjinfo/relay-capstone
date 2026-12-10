@@ -10,6 +10,7 @@ import type {
   ApiKeyRepository,
   AuditRepository,
   BillingHoldRepository,
+  OrgSuspensionRepository,
   IntakeHoldRepository,
   JobRepository,
   RunRepository,
@@ -292,6 +293,8 @@ export interface TriggerRepositories extends PlanRepositories {
   readonly secretBindings?: Pick<WorkflowSecretBindingRepository, 'list'>;
   /** Needed only with RELAY_BILLING on (REQ-773). */
   readonly billingHolds?: Pick<BillingHoldRepository, 'readOnlySince'>;
+  /** Needed only in multi mode (REQ-780). */
+  readonly orgSuspensions?: Pick<OrgSuspensionRepository, 'suspendedSince'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -324,6 +327,12 @@ interface PreVerified {
   readonly scheme: string;
   readonly signed: SignedKey;
 }
+
+/** A suspended org's refusal (REQ-780), the same for a trigger and a recovery confirm. */
+export const orgSuspendedFailure = (since: Date): ServiceFailure => ({
+  code: 'forbidden',
+  message: `this organization was suspended by the platform operator at ${since.toISOString()}; new runs start again once it is unsuspended`,
+});
 
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
@@ -378,6 +387,11 @@ export function createTriggerService(deps: {
    * its new runs are refused with 403 until Stripe reports it paid. Absent: never read.
    */
   readonly billingHold?: { readonly graceDays: number };
+  /**
+   * Multi mode (REQ-780, D-2181): a suspended org's new runs are refused with 403 until the
+   * operator unsuspends it. Absent (single mode): never read.
+   */
+  readonly orgSuspension?: boolean;
   /**
    * Multi mode (REQ-752, D-2183): a new run counts against the org plan's runs per month, read
    * through `plans` and `planUsage`. Absent: never read, as single mode's unlimited plan needs.
@@ -469,7 +483,15 @@ export function createTriggerService(deps: {
     }
     // Read now, so each request opens its own workspace's secrets (REQ-711).
     const ws = workspaceOf(workspaceId);
-    const key = await repos.secrets.readKey();
+    let key: Awaited<ReturnType<typeof repos.secrets.readKey>>;
+    try {
+      key = await repos.secrets.readKey();
+    } catch (err) {
+      // A shredded workspace (REQ-763) has no key to verify with, ever.
+      if (!(err instanceof SecretsUnavailableError)) throw err;
+      log.error({ signing_secret: name }, 'workspace key is unavailable for webhook signing');
+      return fail('secrets_unavailable', 'webhook signing is unavailable');
+    }
     const versions = await repos.secrets.activeVersions(name, SIGNING_VERSIONS);
     if (key === null || versions.length === 0) {
       log.error({ signing_secret: name }, 'webhook signing secret has no active version');
@@ -689,6 +711,33 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * Suspension (REQ-780): the same reach as dunning. A failure handler or a call_workflow child
+   * belongs to a run already going; stopping those is the claim's job, not admission's.
+   */
+  async function suspended(
+    repos: TriggerRepositories,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<ServiceFailure | null> {
+    if (
+      deps.orgSuspension !== true ||
+      triggerType === FAILURE_TRIGGER ||
+      triggerType === 'call_workflow'
+    ) {
+      return null;
+    }
+    if (repos.orgSuspensions === undefined)
+      throw new Error('the org suspension repository is not wired');
+    const since = await repos.orgSuspensions.suspendedSince();
+    if (since === null) return null;
+    log.warn(
+      { trigger_type: triggerType, suspended_at: since.toISOString() },
+      'trigger refused: org suspended',
+    );
+    return orgSuspendedFailure(since);
+  }
+
+  /**
    * The intake hold gate (REQ-385, D-1760 C1), before the run insert so a refusal commits
    * nothing: KEY SHARE on the workflow row, then the hold and, for a caller that can retry, the
    * held count. A schedule occurrence, a failure handler and a call_workflow child are never
@@ -769,6 +818,8 @@ export function createTriggerService(deps: {
     if (!connectionPins.ok) return connectionPins;
     // Operator re-runs still go through admission even when they carry handler provenance.
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
+    const halted = await suspended(repos, admissionTrigger, log);
+    if (halted !== null) return { ok: false, error: halted };
     const overdue = await billingHeld(repos, admissionTrigger, log);
     if (overdue !== null) return { ok: false, error: overdue };
     // A failure handler or a call_workflow child belongs to a run already going, as with dunning.

@@ -1,7 +1,7 @@
 <!-- doc: vetted 2026-12-09 -->
 # ADR-0012: Tenancy model
 
-- **Status:** Accepted (D-2000, D-2001).
+- **Status:** Accepted (D-2000, D-2001; webhook limits D-2176).
 - **Date:** 2026-12-09
 
 ## Context
@@ -15,7 +15,7 @@ v2 built the org > workspace > project hierarchy (migrations 0003, 0043, 0046), 
 3. **Boundaries.** The org is the account, quota, plan and billing boundary. The workspace stays the isolation boundary that RLS enforces. Quotas roll up from workspaces to the org.
 4. **Shared database.** One Postgres with RLS on `workspace_id` for the api and worker roles. Every account belongs to an org; signing up alone creates a personal org of one.
 5. **404 across tenants.** A resource in another tenant answers not found, never forbidden, so ids can't be probed.
-6. **Ids.** In multi mode the server assigns workflow ids (`wf_<ulid>`) and the definition's `id` becomes a slug unique per workspace. Single mode keeps client-chosen ids exactly. Webhook URLs stay `/hooks/{workflowId}`: a generated id is unguessable, so no tenant slug is needed in the path.
+6. **Ids.** In multi mode the server assigns workflow ids (`wf_<ulid>`) and the definition's `id` becomes a slug unique per workspace. Single mode keeps client-chosen ids exactly. Webhook URLs stay `/hooks/{workflowId}`: a generated id is unguessable, so no tenant slug is needed in the path. An id has 80 random bits, so guessing one is out of reach, and the per-address limit runs before the workflow lookup, so every probe of an unknown id is counted at the install's limit. Each workflow keeps its own limit, set by its workspace, so one tenant's traffic never spends another's (REQ-766).
 7. **Worker under RLS.** The worker sets `relay.workspace_id` from the claimed job row in each job transaction, right after the fenced UPDATE, and its role gets restrictive workspace policies, in both modes. It runs tenant code (HTTP, code steps, agents), so code alone isn't a wall.
 8. **Fair share.** A per-org running cap and round robin across orgs with due work, inside the existing `FOR UPDATE SKIP LOCKED` claim with `lease_version` fencing, behind `RELAY_FAIR_CLAIM` until the noisy-neighbour drill passes. With one org it is a no-op.
 9. **Hosted AI is BYOK.** Tenant runs use the tenant's own model keys or the mock; the operator's key only when a plan includes it, and that spend is metered.

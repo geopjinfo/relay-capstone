@@ -29,6 +29,7 @@ import {
   lintDefinition,
   resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
+  typesOutsidePlan,
   validateDefinition,
   type Catalog,
   type CodeSourceProblem,
@@ -358,6 +359,35 @@ export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Pro
 
 /** A new workflow, with the plan warning when it leaves the org at 80% or more (REQ-752). */
 export type CreatedWorkflow = WorkflowRecord & { readonly planWarning?: PlanWarning };
+
+/** The first node whose extension type the org's plan leaves out, as a publish refusal. */
+async function typesOutsideOrgPlanOf(
+  repos: Pick<Repositories, 'orgPlans'>,
+  definition: WorkflowDefinition,
+  extension: ExtensionCatalog | null | undefined,
+): Promise<Result<never> | undefined> {
+  if (extension === null || extension === undefined) return undefined;
+  const types = definition.nodes.map((n) => n.type);
+  const extensionTypes = new Set(extension.nodeTypes);
+  // Only a definition with an extension step reads the plan at all.
+  if (!types.some((t) => extensionTypes.has(t))) return undefined;
+  const allowed = await repos.orgPlans.extensionNodes();
+  const [first] = typesOutsidePlan(types, extensionTypes, allowed);
+  if (first === undefined) return undefined;
+  const index = definition.nodes.findIndex((n) => n.type === first);
+  const nodeId = definition.nodes[index]?.id ?? first;
+  return fail(
+    'invalid_node_type',
+    `Node ${nodeId} is a ${first} step, which is not part of this organization's plan`,
+    [
+      {
+        code: 'invalid_node_type',
+        path: `nodes.${String(index)}.type`,
+        message: `${first} steps are not part of this organization's plan`,
+      },
+    ],
+  );
+}
 
 export function createWorkflowService(deps: {
   /** `plans` and `planUsage` are read only with `planLimits` set. */
@@ -776,6 +806,9 @@ export function createWorkflowService(deps: {
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
     }
+    // The org's plan may leave extension types out (REQ-765); refuse here, not at the step.
+    const outside = await typesOutsideOrgPlanOf(repos, frozen.value, deps.extension);
+    if (outside !== undefined) return outside;
     // Git deploys ask too: Relay-Git-Commit is an unverified drift guard, not proof of a review.
     if (
       reviewNeeded &&

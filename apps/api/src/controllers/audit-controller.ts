@@ -6,13 +6,19 @@ import type {
   AuditVerifyQuery,
   AuditVerifyResult,
   ErrorBody,
+  OrgAuditEvent,
+  OrgAuditEventList,
+  OrgAuditEventListQuery,
+  OrgAuditExportQuery,
 } from '@relay/contract';
-import { toCsv, toJsonl } from '../lib/audit-export.js';
+import { toCsv, toJsonl, toOrgCsv } from '../lib/audit-export.js';
 import type { AuditSource } from '../lib/audit-source.js';
 import type {
   AuditEventView,
   AuditFilterView,
   AuditReadService,
+  OrgAuditEventView,
+  OrgAuditFilterView,
 } from '../services/audit-read-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -21,6 +27,14 @@ export interface AuditController {
   verify(query: AuditVerifyQuery): Promise<HttpResult<AuditVerifyResult | ErrorBody>>;
   /** The body is the export's text; its content type and file name ride in the headers. */
   export(query: AuditExportQuery, source: AuditSource): Promise<HttpResult<string | ErrorBody>>;
+  orgList(
+    query: OrgAuditEventListQuery,
+    source: AuditSource,
+  ): Promise<HttpResult<OrgAuditEventList | ErrorBody>>;
+  orgExport(
+    query: OrgAuditExportQuery,
+    source: AuditSource,
+  ): Promise<HttpResult<string | ErrorBody>>;
 }
 
 export function toWireEvent(e: AuditEventView): AuditEvent {
@@ -42,8 +56,22 @@ export function toWireEvent(e: AuditEventView): AuditEvent {
   };
 }
 
+const toWireOrgEvent = (e: OrgAuditEventView): OrgAuditEvent => ({
+  ...toWireEvent(e),
+  workspace_id: e.workspaceId,
+});
+
+function orgFilterOf(q: OrgAuditEventListQuery | OrgAuditExportQuery): OrgAuditFilterView {
+  return {
+    ...filterOf(q),
+    ...(q.workspaceId === undefined ? {} : { workspaceId: q.workspaceId }),
+  };
+}
+
 /** The query's filters, without paging or format, and without the ones left unset. */
-function filterOf(q: AuditEventListQuery | AuditExportQuery): AuditFilterView {
+function filterOf(
+  q: AuditEventListQuery | AuditExportQuery | OrgAuditEventListQuery | OrgAuditExportQuery,
+): AuditFilterView {
   const { from, to, actorType, actorId, area, action, targetType, targetId, channel, outcome } = q;
   return {
     ...(from === undefined ? {} : { from }),
@@ -108,6 +136,28 @@ export function createAuditController(service: AuditReadService): AuditControlle
         headers: {
           'content-type': CONTENT_TYPE[query.format],
           'content-disposition': `attachment; filename="audit-events.${query.format}"`,
+          'cache-control': 'no-store',
+        },
+      };
+    },
+    async orgList(query, source) {
+      const res = await service.orgList(orgFilterOf(query), query.limit, query.cursor, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.listAuditEvents,
+        body: { events: res.value.events.map(toWireOrgEvent), next_cursor: res.value.nextCursor },
+      };
+    },
+    async orgExport(query, source) {
+      const res = await service.orgExport(orgFilterOf(query), query.format, source);
+      if (!res.ok) return toErrorResult(res.error);
+      const events = res.value.map(toWireOrgEvent);
+      return {
+        status: SUCCESS_STATUS.exportAudit,
+        body: query.format === 'csv' ? toOrgCsv(events) : toJsonl(events),
+        headers: {
+          'content-type': CONTENT_TYPE[query.format],
+          'content-disposition': `attachment; filename="org-audit-events.${query.format}"`,
           'cache-control': 'no-store',
         },
       };
