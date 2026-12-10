@@ -14,6 +14,7 @@ import {
   deleteAccount,
   getAccount,
   renameAccount,
+  unlinkIdentity,
   type PasswordChangeBody,
 } from '../api/account-settings.js';
 
@@ -99,4 +100,16 @@ export function useTotp() {
     gcTime: 0,
   });
   return { begin, confirm, disable, refresh };
+}
+
+/** Unlinking a provider (REQ-722); the account is re-read so the card shows what is left. */
+export function useUnlinkIdentity() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (provider: string) => unlinkIdentity(client, provider),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.account() });
+    },
+  });
 }

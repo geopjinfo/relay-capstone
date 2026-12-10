@@ -20,9 +20,11 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
   totp_enrolment_required:
     'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
   link_required:
-    'An account with this email already exists. Sign in with your password, then link this provider from your account page.',
-  identity_taken: 'That provider account is already linked to another Relay account.',
-  reauth_required: 'For your safety, sign in again before linking a provider.',
+    'An account with this email already exists, and it can’t be linked on its own. Sign in with your password, then link the provider under Account.',
+  identity_taken:
+    'That provider account belongs to a different Relay account. Sign in with that account, or with your email and password.',
+  reauth_required:
+    'Linking a provider needs a recent sign-in. Sign in again, then link it under Account within 10 minutes.',
   sso_not_configured: 'No organization has single sign-on for that email domain.',
   sso_required: 'Your organization signs you in through its own provider. Use Sign in with SSO.',
   terms_outdated: 'The terms changed while you were signing up. Read them again, then continue.',
@@ -30,6 +32,7 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     "We couldn't create an account that way. Try again later, or sign up with your email.",
 };
 
+/** The line for a provider sign-in that sent the browser back with `?error=` (REQ-211, REQ-722). */
 export function providerError(code: string | null): string | null {
   if (code === null) return null;
   for (const [known, message] of Object.entries(PROVIDER_ERRORS)) {

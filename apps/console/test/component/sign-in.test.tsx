@@ -199,6 +199,19 @@ describe('console sign-in', () => {
     expect(window.location.hash).toBe('#/sign-in?error=totp_enrolment_required');
   });
 
+  it('REQ-722: Google and GitHub refusals say what to do next', async () => {
+    const lines = {
+      link_required: /Sign in with your password, then link the provider under Account/,
+      identity_taken: /belongs to a different Relay account/,
+      reauth_required: /Sign in again, then link it under Account within 10 minutes/,
+    };
+    for (const [code, line] of Object.entries(lines)) {
+      const view = renderSignIn(SIGNED_OUT, `#/sign-in?error=${code}`);
+      expect(await screen.findByRole('alert')).toHaveTextContent(line);
+      view.unmount();
+    }
+  });
+
   it('REQ-731: SSO marks the tab across the provider round trip', async () => {
     const user = userEvent.setup();
     vi.mocked(markFreshSignIn).mockClear();

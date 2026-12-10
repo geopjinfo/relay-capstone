@@ -48,9 +48,11 @@ function Signup(props: { invite: string | null; error: string | null }): JSX.Ele
   // From the invite page the token comes in memory; an older `?invite=` link is read once and
   // dropped from the address bar.
   const [invite] = useState(() => props.invite ?? takeInvite());
+  // A provider sign-up that didn't finish comes back with `?error=`; kept past the URL clean-up.
+  const [providerFailure] = useState(() => signupProviderError(props.error));
   useEffect(() => {
-    if (props.invite !== null) forgetToken('/signup');
-  }, [props.invite]);
+    if (props.invite !== null || props.error !== null) forgetToken('/signup');
+  }, [props.invite, props.error]);
   const options = useSignInOptions();
   if (sentTo !== null) return <CheckInboxPage email={sentTo} />;
   if (options.isPending) return <Loading />;
@@ -76,7 +78,7 @@ function Signup(props: { invite: string | null; error: string | null }): JSX.Ele
     <SignupPage
       options={options.data}
       inviteToken={invite}
-      providerFailure={signupProviderError(props.error)}
+      providerFailure={providerFailure}
       onSent={setSentTo}
     />
   );
