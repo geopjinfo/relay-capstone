@@ -5360,6 +5360,14 @@ Part two (D-2075) keeps each org's subscription from Stripe's webhook.
 - An active subscription whose `plan_key` is a self-serve catalog plan (REQ-770) sets that plan's limits on the org; a cancelled one drops the org to `free`; any other event leaves the plan.
 - `org_billing` (migration 0134) keeps the customer, subscription, status and the start of a failing streak. `relay_billing_apply` records each event id once (a redelivery answers `duplicate`), ignores an event older than the last applied (`stale`), records an unknown org as `unknown_org`, a customer or subscription another org holds as `mismatch` (also when two orgs race for one customer), an old subscription while a newer one is live as `superseded`, and sets the plan in the same transaction. It sets only `free` or `team` and never replaces an operator-set `contact` or `unlimited` plan. The api reads only its own org's billing row and writes it only through the function; the worker can't call it.
 
+Part three (D-2077) lets an org owner start and manage the subscription.
+- With `RELAY_BILLING` on and `STRIPE_SECRET_KEY`, `STRIPE_TEAM_PRICE_ID` and a valid `RELAY_PUBLIC_URL` set (each refused without the others), `GET /billing`, `POST /billing/checkout` and `POST /billing/portal` exist; without the key they are absent and the webhook still works.
+- Only an org owner's session may call them; no API key can, whatever its scopes.
+- `GET /billing` answers the status, when a failing streak began, and whether a customer exists.
+- `POST /billing/checkout` takes `{"plan_key": "team"}` (other keys are 400), makes the org a Stripe customer if it isn't one (the key `relay-customer-<org>` lets a retry within 24 h reuse it), and answers the Checkout URL. It is refused with 400 while the org's subscription is `active` or `past_due`, so a second subscription can't bill twice.
+- `POST /billing/portal` answers a Customer Portal URL for the org's customer, or 404 before there is one. Both pages send the browser back to `<RELAY_PUBLIC_URL>/#/billing`.
+- Each started Checkout and opened Portal is an audit row (`platform`, `checkout_started` or `portal_opened`). Stripe is called between short transactions, never inside one; a Stripe failure is logged with Stripe's status and code and answered 500.
+
 ### REQ-773 Dunning: read-only after a payment grace (v3 Could, T7)
 With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` for 7 days (from the first failing event, REQ-771) gets no new runs until Stripe reports it paid.
 - A manual trigger, a webhook, a scheduled fire, a re-run (a failure handler's included) and a recovery confirm are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on. A recovery preview lists the run as ineligible with `payment_overdue`.

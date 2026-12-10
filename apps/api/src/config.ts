@@ -183,6 +183,12 @@ export const API_ENV_SCHEMA = z
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
     STRIPE_WEBHOOK_SECRET: z.string().min(16).max(1_024).optional(),
+    // Checkout and the Customer Portal (REQ-771 part three); optional, both or neither.
+    STRIPE_SECRET_KEY: z.string().min(20).max(256).optional(),
+    STRIPE_TEAM_PRICE_ID: z
+      .string()
+      .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
+      .optional(),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
@@ -439,7 +445,16 @@ export interface ApiConfig {
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
-  readonly billing: { readonly webhookSecrets: readonly string[] } | null;
+  readonly billing: {
+    readonly webhookSecrets: readonly string[];
+    /** Set only with STRIPE_SECRET_KEY; the key is never logged. */
+    readonly checkout: {
+      readonly secretKey: string;
+      readonly teamPriceId: string;
+      /** The console's billing page, where Stripe sends the browser back. */
+      readonly returnUrl: string;
+    } | null;
+  } | null;
   /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
@@ -579,6 +594,7 @@ export const API_SECRET_FILES = [
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
   'STRIPE_WEBHOOK_SECRET',
+  'STRIPE_SECRET_KEY',
   'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
@@ -795,6 +811,9 @@ export function loadApiConfig(
     parsed.data.STRIPE_WEBHOOK_SECRET === undefined
       ? [{ path: 'STRIPE_WEBHOOK_SECRET', message: 'is required when RELAY_BILLING=true' }]
       : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_BILLING')
+      ? checkoutIssues(parsed.data)
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
@@ -1004,6 +1023,16 @@ export function loadApiConfig(
             webhookSecrets: e.STRIPE_WEBHOOK_SECRET.split(',')
               .map((s) => s.trim())
               .filter((s) => s.length > 0),
+            checkout:
+              e.STRIPE_SECRET_KEY !== undefined &&
+              e.STRIPE_TEAM_PRICE_ID !== undefined &&
+              publicUrlOf(e.RELAY_PUBLIC_URL) !== null
+                ? {
+                    secretKey: e.STRIPE_SECRET_KEY,
+                    teamPriceId: e.STRIPE_TEAM_PRICE_ID,
+                    returnUrl: `${publicUrlOf(e.RELAY_PUBLIC_URL) ?? ''}/#/billing`,
+                  }
+                : null,
           }
         : null,
     emailApprovals:
@@ -1125,6 +1154,25 @@ function publicUrlOf(raw: string | undefined): string | null {
   const url = raw === undefined ? null : URL.parse(raw);
   if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
   return url.href.replace(/\/+$/, '');
+}
+
+/** Checkout needs its key, the plan's price and a URL to send the browser back to (REQ-771). */
+function checkoutIssues(e: {
+  readonly STRIPE_SECRET_KEY?: string | undefined;
+  readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly RELAY_PUBLIC_URL?: string | undefined;
+}): { path: string; message: string }[] {
+  if (e.STRIPE_SECRET_KEY === undefined) {
+    return e.STRIPE_TEAM_PRICE_ID === undefined
+      ? []
+      : [{ path: 'STRIPE_SECRET_KEY', message: 'is required with STRIPE_TEAM_PRICE_ID' }];
+  }
+  return [
+    ...(e.STRIPE_TEAM_PRICE_ID === undefined
+      ? [{ path: 'STRIPE_TEAM_PRICE_ID', message: 'is required with STRIPE_SECRET_KEY' }]
+      : []),
+    ...(publicUrlOf(e.RELAY_PUBLIC_URL) === null ? [PUBLIC_URL_ISSUE] : []),
+  ];
 }
 
 const PUBLIC_URL_ISSUE = {

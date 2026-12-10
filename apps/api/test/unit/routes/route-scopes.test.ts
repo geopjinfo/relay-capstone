@@ -98,6 +98,7 @@ async function platformRoutesFor(
       ? {}
       : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
+    ...(config.billing === null ? {} : { billing: config.billing }),
     ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
@@ -408,6 +409,10 @@ describe('route scopes', () => {
       RELAY_TEAMS_APP_PASSWORD: 'p'.repeat(32),
       RELAY_TEAMS_TENANT_ID: '66666666-7777-4888-8999-000000000000',
       RELAY_PUBLIC_URL: 'https://relay.example.com',
+      RELAY_BILLING: 'true',
+      STRIPE_WEBHOOK_SECRET: 'w'.repeat(32),
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_team1',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -1347,6 +1352,9 @@ describe('route scopes', () => {
       'POST /runs/:runId/erase': 'no_key',
       'POST /data/erasure': 'no_key',
       'GET /admin/features': 'no_key',
+      'GET /billing': 'no_key',
+      'POST /billing/checkout': 'no_key',
+      'POST /billing/portal': 'no_key',
     });
   });
 
@@ -1666,6 +1674,9 @@ describe('route scopes', () => {
         'POST /runs/:runId/erase',
         'POST /data/erasure',
         'GET /admin/features',
+        'GET /billing',
+        'POST /billing/checkout',
+        'POST /billing/portal',
       ].sort(),
     );
   });

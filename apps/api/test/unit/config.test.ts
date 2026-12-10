@@ -998,6 +998,7 @@ describe('stripe billing config (REQ-771)', () => {
   it('REQ-771: the flag reads every signing secret during a rotation and is null when off', () => {
     expect(loadApiConfig(READY).billing).toEqual({
       webhookSecrets: ['whsec_current_secret', 'whsec_previous_secret'],
+      checkout: null,
     });
     expect(loadApiConfig({ ...READY, RELAY_BILLING: 'false' }).billing).toBeNull();
   });
@@ -1008,6 +1009,28 @@ describe('stripe billing config (REQ-771)', () => {
     );
     expect(errorFor(withoutSecret).variables).toEqual(['STRIPE_WEBHOOK_SECRET']);
     expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain('RELAY_BILLING');
+  });
+
+  it('REQ-771: Checkout reads its key, the team price and returns to the console billing page', () => {
+    const env = {
+      ...READY,
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_Team123',
+      RELAY_PUBLIC_URL: 'https://relay.example.com/',
+    };
+    expect(loadApiConfig(env).billing?.checkout).toEqual({
+      secretKey: 'k'.repeat(32),
+      teamPriceId: 'price_Team123',
+      returnUrl: 'https://relay.example.com/#/billing',
+    });
+    const without = (name: keyof typeof env) =>
+      errorFor(Object.fromEntries(Object.entries(env).filter(([k]) => k !== name))).variables;
+    expect(without('STRIPE_TEAM_PRICE_ID')).toEqual(['STRIPE_TEAM_PRICE_ID']);
+    expect(without('STRIPE_SECRET_KEY')).toEqual(['STRIPE_SECRET_KEY']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(errorFor({ ...env, STRIPE_TEAM_PRICE_ID: 'prod_x' }).variables).toEqual([
+      'STRIPE_TEAM_PRICE_ID',
+    ]);
   });
 });
 

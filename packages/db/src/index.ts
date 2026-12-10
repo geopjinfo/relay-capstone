@@ -372,8 +372,11 @@ export {
 export {
   BILLING_OUTCOMES,
   BILLING_STATUSES,
+  createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
+  type BillingAccount,
+  type BillingAccountRepository,
   type BillingEvent,
   type BillingHoldRepository,
   type BillingOutcome,

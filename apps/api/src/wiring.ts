@@ -10,6 +10,7 @@ import {
   type ExchangeOptions,
   type KekSealer,
   type ErrorReporter,
+  createStripeClient,
 } from '@relay/clients';
 import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
@@ -78,6 +79,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createUsageRepository,
+  createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
   createHealthRepository,
@@ -379,6 +381,7 @@ import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
+import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
@@ -393,9 +396,11 @@ import { createSetupService } from './services/setup-service.js';
 import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
+import { billingRoutes } from './routes/billing-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
+import { createBillingService, type BillingGateway } from './services/billing-service.js';
 import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
 import {
   createRetentionJob,
@@ -481,6 +486,8 @@ const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 const AI_DRIFT_SWEEP_MS = 3_600_000;
 // A week to update a card before new runs stop (REQ-773, D-2076).
 const BILLING_GRACE_DAYS = 7;
+// Checkout and Portal sessions answer in well under a second; a hung call shouldn't hold a request.
+const STRIPE_TIMEOUT_MS = 10_000;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
@@ -538,7 +545,17 @@ export interface Wiring {
     readonly respond?: SlackResponder;
   };
   /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
-  readonly billing?: { readonly webhookSecrets: readonly string[] };
+  readonly billing?: {
+    readonly webhookSecrets: readonly string[];
+    /** Checkout and the Portal (REQ-771 part three); absent or null without a Stripe key. */
+    readonly checkout?: {
+      readonly secretKey: string;
+      readonly teamPriceId: string;
+      readonly returnUrl: string;
+    } | null;
+    /** Tests stand in for Stripe; otherwise the client is built from the key. */
+    readonly stripe?: BillingGateway;
+  };
   /** Email approval links' shared secret (REQ-464), from the config. */
   readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
@@ -2363,6 +2380,33 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          // Stripe Checkout and Portal (REQ-771 part three): RELAY_BILLING with a Stripe key.
+          ...(w.billing?.checkout === undefined || w.billing.checkout === null
+            ? []
+            : [
+                billingRoutes(
+                  createBillingController(
+                    createBillingService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          billingAccounts: createBillingAccountRepository(ex, DEFAULT_SCOPE),
+                          audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                        }),
+                        hooks,
+                      ),
+                      stripe:
+                        w.billing.stripe ??
+                        createStripeClient({
+                          secretKey: w.billing.checkout.secretKey,
+                          timeoutMs: STRIPE_TIMEOUT_MS,
+                        }),
+                      prices: { team: w.billing.checkout.teamPriceId },
+                      returnUrl: w.billing.checkout.returnUrl,
+                    }),
+                  ),
+                ),
+              ]),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [

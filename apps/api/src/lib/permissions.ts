@@ -35,6 +35,7 @@ export const ACTIONS = [
   'client_errors:report',
   'slack:link',
   'teams:link',
+  'billing:manage',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -114,6 +115,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   // A key is no person, so it has no Slack account to link (REQ-461).
   'slack:link': NO_KEY,
   'teams:link': NO_KEY,
+  // Paying is a person's decision, so no key may start it (REQ-771).
+  'billing:manage': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -157,6 +160,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',
+  'billing:manage': 'owner',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */
