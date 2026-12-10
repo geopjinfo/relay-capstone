@@ -83,6 +83,8 @@ async function seedTenant(
       orgId,
       `Workspace ${label.toUpperCase()}`,
     ]);
+    // A real org always has a plan row (relay_create_org); empty limits mean none are set.
+    await c.query(`INSERT INTO org_plans (org_id, plan_key) VALUES ($1, 'free')`, [orgId]);
   }
   const userId = `usr_${tag}`;
   const userEmail = `${tag}@tenant-${label}.example`;

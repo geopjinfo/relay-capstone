@@ -146,12 +146,15 @@ export interface JobRepository {
    * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
    * The cap is soft: claims racing in one org each count committed leases only.
    * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
+   * With `planCaps` (multi mode, REQ-744) an org is also skipped at its plan's `running_jobs`
+   * live leases: an implicit org-wide concurrency key. A reclaim ignores both caps.
    */
   claimFair(
     owner: string,
     leaseMs: number,
     orgCap: number | null,
     features?: readonly string[],
+    planCaps?: boolean,
   ): Promise<ClaimOutcome | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
@@ -673,7 +676,7 @@ export function createJobRepository(
       );
     },
 
-    async claimFair(owner, leaseMs, orgCap, features = []) {
+    async claimFair(owner, leaseMs, orgCap, features = [], planCaps = false) {
       if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
         throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
       }
@@ -719,8 +722,11 @@ export function createJobRepository(
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
             LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
+            LEFT JOIN org_plans p ON ${planCaps}::boolean AND p.org_id = o.org_id
            WHERE o.org_id IS NOT NULL
              AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)
+             AND (p.limits ->> 'running_jobs' IS NULL
+                  OR coalesce(l.n, 0) < (p.limits ->> 'running_jobs')::int)
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id

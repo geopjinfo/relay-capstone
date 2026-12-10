@@ -66,13 +66,18 @@ async function queue(org: string, agoMs: number, features: string[] = []): Promi
 }
 
 /** A claim as the worker role makes it; `lockTimeout` makes any wait on a lock fail fast. */
-async function claim(orgCap: number | null = null, features: string[] = [], lockTimeout = '5s') {
+async function claim(
+  orgCap: number | null = null,
+  features: string[] = [],
+  lockTimeout = '5s',
+  planCaps = false,
+) {
   return kdb.transaction().execute(async (trx) => {
     await sql`SET LOCAL ROLE relay_worker`.execute(trx);
     // The lease service claims across workspaces (REQ-714).
     await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
     await sql`SELECT set_config('lock_timeout', ${lockTimeout}, true)`.execute(trx);
-    return createRepositories(trx).jobs.claimFair('w-fair', 30_000, orgCap, features);
+    return createRepositories(trx).jobs.claimFair('w-fair', 30_000, orgCap, features, planCaps);
   });
 }
 
@@ -152,6 +157,59 @@ describe('fair claim', () => {
     );
     await expect(claim(1)).resolves.toBeNull();
     expect(await orgOf((await claim(2))?.lease.runId)).toBe('org_fc_a');
+  });
+
+  it("REQ-744: with plan caps an org at its plan's running_jobs is skipped, as an org-wide key; without them it is not", async () => {
+    await db.pool.query(
+      `INSERT INTO org_plans (org_id, plan_key, limits)
+       VALUES ('org_fc_a', 'free', '{"running_jobs": 1}'), ('org_fc_b', 'team', '{"running_jobs": null}')
+       ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
+    );
+    try {
+      const a1 = await queue('a', 60_000);
+      const a2 = await queue('a', 59_000);
+      await db.pool.query(
+        `UPDATE jobs SET state = 'leased', lease_owner = 'w-other',
+                lease_expires_at = now() + interval '1 minute' WHERE run_id = $1`,
+        [a1],
+      );
+      await expect(claim(null, [], '5s', true)).resolves.toBeNull();
+      // Another org with no running cap is served past the capped one.
+      const b = await queue('b', 1_000);
+      expect((await claim(null, [], '5s', true))?.lease.runId).toBe(b);
+      expect((await claim(null, [], '5s', true))?.lease.runId ?? null).toBeNull();
+      // Plan caps off (single mode): the plan is not read.
+      expect((await claim(null, [], '5s', false))?.lease.runId).toBe(a2);
+    } finally {
+      await db.pool.query(`DELETE FROM org_plans WHERE org_id IN ('org_fc_a', 'org_fc_b')`);
+    }
+  });
+
+  it('REQ-744: an expired lease of a capped org is still reclaimed', async () => {
+    await db.pool.query(
+      `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 1}')
+       ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
+    );
+    try {
+      const a1 = await queue('a', 60_000);
+      const a2 = await queue('a', 50_000);
+      await db.pool.query(
+        `UPDATE jobs SET state = 'leased', lease_owner = 'w-other',
+                lease_expires_at = now() + interval '1 minute' WHERE run_id = $1`,
+        [a1],
+      );
+      await db.pool.query(
+        `UPDATE jobs SET state = 'leased', lease_owner = 'w-gone',
+                lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+        [a2],
+      );
+      expect((await claim(null, [], '5s', true))?.lease).toMatchObject({
+        runId: a2,
+        reclaimed: true,
+      });
+    } finally {
+      await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_fc_a'`);
+    }
   });
 
   it('REQ-742: an expired lease is reclaimed before any ready job', async () => {
