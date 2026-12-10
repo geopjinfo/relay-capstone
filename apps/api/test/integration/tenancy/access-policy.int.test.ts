@@ -176,6 +176,41 @@ describe('org access policy routes (REQ-729)', () => {
     }
   });
 
+  it("REQ-729: the sso block names the org's provider, its issuer and whether it is enforced", async () => {
+    await owner.tdb.pool.query(
+      `INSERT INTO org_sso (org_id, issuer, client_id, client_secret_sealed, client_secret_kek, enforced)
+       VALUES ($1, 'https://idp.example.com', 'relay-app', $2, 'kek_test', true)`,
+      [orgId, randomBytes(48)],
+    );
+    const oidc = AccessPolicy.parse(
+      JSON.parse((await send(zed.headers, 'GET', '/orgs/access-one/access')).body),
+    );
+    expect(oidc.sso).toEqual({
+      provider: 'oidc',
+      issuer: 'https://idp.example.com',
+      enforced: true,
+    });
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/orgs',
+      headers: { ...ana.headers, ...JSON_TYPE },
+      payload: JSON.stringify({ name: 'access-two', slug: 'access-two' }),
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    await owner.tdb.pool.query(
+      `INSERT INTO org_sso (org_id, protocol, saml_entry_point, saml_idp_issuer, saml_idp_certs)
+       VALUES ($1, 'saml', 'https://saml.example.com/sso', 'urn:example:idp', $2)`,
+      [
+        SwitcherOrg.parse(JSON.parse(made.body)).id,
+        '-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----',
+      ],
+    );
+    const saml = AccessPolicy.parse(
+      JSON.parse((await send(ana.headers, 'GET', '/orgs/access-two/access')).body),
+    );
+    expect(saml.sso).toEqual({ provider: 'saml', issuer: 'urn:example:idp', enforced: false });
+  });
+
   it('REQ-729: members get 403, strangers 404, no session 401 and a write without the CSRF header 403', async () => {
     const write = { mode: 'invite_only', domains: [], default_role: 'viewer' };
     expect((await send(mo.headers, 'GET', '/orgs/access-one/access')).statusCode).toBe(403);

@@ -144,7 +144,7 @@ export function createAccessPolicyService(deps: {
 
   const writeRow = (w: AccessPolicyWrite) => ({
     mode: w.mode,
-    // A list left from another mode is kept, so switching back restores it (D-2121).
+    // Stored as sent in every mode; the console sends none outside allowed domains (D-2121).
     domains: w.domains,
     defaultRole: w.default_role,
   });
@@ -186,6 +186,7 @@ export function createAccessPolicyService(deps: {
       if (write.mode === 'anyone') return fail('invalid_request', NO_ANYONE);
       const res = await deps.policies.setForOrg(user.id, org.value.orgId, writeRow(write));
       if (res === 'denied') return fail('forbidden', ADMINS_ONLY);
+      if (res === 'invalid') return fail('invalid_request', NO_ANYONE);
       return orgView(user, org.value.orgId);
     },
   };

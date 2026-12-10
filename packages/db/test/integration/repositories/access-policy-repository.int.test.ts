@@ -69,6 +69,14 @@ describe('org access policy (REQ-729)', () => {
     expect(await policies.forOrg(OTHER, 'org_ap2')).toBeNull();
   });
 
+  it("REQ-729: an org can't be open to anyone, even from a row single mode left", async () => {
+    const anyone = { mode: 'anyone', domains: [], defaultRole: 'viewer' } as const;
+    expect(await policies.setForOrg(OWNER, 'org_ap', anyone)).toBe('invalid');
+    expect(await policies.setForOrg(MEMBER, 'org_ap', anyone)).toBe('denied');
+    await db.pool.query(`UPDATE access_policies SET mode = 'anyone' WHERE org_id = 'org_ap'`);
+    expect(await policies.forOrg(OWNER, 'org_ap')).toMatchObject({ mode: 'invite_only' });
+  });
+
   it('REQ-729: the api role reads and writes the table only through the functions', async () => {
     await expect(apiPool.query('SELECT * FROM access_policies')).rejects.toMatchObject({
       code: '42501',

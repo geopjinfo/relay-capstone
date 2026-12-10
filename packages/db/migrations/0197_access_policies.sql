@@ -25,6 +25,8 @@ CREATE INDEX access_policies_updated_by_idx ON access_policies (updated_by)
   WHERE updated_by IS NOT NULL;
 
 ALTER TABLE access_policies ENABLE ROW LEVEL SECURITY;
+-- The api has no grant today and reads through the owner functions below; the org policy is what
+-- REQ-703's RLS lint asks of an org_id table, so a later grant can't skip org scoping.
 CREATE POLICY access_policies_api_org ON access_policies AS RESTRICTIVE TO relay_api
   USING (org_id IN (SELECT workspaces.org_id FROM workspaces
                     WHERE workspaces.id = current_setting('relay.workspace_id', true)))
@@ -34,21 +36,26 @@ CREATE POLICY access_policies_api_org ON access_policies AS RESTRICTIVE TO relay
 DO $$
 BEGIN
   -- An org's policy for its owners and admins: one row whose `allowed` says whether the caller
-  -- may see it, with the policy columns null when the org has never set one.
+  -- may see it, with the policy columns null when the org has never set one. A multi-mode org
+  -- can't be open to anyone, so an `anyone` left on the default org from single mode reads as
+  -- invite only.
   EXECUTE format($f$
     CREATE FUNCTION relay_access_policy(p_user text, p_org_id text)
       RETURNS TABLE (allowed boolean, mode text, domains jsonb, default_role text,
                      updated_at timestamptz)
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
-      SELECT m.role IN ('owner', 'admin'), p.mode, p.domains, p.default_role, p.updated_at
+      SELECT m.role IN ('owner', 'admin'),
+             CASE WHEN p.mode = 'anyone' THEN 'invite_only' ELSE p.mode END,
+             p.domains, p.default_role, p.updated_at
         FROM (SELECT 1) one
         LEFT JOIN org_memberships m ON m.user_id = p_user AND m.org_id = p_org_id
         LEFT JOIN access_policies p ON p.org_id = p_org_id AND m.role IN ('owner', 'admin')
     $body$
   $f$, current_schema());
 
-  -- Sets an org's policy for one of its owners or admins: 'done', or 'denied' for anyone else.
+  -- Sets an org's policy for one of its owners or admins: 'done', 'denied' for anyone else, or
+  -- 'invalid' for `anyone`, which no multi-mode org may choose.
   EXECUTE format($f$
     CREATE FUNCTION relay_set_access_policy(p_user text, p_org_id text, p_mode text,
                                             p_domains jsonb, p_default_role text)
@@ -60,6 +67,9 @@ BEGIN
     BEGIN
       IF v_role IS NULL OR v_role NOT IN ('owner', 'admin') THEN
         RETURN 'denied';
+      END IF;
+      IF p_mode = 'anyone' THEN
+        RETURN 'invalid';
       END IF;
       INSERT INTO access_policies (org_id, mode, domains, default_role, updated_at, updated_by)
       VALUES (p_org_id, p_mode, p_domains, p_default_role, now(), p_user)
@@ -90,7 +100,8 @@ BEGIN
       LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     BEGIN
-      PERFORM 1 FROM users WHERE id = p_user FOR NO KEY UPDATE;
+      -- Keeps updated_by's user until the insert, in the users-first order of D-2212.
+      PERFORM 1 FROM users WHERE id = p_user FOR KEY SHARE;
       INSERT INTO access_policies (org_id, mode, domains, default_role, updated_at, updated_by)
       VALUES ('org_default', p_mode, p_domains, p_default_role, now(),
               (SELECT id FROM users WHERE id = p_user))

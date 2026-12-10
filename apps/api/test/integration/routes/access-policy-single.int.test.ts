@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AccessPolicy } from '@relay/contract';
-import { createSessionRepository, DEFAULT_ORG_ID } from '@relay/db';
+import {
+  createApiKeyRepository,
+  createSessionRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
+} from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -70,6 +76,28 @@ describe('install access policy (REQ-729)', () => {
       JSON.parse((await h.app.inject({ url: '/settings/access', headers: AUTH })).body),
     );
     expect(again.mode).toBe('anyone');
+  });
+
+  it('REQ-729: a key without settings:manage can neither read nor change the policy', async () => {
+    const k = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_access',
+      name: 'access',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: ['runs:read', 'workflows:write'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const headers = { authorization: `Bearer ${k.key}`, 'content-type': 'application/json' };
+    expect((await h.app.inject({ url: '/settings/access', headers })).statusCode).toBe(403);
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/settings/access',
+      headers,
+      payload: JSON.stringify({ mode: 'anyone', domains: [], default_role: 'editor' }),
+    });
+    expect(res.statusCode).toBe(403);
   });
 
   it('REQ-729: bad bodies are refused', async () => {

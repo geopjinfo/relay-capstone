@@ -23,7 +23,12 @@ export type OrgAccessPolicyRead = 'denied' | AccessPolicyRow | null;
 
 export interface AccessPolicyRepository {
   forOrg(userId: string, orgId: string): Promise<OrgAccessPolicyRead>;
-  setForOrg(userId: string, orgId: string, write: AccessPolicyWriteRow): Promise<'done' | 'denied'>;
+  /** `invalid` for `anyone`, which no multi-mode org may choose. */
+  setForOrg(
+    userId: string,
+    orgId: string,
+    write: AccessPolicyWriteRow,
+  ): Promise<'done' | 'denied' | 'invalid'>;
   /** Single mode's install-wide policy (the default org's row). */
   install(): Promise<AccessPolicyRow | null>;
   /** The caller passed the route's settings permission; `userId` is null for an API key. */
@@ -80,7 +85,7 @@ export function createAccessPolicyRepository(db: Kysely<Database>): AccessPolicy
         SELECT relay_set_access_policy(${userId}, ${orgId}, ${w.mode},
           ${JSON.stringify(w.domains)}::jsonb, ${w.defaultRole}) AS r`.execute(db);
       const r = res.rows[0]?.r;
-      if (r === 'done' || r === 'denied') return r;
+      if (r === 'done' || r === 'denied' || r === 'invalid') return r;
       throw new Error(`unexpected access policy write result ${String(r)}`);
     },
     async install() {

@@ -1594,10 +1594,6 @@ function signInProvidersOf(e: ApiEnv, production: boolean): ApiConfig['signInPro
   return { google: one('google'), github: one('github') };
 }
 
-/**
- * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused
- * at load whenever a feature that needs it is on (PUBLIC_URL_ISSUE), so null means unset there.
- */
 function accessPolicyInput(e: {
   readonly RELAY_ACCESS_MODE?: string | undefined;
   readonly RELAY_ACCESS_DOMAINS: string;
@@ -1617,6 +1613,10 @@ function accessPolicyOf(e: Parameters<typeof accessPolicyInput>[0]): AccessPolic
   return e.RELAY_ACCESS_MODE === undefined ? null : AccessPolicyWrite.parse(accessPolicyInput(e));
 }
 
+/**
+ * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused
+ * at load whenever a feature that needs it is on (PUBLIC_URL_ISSUE), so null means unset there.
+ */
 function publicUrlOf(raw: string | undefined): string | null {
   const url = raw === undefined ? null : URL.parse(raw);
   if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
