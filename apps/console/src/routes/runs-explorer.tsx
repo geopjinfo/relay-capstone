@@ -84,7 +84,7 @@ function presetMatches(filter: RunFilter, preset: (typeof PRESETS)[number]): boo
   );
 }
 
-/** How far the run got: a thin bar of its succeeded steps, with the count beside it. */
+/** How far the run got: a thin bar of its succeeded steps, the count in its title. */
 function StepProgress(props: { total: number; succeeded: number; failed: boolean }): JSX.Element {
   const { total, succeeded } = props;
   const share = total === 0 ? 0 : (succeeded / total) * 100;
@@ -108,10 +108,8 @@ function StepProgress(props: { total: number; succeeded: number; failed: boolean
           className={props.failed ? 'fill-danger-solid' : 'fill-fg-subtle'}
         />
       </svg>
-      <span className="font-mono text-xs text-fg-muted tabular-nums">
-        <span aria-hidden="true">{`${String(succeeded)}/${String(total)}`}</span>
-        <span className="visually-hidden">{`${String(succeeded)} of ${String(total)} steps succeeded`}</span>
-      </span>
+      {/* The bar's length is the cue, as in the preview; the count is for screen readers. */}
+      <span className="visually-hidden">{`${String(succeeded)} of ${String(total)} steps succeeded`}</span>
     </span>
   );
 }
@@ -179,7 +177,8 @@ function RunRow(props: {
           </span>
         </span>
       </td>
-      <td role="cell" data-label="Created" className={`${CELL} md:whitespace-nowrap`}>
+      {/* The time may wrap under its date, so the Steps column fits beside the facets at 1440. */}
+      <td role="cell" data-label="Created" className={CELL}>
         <Time value={run.created_at} />
       </td>
       <td
