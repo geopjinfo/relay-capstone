@@ -1764,6 +1764,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - Body text is Plex Sans 14/20 and table text 13/18. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
 
 - The core pages (Overview, Workflows, Runs, Approvals, Audit log) open with one page header: a mono caps eyebrow saying what the page covers (the range, the project, the workflow scope, the approvals tab, the admin area), the `<h1>` with its help control, and the page's actions at the far end, wrapping under the title on a narrow screen. The eyebrow comes before the title in reading order and adds no request (D-1986).
+- A signed-in workflow page uses that header too: the workflow id as eyebrow, the name as title, and Runs of this workflow, Test cases and (for editors) Edit in builder as its actions. Status, trigger, entry, step cap, timeout and AI token cap sit in one fact strip under it (a `<dl>` of small tiles that wraps on a phone), then the graph, then the nodes table, then the definition JSON. A token tab keeps v1's page as graded (REQ-029) (D-2161).
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
@@ -5813,6 +5814,14 @@ Decision D-2104.
 - The landing page footer links the three pages and shows the abuse report address; each legal page's footer links the other two and the address, and the acceptable use page says how to report abuse there. The address is one constant, `ABUSE_ADDRESS`.
 - The pages name George Joseph, as an individual, as the operator; say there is no warranty, no service level and that the service may change or stop; ask that no production workloads or sensitive personal data be sent; and say only what the code does today. The privacy notice lists what the hosted trial keeps (account, work, audit events, request logs with the client IP, opt-in prompt capture), every `__Host-relay_*` cookie the api sets, the single sign-on providers in `OIDC_PRESETS`, that AI steps use the operator's model key unless a workspace adds its own, retention, and the site's optional page counting exactly as the analytics Caddyfile does it. Controls not built yet (export, account deletion, terms acceptance, support access, plan limits) are named as planned. Tests pin the cookie names, the providers, the client IP and the operator's model key against the code.
 - Each page passes axe's WCAG 2.2 AA rules in both themes at 1280 and 375 px, and every sentence passes the brand claims check (REQ-307).
+
+### REQ-786 Tenancy docs (v3 Must, T8)
+Decision D-2197. Depends on REQ-783, whose RUNBOOK section "Switch a single install to multi mode" these docs point to by name rather than repeat.
+- README: a short Tenancy section under Deployment view says what single and multi mode are, how to turn multi on, and links the SAD, the RUNBOOK and CAPACITY.md.
+- SAD section 7 has a "Tenancy in multi mode" subsection: the org, workspace, project and workflow model; the startup refusals; how a request finds its tenant (API key, session header, webhook lookup, background loops, generated ids); RLS and the database roles; worker tenancy and the queue; the SSRF deny list; fair share as measured, not built; limits and plans; what stays single-mode only; and what is not on `main` yet, by REQ.
+- RUNBOOK "Multi-mode operations": the settings and every startup refusal with its log line and fix, roles and logins, the operator (none on `main` yet), backups and the two-org restore, limits per tenant, troubleshooting, and upgrade notes for the v3 migrations. Each check names a command, query or log line that exists on `main`.
+- CAPACITY.md "Per-tenant numbers": E-031 to E-034 with their sources, an estimate marked as one, the per-tenant request limits, and what isn't measured yet.
+- Nothing describes a queued or planned change as built: each one sits in a list marked in progress or planned, with its REQ id.
 
 ### REQ-714 Worker tenancy (v3 Must, T1, GR)
 Part one (D-2008): the lease sets the workspace.
