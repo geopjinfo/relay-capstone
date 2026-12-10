@@ -310,8 +310,14 @@ describe('audit events', () => {
          VALUES ('ws_audit', 'system', 'system', 'runs', 'x', 'success')`,
       ),
     ).rejects.toMatchObject({ code: '42501' });
-    // The worker is the sealer: it reads every workspace and writes seals.
-    const sealed = await sealAuditEvents(createDb(worker));
+    // The worker is the sealer: it reads every workspace and writes seals. Like sealAll, it
+    // passes again while another test file's open transaction holds the cluster-wide xmin back.
+    const workerDb = createDb(worker);
+    let sealed = await sealAuditEvents(workerDb);
+    for (let i = 0; i < 200 && sealed.ran && sealed.events === 0; i += 1) {
+      await sleep(25);
+      sealed = await sealAuditEvents(workerDb);
+    }
     expect(sealed.ran).toBe(true);
     // Under the worker's workspace policies the pass still sees every workspace's events.
     expect(sealed.events).toBeGreaterThan(0);
