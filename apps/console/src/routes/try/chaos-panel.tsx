@@ -7,12 +7,68 @@ import { ErrorBanner } from '../../components/error-banner.js';
 import { useEmailOutage, useKillWorker } from './use-trial.js';
 
 type Counter = 'kills' | 'executed' | 'replayed' | 'duplicates';
+type WorkerTile = { readonly id: string; readonly runs: number; readonly killed: boolean };
+
 const COUNTERS: readonly { key: Counter; label: string }[] = [
   { key: 'kills', label: 'Workers killed' },
   { key: 'executed', label: 'Side effects carried out' },
   { key: 'replayed', label: 'Repeats answered from the record' },
   { key: 'duplicates', label: 'Side effects carried out twice' },
 ];
+
+const workerLabel = (id: string): string => `Worker ${id.slice(0, 6)}`;
+const runsHeld = (runs: number): string => `${String(runs)} ${runs === 1 ? 'run' : 'runs'} held`;
+
+function WorkerTiles(props: { stats: ChaosStats }): JSX.Element | null {
+  const workers = props.stats.workers;
+  if (workers === undefined) return null;
+  const last = props.stats.last_kill ?? null;
+  const killedMissing =
+    last === null || workers.some((w) => w.id === last.worker)
+      ? []
+      : [{ id: last.worker, runs: 0, killed: true }];
+  const tiles: WorkerTile[] = [
+    ...killedMissing,
+    ...workers.map((w) => ({ ...w, killed: last?.worker === w.id })),
+  ];
+  const taker = last?.taken_over_by ?? null;
+  return (
+    <div className="flex flex-col gap-2">
+      <ul
+        aria-label="Workers"
+        className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 p-0"
+      >
+        {tiles.map((w) => {
+          const good = taker === w.id;
+          const tone = good ? 'good' : w.killed ? 'bad' : undefined;
+          return (
+            <li
+              key={w.id}
+              data-tone={tone}
+              className={`rounded-control border p-2 ${TONE[tone ?? 'plain']} ${good ? 'takeover-mark' : ''}`}
+            >
+              <span className="block font-medium">{workerLabel(w.id)}</span>
+              <span>
+                {/* Said in words whenever killed, a restarted worker holding runs included. */}
+                {w.killed
+                  ? w.runs === 0
+                    ? 'Killed'
+                    : `Killed, now ${runsHeld(w.runs)}`
+                  : runsHeld(w.runs)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {last !== null && taker !== null && (
+        <p>
+          {workerLabel(last.worker)} <span aria-hidden="true">→</span>{' '}
+          {workerLabel(taker).toLowerCase()} took your run over
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * The chaos demo's counters and what they mean (REQ-490 part two). They count every visitor's
@@ -45,6 +101,7 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
         acting twice.
       </p>
       <CounterTiles stats={props.stats} counters={COUNTERS} />
+      <WorkerTiles stats={props.stats} />
       <p>Side effects carried out twice should stay at 0, for every visitor, however many kills.</p>
     </section>
   );

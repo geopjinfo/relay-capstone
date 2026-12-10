@@ -5,6 +5,7 @@ import { loadControllerConfig, loadGateConfig } from '../../src/config.js';
 import {
   createController,
   gateOverHttp,
+  leaseHoldersQuery,
   leaseOwnerQuery,
   type GateClient,
 } from '../../src/controller.js';
@@ -100,6 +101,23 @@ describe('REQ-491: chaos controller wiring', () => {
     ]);
     const none = { query: () => Promise.resolve({ rows: [] }) };
     expect(await leaseOwnerQuery(none)(RUN)).toBeNull();
+  });
+
+  it('REQ-490: lists workers holding leases from the jobs table', async () => {
+    const seen: { text: string; values: readonly unknown[] }[] = [];
+    const db = {
+      query: (text: string, values: readonly unknown[]) => {
+        seen.push({ text, values });
+        return Promise.resolve({ rows: [{ id: 'abc123def456', runs: 2 }, { runs: 'bad' }] });
+      },
+    };
+    expect(await leaseHoldersQuery(db)()).toEqual([{ id: 'abc123def456', runs: 2 }]);
+    expect(seen).toEqual([
+      {
+        text: "SELECT split_part(lease_owner, ':', 1) AS id, count(*)::int AS runs FROM jobs WHERE state = 'leased' GROUP BY 1 ORDER BY 1",
+        values: [],
+      },
+    ]);
   });
 
   it('REQ-491: calls the gate at POST /kill/{target} with the gate token', async () => {

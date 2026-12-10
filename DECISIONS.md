@@ -7919,3 +7919,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** D-2386 left the wizard without Back because `PUT /workspace/setup` only moved forward. The App Preview audit asks for Back with the typed values kept.
 - **Decision:** add a `back` write action that moves setup one step back (workflow to invite to sign-in to name) under the same version check as every other write, and refuse it with 409 on the first step, while paused and once complete. The name is stored in the setup state, so going back to the first step shows the saved name. The console shows Back after the first step and slides the step in from the left; the direction lives in the setup gate, since the wizard remounts per step.
 - **Trade-off:** going back to sign-in or invite asks the owner to confirm that step again; nothing done on it (an invitation already issued) is undone.
+
+## D-2388 Chaos demo worker tiles and takeover mark
+- **Date:** 2026-12-10
+- **Context:** The trial chaos demo counters showed only totals, so a visitor could kill a worker but not see which workers currently held leases or when another worker took their killed run over.
+- **Decision:** When the kill gate is enabled, `/demo/stats` adds the current worker lease holders from one read-only jobs query and the calling visitor's own most recent successful kill, keyed by token hash and capped in memory. The Try page renders worker tiles, marks a killed worker that no longer holds a lease, and calls out the worker that took the run over.
+- **Trade-off:** The last-kill memory is per controller process and resets with it, which keeps visitor run ids out of shared storage but means the mark is transient.
