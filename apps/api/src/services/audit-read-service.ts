@@ -134,9 +134,10 @@ export function createAuditReadService(deps: {
 
     async orgList(filter, limit, cursor, source) {
       const after = keyOf(CURSOR_ORG_LIST, cursor);
-      if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
       return deps.uow.transaction(async ({ auditRead }) => {
+        // The role first, so a caller who may not read the org learns nothing from a cursor.
         if (!(await orgAdmin(auditRead, source))) return fail('forbidden', ORG_ADMINS_ONLY);
+        if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
         const page = await auditRead.orgPage(filter, limit, after);
         return ok({
           events: page.events,

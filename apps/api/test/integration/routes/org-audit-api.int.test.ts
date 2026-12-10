@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuditEventList, ErrorBody, OrgAuditEvent, OrgAuditEventList } from '@relay/contract';
+import {
+  AuditEventList,
+  CreatedApiKey,
+  ErrorBody,
+  OrgAuditEvent,
+  OrgAuditEventList,
+} from '@relay/contract';
 import {
   createAccessRepository,
   createAuditRepository,
@@ -121,7 +127,15 @@ describe('org audit API (production)', () => {
     const two = await list('?area=platform&limit=1');
     expect(two.next_cursor).not.toBeNull();
     const rest = await list(`?area=platform&limit=1&cursor=${two.next_cursor ?? ''}`);
-    expect(rest.events[0]?.id).not.toBe(two.events[0]?.id);
+    expect(rest.events).toHaveLength(1);
+    const [a, b] = [two.events[0], rest.events[0]];
+    // The second page starts strictly after the first, newest first by (time, id).
+    expect(
+      a !== undefined &&
+        b !== undefined &&
+        (b.occurred_at < a.occurred_at ||
+          (b.occurred_at === a.occurred_at && BigInt(b.id) < BigInt(a.id))),
+    ).toBe(true);
     const ws = await get('/audit-events?limit=1');
     const wsCursor = AuditEventList.parse(JSON.parse(ws.body)).next_cursor;
     expect(wsCursor).not.toBeNull();
@@ -129,17 +143,45 @@ describe('org audit API (production)', () => {
     expect(refused.statusCode).toBe(400);
   });
 
-  it('REQ-767: a workspace owner who is only an org member, and the demo token, get 403', async () => {
+  it('REQ-767: a workspace owner who is only an org member, an owner of another org, an API key and the demo token get 403', async () => {
     const plain = await person(h, 'member');
     // The same person reads their workspace's own trail; only the org's is refused.
     expect((await get('/audit-events', plain.headers)).statusCode).toBe(200);
-    for (const headers of [plain.headers, AUTH]) {
+    // Owning some other org gives nothing in this one: the role is read for this workspace's org.
+    const elsewhere = await person(h, 'member');
+    await h.tdb.pool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ($1, $2, 'owner')`,
+      [elsewhere.id, OTHER_ORG],
+    );
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: { ...AUTH, 'content-type': 'application/json' },
+      payload: JSON.stringify({ name: 'org-auditor', scopes: ['runs:read'] }),
+    });
+    const bearer = { authorization: `Bearer ${CreatedApiKey.parse(JSON.parse(made.body)).key}` };
+    for (const [who, headers] of [
+      ['org member', plain.headers],
+      ['other org owner', elsewhere.headers],
+      ['api key', bearer],
+      ['demo token', AUTH],
+    ] as const) {
       for (const url of ['/org/audit-events', '/org/audit-events/export']) {
         const res = await get(url, headers);
-        expect(res.statusCode, url).toBe(403);
+        expect(res.statusCode, `${who} ${url}`).toBe(403);
         expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('forbidden');
       }
     }
+    // A bad cursor from someone refused is still the refusal, not a cursor error.
+    expect((await get('/org/audit-events?cursor=bogus', plain.headers)).statusCode).toBe(403);
+  });
+
+  it('REQ-767: an org admin also needs a workspace role that reads the audit, as every audit route does', async () => {
+    const viewer = await person(h, 'admin');
+    await h.tdb.pool.query(`UPDATE workspace_memberships SET role = 'viewer' WHERE user_id = $1`, [
+      viewer.id,
+    ]);
+    expect((await get('/org/audit-events', viewer.headers)).statusCode).toBe(403);
   });
 
   it('REQ-767: the org export answers JSON Lines or CSV with the workspace, and records the export in the caller workspace', async () => {
@@ -162,12 +204,21 @@ describe('org audit API (production)', () => {
       'id,occurred_at,actor_type,actor_id,channel,area,action,target_type,target_id,outcome,summary,request_id,trace_id,sealed,workspace_id',
     );
     expect(rows[1]?.endsWith(`,${SECOND}`)).toBe(true);
-    const recorded = await get('/audit-events?area=data&action=org_audit_exported&limit=2');
+    // A formula-looking cell is still defused in the org export.
+    await h.tdb.pool.query(
+      `INSERT INTO audit_events (workspace_id, actor_type, channel, area, action, target_type, target_id, outcome)
+       VALUES ($1, 'system', 'system', 'platform', 'org_probe_formula', 'run', '=HYPERLINK(1)', 'success')`,
+      [SECOND],
+    );
+    const formula = await get('/org/audit-events/export?format=csv&action=org_probe_formula');
+    expect(formula.body.split('\r\n')[1]).toContain(",'=HYPERLINK(1),");
+    const recorded = await get('/audit-events?area=data&action=org_audit_exported&limit=3');
     const audit = AuditEventList.parse(JSON.parse(recorded.body)).events;
     expect(audit.map((e) => [e.actor_id, e.target_id])).toEqual([
       [owner.id, DEFAULT_WORKSPACE_ID],
       [owner.id, DEFAULT_WORKSPACE_ID],
+      [owner.id, DEFAULT_WORKSPACE_ID],
     ]);
-    expect(audit[0]?.summary).toEqual({ format: 'csv', rows: 1, filter: { workspaceId: SECOND } });
+    expect(audit[1]?.summary).toEqual({ format: 'csv', rows: 1, filter: { workspaceId: SECOND } });
   });
 });
