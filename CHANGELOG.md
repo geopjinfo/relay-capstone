@@ -771,6 +771,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Flaky REQ-416 route-list failure test (#1030): its 503 now carries `Retry-After: 0`, so the console's two retries run at once instead of ending on the 3 s wait limit, and the test checks all three calls.
 - v3 Plan and billing (REQ-774, D-2098): the console follows a payment link only to Stripe's Checkout or Portal host over https and shows an error for anything else, and the return from Checkout no longer says the payment went through until the plan reads active.
 - v3 workspace switcher (REQ-731, D-2099): live run updates now follow the tab's workspace and reconnect when it switches, a tab that never picked a workspace stays in the one it shows when another tab switches, and the org list picks up other people's changes after a minute.
 - v3 org admin pages (REQ-729, 730, 733, 755, D-2121): a refused invite keeps what was typed, an ownership transfer updates the organization menu, an Anyone policy saves even with an old domain list, domain errors sit on the field, Remove and Make owner name the member, and focus returns to Rename after a rename.
