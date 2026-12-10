@@ -117,6 +117,7 @@ describe('prompt capture store', () => {
     const url = new URL(db.url);
     url.searchParams.set('options', '-c role=prism_gateway');
     const gateway = new pg.Pool({ connectionString: url.toString(), max: 1 });
+    gateway.on('error', () => undefined);
     try {
       const capture = createCaptureRepository(gateway);
       await logRow('expired');
