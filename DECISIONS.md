@@ -7628,3 +7628,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the sign-in page lists Google and GitHub first, then company SSO and SAML as secondary buttons, then the email form under an "or with email" line, with the reset link beside the Password label. Password reset shows a three-bar step strip (an ordered list with `aria-current="step"`), and a mismatched repeat is shown under the repeat field.
 - **Why:** the App Preview audit (v3 sign-in and reset rows). Most hosted people sign in with a provider; only orgs with their own identity provider use SSO, and those still get it in one click.
 - **Trade-off:** single-mode installs that only offer SSO now show it as a secondary button. The step strip is not a progressbar, because the steps are discrete pages, not a fill.
+
+## D-2294 The invite page explains each refused accept
+- **Date:** 2026-12-10
+- **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
+- **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
+- **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
