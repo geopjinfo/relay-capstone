@@ -66,7 +66,7 @@ function CounterTiles(props: {
   counters: readonly { key: Counter; label: string }[];
 }): JSX.Element {
   return (
-    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
+    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
       {props.counters.map((c) => (
         <CounterTile
           key={c.key}
@@ -86,10 +86,10 @@ function CounterTile(props: { label: string; value: number; verdict: boolean }):
     <div
       ref={ref}
       data-tone={tone}
-      className={`grid content-start gap-1 rounded-control border px-3 py-2 ${TONE[tone]}`}
+      className={`grid grid-rows-[auto_1fr] gap-1 rounded-control border px-3 py-2 ${TONE[tone]}`}
     >
       <dt className="label-caps text-fg-muted">{props.label}</dt>
-      <dd className="m-0 font-mono text-2xl tabular-nums">{props.value}</dd>
+      <dd className="m-0 self-end font-mono text-2xl tabular-nums">{props.value}</dd>
     </div>
   );
 }
