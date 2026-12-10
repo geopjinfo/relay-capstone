@@ -90,6 +90,34 @@ describe('chaos worker tiles (REQ-490)', () => {
     );
   });
 
+  it('REQ-490: a killed worker that restarted and holds runs again still says Killed', () => {
+    render(
+      <ChaosCounters
+        stats={{
+          kills: 1,
+          executed: 3,
+          replayed: 1,
+          duplicates: 0,
+          workers: [
+            { id: 'abc123def456', runs: 1 },
+            { id: 'def456abc123', runs: 1 },
+          ],
+          last_kill: {
+            run_id: 'run_0b9f0a52-7a3e-4d8e-9a43-3f1c2b7d5e10',
+            worker: 'abc123def456',
+            at: '2026-12-10T12:00:00.000Z',
+            taken_over_by: 'def456abc123',
+          },
+        }}
+      />,
+    );
+    const tiles = within(screen.getByRole('list', { name: 'Workers' })).getAllByRole('listitem');
+    expect(tiles[0]).toHaveTextContent('Worker abc123Killed, now 1 run held');
+    expect(tiles[0]).toHaveAttribute('data-tone', 'bad');
+    expect(tiles[1]).toHaveTextContent('1 run held');
+    expect(tiles[1]).not.toHaveTextContent('Killed');
+  });
+
   it('REQ-490: older chaos servers with no workers field render nothing new', () => {
     render(<ChaosCounters stats={{ kills: 1, executed: 3, replayed: 1, duplicates: 0 }} />);
 

@@ -48,7 +48,14 @@ function WorkerTiles(props: { stats: ChaosStats }): JSX.Element | null {
               className={`rounded-control border p-2 ${TONE[tone ?? 'plain']} ${good ? 'takeover-mark' : ''}`}
             >
               <span className="block font-medium">{workerLabel(w.id)}</span>
-              <span>{w.killed && w.runs === 0 ? 'Killed' : runsHeld(w.runs)}</span>
+              <span>
+                {/* Said in words whenever killed, a restarted worker holding runs included. */}
+                {w.killed
+                  ? w.runs === 0
+                    ? 'Killed'
+                    : `Killed, now ${runsHeld(w.runs)}`
+                  : runsHeld(w.runs)}
+              </span>
             </li>
           );
         })}
