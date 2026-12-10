@@ -1,28 +1,62 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WORKSPACE_HEADER } from '@relay/contract';
+import { createSessionRepository } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { seedTwoTenants, type TenantSeed } from '../../../../test/harness/two-tenant.js';
 import { z } from 'zod';
 import { LEAK_MATRIX, paramValue, type LeakCase } from '../leak/leak-matrix.js';
 import { methodOf, PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest } from '../leak/sample-request.js';
-import { AUTH, startApi, type ApiHarness } from '../support/api-harness.js';
+import { mintSessionToken, sessionCookie } from '../../src/lib/session-token.js';
+import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
+import { startApi, type ApiHarness } from '../support/api-harness.js';
 import { FULL_PRODUCTION } from '../support/full-production.js';
 
 // The cross-tenant API leak suite (REQ-760): every operation in openapi.production.json, called
 // as tenant A with tenant B's ids, answers as the matrix says, shows nothing of B, and leaves B's
-// rows as they were. Tenant A is the workspace the demo token serves, so this runs in single mode.
+// rows as they were. It runs in multi mode, where B's workspace is served by the same api, and A
+// calls as its owner's session, so routes a key or the demo token can't reach are probed too.
 
 let h: ApiHarness;
 let b: TenantSeed;
+let auth: Record<string, string>;
+
+/** A signed-in session for `userId`, naming `workspaceId` on every request (REQ-710). */
+async function sessionFor(userId: string, workspaceId: string): Promise<Record<string, string>> {
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: minted.tokenSha256,
+    userId,
+    method: 'local',
+    expiresAt: new Date(Date.now() + 3_600_000),
+    userAgent: null,
+  });
+  const [cookie] = sessionCookie(minted.token, 3600).split(';');
+  if (cookie === undefined) throw new Error('missing session cookie');
+  return { cookie, 'x-relay-csrf': '1', [WORKSPACE_HEADER]: workspaceId };
+}
 
 beforeAll(async () => {
-  // A promotion export needs an environment name before it looks the workflow up.
+  setTenancyMode('multi');
+  // A promotion export needs an environment name before it looks the workflow up. Multi mode
+  // refuses the shared demo token and the hosted trial (REQ-701).
   h = await startApi({
-    env: { ...FULL_PRODUCTION, RELAY_ENVIRONMENT: 'staging' },
+    env: {
+      ...FULL_PRODUCTION,
+      RELAY_HOSTED_DEMO: 'false',
+      RELAY_TENANCY: 'multi',
+      RELAY_DEMO_TOKEN: '',
+      RELAY_DEMO_TOKEN_DISABLED: 'true',
+      RELAY_ENVIRONMENT: 'staging',
+    },
     // Registers the compile routes; a probe must 404 before anything is compiled.
     compile: () => Promise.resolve({ kind: 'failed', errors: [], attempts: 1 }),
   });
-  ({ b } = await seedTwoTenants(h.tdb.pool));
+  const seeded = await seedTwoTenants(h.tdb.pool);
+  b = seeded.b;
+  auth = await sessionFor(seeded.a.userId, seeded.a.workspaceId);
   // The fixture's placeholder data key would stop A's own secret store from opening, so the
   // secret routes would answer 503 before reaching B's name. A gets a real key on first use.
   await h.tdb.pool.query(
@@ -36,6 +70,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  setTenancyMode('single');
   await h.close();
 });
 
@@ -132,7 +167,7 @@ async function call(op: string): Promise<{ status: number; body: string; sent: s
     query: { ...sampled.query, ...over?.query },
     headers: {
       ...sampled.headers,
-      ...AUTH,
+      ...auth,
       ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(payload === undefined ? {} : { payload }),

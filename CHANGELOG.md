@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Cross-tenant API leak suite, part two (REQ-760, D-2034): the suite runs in multi mode as tenant A's owner session, so the 40 routes the demo token couldn't reach are probed for real. Gateway-answered AI routes are exempt like the other gateway routes; 72 entries still wait on fixture rows.
 - Multi mode holds the worker back until it scopes jobs per workspace (v3, D-2007): the worker refuses `RELAY_TENANCY=multi`, and the api's login and background loops act in the default workspace.
 - Webhooks in multi mode (v3, REQ-713 part one, D-2006): `POST /hooks/{workflowId}` and the Postmark inbound route find the workflow's workspace through an owner's function before anything else runs. Migration 0131 adds `relay_workflow_workspace` and makes the `workspace_id` default of workflows, runs, steps, approvals and jobs follow the transaction's workspace (still `ws_default` when none is set). Single mode is unchanged.
 - Multi-mode routing for keys and sessions (v3, REQ-710 part two, REQ-711 part three, D-2005): with `RELAY_TENANCY=multi` an API key acts in its own workspace and a signed-in request names its workspace in `X-Relay-Workspace`; a workspace the caller isn't a member of answers 404. A test keeps `DEFAULT_SCOPE` to the composition root. Single mode is unchanged.
