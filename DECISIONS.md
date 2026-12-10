@@ -7604,3 +7604,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the colour comes from tokens the console already had (status `-fg/-bg/-dot`, success/danger text, accent), which hold the preview's exact values. A second, unpolled `GET /stats` for the window before (same length, `to` = this window's start, cached ten minutes, errors read as no change) feeds the tiles' changes. The headline is a paragraph under the h1, not the h1 itself as in the preview.
 - **Why:** George found the port right in layout but greyer than the preview: its colour is in the trend lines, the up/down changes, the status squares on each list row and the headline counts.
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
+
+## D-2297 A pending invite's time left is a native meter
+- **Date:** 2026-12-10
+- **Decision:** each pending invite row on Admin > Organization members carries a `<meter>` of the time left between its `created_at` and `expires_at`, with `low` at a quarter and `optimum` at full, so the browser colours it amber near the end. The time is read once per mount, not ticked.
+- **Why:** App Preview audit (members row, P2): an admin should see at a glance which invites are about to lapse and need a resend.
+- **Trade-off:** no draining animation and no live tick; the console bans inline styles, and a native meter carries the state for assistive tech without one.
