@@ -126,3 +126,24 @@ export function sectionOf(route: Route): NavSection | null {
       return null;
   }
 }
+
+const BAR_SECTION: Partial<Record<Route['name'], string>> = {
+  workflow: 'Workflows',
+  workflow_tests: 'Workflows',
+  builder: 'Builder',
+  runs: 'Runs',
+  run: 'Runs',
+  approval_card: 'Approvals',
+  template_use: 'Templates',
+  integration_changes: 'Integrations',
+  knowledge_base: 'Knowledge base',
+  operator_org: 'Operator',
+};
+
+/**
+ * The top bar's page name (D-2282): the browser title without ids, so a run or workflow page
+ * names its section and Simple view never shows a raw id there (REQ-359).
+ */
+export function barTitleFor(route: Route): string {
+  return BAR_SECTION[route.name] ?? titleFor(route).replace(/ · Relay$/, '');
+}

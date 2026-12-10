@@ -15,3 +15,17 @@ export function onShortcutHelp(listener: (back: HTMLElement | null) => void): ()
     listeners.delete(listener);
   };
 }
+
+const paletteListeners = new Set<(back: HTMLElement | null) => void>();
+
+/** The top bar's search box opens the palette Ctrl+K opens (D-2282); `back` takes focus after. */
+export function openPalette(back: HTMLElement | null): void {
+  for (const listener of paletteListeners) listener(back);
+}
+
+export function onPalette(listener: (back: HTMLElement | null) => void): () => void {
+  paletteListeners.add(listener);
+  return () => {
+    paletteListeners.delete(listener);
+  };
+}
