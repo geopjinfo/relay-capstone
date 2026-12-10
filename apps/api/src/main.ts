@@ -32,6 +32,7 @@ import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
+import { operatorKeySpendFor } from './services/operator-ai-key.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
@@ -316,6 +317,7 @@ const redisFeed =
 const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
 // Before anything opens a unit of work: multi refuses work that names no tenant (REQ-710).
 setTenancyMode(config.tenancy);
+const operatorKeySpend = operatorKeySpendFor(config);
 const wired = wireApi({
   db,
   ...(config.embeddings === null ? {} : { embedder: embedderFor(config.embeddings) }),
@@ -436,6 +438,8 @@ const wired = wireApi({
     : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
+  // REQ-754: multi mode's own model calls on the operator's keys go through the org plan's grant.
+  ...(operatorKeySpend === null ? {} : { operatorKeySpend }),
   ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
 });
 const app = buildApi(config, {

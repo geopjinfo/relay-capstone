@@ -1045,6 +1045,16 @@ With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api ke
 - **Check it.** `SELECT * FROM relay_usage_recount('2026-12-09');` lists each org and meter whose counter differs from its source rows. `recounted` above `stored` is usage the rollup missed, and the api logs `usage counters below their source rows` at error level when it sees one for the latest closed day. `usage rollup failed` at error level means no day is closing. `stored` above `recounted` is expected after a purge.
 - **On a large table.** Migration 0133 builds `steps_started_idx` and `ai_cost_ledger_created_idx` in its transaction. On big tables, build them first with `CREATE INDEX CONCURRENTLY steps_started_idx ON steps (started_at);` and `CREATE INDEX CONCURRENTLY ai_cost_ledger_created_idx ON ai_cost_ledger (created_at);`; the migration then skips them.
 
+## AI keys in multi mode
+
+With `RELAY_TENANCY=multi`, a tenant's model calls spend the operator's keys only when its org plan sets `"operator_ai_key": true` (REQ-754, D-2186, D-2235). Grant it as the database owner: `UPDATE org_plans SET limits = limits || '{"operator_ai_key": true}' WHERE org_id = '<org>';`. Only a JSON `true` grants the key. Any other value, a missing key or a missing plan refuses it.
+
+- **Run steps and eval runs.** On a worker with `AI_PROVIDER` direct or prism, an unrouted `ai` or `agent` step, or an unrouted eval run (`RELAY_EVAL_SUITES`), uses the operator's key on a granted plan. Without the grant it uses `AI_TENANT_MOCK_URL` when that is set, else it fails with `ai_key_required`. Routed steps and runs use the workspace's own run key and never check the grant.
+- **Knowledge bases.** With `EMBEDDINGS_PROVIDER=openai`, an upload from an org without the grant returns 403 `ai_key_required`. Nothing is embedded or stored. A `retrieve` step on such a worker fails with `ai_key_required` before it embeds its query. `EMBEDDINGS_PROVIDER=mock` spends nothing, so it is never gated.
+- **The NL compiler.** A compiler on a live model (`NL_COMPILER_AI` not `recorded`) returns 403 `ai_key_required` to an org without the grant. That covers `POST /workflows/compile` and the builder's describe-a-draft. Recorded answers are never gated.
+- **What it costs.** Run steps on the operator's key are booked in `ai_cost_ledger` with `operator_key` set. Eval cases, embeddings and compiles are booked in `ai_operator_usage` (migration 0181), with `origin` naming which. Both count toward the org's `ai_spend_micros` and `ai_operator_spend_micros` (Usage metering). An embeddings provider that reports no token count is booked at 4 characters a token. A row with a null `cost_micros` has no price: add one to `ai_prices` for its `model`. `SELECT origin, sum(cost_micros), sum(prompt_tokens) FROM ai_operator_usage WHERE workspace_id = $1 AND created_at >= date_trunc('month', now()) GROUP BY origin;` shows what a workspace spent this month.
+- **Turning eval suites and knowledge bases on.** Both are safe to turn on in multi mode with real keys: tenants without the grant are refused, not billed to you.
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.

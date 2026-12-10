@@ -9,6 +9,11 @@ export interface OrgPlanRepository {
   /** Null when the org has no plan row; each enforcement point decides what that means. */
   current(): Promise<OrgPlan | null>;
   /**
+   * Whether the plan grants the operator's model key (REQ-754): only a JSON true does, so a
+   * missing plan or a bad stored value refuses rather than throws, as the worker's read does.
+   */
+  operatorAiKey(): Promise<boolean>;
+  /**
    * The scope's org and its plan's raw limits (REQ-756), null limits with no plan row; null when
    * the workspace isn't visible. Unparsed, so a rate check can fall back on a malformed plan.
    */
@@ -66,6 +71,16 @@ export function createOrgPlanRepository(
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
       return row === undefined ? null : { orgId: row.org_id, limits: row.limits ?? null };
+    },
+    async operatorAiKey() {
+      const row = await db
+        .selectFrom('org_plans as p')
+        .innerJoin('workspaces as w', 'w.org_id', 'p.org_id')
+        .select(sql<boolean>`p.limits -> 'operator_ai_key' = 'true'::jsonb`.as('granted'))
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      return row?.granted === true;
+
     },
   };
 }

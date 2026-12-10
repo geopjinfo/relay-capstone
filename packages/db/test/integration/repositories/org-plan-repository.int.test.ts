@@ -197,4 +197,22 @@ describe("the operator's AI key grant (REQ-754)", () => {
     expect(await grants.granted('ws_ai')).toBe(true);
     expect(await grants.granted('ws_team_b')).toBe(false);
   });
+
+  it("REQ-754: the api reads the grant of its own workspace's org plan, true only for a JSON true", async () => {
+    await db.pool
+      .query(`INSERT INTO organizations (id, name) VALUES ('org_api_yes', 'Y'), ('org_api_bad', 'B');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_api_yes', 'org_api_yes', 'Y'),
+        ('ws_api_bad', 'org_api_bad', 'B');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES
+        ('org_api_yes', 'contact', '{"operator_ai_key": true}'),
+        ('org_api_bad', 'contact', '{"operator_ai_key": 1}')`);
+    const grant = (workspaceId: string) =>
+      createOrgPlanRepository(createDb(db.pool), { workspaceId }).operatorAiKey();
+    expect(await grant('ws_api_yes')).toBe(true);
+    // A bad value refuses rather than throws, a plan without the key and no plan refuse too.
+    expect(await grant('ws_api_bad')).toBe(false);
+    expect(await grant('ws_team_a')).toBe(false);
+    expect(await grant('ws_none')).toBe(false);
+    expect(await grant('ws_default')).toBe(false);
+  });
 });

@@ -460,6 +460,13 @@ beforeAll(async () => {
      VALUES ('ws_default', 'wf_home', 'run_rls_home', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced'),
             ('ws_other', 'wf_other', 'run_rls_other', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced')`,
   );
+  // A call on the operator's key outside a run in each workspace (REQ-754).
+  await db.pool.query(
+    `INSERT INTO ai_operator_usage (workspace_id, origin, ref, model, prompt_tokens,
+       completion_tokens)
+     VALUES ('ws_default', 'compile', 'wf_nl_home', 'm', 1, 1),
+            ('ws_other', 'compile', 'wf_nl_other', 'm', 1, 1)`,
+  );
   // A budget in each workspace (REQ-417).
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
@@ -1003,4 +1010,18 @@ it('REQ-435: the API database role cannot mutate members or read invites in anot
       (await c.query(`DELETE FROM workspace_invites WHERE workspace_id = 'ws_other'`)).rowCount,
     ).toBe(0);
   });
+});
+
+it('REQ-754: the API database role books operator-key usage only in its own workspace', async () => {
+  const insert = (workspace: string) => (c: pg.PoolClient) =>
+    c.query(
+      `INSERT INTO ai_operator_usage (workspace_id, origin, ref, model, prompt_tokens,
+         completion_tokens)
+       VALUES ($1, 'compile', 'wf_nl_rls', 'm', 1, 1)`,
+      [workspace],
+    );
+  await expect(asApi('ws_default', insert('ws_default'))).resolves.toMatchObject({ rowCount: 1 });
+  await expectRlsDenied(asApi('ws_default', insert('ws_other')));
+  // With no workspace set, the restrictive check refuses every row.
+  await expectRlsDenied(asApi(null, insert('ws_default')));
 });

@@ -81,6 +81,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'provider_key_required',
   'model_upstream_failed',
+  'ai_key_required',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -259,6 +260,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'model_upstream_failed',
   // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
   'plan_limit_reached',
+  // Only multi mode refuses the operator's key (REQ-754), and graded installs are single mode.
+  'ai_key_required',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

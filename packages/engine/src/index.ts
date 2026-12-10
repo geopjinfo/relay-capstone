@@ -216,6 +216,7 @@ export type {
 export {
   aiExecutor,
   aiMessages,
+  boundedName,
   PROMPT_VERSION,
   routeVersionOf,
   type AiExecutorDeps,

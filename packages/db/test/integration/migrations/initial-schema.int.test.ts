@@ -216,6 +216,7 @@ describe('initial migration', () => {
       '0177_free_plan_request_limits',
       '0178_worker_workspace_policies',
       '0179_plan_member_count',
+      '0180_ai_operator_usage',
     ]);
   });
 

@@ -128,4 +128,30 @@ describe('OpenAI-compatible embedder', () => {
     pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, answer(1), json);
     await expect(e.embed(['a'], signal)).rejects.toMatchObject({ code: 'response_too_large' });
   });
+
+  it("REQ-754: reports each answered request's charged tokens, counting 4 characters a token when the provider says nothing", async () => {
+    const { pool, e } = embedder();
+    const silent: Record<string, unknown> = { ...answer(1) };
+    delete silent['usage'];
+    pool
+      .intercept({ path: '/v1/embeddings', method: 'POST' })
+      .reply(200, answer(EMBED_BATCH), json);
+    pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, silent, json);
+    const seen: number[] = [];
+    const texts = [...Array.from({ length: EMBED_BATCH }, () => 'x'), 'abcdefghijklmnopq'];
+    await e.embed(texts, signal, (tokens) => seen.push(tokens));
+    // The first batch as the provider charged it (3); the second, unsaid, as ceil(17 / 4).
+    expect(seen).toEqual([3, 5]);
+  });
+
+  it('REQ-754: a 2xx reply past the size limit was charged, so its tokens are still reported before it is refused', async () => {
+    const { pool, e } = embedder({ maxResponseBytes: 1024 });
+    pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, answer(1), json);
+    const seen: number[] = [];
+    await expect(e.embed(['abcdefghi'], signal, (t) => seen.push(t))).rejects.toMatchObject({
+      code: 'response_too_large',
+    });
+    // Its body is never read, so it counts as ceil(9 / 4).
+    expect(seen).toEqual([3]);
+  });
 });
