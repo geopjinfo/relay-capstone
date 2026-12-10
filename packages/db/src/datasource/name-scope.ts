@@ -39,6 +39,7 @@ export const GLOBAL_KEYS: Readonly<Record<string, GlobalKeyKind>> = {
   ai_health_drifts_seq_key: 'server_id',
   ai_insight_digests_pkey: 'server_id',
   ai_insight_digests_seq_key: 'server_id',
+  ai_operator_usage_pkey: 'server_id',
   ai_prices_model_effective_key: 'operator',
   ai_prices_pkey: 'server_id',
   ai_spend_anomalies_pkey: 'server_id',
