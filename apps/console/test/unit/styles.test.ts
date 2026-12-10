@@ -242,12 +242,23 @@ const BRAND_C: Record<Theme, Record<string, string>> = {
 const ON_SOLID: Record<Theme, string> = { light: '#ffffff', dark: '#0a0b0e' };
 
 /*
- * The overview chart's two series (REQ-248, D-412): not in the brand's tables, chosen with a
- * colour-vision check so failed and other runs stay apart under each deficiency in both themes.
+ * The overview chart's series (REQ-248, D-412, D-2286): not in the brand's tables, chosen with a
+ * colour-vision check so each pair that touches in the stack (failed, waiting, succeeded, other)
+ * stays apart under each deficiency in both themes. Other is a deliberate neutral grey.
  */
 const CHART: Record<Theme, Record<string, string>> = {
-  light: { '--chart-other': '#017a9b', '--chart-failed': '#c52b30' },
-  dark: { '--chart-other': '#3aa5cb', '--chart-failed': '#e8746f' },
+  light: {
+    '--chart-other': '#878b93',
+    '--chart-succeeded': '#1f6e44',
+    '--chart-waiting': '#b58114',
+    '--chart-failed': '#c52b30',
+  },
+  dark: {
+    '--chart-other': '#80858e',
+    '--chart-succeeded': '#4cb57c',
+    '--chart-waiting': '#a06c12',
+    '--chart-failed': '#e8746f',
+  },
 };
 
 describe('console design tokens (brand C, REQ-240)', () => {
@@ -260,6 +271,8 @@ describe('console design tokens (brand C, REQ-240)', () => {
     const {
       '--on-solid': onSolid,
       '--chart-other': chartOther,
+      '--chart-succeeded': chartSucceeded,
+      '--chart-waiting': chartWaiting,
       '--chart-failed': chartFailed,
       ...all
     } = Object.fromEntries(THEMES[theme]);
@@ -267,7 +280,12 @@ describe('console design tokens (brand C, REQ-240)', () => {
     const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith('--cat-')));
     expect(rest).toEqual(BRAND_C[theme]);
     expect(onSolid).toBe(ON_SOLID[theme]);
-    expect({ '--chart-other': chartOther, '--chart-failed': chartFailed }).toEqual(CHART[theme]);
+    expect({
+      '--chart-other': chartOther,
+      '--chart-succeeded': chartSucceeded,
+      '--chart-waiting': chartWaiting,
+      '--chart-failed': chartFailed,
+    }).toEqual(CHART[theme]);
   });
 
   it.each(['light', 'dark'] as const)(
@@ -580,7 +598,7 @@ describe('brand C tokens (REQ-301)', () => {
   // White is the light canvas, the chart series are D-412's colour-vision picks, and the
   // step category hues are REQ-510's muted pairs.
   const OFF_RAMP = new Set(['#ffffff']);
-  const CHART_TOKENS = new Set(['--chart-other', '--chart-failed']);
+  const CHART_TOKENS = new Set(Object.keys(CHART.light));
 
   it.each(['light', 'dark'] as const)(
     'REQ-301: every %s token is a step on its brand C ramp',
