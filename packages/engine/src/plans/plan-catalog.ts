@@ -31,6 +31,8 @@ export const PLAN_CATALOG: readonly CatalogPlan[] = Object.freeze([
       retention_days: 7,
       running_jobs: 2,
       queued_jobs: 100,
+      requests_per_window: 1_200,
+      api_key_requests_per_window: 300,
     }),
   },
   {
@@ -47,6 +49,8 @@ export const PLAN_CATALOG: readonly CatalogPlan[] = Object.freeze([
       retention_days: 90,
       running_jobs: 20,
       queued_jobs: 5_000,
+      requests_per_window: 6_000,
+      api_key_requests_per_window: 600,
     }),
   },
   {

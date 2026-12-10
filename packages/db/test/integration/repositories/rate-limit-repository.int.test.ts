@@ -211,3 +211,17 @@ describe('session buckets', () => {
     expect(stored.rows).toEqual([{ scope: 'session' }]);
   });
 });
+
+describe('org buckets', () => {
+  it("REQ-756: the api role counts an org's requests in an org bucket apart from a user's or a key's", async () => {
+    const org = id();
+    expect(await limits.hit('org', org, 60)).toMatchObject({ hits: 1 });
+    expect(await limits.hit('org', org, 60)).toMatchObject({ hits: 2 });
+    expect(await limits.hit('session', org, 60)).toMatchObject({ hits: 1 });
+    const stored = await db.pool.query<{ scope: string }>(
+      'SELECT scope FROM rate_limit_buckets WHERE bucket_sha256 = $1',
+      [bucketKey('org', org)],
+    );
+    expect(stored.rows).toEqual([{ scope: 'org' }]);
+  });
+});

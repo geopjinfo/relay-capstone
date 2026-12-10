@@ -5665,6 +5665,15 @@ Decisions D-2186 to D-2188. Part one is run steps in the worker; part two (eval 
 - Single mode builds none of this: every step runs on the install's key exactly as before, and ledger rows read `operator_key` false.
 - Part two (not built): eval runs, knowledge-base embeddings and the api's NL compiler (`AI_API_KEY`) go through the same grant.
 
+### REQ-756 Rate limits per org and per key (v3 Must, T5)
+Decisions D-2189, D-2190. The plan row names "the REQ-234 limiter"; REQ-234 enforces a definition's limits inside a run, so the request limiter here is REQ-260's.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request from an org's API keys and signed-in members counts against one bucket per org in the REQ-260 buckets (scope `org`, migration 0167), over the same `RELAY_RATE_WINDOW_SECONDS` window, wherever the org's workspaces are.
+- The org's limit is its plan's `requests_per_window` (REQ-750; free 1,200, team 6,000). It and `api_key_requests_per_window` take 1 to 1,000,000, the range of `RELAY_RATE_ORG` and `RELAY_RATE_API_KEY`; a plan setting either to 0 is refused, since it would lock the org or its keys out. A plan that sets none, an org with no plan row, or a stored plan that doesn't parse (logged at error level) gets `RELAY_RATE_ORG` (1 to 1,000,000, default 6,000).
+- A key's limit defaults to its plan's `api_key_requests_per_window` (free 300, team 600) in place of the built-in default; `RELAY_RATE_API_KEY`, an org or a workspace setting still wins over the plan.
+- A request is counted against the org only after its key's or user's own limit lets it through, and a session only once its membership of the named workspace is found, so neither a runaway key nor a non-member naming the workspace spends the org's allowance. Requests the role or scope check then refuses still count.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `org`, and `relay_rate_limited_total{scope="org"}`.
+- Single mode is unchanged: no org bucket, no plan read, and keys keep their runtime setting. With `RELAY_RATE_LIMITS` off nothing is counted. The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+
 ## v3 T7 plans and billing
 
 ### REQ-770 Plan catalog (v3 Could, T7)
@@ -5755,7 +5764,7 @@ Part one (D-2010): api log lines.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
 Part one (D-2011): the api's caches.
-- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide.
+- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide, the org rate plans (REQ-756) by the workspace read at each call.
 - Rate-limit buckets key on install-unique ids (API key id, workflow id, client address); their limits are read per workspace. Input-schema checks key on workflow id and version, unique across the install.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.

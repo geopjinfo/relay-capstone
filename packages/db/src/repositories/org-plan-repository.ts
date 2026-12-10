@@ -8,6 +8,11 @@ import type { WorkspaceScope } from './tenancy.js';
 export interface OrgPlanRepository {
   /** Null when the org has no plan row; each enforcement point decides what that means. */
   current(): Promise<OrgPlan | null>;
+  /**
+   * The scope's org and its plan's raw limits (REQ-756), null limits with no plan row; null when
+   * the workspace isn't visible. Unparsed, so a rate check can fall back on a malformed plan.
+   */
+  orgLimits(): Promise<{ readonly orgId: string; readonly limits: unknown } | null>;
 }
 
 export function createOrgPlanRepository(
@@ -35,6 +40,15 @@ export function createOrgPlanRepository(
           cause: err,
         });
       }
+    },
+    async orgLimits() {
+      const row = await db
+        .selectFrom('workspaces as w')
+        .leftJoin('org_plans as p', 'p.org_id', 'w.org_id')
+        .select(['w.org_id', 'p.limits'])
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      return row === undefined ? null : { orgId: row.org_id, limits: row.limits ?? null };
     },
   };
 }

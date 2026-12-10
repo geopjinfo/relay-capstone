@@ -203,6 +203,7 @@ describe('initial migration', () => {
       '0164_platform_operator',
       '0165_plan_usage',
       '0166_ai_operator_key',
+      '0167_org_rate_scope',
     ]);
   });
 

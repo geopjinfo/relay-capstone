@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 // Null means no limit. Zero is a real limit: a plan can switch a resource off.
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().default(null);
+// Requests per rate window: zero would lock an org's keys and members out, so the range is the
+// operator's RELAY_RATE_ORG and RELAY_RATE_API_KEY range (REQ-756).
+const requests = z.number().int().min(1).max(1_000_000).nullable().default(null);
 
-// The counted limits: each enforcement point (REQ-752, REQ-743, REQ-756) reads one key.
+// The counted limits: each enforcement point (REQ-752, REQ-743) reads one key.
 const countLimits = {
   runs_per_month: count,
   steps_per_month: count,
@@ -40,6 +43,11 @@ export const planLimitsSchema = z.strictObject({
     .max(64)
     .nullable()
     .default(null),
+  // Platform requests per rate window (REQ-756): the org's sessions and keys together, and the
+  // per-key default. Unset takes the operator's value: the org bucket can't be switched off.
+  // Not a counted limit, so the REQ-780 operator override doesn't list them.
+  requests_per_window: requests,
+  api_key_requests_per_window: requests,
   // REQ-754: multi-mode tenant runs may spend the operator's model key. Missing means no; the
   // worker reads it only as a JSON true, so any other stored value refuses too.
   operator_ai_key: z.boolean().optional(),

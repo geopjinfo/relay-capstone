@@ -142,6 +142,7 @@ import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import type { TemplateStore } from './lib/template-store.js';
 import { createMemoryCache } from './adapters/memory-cache.js';
+import { apiKeyLimit, createOrgRatePlans } from './lib/org-rate-plans.js';
 import {
   createSandboxController,
   createSandboxLiveController,
@@ -1494,14 +1495,44 @@ export function wireApi(w: Wiring): WiredApi {
       hooks,
     ),
   });
+  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
+  const planUow = createUnitOfWork(
+    w.db,
+    (ex) => createOrgPlanRepository(ex, currentScope()),
+    hooks,
+  );
+  const orgRates =
+    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
+      ? createOrgRatePlans({
+          read: async () =>
+            (
+              await planUow.transaction(async (plans) => ({
+                ok: true,
+                found: await plans.orgLimits(),
+              }))
+            ).found,
+          workspaceId: currentWorkspaceId,
+          defaultRequests: ratePolicy.limits.org,
+          cache: createMemoryCache(),
+          log: w.logger,
+        })
+      : null;
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
         repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
-        // The session limit (REQ-787) is the operator's alone; the others are runtime settings.
-        limitFor: async (scope) =>
-          scope === 'session' ? ratePolicy.limits.session : (await settings.runtime(scope)).value,
+        // The session limit (REQ-787) is the operator's alone, the org's is its plan's (REQ-756);
+        // the others are runtime settings, a key's defaulting to its plan's in multi mode.
+        limitFor: async (scope) => {
+          if (scope === 'session') return ratePolicy.limits.session;
+          if (scope === 'org') {
+            return (await orgRates?.current())?.requests ?? ratePolicy.limits.org;
+          }
+          const setting = await settings.runtime(scope);
+          if (scope !== 'api_key' || orgRates === null) return setting.value;
+          return apiKeyLimit(setting, await orgRates.current());
+        },
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -2927,6 +2958,7 @@ export function wireApi(w: Wiring): WiredApi {
     access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
+    ...(orgRates === null ? {} : { orgOf: async () => (await orgRates.current())?.orgId ?? null }),
     publicRoutes: [
       opsRoutes(ops),
       // A hosted trial takes no webhooks (D-1457): the seeded secrets are public, and a re-seed
