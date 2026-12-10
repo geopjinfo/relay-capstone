@@ -810,6 +810,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Changed
 - Sign-in lists Google and GitHub first with company SSO as a quieter option; password reset shows its three steps (D-2293).
 - Invite links work end to end on the invite-accept API: provider sign-up from an invite on invite-only installs, clear accept failures, and workspace roles in words (REQ-732, D-2294).
+- The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
 - Plan and billing screen on the api's billing contract (v3, REQ-774, D-2291): the console reads `GET /billing` and the Checkout and Portal answers with the shapes REQ-771 shipped, and the billing read joins the shared query keys.
 - `POST /auth/reset` answers 403 `sso_required` instead of 202 for an email whose org enforces its own provider, and a reset link mailed before enforcement no longer sets a password (REQ-736, REQ-723, D-2204).
 - Tenancy docs (REQ-786, D-2197): the README gains a Tenancy section, the SAD a "Tenancy in multi mode" subsection, the RUNBOOK "Multi-mode operations" (settings, startup refusals, roles, backups, limits, troubleshooting and upgrade notes for the v3 migrations) and CAPACITY.md per-tenant numbers from E-031 to E-034. Features still in review or planned are listed with their REQ ids, not described as built.

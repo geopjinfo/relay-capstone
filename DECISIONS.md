@@ -7707,3 +7707,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
 - **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
 - **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
+
+## D-2295 The workspace switcher is a searchable combobox
+- **Date:** 2026-12-10
+- **Decision:** The header workspace switcher uses a combobox popup with a search input and grouped workspace options, while keeping create actions below the list.
+- **Why:** Menu has typeahead but no free-text search; with many orgs a search is the fast way.
+- **Trade-off:** create entries are plain buttons after the list, reached with Tab, not arrow keys.
