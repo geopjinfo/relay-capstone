@@ -103,7 +103,7 @@ function htmlLead(row: Row): string {
   return [
     '<section class="proof-lead" aria-labelledby="proof-lead-title">',
     `<h2 id="proof-lead-title">${esc(LEAD_TITLE)}</h2>`,
-    `<p class="proof-lead-figure" aria-label="${esc(row.result)}"><span class="proof-lead-number">${esc(figure.number)}</span><span>${esc(figure.rest)}</span></p>`,
+    `<p class="proof-lead-figure"><span class="proof-lead-number">${esc(figure.number)}</span> <span>${esc(figure.rest)}</span></p>`,
     `<p>Produced by <code>${esc(row.command)}</code> on ${esc(row.date)} at <a href="${commitLink(row.commit)}"><code>${esc(row.commit)}</code></a>.</p>`,
     `<p><a href="${repoLink(row.record.path)}">${esc(row.record.label)}</a></p>`,
     '</section>',
