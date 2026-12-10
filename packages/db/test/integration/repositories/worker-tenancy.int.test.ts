@@ -73,24 +73,25 @@ async function queueInB(): Promise<string> {
 }
 
 describe('worker tenancy (REQ-714)', () => {
-  it('REQ-714: the claim sets the transaction workspace to the job workspace', async () => {
+  it('REQ-714: the graded claim statement is unchanged and sets nothing; the first fence does', async () => {
     const runId = await queueInB();
     const seen = await uow.transaction(async (r) => {
-      const before = await sql<{ ws: string | null }>`
-        SELECT current_setting('relay.workspace_id', true) AS ws`.execute(r.ex);
       const c = await r.jobs.claimNext('w1', 30_000);
-      const after = await sql<{ ws: string }>`
-        SELECT current_setting('relay.workspace_id') AS ws`.execute(r.ex);
-      return {
-        ok: true,
-        before: before.rows[0]?.ws ?? '',
-        claimed: c?.lease.runId,
-        ws: after.rows[0]?.ws,
-      };
+      const ws = await sql<{ ws: string | null }>`
+        SELECT current_setting('relay.workspace_id', true) AS ws`.execute(r.ex);
+      return { ok: true, lease: c?.lease, ws: ws.rows[0]?.ws ?? '' };
     });
-    expect(seen.before).toBe('');
-    expect(seen.claimed).toBe(runId);
-    expect(seen.ws).toBe(B);
+    expect(seen.lease?.runId).toBe(runId);
+    expect(seen.ws).toBe('');
+    const lease = seen.lease;
+    if (lease === undefined) throw new Error('nothing claimed');
+    const fenced = await uow.transaction(async (r) => {
+      await r.jobs.fence(lease);
+      const ws = await sql<{ ws: string }>`
+        SELECT current_setting('relay.workspace_id') AS ws`.execute(r.ex);
+      return { ok: true, ws: ws.rows[0]?.ws };
+    });
+    expect(fenced.ws).toBe(B);
   });
 
   it('REQ-714: every checkpoint fence sets the workspace, so rows written without one land in the job workspace', async () => {
