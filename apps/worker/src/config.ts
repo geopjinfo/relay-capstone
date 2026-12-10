@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
-import { REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
+import { parseDenyEntry, REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
 import { z } from 'zod';
 import {
   allowKey,
@@ -309,6 +309,24 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every(isHostPort),
         'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
       ),
+    // REQ-764: tenancy mode as the worker sees it. TODO(REQ-701): read it from the flag registry once
+    // REQ-701 lands there; the values and the single default stay the same.
+    RELAY_TENANCY: z.enum(['single', 'multi']).default('single'),
+    // REQ-764: host names, addresses or CIDRs outbound calls never reach, allowlisted or not, such
+    // as the host's own public address. Applies in both modes.
+    RELAY_SSRF_DENY: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s !== ''),
+      )
+      .refine(
+        (entries) => entries.every((entry) => parseDenyEntry(entry) !== undefined),
+        'must be comma-separated host names, addresses or CIDRs, e.g. db.internal,203.0.113.9,10.8.0.0/16',
+      ),
     // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
     ...EMBEDDINGS_ENV_SHAPE,
   })
@@ -503,8 +521,15 @@ export interface WorkerConfig {
   readonly errors: ErrorReportingConfig | null;
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
-  /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
-  readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
+  /**
+   * REQ-268: whether outbound http calls go through the guard and the host:port pairs it skips.
+   * REQ-764: the names and ranges it always refuses; in multi mode allow is empty.
+   */
+  readonly ssrf: {
+    readonly enabled: boolean;
+    readonly allow: readonly string[];
+    readonly deny: readonly string[];
+  };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** RELAY_EMAIL_APPROVALS (REQ-464): signs Approve and Reject links into approval emails. */
@@ -677,6 +702,18 @@ export function loadWorkerConfig(
             ? []
             : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
         ]
+      : []),
+    // REQ-764: tenants share the worker, so multi mode has no unguarded or allowlisted path.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.RELAY_TENANCY === 'multi' &&
+    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_SSRF_GUARD', message: 'must be on with RELAY_TENANCY=multi' }]
+      : []),
+    ...(parsed.success &&
+    parsed.data.RELAY_TENANCY === 'multi' &&
+    parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
+      ? [{ path: 'RELAY_SSRF_ALLOWLIST', message: 'must be empty with RELAY_TENANCY=multi' }]
       : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
@@ -872,12 +909,26 @@ export function loadWorkerConfig(
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
-      allow: ssrfAllowlist(
+      allow:
+        e.RELAY_TENANCY === 'multi'
+          ? []
+          : ssrfAllowlist(
+              e.MOCK_WORLD_URL,
+              e.WORKER_LOOPBACK_TARGET !== undefined,
+              e.RELAY_SSRF_ALLOWLIST,
+              e.NOTIFY_EMAIL_URL,
+            ),
+      deny: ssrfDenylist(e.RELAY_TENANCY, e.RELAY_SSRF_DENY, [
+        e.DATABASE_URL,
+        e.DATABASE_LISTEN_URL,
         e.MOCK_WORLD_URL,
-        e.WORKER_LOOPBACK_TARGET !== undefined,
-        e.RELAY_SSRF_ALLOWLIST,
         e.NOTIFY_EMAIL_URL,
-      ),
+        e.AI_BASE_URL,
+        e.RELAY_SMTP_URL,
+        e.OTEL_EXPORTER_OTLP_ENDPOINT,
+        e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,
+        `http://${e.METRICS_HOST.includes(':') ? `[${e.METRICS_HOST}]` : e.METRICS_HOST}`,
+      ]),
     },
     secrets: keks?.ok === true ? keks.keks : null,
     email: {
@@ -948,6 +999,42 @@ export function ssrfAllowlist(
   // An entry for port 80 parses to an empty port, which allowKey fills back in.
   for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
   if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
+  return [...new Set(entries)].sort();
+}
+
+// Metadata endpoints by name. Their addresses are link-local or reserved and already blocked;
+// refusing the names too keeps a resolver that maps them elsewhere from mattering.
+export const METADATA_HOSTS: readonly string[] = [
+  'metadata',
+  'metadata.google.internal',
+  'metadata.goog',
+  'instance-data',
+  'instance-data.ec2.internal',
+];
+
+/**
+ * REQ-764: what the guard always refuses. Operator entries apply in both modes; in multi mode the
+ * hosts of the deployment's own services join them, since a tenant's step must never reach the
+ * database, the mock world, the model gateway, the mail relay or the trace collector.
+ */
+export function ssrfDenylist(
+  tenancy: 'single' | 'multi',
+  extra: readonly string[],
+  serviceUrls: readonly (string | undefined)[],
+): readonly string[] {
+  const entries = extra.map((entry) => entry.toLowerCase());
+  if (tenancy === 'multi') {
+    entries.push(...METADATA_HOSTS);
+    for (const raw of serviceUrls) {
+      const host = raw === undefined ? undefined : URL.parse(raw)?.hostname;
+      // A libpq URL can name several hosts (db1,db2); each one is denied on its own.
+      for (const one of (host ?? '').split(',')) {
+        const name = one.trim().toLowerCase();
+        // A wildcard bind (0.0.0.0, ::) names no host to deny; the ranges already cover it.
+        if (name !== '' && name !== '0.0.0.0' && name !== '[::]') entries.push(name);
+      }
+    }
+  }
   return [...new Set(entries)].sort();
 }
 

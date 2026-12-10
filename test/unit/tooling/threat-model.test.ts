@@ -141,3 +141,55 @@ describe('threat model v2 (REQ-492)', () => {
     expect(read('apps/site/index.html')).toContain('docs/architecture/threat-model.md');
   });
 });
+
+describe('threat model v3 tenancy (REQ-768)', () => {
+  const B17 = boundary('B17');
+
+  it('REQ-768: tenancy has its own boundary and STRIDE section covering all six letters', () => {
+    expect(rows(section('3.')).map((r) => r[0])).toContain('B17');
+    expect(B17).not.toBe('');
+    const letters = new Set(rows(B17).flatMap((r) => (r[0] ?? '').split(/,\s*/)));
+    for (const l of STRIDE) expect(letters.has(l), l).toBe(true);
+  });
+
+  it('REQ-768: each tenancy row names its REQ, and only a done REQ backs a Built or Partial row', () => {
+    for (const r of rows(B17)) {
+      const [letters = '', threat = '', control = '', status = ''] = r;
+      const where = `B17 ${letters} ${threat}`;
+      expect(r, where).toHaveLength(4);
+      expect(status, where).toMatch(STATUS);
+      expect(status, where).toMatch(REQ);
+      expect(control.length, where).toBeGreaterThan(20);
+      if (/^(Built|Partial)\b/.test(status)) {
+        const ids = [...status.matchAll(/REQ-\d{3}[a-z]?/g)].map((m) => m[0]);
+        expect(
+          ids.some((i) => traced.get(i) === 'done'),
+          where,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('REQ-768: the tenancy rows cover the v3 isolation requirements', () => {
+    for (const id of [
+      'REQ-705',
+      'REQ-706',
+      'REQ-714',
+      'REQ-724',
+      'REQ-740',
+      'REQ-746',
+      'REQ-754',
+      'REQ-760',
+      'REQ-761',
+      'REQ-762',
+      'REQ-763',
+      'REQ-764',
+      'REQ-765',
+      'REQ-767',
+      'REQ-780',
+      'REQ-781',
+    ]) {
+      expect(B17, id).toContain(id);
+    }
+  });
+});

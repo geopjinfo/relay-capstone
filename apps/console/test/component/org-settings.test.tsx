@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { AccessPolicy, MyOrgs, OrgUsage } from '@relay/contract';
+import { describe, expect, it } from 'vitest';
+import { parseDomains } from '../../src/routes/org/access-policy-page.js';
+import { formatUsage } from '../../src/routes/org/usage-page.js';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
+import { pageHeading, renderSignedIn } from '../support/render.js';
+
+const MY_ORGS: MyOrgs = {
+  orgs: [
+    {
+      id: 'org_1',
+      slug: 'acme',
+      name: 'Acme',
+      role: 'owner',
+      personal: false,
+      workspaces: [
+        { id: 'ws_1', slug: 'prod', name: 'Production', role: 'owner', archived: false },
+        { id: 'ws_2', slug: 'stage', name: 'Staging', role: 'admin', archived: false },
+      ],
+    },
+  ],
+  last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
+  can_create_org: true,
+};
+const USAGE: OrgUsage = {
+  plan: 'team',
+  period_start: '2026-12-01T00:00:00.000Z',
+  period_end: '2027-01-01T00:00:00.000Z',
+  counted_at: '2026-12-09T22:00:00.000Z',
+  lines: [
+    {
+      metric: 'runs',
+      used: 8_500,
+      limit: 10_000,
+      by_workspace: [
+        { workspace_id: 'ws_1', used: 8_000 },
+        { workspace_id: 'ws_2', used: 500 },
+      ],
+    },
+    { metric: 'ai_spend_micros', used: 12_340_000, limit: 10_000_000, by_workspace: [] },
+    { metric: 'members', used: 4, limit: null, by_workspace: [] },
+  ],
+};
+const POLICY: AccessPolicy = {
+  mode: 'invite_only',
+  domains: [],
+  default_role: 'viewer',
+  locked_by_env: false,
+  sso: { provider: 'oidc', issuer: 'https://id.acme.io', enforced: false },
+  updated_at: null,
+};
+
+function open(page: string, routes: Record<string, Responder>) {
+  return renderSignedIn({ hash: `#/settings/admin/${page}`, routes });
+}
+
+const body = (calls: Recorded[], method: string): unknown =>
+  JSON.parse(calls.find((c) => c.method === method)?.body ?? 'null');
+
+describe('v3 usage and limits (REQ-755)', () => {
+  it('REQ-755: shows each metric against its limit, warns at 80% and stops at 100%', async () => {
+    const view = open('usage', {
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/usage': () => json(200, USAGE),
+    });
+    await pageHeading('Usage and limits');
+    const runs = within(await screen.findByRole('region', { name: 'Runs' }));
+    expect(runs.getByText('8,500 of 10,000')).toBeInTheDocument();
+    expect(runs.getByRole('meter', { name: 'Runs used' })).toHaveAttribute('value', '8500');
+    expect(runs.getByText(/Over 80% of the limit/)).toBeInTheDocument();
+    expect(runs.getByText('Production')).toBeInTheDocument();
+    const spend = within(screen.getByRole('region', { name: 'AI spend' }));
+    expect(spend.getByText('$12.34 of $10.00')).toBeInTheDocument();
+    expect(spend.getByText(/At the limit/)).toBeInTheDocument();
+    const members = within(screen.getByRole('region', { name: 'Members' }));
+    expect(members.getByText('4 (no limit)')).toBeInTheDocument();
+    expect(members.queryByRole('meter')).not.toBeInTheDocument();
+    expect(view.calls.some((c) => c.path === '/orgs/acme/usage')).toBe(true);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-755: an api without org plans says so instead of failing', async () => {
+    open('usage', {});
+    expect(await screen.findByText(/doesn't offer them yet/)).toBeInTheDocument();
+  });
+
+  it('REQ-755: amounts read in their own unit', () => {
+    expect(formatUsage('ai_spend_micros', 1_500_000)).toBe('$1.50');
+    expect(formatUsage('storage_bytes', 3 * 1024 ** 3)).toBe('3.0 GB');
+    expect(formatUsage('storage_bytes', 5 * 1024 ** 2)).toBe('5.0 MB');
+    expect(formatUsage('steps', 12_345)).toBe('12,345');
+  });
+});
+
+describe('v3 sign-in and access policy (REQ-729)', () => {
+  it('REQ-729: switches to allowed domains and saves the cleaned list', async () => {
+    const user = userEvent.setup();
+    const view = open('access', {
+      'GET /settings/access': () => json(200, POLICY),
+      'PUT /settings/access': (call) => {
+        const write: unknown = JSON.parse(call.body ?? '{}');
+        return json(200, { ...POLICY, ...(typeof write === 'object' ? write : {}) });
+      },
+    });
+    await pageHeading('Sign-in and access');
+    await user.click(await screen.findByRole('radio', { name: /Allowed email domains/ }));
+    await user.type(screen.getByLabelText('Domains'), 'Acme.io, acme.co.uk');
+    await user.selectOptions(screen.getByLabelText('Role for people who join this way'), 'editor');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(body(view.calls, 'PUT')).toEqual({
+      mode: 'allowed_domains',
+      domains: ['acme.io', 'acme.co.uk'],
+      default_role: 'editor',
+    });
+    expect(screen.getByRole('region', { name: 'Single sign-on' })).toHaveTextContent(
+      'https://id.acme.io',
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-729: a bad domain or an empty list is caught before saving', async () => {
+    const user = userEvent.setup();
+    const view = open('access', { 'GET /settings/access': () => json(200, POLICY) });
+    await user.click(await screen.findByRole('radio', { name: /Allowed email domains/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/List at least one domain/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Domains'), 'https://acme.io');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/isn't a domain like example.com/)).toBeInTheDocument();
+    expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('REQ-729: a policy set from env is read-only, and an older api says people join by invite', async () => {
+    const locked = open('access', {
+      'GET /settings/access': () => json(200, { ...POLICY, locked_by_env: true }),
+    });
+    expect(await screen.findByText(/sets the policy from its environment/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Invite only/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    locked.unmount();
+    open('access', { 'GET /settings/access': () => apiError(404, 'not_found', 'no route') });
+    expect(await screen.findByText(/people join by invite/)).toBeInTheDocument();
+  });
+
+  it('REQ-729: domains parse one per line or comma-separated, each once', () => {
+    expect(parseDomains(' A.com\nb.io, c.org ')).toEqual({
+      domains: ['a.com', 'b.io', 'c.org'],
+      problem: null,
+    });
+    expect(parseDomains('a.com a.com').problem).toBe('List each domain once.');
+    expect(parseDomains('*.a.com').problem).toMatch(/isn't a domain/);
+  });
+});

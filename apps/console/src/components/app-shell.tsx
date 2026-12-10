@@ -1,11 +1,15 @@
-import { useRef, type JSX, type ReactNode } from 'react';
+import { Fragment, useRef, type JSX, type ReactNode } from 'react';
 import type { RelayProfile } from '@relay/contract';
+import { ICON, type LucideIcon } from './icons.js';
 import { TraceMark } from './trace-mark.js';
 
 export interface NavItem {
   label: string;
   href: string;
   current: boolean;
+  icon: LucideIcon;
+  /** The group label the item sits under; the everyday sections have none. */
+  group?: string;
 }
 
 /**
@@ -69,18 +73,33 @@ export function AppShell(props: {
       <div className="flex flex-1 flex-col md:flex-row">
         <nav
           aria-label="Main"
-          className="flex flex-wrap gap-1 border-b border-border bg-surface px-2 py-2 md:w-48 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:border-r md:border-b-0"
+          className="flex flex-wrap gap-1 border-b border-border bg-surface px-2 py-2 md:w-52 md:shrink-0 md:flex-col md:items-stretch md:gap-px md:border-r md:border-b-0"
         >
-          {props.nav.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              aria-current={item.current ? 'page' : undefined}
-              className="rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold"
-            >
-              {item.label}
-            </a>
-          ))}
+          {props.nav.map((item, i) => {
+            const Icon = item.icon;
+            const opensGroup = item.group !== undefined && item.group !== props.nav[i - 1]?.group;
+            return (
+              <Fragment key={item.href}>
+                {/* A label only where the nav is a column; the wrapped mobile row has no room. */}
+                {opensGroup && (
+                  <p
+                    data-nav-group
+                    className="m-0 hidden px-2 pt-3 pb-1 label-caps text-fg-muted md:block"
+                  >
+                    {item.group}
+                  </p>
+                )}
+                <a
+                  href={item.href}
+                  aria-current={item.current ? 'page' : undefined}
+                  className="flex min-h-8 items-center gap-2.5 rounded-control border-l-2 border-transparent px-2 font-medium text-fg-muted no-underline hover:bg-hover hover:text-fg aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:text-fg"
+                >
+                  <Icon {...ICON} size={16} className="shrink-0" />
+                  {item.label}
+                </a>
+              </Fragment>
+            );
+          })}
         </nav>
         {/* Capped but left-aligned, so a wide screen's spare room sits at the far edge, not between the nav and the page (#662). */}
         <main
