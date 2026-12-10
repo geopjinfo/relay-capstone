@@ -5920,3 +5920,12 @@ Part two (D-2015): the worker uses it.
 - The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` or with `RELAY_CLAIM_BATCH` above 1, and `RELAY_FAIR_ORG_CAP` without the flag.
 
 Part three: the REQ-740 drill re-run with the flag on, with each tenant in its own org.
+
+### REQ-745 Fair-share metrics (v3 Should, T4)
+Decisions D-2230, D-2231. Depends on REQ-741's `jobs.org_id` and its ready org index; works whether or not REQ-742's fair claim is on.
+- With `RELAY_TENANCY=multi` the worker exports `relay_org_jobs_due{org_id}`: due ready jobs (the claim's due rule, priority credit included) for the `RELAY_ORG_DUE_TOP_N` orgs with the most (0 to 50, default 10; 0 turns it off), and every other org's summed under `org_id="other"`. Orgs that leave the top N lose their series, so each worker holds at most N + 1.
+- The gauge is filled by a read every 30 s, not at scrape time. The read finds orgs by a loose scan of `jobs_ready_org_run_at_idx`, counts each org's due jobs from the same index no further than 10,000 (a value at 10,000 means at least that many), and never scans `jobs` (EXPLAIN pinned in a test). A failed read is logged and clears the gauge until the next one.
+- One read visits at most about 100,000 index entries in all (one per org probed plus each job counted), however many orgs are flooded; a read that spends the budget says so, logs a warning and publishes what it counted as lower bounds (test with orgs above the cap). One worker reads at a time: each read takes a transaction-scoped try lock and a worker that doesn't get it skips that pass and keeps its last values.
+- With `RELAY_TENANCY=multi` the worker exports `relay_queue_wait_seconds`, a histogram with no labels of the time from a ready job being due to a worker claiming it, in buckets from 0.5 s to 30 minutes. It is observed from the `waitedMs` the claim already returns; reclaims of expired leases are not counted. No claim statement, lease or fencing code changes.
+- Single mode exports nothing new and refuses `RELAY_ORG_DUE_TOP_N`. `relay_step_schedule_to_start_seconds` is unchanged.
+- The KEDA scaler keeps scaling on total due work: the PostgreSQL trigger's count and the Prometheus trigger's `max(relay_jobs_due_or_leased)` are unchanged and never read the per-org gauge (test).

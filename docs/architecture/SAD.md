@@ -1614,6 +1614,8 @@ Logs never carry a secret, token, cookie, password, TOTP code or payload above d
 | `relay_queue_depth` | gauge | `state` (`ready`, `leased`, `parked`) | How much work is waiting, and where |
 | `relay_jobs_due_or_leased` | gauge | none | The KEDA query's count of due and leased jobs, capped at 100,000 |
 | `relay_step_schedule_to_start_seconds` | histogram | | Time from a job being due (`run_at`) to a worker claiming it; the first sign that workers are short |
+| `relay_queue_wait_seconds` | histogram | | Multi mode only (REQ-745, D-2231): time from a ready job being due to a worker claiming it, reclaims left out, in buckets from 0.5 s to 30 minutes, so a noisy neighbour's minutes-long waits are visible. No org label |
+| `relay_org_jobs_due` | gauge | `org_id` (the top `RELAY_ORG_DUE_TOP_N` orgs, default 10, plus `other`) | Multi mode only (REQ-745, D-2230): due ready jobs per org, read every 30 s from `jobs_ready_org_run_at_idx`; at most N + 1 series per worker. Each org is counted no further than 10,000, so a value of 10,000 means at least that many, and one read visits at most about 100,000 index entries; past that budget the orgs later in id order are left out and a warning is logged. One worker reads at a time (a try lock held for the read only). KEDA doesn't read it |
 | `relay_step_duration_seconds` | histogram | `node_type`, `status` | Step latency |
 | `relay_step_attempt_failures_total` | counter | `node_type`, `class` (`transient`, `permanent`) | Failed attempts: transient ones are retried while attempts last, permanent ones aren't |
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |
@@ -1728,6 +1730,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node's `--env-fil
 | `WORKER_CONCURRENCY` | int, at least 1 | 1 | no | worker | 1 |
 | `RELAY_WAKE_JITTER_MS` | int, 0 to 50. Upper bound of the random delay after a NOTIFY wake when `RELAY_NOTIFY_WAKE` is on (REQ-645) | 0 | no | worker | default |
 | `RELAY_CLAIM_BATCH` | int, 1 to `WORKER_CONCURRENCY`. A batch claims up to this many jobs or the free slot count, whichever is lower (REQ-645) | 1 | no | worker | default |
+| `RELAY_ORG_DUE_TOP_N` | int, 0 to 50. How many orgs `relay_org_jobs_due` names, the rest under `other`; 0 turns the gauge off. Refused unless `RELAY_TENANCY=multi` (REQ-745, [D-2230](../../DECISIONS.md)) | 10 under multi | no | worker | unset |
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
 | `AUDIT_SEAL_MS` | int, 1000 to 3600000 | 10000 | no | worker | default; how often a worker tries to seal finished audit rows (REQ-215) |
 | `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |

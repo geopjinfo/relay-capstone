@@ -1,5 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
-import type { QueueDepth } from '@relay/db';
+import { ORG_DUE_CAP, type DueByOrg, type QueueDepth } from '@relay/db';
 import type { Logger } from './logger.js';
 
 /** What the step service and runner report; prom-client stays behind this (CODING_STANDARDS 11). */
@@ -28,6 +28,16 @@ export interface WorkerMetrics {
   webhookAttempt(outcome: WebhookAttemptOutcome): void;
   /** An endpoint auto-disabled after failing for the whole window (REQ-237). */
   webhookEndpointDisabled(): void;
+  /** The latest per-org due-work read (REQ-745); null drops every sample until the next one. */
+  orgDue(due: Pick<DueByOrg, 'top' | 'other'> | null): void;
+}
+
+/** What a multi-tenant worker adds (REQ-745); a single worker registers neither. */
+export interface FairShareMetricOptions {
+  /** relay_queue_wait_seconds, observed on every claim of a ready job. */
+  readonly queueWait: boolean;
+  /** relay_org_jobs_due, set by the org due sampler. */
+  readonly orgDue: boolean;
 }
 
 export type WebhookAttemptOutcome = 'succeeded' | 'retrying' | 'dead' | 'released';
@@ -43,9 +53,14 @@ export interface WorkerMetricSources {
 const STEP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30];
 // Due-to-claim: the poll interval (500 ms) is the floor in a healthy queue.
 const WAIT_BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60];
+// Queue wait behind a noisy neighbour runs to minutes (E-033: 147 s p95), past WAIT_BUCKETS' top.
+const QUEUE_WAIT_BUCKETS = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800];
 
 /** The SAD section 12 list on a registry of its own, so tests and processes never share state. */
-export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics {
+export function createWorkerMetrics(
+  sources: WorkerMetricSources,
+  fairShare: FairShareMetricOptions = { queueWait: false, orgDue: false },
+): WorkerMetrics {
   const registry = new Registry();
   collectDefaultMetrics({ register: registry });
   const registers = [registry];
@@ -100,6 +115,24 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     buckets: WAIT_BUCKETS,
     registers,
   });
+  // No org label (REQ-717): per-org waits come from the database, not Prometheus.
+  const queueWait = fairShare.queueWait
+    ? new Histogram({
+        name: 'relay_queue_wait_seconds',
+        help: 'Time from a ready job being due to a worker claiming it; reclaims not counted',
+        buckets: QUEUE_WAIT_BUCKETS,
+        registers,
+      })
+    : null;
+  // At most topN orgs plus `other` per worker; orgs that leave the top N are dropped each read.
+  const orgDue = fairShare.orgDue
+    ? new Gauge({
+        name: 'relay_org_jobs_due',
+        help: `Due ready jobs of the orgs with the most, the rest under org_id="other"; each org is counted to ${String(ORG_DUE_CAP)}, so a value there means at least that many`,
+        labelNames: ['org_id'],
+        registers,
+      })
+    : null;
   const reclaims = new Counter({
     name: 'relay_lease_reclaims_total',
     // A hand-back bumps runs.reclaim_count like an expiry does, so the reclaim alerts see both.
@@ -200,6 +233,8 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     claimed({ reclaimed, waitedMs }) {
       scheduleToStart.observe(waitedMs / 1_000);
       if (reclaimed) reclaims.inc();
+      // A reclaim's wait runs from the old lease's expiry, not from when the job fell due.
+      else queueWait?.observe(waitedMs / 1_000);
     },
     stepFinished(nodeType, status, elapsedMs) {
       stepDuration.observe({ node_type: nodeType, status }, elapsedMs / 1_000);
@@ -246,6 +281,13 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     },
     webhookEndpointDisabled() {
       webhookDisabled.inc();
+    },
+    orgDue(due) {
+      if (orgDue === null) return;
+      orgDue.reset();
+      if (due === null) return;
+      for (const { orgId, due: n } of due.top) orgDue.set({ org_id: orgId }, n);
+      orgDue.set({ org_id: 'other' }, due.other);
     },
   };
 }

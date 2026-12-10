@@ -50,6 +50,7 @@ import {
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
+import { ORG_DUE_SAMPLE_MS, startOrgDueSampler } from './runner/org-due-sampler.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   ACCOUNT_EMAIL_BATCH,
@@ -586,26 +587,31 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
 
-  const metrics = createWorkerMetrics({
-    // The queue gauges count every workspace's jobs.
-    queueDepth: async () =>
-      (
-        await acrossWorkspaces(() =>
-          uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })),
-        )
-      ).depth,
-    jobsDueOrLeased: async () =>
-      (
-        await acrossWorkspaces(() =>
-          uow.transaction(async (repos) => ({
-            ok: true,
-            count: await repos.jobs.countDueOrLeased(),
-          })),
-        )
-      ).count,
-    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-    log: logger,
-  });
+  const orgDueTopN = config.fairShareMetrics?.orgDueTopN ?? 0;
+  const fairShareMetrics = { queueWait: config.fairShareMetrics !== null, orgDue: orgDueTopN > 0 };
+  const metrics = createWorkerMetrics(
+    {
+      // The queue gauges count every workspace's jobs.
+      queueDepth: async () =>
+        (
+          await acrossWorkspaces(() =>
+            uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })),
+          )
+        ).depth,
+      jobsDueOrLeased: async () =>
+        (
+          await acrossWorkspaces(() =>
+            uow.transaction(async (repos) => ({
+              ok: true,
+              count: await repos.jobs.countDueOrLeased(),
+            })),
+          )
+        ).count,
+      pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+      log: logger,
+    },
+    fairShareMetrics,
+  );
 
   // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
   const catalogs = loadCatalogs(JSON.parse(readFileSync(CATALOG_URL, 'utf8')), {
@@ -818,6 +824,26 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ensurePartitions: () => ensureAuditPartitions(db),
     log: logger.child({ component: 'audit-sealer' }),
   });
+  // REQ-745: multi only; one worker's read at a time (a try lock held for the read alone),
+  // and dashboards take max by org_id.
+  const orgDue =
+    orgDueTopN > 0
+      ? startOrgDueSampler(ORG_DUE_SAMPLE_MS, {
+          read: async () =>
+            (
+              await uow.transaction(async (repos) => ({
+                ok: true,
+                due: (await repos.jobs.tryLockOrgDueRead())
+                  ? await repos.jobs.dueByOrg(orgDueTopN)
+                  : null,
+              }))
+            ).due,
+          publish: (due) => {
+            metrics.orgDue(due);
+          },
+          log: logger.child({ component: 'org-due-sampler' }),
+        })
+      : null;
   return {
     logger,
     errors,
@@ -828,6 +854,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await Promise.all([
             worker.stop(),
             sealer.stop(),
+            orgDue?.stop(),
             wake?.stop(),
             webhooks?.stop(),
             accountEmail?.stop(),
