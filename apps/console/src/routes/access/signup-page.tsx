@@ -3,6 +3,7 @@ import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenanc
 import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { Button } from '../../components/button.js';
+import { rememberInvite } from '../../app/pending-invite.js';
 import { ProviderLink } from '../../components/provider-link.js';
 import { nudge } from '../../motion/nudge.js';
 import { AccessLayout, Field, failureText, PASSWORD_HINT, FailureLine } from './access-shared.js';
@@ -194,7 +195,15 @@ export function SignupPage(props: {
         </form>
       )}
       <p>
-        Already have an account? <a href="#/sign-in">Sign in</a>
+        Already have an account?{' '}
+        <a
+          href="#/sign-in"
+          onClick={() => {
+            rememberInvite(props.inviteToken);
+          }}
+        >
+          Sign in
+        </a>
       </p>
     </AccessLayout>
   );
