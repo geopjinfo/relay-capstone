@@ -1,6 +1,6 @@
 import type { OrgUsage, UsageLine, UsageMetric } from '@relay/contract';
 import { usageLevel } from '@relay/contract/tenancy-rules';
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
@@ -10,6 +10,7 @@ import {
   useMyOrgs,
   useOrgUsage,
 } from '../../hooks/use-org-settings.js';
+import { animate } from '../../motion/animate.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 const METRIC_NAMES: Record<UsageMetric, string> = {
@@ -35,6 +36,27 @@ export function formatUsage(metric: UsageMetric, value: number): string {
   return value.toLocaleString('en-US');
 }
 
+function UsageMeter(props: { name: string; used: number; limit: number }): JSX.Element {
+  const meter = useRef<HTMLMeterElement>(null);
+  useEffect(() => {
+    const node = meter.current;
+    if (node === null) return;
+    animate(node, { transform: ['scaleX(0)', 'scaleX(1)'] }, { speed: 'watch' });
+  }, []);
+  return (
+    <meter
+      ref={meter}
+      aria-label={`${props.name} used`}
+      className="h-2 w-full origin-left"
+      min={0}
+      max={props.limit}
+      high={props.limit * 0.8}
+      optimum={0}
+      value={Math.min(props.used, props.limit)}
+    />
+  );
+}
+
 function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> }): JSX.Element {
   const { line } = props;
   const name = METRIC_NAMES[line.metric];
@@ -52,15 +74,7 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
       </div>
       {line.limit !== null && line.limit > 0 && (
         // A native meter: its high mark at 80% matches the warning, and it needs no inline style.
-        <meter
-          aria-label={`${name} used`}
-          className="h-2 w-full"
-          min={0}
-          max={line.limit}
-          high={line.limit * 0.8}
-          optimum={0}
-          value={Math.min(line.used, line.limit)}
-        />
+        <UsageMeter name={name} used={line.used} limit={line.limit} />
       )}
       {level === 'warning' && (
         <p className="m-0 text-sm text-warning-text">

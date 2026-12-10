@@ -7604,3 +7604,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the colour comes from tokens the console already had (status `-fg/-bg/-dot`, success/danger text, accent), which hold the preview's exact values. A second, unpolled `GET /stats` for the window before (same length, `to` = this window's start, cached ten minutes, errors read as no change) feeds the tiles' changes. The headline is a paragraph under the h1, not the h1 itself as in the preview.
 - **Why:** George found the port right in layout but greyer than the preview: its colour is in the trend lines, the up/down changes, the status squares on each list row and the headline counts.
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
+
+## D-2298 v3 pages move only through the motion wrappers
+- **Date:** 2026-12-10
+- **Decision:** a confirmed email and a joined invite draw a check (`DrawnCheck`, stroke-dashoffset) and rise in (`useEntrance`); usage meters fill once from `scaleX(0)`; workspace member and run counts use `CountUp` on first mount. All of it goes through `animate`/`CountUp`, so the Motion setting, Reduced motion and a hidden tab cut every effect, and nothing about the text or state depends on it.
+- **Why:** App Preview audit P2 motion rows; George asked for more motion.
+- **Trade-off:** parallax art, the envelope flap and the switcher spring are left out: the art isn't in the console, and the switcher is being rebuilt in #1121.
