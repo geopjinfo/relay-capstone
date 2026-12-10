@@ -1,5 +1,7 @@
 import {
   localSlugProblem,
+  MEMBER_REMOVAL_UNDO_SECONDS,
+  type OrgMemberRemoval,
   type MyOrgs,
   type OrgMember,
   type OrgMembers,
@@ -36,9 +38,12 @@ import { fail, ok, type Result } from './result.js';
 /** A new workspace, with the plan warning when it leaves the org at 80% or more (REQ-752). */
 export type CreatedWorkspace = OrgWorkspace & { readonly planWarning?: PlanWarning };
 
-/** What a workspace create touches when the org plan holds it (REQ-752, D-2185). */
-export type PlannedWorkspaceRepos = PlanRepositories & {
-  readonly orgs: Pick<OrgRepository, 'createWorkspace'>;
+/**
+ * What an org write held to the plan touches: a workspace create (REQ-752, D-2185) or the undo
+ * of a member removal (REQ-733, D-2404).
+ */
+export type PlannedOrgRepos = PlanRepositories & {
+  readonly orgs: Pick<OrgRepository, 'createWorkspace' | 'undoRemoval'>;
 };
 
 /** What the usage read touches, in one of the org's workspaces (REQ-755). */
@@ -83,6 +88,10 @@ export interface OrgService {
   ): Promise<Result<OrgMember>>;
   /** Removes a member; naming yourself leaves the org. */
   removeMember(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
+  /** What removing a member would do (REQ-733 part two); also asked by someone leaving. */
+  removalImpact(user: OrgUser, orgSlug: string, userId: string): Promise<Result<OrgMemberRemoval>>;
+  /** Puts back a member removed in the last 15 minutes, held to the plan's members limit. */
+  undoRemoval(user: OrgUser, orgSlug: string, userId: string): Promise<Result<OrgMember>>;
   /** Hands the org to another member; only its owner may. */
   transferOrg(user: OrgUser, orgSlug: string, userId: string): Promise<Result<null>>;
   /** This month's use against the org's plan, for its owners and admins (REQ-755). */
@@ -158,6 +167,7 @@ function refused<T>(res: Exclude<SpaceWrite, 'done'>, denied: Result<T>): Result
 }
 
 const NO_MEMBER = 'Member not found';
+const NO_REMOVAL = 'No removal of this member to undo in the last 15 minutes';
 const OWNER_ONLY = 'Only the owner hands the organization to someone else';
 
 function memberOut(m: OrgMemberRow): OrgMember {
@@ -198,12 +208,13 @@ export function createOrgService(deps: {
   readonly multi: () => boolean;
   readonly newId: (prefix: 'org' | 'ws') => string;
   /**
-   * Multi mode (REQ-752, D-2185): a new workspace counts against the org plan's workspaces. The
-   * check and the insert share one transaction acting in one of the org's workspaces, since the
-   * plan and its use are read through that workspace's org.
+   * Multi mode (REQ-752, D-2185): a new workspace counts against the org plan's workspaces, and
+   * an undone removal against its members (D-2404). The check and the write share one
+   * transaction acting in one of the org's workspaces, since the plan and its use are read
+   * through that workspace's org.
    */
   readonly planLimits?: {
-    readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
+    readonly uow: (workspaceId: string) => UnitOfWork<PlannedOrgRepos>;
     readonly log: Logger;
   };
   /** The org's open invites for its members page (REQ-732); none when invites aren't wired. */
@@ -435,6 +446,67 @@ export function createOrgService(deps: {
           ? 'The owner hands the organization to someone else before leaving'
           : "The owner can't be removed; they hand the organization on first",
       );
+    },
+
+    async removalImpact(user, orgSlug, userId) {
+      const leaving = userId === user.id;
+      const orgId = leaving ? await leavable(user, orgSlug) : await adminOrgId(user, orgSlug);
+      if (!orgId.ok) return orgId;
+      const impact = await deps.orgs.removalImpact(user.id, orgId.value, userId);
+      // The role went between the org lookup and this read.
+      if (impact === 'denied') return fail('forbidden', ADMINS_ONLY);
+      if (impact.blocked === 'not_member') return fail('not_found', NO_MEMBER);
+      return ok({
+        user_id: userId,
+        blocked: impact.blocked,
+        api_keys: impact.apiKeys,
+        approvals: {
+          named: impact.approvalsNamed,
+          stalled: impact.approvalsStalled,
+          voted: impact.approvalsVoted,
+        },
+        undo_seconds: MEMBER_REMOVAL_UNDO_SECONDS,
+      });
+    },
+
+    async undoRemoval(user, orgSlug, userId) {
+      const org = await adminOf(user, orgSlug);
+      if (!org.ok) return org;
+      const orgId = org.value.orgId;
+      const undo = async (repos: Pick<OrgRepository, 'undoRemoval'>): Promise<Result<null>> => {
+        const res = await repos.undoRemoval(user.id, orgId, userId);
+        switch (res) {
+          case 'done':
+            return ok(null);
+          case 'denied':
+            return fail('forbidden', ADMINS_ONLY);
+          case 'not_found':
+            return fail('not_found', NO_REMOVAL);
+          case 'already_member':
+            return fail('already_member', 'They are back in this organization already');
+        }
+      };
+      let done: Result<null>;
+      if (deps.planLimits === undefined) {
+        done = await undo(deps.orgs);
+      } else {
+        const { uow, log } = deps.planLimits;
+        const anchor = await deps.orgs.anchorWorkspace(user.id, orgId);
+        if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
+        // Their seat may have been given to someone else since, so it is counted again, before
+        // the undo writes. The undo's own refusal comes first, so nothing to undo is never
+        // answered as a full plan; both roll back the transaction.
+        done = await uow(anchor).transaction(async (repos) => {
+          const planned = await planAdmits(repos, 'members', log);
+          const res = await undo(repos.orgs);
+          if (!res.ok) return res;
+          return planned.ok ? res : planned;
+        });
+      }
+      if (!done.ok) return done;
+      const back = (await deps.orgs.members(user.id, orgId)).find((m) => m.userId === userId);
+      if (back === undefined) return fail('not_found', NO_MEMBER);
+      return ok(memberOut(back));
     },
 
     async transferOrg(user, orgSlug, userId) {
