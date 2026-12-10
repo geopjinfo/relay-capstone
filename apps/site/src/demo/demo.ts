@@ -1,4 +1,5 @@
 import { animate } from 'motion/mini';
+import { mountCounters } from '../counters/count-up.js';
 import { mountTemplateFilter } from '../templates/filter.js';
 import { CAPTIONS, HINTS } from './copy.js';
 import { drawGraph } from './graph.js';
@@ -296,3 +297,6 @@ if (root !== null) mountDemo(root);
 // The page's one script also wires the template filter, so the site still ships one file.
 const templates = document.getElementById('templates');
 if (templates !== null) mountTemplateFilter(templates);
+// And the measured numbers' count-up (D-2160).
+const measured = document.querySelector('.measured');
+if (measured !== null) mountCounters(measured);

@@ -7,6 +7,7 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useAccount, useAccountChange, useDeleteAccount } from '../hooks/use-account.js';
+import { TwoStepCard } from './account-two-step.js';
 import {
   SETTINGS_CARD,
   SETTINGS_INPUT,
@@ -190,15 +191,7 @@ function SignInCard({ account }: { account: Account }): JSX.Element {
             {PROVIDERS[identity.provider]}: {identity.email}
           </li>
         ))}
-        <li>
-          Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}
-          {!account.totp_enabled && account.totp_required && (
-            <strong>
-              {' '}
-              An organization you belong to requires it before your next team action.
-            </strong>
-          )}
-        </li>
+        <li>Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}</li>
       </ul>
     </section>
   );
@@ -336,6 +329,7 @@ export function AccountPage(): JSX.Element {
           <ProfileCard account={account.data} />
           <PasswordCard account={account.data} />
           <SignInCard account={account.data} />
+          <TwoStepCard account={account.data} />
           <DeleteCard account={account.data} />
         </>
       ) : account.data === null ? (

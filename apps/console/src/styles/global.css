@@ -558,6 +558,175 @@
   }
 }
 
+/*
+ * The line under a toast with Undo runs down over the toast's 8 s (TOAST_TIMEOUT.withAction,
+ * which a test keeps equal), so people can see how long Undo lasts (D-2154). Base UI pauses the
+ * timer while the stack is hovered or focused, and marks the viewport expanded; the line waits
+ * too. Under cut motion it isn't shown: the toast still lasts its 8 s.
+ */
+.toast-countdown {
+  display: block;
+  block-size: 2px;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  animation: toast-countdown 8000ms linear 1 both;
+}
+
+[data-expanded] .toast-countdown {
+  animation-play-state: paused;
+}
+
+.toast-countdown {
+  @variant motion-cut {
+    display: none;
+  }
+}
+
+@keyframes toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/*
+ * Dialogs spring in (ADR-0013, D-2155): the fade at the dialog step, the scale on the overlay
+ * spring over the slow step. They leave by fading at three quarters, never moving. Cut motion
+ * keeps a short fade and drops the scale. Base UI sets the starting and ending states and waits
+ * for the transition before it unmounts.
+ */
+.overlay-spring {
+  transition:
+    opacity var(--dur-base) var(--ease),
+    scale var(--dur-slow) var(--ease-spring);
+
+  @variant motion-cut {
+    transition: opacity var(--dur-fast) var(--ease);
+    scale: none;
+  }
+}
+
+.overlay-spring[data-starting-style] {
+  opacity: 0;
+  scale: 0.96;
+}
+
+.overlay-spring[data-ending-style] {
+  opacity: 0;
+  transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
+}
+
+.scrim-fade {
+  transition: opacity var(--dur-base) var(--ease);
+}
+
+.scrim-fade[data-starting-style],
+.scrim-fade[data-ending-style] {
+  opacity: 0;
+}
+
+/*
+ * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
+ * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
+ * so a poll, filter or sort never replays it. Cut motion shows them at once.
+ */
+.row-enter {
+  animation: row-enter var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+.row-enter:nth-child(2) {
+  animation-delay: calc(var(--dur-instant) / 4 * 1);
+}
+.row-enter:nth-child(3) {
+  animation-delay: calc(var(--dur-instant) / 4 * 2);
+}
+.row-enter:nth-child(4) {
+  animation-delay: calc(var(--dur-instant) / 4 * 3);
+}
+.row-enter:nth-child(5) {
+  animation-delay: calc(var(--dur-instant) / 4 * 4);
+}
+.row-enter:nth-child(6) {
+  animation-delay: calc(var(--dur-instant) / 4 * 5);
+}
+.row-enter:nth-child(7) {
+  animation-delay: calc(var(--dur-instant) / 4 * 6);
+}
+.row-enter:nth-child(8) {
+  animation-delay: calc(var(--dur-instant) / 4 * 7);
+}
+.row-enter:nth-child(9) {
+  animation-delay: calc(var(--dur-instant) / 4 * 8);
+}
+.row-enter:nth-child(10) {
+  animation-delay: calc(var(--dur-instant) / 4 * 9);
+}
+.row-enter:nth-child(11) {
+  animation-delay: calc(var(--dur-instant) / 4 * 10);
+}
+.row-enter:nth-child(12) {
+  animation-delay: calc(var(--dur-instant) / 4 * 11);
+}
+.row-enter:nth-child(13) {
+  animation-delay: calc(var(--dur-instant) / 4 * 12);
+}
+.row-enter:nth-child(14) {
+  animation-delay: calc(var(--dur-instant) / 4 * 13);
+}
+.row-enter:nth-child(15) {
+  animation-delay: calc(var(--dur-instant) / 4 * 14);
+}
+.row-enter:nth-child(16) {
+  animation-delay: calc(var(--dur-instant) / 4 * 15);
+}
+
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * An empty state's drawing plots itself once when it mounts (ADR-0013, D-2157): every shape in
+ * the files has pathLength 1, so a dash of 1 runs out each line. Ink first, then the accent, in
+ * the pen steps of the Trace. Both properties inherit through `<use>` into the file's shapes.
+ */
+.illustration-draw use {
+  stroke-dasharray: 1;
+  animation: illustration-draw calc(var(--dur-watch) * 2) var(--ease-progress) 1 both;
+}
+
+.illustration-draw use:last-of-type {
+  animation-delay: calc(var(--dur-watch) * 2);
+}
+
+.illustration-draw use {
+  @variant motion-cut {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
+@keyframes illustration-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
