@@ -993,10 +993,10 @@ export const EVAL_SCHEDULE_POLL_MS = 5_000;
  * step on it only when the org's plan grants it; else on AI_TENANT_MOCK_URL when set, else the step
  * is refused. A mock or recorded worker spends no key, and single mode builds nothing here.
  */
-function aiKeyPolicyFor(
+export function aiKeyPolicyFor(
   config: WorkerConfig,
   db: ReturnType<typeof createDb>,
-  hooks: Parameters<typeof createUnitOfWork>[2],
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
 ): AiKeyPolicy | null {
   if (config.tenancy !== 'multi') return null;
   if (config.ai.provider !== 'direct' && config.ai.provider !== 'prism') return null;
@@ -1021,6 +1021,9 @@ function aiKeyPolicyFor(
               // The mock checks no key; the operator's is never sent to it.
               apiKey: 'tenant-mock',
               maxResponseBytes: config.ai.maxResponseBytes,
+              // As the main mock path sends them, so a tenant's step asks the mock the same way.
+              structuredOutput: config.ai.structuredOutput,
+              stepHeaders: config.ai.stepHeaders,
             }),
             { provider: 'mock', baseUrl: mockUrl, captureContent: config.otel.captureAiContent },
           ),

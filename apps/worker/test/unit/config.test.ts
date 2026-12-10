@@ -954,10 +954,36 @@ describe('multi-mode AI keys (REQ-754)', () => {
     expect(errorFor({ ...BASE, AI_TENANT_MOCK_URL: url }).variables).toEqual([
       'AI_TENANT_MOCK_URL',
     ]);
-    const c = loadWorkerConfig({ ...MULTI, AI_TENANT_MOCK_URL: url });
+    const c = loadWorkerConfig({
+      ...MULTI,
+      ...PRISM,
+      RELAY_COST_LEDGER: 'true',
+      AI_TENANT_MOCK_URL: url,
+    });
     expect(c.ai.tenantMockUrl).toBe(url);
     expect(c.ssrf.deny).toContain('tenant-mock');
     expect(loadWorkerConfig(BASE).ai.tenantMockUrl).toBeNull();
+  });
+
+  it('REQ-754: AI_TENANT_MOCK_URL is refused unless the multi-mode worker spends a real key (direct or prism)', () => {
+    const mockUrl = { AI_TENANT_MOCK_URL: 'http://tenant-mock:9001/v1' };
+    const refused = [
+      { ...MULTI, ...mockUrl },
+      {
+        ...MULTI,
+        AI_PROVIDER: 'recorded',
+        AI_RECORDINGS_FILE: '/tmp/recordings.jsonl',
+        ...mockUrl,
+      },
+      { ...BASE, RELAY_PROFILE: 'production', ...PRISM, ...mockUrl },
+    ];
+    for (const env of refused) {
+      const err = errorFor(env);
+      expect(err.variables).toEqual(['AI_TENANT_MOCK_URL']);
+      expect(err.message).toContain(
+        'AI_TENANT_MOCK_URL: needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+      );
+    }
   });
 });
 

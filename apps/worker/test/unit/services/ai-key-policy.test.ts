@@ -42,6 +42,8 @@ describe('ai key policy (REQ-754)', () => {
     });
     if (choice.kind !== 'refused') throw new Error('not refused');
     expect(choice.result.error.message).toContain("plan doesn't include the operator's model key");
+    // One shared refusal for every step, so no caller may change it for the next.
+    expect(Object.isFrozen(choice.result.error)).toBe(true);
   });
 
   it('REQ-754: a failed plan read throws, so the attempt is retried instead of guessed', async () => {

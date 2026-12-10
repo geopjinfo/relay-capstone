@@ -416,6 +416,7 @@ export {
   USAGE_METERS,
   type UsageDrift,
   type UsageMeter,
+  type StripeUsageMeter,
   type UsageRepository,
   createMeterReportRepository,
   type MeterReportRepository,

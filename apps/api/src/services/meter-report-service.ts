@@ -1,4 +1,4 @@
-import type { MeterReportRepository, PendingMeterReport, UsageMeter } from '@relay/db';
+import type { MeterReportRepository, PendingMeterReport, StripeUsageMeter } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 
 /** The Stripe call metering needs; the clients package's Stripe client fits it (port). */
@@ -34,14 +34,15 @@ export function createMeterReporter(opts: {
   readonly reports: MeterReportRepository;
   readonly gateway: MeterGateway;
   /** Stripe meter event name per Relay meter; a meter left out isn't reported. */
-  readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+  readonly events: Readonly<Partial<Record<StripeUsageMeter, string>>>;
   readonly log: Logger;
   readonly now?: () => Date;
 }): MeterReporter {
   const now = opts.now ?? (() => new Date());
-  const meters = (['runs', 'steps', 'ai_spend_micros'] as const).filter(
-    (m) => opts.events[m] !== undefined,
-  );
+  // Typed to the Stripe meters, so a meter that isn't billed (ai_operator_spend_micros) can't be added.
+  const meters = (
+    ['runs', 'steps', 'ai_spend_micros'] as const satisfies readonly StripeUsageMeter[]
+  ).filter((m) => opts.events[m] !== undefined);
 
   async function send(r: PendingMeterReport, eventName: string): Promise<boolean> {
     try {

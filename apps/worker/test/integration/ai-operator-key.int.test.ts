@@ -57,23 +57,54 @@ let leases: LeaseService;
 let kysely: ReturnType<typeof createDb>;
 let seq = 0;
 
-/** A model that answers every call validly and says what it charged. */
+/**
+ * A model that answers every call validly and, unless `unpriced`, says what it charged. Each call
+ * counts the run's budget holds as they stand while it runs.
+ */
 class Model implements AiProvider {
   readonly requests: AiRequest[] = [];
-  complete(req: AiRequest): Promise<AiResponse> {
+  readonly holdsDuringCall: number[] = [];
+  constructor(private readonly unpriced = false) {}
+  async complete(req: AiRequest): Promise<AiResponse> {
     this.requests.push(req);
-    return Promise.resolve({
+    const holds = await db.pool.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM ai_budget_holds',
+    );
+    this.holdsDuringCall.push(holds.rows[0]?.n ?? -1);
+    return {
       text: '{"category":"refund"}',
       usage: { prompt: 3, completion: 2 },
       model: 'alpha-small',
       finishReason: 'stop',
-      meta: { 'x-prism-cost-usd': '0.000040' },
-    });
+      ...(this.unpriced ? {} : { meta: { 'x-prism-cost-usd': '0.000040' } }),
+    };
   }
 }
 
+const AI_BUDGETS = { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 };
+
+/**
+ * Prices alpha-small and caps the workflow at 1 micro, below any hold priced at that model, so
+ * a step that got as far as a hold would fail ai_budget_exceeded.
+ */
+async function tinyBudget(workflowId: string): Promise<void> {
+  await db.pool.query(
+    `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+     VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test')
+     ON CONFLICT DO NOTHING`,
+  );
+  await db.pool.query(
+    `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+     VALUES ('ws_default', 'workflow', $1, 1)`,
+    [workflowId],
+  );
+}
+
 /** A multi-mode step service; `multi: false` is single mode, which builds no key policy. */
-function service(operator: AiProvider, opts: { multi: boolean; mock?: AiProvider }) {
+function service(
+  operator: AiProvider,
+  opts: { multi: boolean; mock?: AiProvider; budgets?: boolean },
+) {
   return createStepService({
     uow,
     catalog,
@@ -89,6 +120,7 @@ function service(operator: AiProvider, opts: { multi: boolean; mock?: AiProvider
       }),
     },
     costLedger: true,
+    ...(opts.budgets === true ? { aiBudgets: AI_BUDGETS } : {}),
     runKeys: createRunKeyResolver({
       uow: createUnitOfWork(kysely, (ex) => ({
         secretReads: createSecretReader(ex),
@@ -226,6 +258,8 @@ beforeEach(async () => {
     `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
   );
   await db.pool.query('DELETE FROM ai_run_keys');
+  await db.pool.query('DELETE FROM ai_budgets');
+  await db.pool.query('DELETE FROM ai_budget_holds');
   await grant(false);
 });
 afterAll(async () => {
@@ -265,9 +299,55 @@ describe('multi-mode AI keys (REQ-754)', () => {
     await service(operator, { multi: true, mock }).runHandler(await claim(runId), ctx());
     expect(operator.requests).toEqual([]);
     expect(mock.requests).toHaveLength(1);
+    // A mock call spends nothing, so it is not booked (D-2186).
+    expect(await outcome(runId)).toMatchObject({ status: 'succeeded', ledger: [] });
+  });
+
+  it('REQ-754: a tenant-mock call with no cost header is booked as no AI spend and takes no budget hold, even with its model priced', async () => {
+    const operator = new Model();
+    const mock = new Model(true);
+    const def = workflow(false);
+    await tinyBudget(def.id);
+    const runId = await trigger(def);
+    await service(operator, { multi: true, mock, budgets: true }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect(operator.requests).toEqual([]);
+    expect(mock.holdsDuringCall).toEqual([0]);
+    expect(await outcome(runId)).toMatchObject({ status: 'succeeded', ledger: [] });
+    const spend = await db.pool.query<{ micros: string }>(
+      `SELECT coalesce(sum(cost_micros), 0)::text AS micros FROM ai_cost_ledger WHERE run_id = $1`,
+      [runId],
+    );
+    expect(spend.rows[0]?.micros).toBe('0');
+  });
+
+  it("REQ-754: a step on the operator's key is still held at the operator's model, so a budget below that hold stops it", async () => {
+    await grant(true);
+    const operator = new Model();
+    const def = workflow(false);
+    await tinyBudget(def.id);
+    const runId = await trigger(def);
+    await service(operator, { multi: true, budgets: true }).runHandler(await claim(runId), ctx());
+    expect(operator.requests).toEqual([]);
     expect(await outcome(runId)).toMatchObject({
-      status: 'succeeded',
-      ledger: [{ operator_key: false }],
+      status: 'failed',
+      error: { code: 'ai_budget_exceeded' },
+    });
+  });
+
+  it('REQ-754: a refused step fails ai_key_required before any budget hold, even when the hold would not fit', async () => {
+    const operator = new Model();
+    const def = workflow(false);
+    await tinyBudget(def.id);
+    const runId = await trigger(def);
+    await service(operator, { multi: true, budgets: true }).runHandler(await claim(runId), ctx());
+    expect(operator.requests).toEqual([]);
+    expect(await outcome(runId)).toMatchObject({
+      status: 'failed',
+      error: { code: 'ai_key_required' },
+      ledger: [],
     });
   });
 

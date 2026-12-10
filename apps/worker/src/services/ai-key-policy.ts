@@ -17,18 +17,19 @@ export interface AiKeyPolicy {
   choose(workspaceId: string): Promise<AiKeyChoice>;
 }
 
-const refused: AiKeyChoice = {
+// Shared by every refused step, so frozen all the way down: no caller can change another's result.
+const refused: AiKeyChoice = Object.freeze({
   kind: 'refused',
-  result: {
+  result: Object.freeze({
     kind: 'failed',
     class: 'permanent',
-    error: {
+    error: Object.freeze({
       code: 'ai_key_required',
       message:
         "the org's plan doesn't include the operator's model key: route this step through the workspace's own key (ai_routes), or ask the operator to grant it",
-    },
-  },
-};
+    }),
+  }),
+});
 
 /**
  * The operator's key when the org's plan grants it, else the tenant mock when the worker has one,

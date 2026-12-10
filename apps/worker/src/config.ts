@@ -717,8 +717,16 @@ export function loadWorkerConfig(
           },
         ]
       : []),
-    ...(!multi && parsed.success && parsed.data.AI_TENANT_MOCK_URL !== undefined
-      ? [{ path: 'AI_TENANT_MOCK_URL', message: 'needs RELAY_TENANCY=multi' }]
+    // Only a multi-mode worker with a real key builds the policy that uses it; elsewhere it'd sit unused.
+    ...(parsed.success &&
+    parsed.data.AI_TENANT_MOCK_URL !== undefined &&
+    !(multi && (parsed.data.AI_PROVIDER === 'direct' || parsed.data.AI_PROVIDER === 'prism'))
+      ? [
+          {
+            path: 'AI_TENANT_MOCK_URL',
+            message: 'needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+          },
+        ]
       : []),
     // REQ-764: tenants share the worker, so multi mode has no allowlisted path either; the guard
     // itself is required above with the REQ-701 checks.

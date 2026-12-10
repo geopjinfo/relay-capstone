@@ -82,7 +82,7 @@ import {
   createOrgPlanRepository,
   createUsageRepository,
   createMeterReportRepository,
-  type UsageMeter,
+  type StripeUsageMeter,
   createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
@@ -826,7 +826,7 @@ export function wireUsageRollupJob(w: {
   /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
   readonly meters?: {
     readonly secretKey: string;
-    readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+    readonly events: Readonly<Partial<Record<StripeUsageMeter, string>>>;
   };
 }): UsageRollupJob {
   return createUsageRollupJob({
