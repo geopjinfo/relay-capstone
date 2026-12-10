@@ -503,6 +503,7 @@ export {
   type OperatorActor,
   type OperatorActiveGrant,
   type OperatorGrantHistoryItem,
+  type OperatorGrantState,
   type OperatorOrg,
   type OperatorOrgDetail,
   type OperatorOrgSummary,

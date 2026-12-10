@@ -173,32 +173,23 @@ describe('operator support grant history (REQ-781)', () => {
     createdAt: at('2026-12-10T10:00:00Z'),
     expiresAt: at('2026-12-10T14:00:00Z'),
     revokedAt: null,
-    revokedBy: null,
+    state: 'active',
     ...over,
   });
 
-  it('REQ-781: each grant is active, expired or revoked from its row and now, in the order read', async () => {
+  it('REQ-781: each grant keeps the state the database read, in the order read', async () => {
     const { r, calls } = repo([org('org_a')], 'set', [
       grant('sgr_active'),
-      // Expiry is exclusive: a grant ending exactly now has ended, as the database reads it.
-      grant('sgr_ends_now', { expiresAt: NOW }),
-      grant('sgr_expired', { expiresAt: at('2026-12-10T11:00:00Z') }),
-      grant('sgr_revoked', { revokedAt: at('2026-12-10T11:00:00Z'), revokedBy: 'usr_owner' }),
-      // Revoked after it had already expired still reads as revoked.
-      grant('sgr_both', {
-        expiresAt: at('2026-12-10T11:00:00Z'),
-        revokedAt: at('2026-12-10T11:30:00Z'),
-        revokedBy: 'usr_owner',
-      }),
+      // The process clock says this one still runs; the database said expired, and that wins.
+      grant('sgr_db_expired', { expiresAt: at('2026-12-10T12:00:01Z'), state: 'expired' }),
+      grant('sgr_revoked', { revokedAt: at('2026-12-10T11:00:00Z'), state: 'revoked' }),
     ]);
     const svc = createOperatorService({ repo: r, now: () => NOW });
     const res = await svc.grantHistory('org_a', 20);
     expect(res.ok && res.value.map((g) => [g.id, g.state])).toEqual([
       ['sgr_active', 'active'],
-      ['sgr_ends_now', 'expired'],
-      ['sgr_expired', 'expired'],
+      ['sgr_db_expired', 'expired'],
       ['sgr_revoked', 'revoked'],
-      ['sgr_both', 'revoked'],
     ]);
     expect(calls.historyLimits).toEqual([20]);
   });

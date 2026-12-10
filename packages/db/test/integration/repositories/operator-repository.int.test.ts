@@ -406,6 +406,9 @@ describe('support grant history and the list badge (REQ-781)', () => {
         ('sgr_gh-b-expired', 'org_gh_b', 'usr_b', now() - interval '3 days', now() - interval '2 days');
       INSERT INTO support_grants (id, org_id, granted_by, expires_at, revoked_at, revoked_by) VALUES
         ('sgr_gh-b-revoked', 'org_gh_b', 'usr_b', now() + interval '1 day', now(), 'usr_b');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_gh-b-both', 'org_gh_b', 'usr_b', now() - interval '2 days', now() - interval '1 day',
+         now() - interval '12 hours', 'usr_b');
       INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES
         ('sgr_gh-c-active', 'org_gh_c', 'usr_c', now() + interval '1 day')`);
   });
@@ -415,15 +418,23 @@ describe('support grant history and the list badge (REQ-781)', () => {
     const repo = createOperatorRepository(createDb(apiPool));
     const a = await repo.grantHistory('org_gh_a', 50);
     expect(a?.map((g) => g.id)).toEqual(['sgr_gh-active', 'sgr_gh-revoked', 'sgr_gh-expired']);
-    expect(a?.[1]).toMatchObject({ grantedBy: 'usr_admin', revokedBy: 'usr_owner' });
+    // The state comes from the database clock; revoked wins over expired.
+    expect(a?.map((g) => g.state)).toEqual(['active', 'revoked', 'expired']);
+    expect(a?.[1]).toMatchObject({ grantedBy: 'usr_admin' });
     expect(a?.[1]?.revokedAt).toBeInstanceOf(Date);
-    expect(a?.[0]).toMatchObject({ grantedBy: 'usr_owner', revokedAt: null, revokedBy: null });
+    expect(a?.[0]).toMatchObject({ grantedBy: 'usr_owner', revokedAt: null });
+    // The revoker never leaves the database through this read.
     expect(Object.keys(a?.[0] ?? {}).sort()).toEqual(
-      ['createdAt', 'expiresAt', 'grantedBy', 'id', 'revokedAt', 'revokedBy'].sort(),
+      ['createdAt', 'expiresAt', 'grantedBy', 'id', 'revokedAt', 'state'].sort(),
     );
-    expect((await repo.grantHistory('org_gh_b', 50))?.map((g) => g.id)).toEqual([
-      'sgr_gh-b-revoked',
-      'sgr_gh-b-expired',
+    const cols = await apiPool.query<{ c: string }>(
+      "SELECT jsonb_object_keys(to_jsonb(h)) AS c FROM relay_operator_grant_history('org_gh_a', 1) h",
+    );
+    expect(cols.rows.map((r) => r.c)).not.toContain('revoked_by');
+    expect((await repo.grantHistory('org_gh_b', 50))?.map((g) => [g.id, g.state])).toEqual([
+      ['sgr_gh-b-revoked', 'revoked'],
+      ['sgr_gh-b-both', 'revoked'],
+      ['sgr_gh-b-expired', 'expired'],
     ]);
     // An org with no grant has an empty history; an unknown org has none at all.
     expect(await repo.grantHistory('org_op_a', 50)).toEqual([]);

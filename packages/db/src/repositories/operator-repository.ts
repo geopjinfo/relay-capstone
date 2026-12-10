@@ -35,14 +35,17 @@ export type OperatorOrgDetail = OperatorOrg & { readonly activeGrant: OperatorAc
 /** A list row: the org and whether it has a support grant active now (REQ-781). */
 export type OperatorOrgSummary = OperatorOrg & { readonly supportActive: boolean };
 
-/** One of the org's support grants, whatever its state (REQ-781): who and when, no secret. */
+export type OperatorGrantState = 'active' | 'expired' | 'revoked';
+
+/** One of the org's support grants (REQ-781): who granted it, when, and its state; no secret. */
 export interface OperatorGrantHistoryItem {
   readonly id: string;
   readonly grantedBy: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
   readonly revokedAt: Date | null;
-  readonly revokedBy: string | null;
+  /** On the database clock, so it agrees with the list's badge and the active grant. */
+  readonly state: OperatorGrantState;
 }
 
 export type SetLimitsOutcome = 'unknown_org' | 'no_plan' | 'unchanged' | 'set';
@@ -116,26 +119,28 @@ const toDetail = (raw: unknown): OperatorOrgDetail => {
 };
 
 const historyRow = z.object({
-  grant_id: z.string().nullable(),
-  granted_by: z.string().nullable(),
-  created_at: z.date().nullable(),
-  expires_at: z.date().nullable(),
+  grant_id: z.string(),
+  granted_by: z.string(),
+  created_at: z.date(),
+  expires_at: z.date(),
   revoked_at: z.date().nullable(),
-  revoked_by: z.string().nullable(),
+  state: z.enum(['active', 'expired', 'revoked']),
 });
 
-/** A history row, or null for the one all-null row an org without grants yields. */
+/**
+ * A history row, or null for the one all-null row an org without grants yields. Any other null
+ * fails the parse, so a grant never drops out of the history unseen.
+ */
 const toHistoryItem = (raw: unknown): OperatorGrantHistoryItem | null => {
+  if (z.object({ grant_id: z.null() }).safeParse(raw).success) return null;
   const r = historyRow.parse(raw);
-  if (r.grant_id === null || r.granted_by === null) return null;
-  if (r.created_at === null || r.expires_at === null) return null;
   return {
     id: r.grant_id,
     grantedBy: r.granted_by,
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     revokedAt: r.revoked_at,
-    revokedBy: r.revoked_by,
+    state: r.state,
   };
 };
 

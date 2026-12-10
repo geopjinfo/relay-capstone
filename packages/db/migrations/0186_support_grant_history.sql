@@ -8,15 +8,18 @@ SET lock_timeout = '5s';
 
 DO $$
 BEGIN
-  -- The org's grants, newest first, at most 100: who granted and revoked each and when. Never a
-  -- token or a secret; a grant holds neither.
+  -- The org's grants, newest first, at most 100: who granted each, when, and its state on the
+  -- database clock, the one the active-grant reads use. Never the revoker, a token or a secret.
   EXECUTE format($f$
     CREATE FUNCTION relay_operator_grant_history(p_org_id text, p_limit integer)
       RETURNS TABLE (grant_id text, granted_by text, created_at timestamptz,
-                     expires_at timestamptz, revoked_at timestamptz, revoked_by text)
+                     expires_at timestamptz, revoked_at timestamptz, state text)
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
-      SELECT g.id, g.granted_by, g.created_at, g.expires_at, g.revoked_at, g.revoked_by
+      SELECT g.id, g.granted_by, g.created_at, g.expires_at, g.revoked_at,
+             CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked'
+                  WHEN g.expires_at > now() THEN 'active'
+                  ELSE 'expired' END
         FROM support_grants g
        WHERE g.org_id = p_org_id
        ORDER BY g.created_at DESC, g.id DESC

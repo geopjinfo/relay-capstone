@@ -98,12 +98,6 @@ const monthStart = (now: Date): string =>
 
 const NOT_FOUND = 'No such organization';
 
-/** Revoked first, then expiry as the database reads it: a grant ending at `now` has ended. */
-function grantState(g: OperatorGrantHistoryItem, now: Date): SupportGrantState {
-  if (g.revokedAt !== null) return 'revoked';
-  return g.expiresAt.getTime() > now.getTime() ? 'active' : 'expired';
-}
-
 /**
  * The platform operator's org admin (REQ-780, D-2180). Reads and changes go through the
  * operator repository's definer functions; nothing here reads inside a workspace.
@@ -152,8 +146,7 @@ export function createOperatorService(deps: {
     async grantHistory(orgId, limit) {
       const grants = await deps.repo.grantHistory(orgId, limit);
       if (grants === null) return fail('not_found', NOT_FOUND);
-      const at = now();
-      return ok(grants.map((g) => ({ ...g, state: grantState(g, at) })));
+      return ok(grants);
     },
     async setLimits(orgId, override, actor, log) {
       const bad = override === null ? null : badRequestLimit(override);
