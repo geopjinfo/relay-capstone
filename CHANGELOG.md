@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 org and workspace switcher in the console header (REQ-731, D-2095): lists your orgs and their workspaces, moves the tab into the one picked (sent as `X-Relay-Workspace`), and creates workspaces or organizations from the same menu. Hidden until the api offers organizations.
 - v3 Workspaces in Admin (REQ-730, D-2094): the org's workspaces with member and run counts, a New workspace dialog that suggests an address and checks it as typed, rename in place, and archive with a confirm or restore.
 - v3 Organization members in Admin (REQ-732, REQ-733, D-2093): org roles, workspace access and two-step per member, invites with workspace roles, revoke, remove with a confirm, and an owner-only transfer that needs the email typed.
 - v3 Admin sections in the console (REQ-729, REQ-755, D-2092): Usage and limits shows this period's use against the org plan with an 80% warning, and Sign-in and access sets who may join (invite only, allowed domains or anyone) and shows the SSO in force. Both say so when the api doesn't offer them yet.

@@ -4,7 +4,12 @@ import type { JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
-import { currentOrgSlug, useMyOrgs, useOrgUsage } from '../../hooks/use-org-settings.js';
+import {
+  currentOrgSlug,
+  useActiveWorkspace,
+  useMyOrgs,
+  useOrgUsage,
+} from '../../hooks/use-org-settings.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 const METRIC_NAMES: Record<UsageMetric, string> = {
@@ -109,7 +114,8 @@ const UNAVAILABLE = (
 /** Admin > Usage and limits (REQ-755): this period's use against the org's plan. */
 export function UsagePage(): JSX.Element {
   const orgs = useMyOrgs();
-  const slug = orgs.data ? currentOrgSlug(orgs.data) : null;
+  const active = useActiveWorkspace();
+  const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const usage = useOrgUsage(slug);
   if (orgs.isPending) return <Loading />;
   if (orgs.isError) return <ErrorBanner error={orgs.error} onRetry={() => void orgs.refetch()} />;

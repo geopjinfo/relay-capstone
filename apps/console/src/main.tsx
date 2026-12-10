@@ -4,6 +4,7 @@ import { createApiClient } from './api/api-fetch.js';
 import { createVisitorStore } from './api/demo-visitor-store.js';
 import { createSessionStore } from './api/session-store.js';
 import { createTokenStore } from './api/token-store.js';
+import { createWorkspaceStore } from './api/workspace-store.js';
 import { App } from './app/app.js';
 import { installErrorReporting } from './app/error-reporting.js';
 import { installGlobalErrorLogging } from './app/global-errors.js';
@@ -27,9 +28,11 @@ pauseWhileHidden();
 const tokens = createTokenStore(window.sessionStorage);
 // Bound, so the browser's fetch keeps its `this` when called through the client.
 const sessions = createSessionStore();
+const workspace = createWorkspaceStore(window.sessionStorage);
 const client = createApiClient({
   fetch: window.fetch.bind(window),
   tokens,
+  workspace,
   onSessionEnded: sessions.ended,
 });
 
@@ -42,6 +45,9 @@ const demo = {
 
 createRoot(root).render(
   <StrictMode>
-    <App services={{ client, tokens, sessions, demo }} queryClient={createQueryClient()} />
+    <App
+      services={{ client, tokens, sessions, demo, workspace }}
+      queryClient={createQueryClient()}
+    />
   </StrictMode>,
 );

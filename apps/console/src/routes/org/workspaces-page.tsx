@@ -7,6 +7,7 @@ import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import {
   currentOrgSlug,
+  useActiveWorkspace,
   useMyOrgs,
   useOrgWorkspaces,
   type WorkspaceChange,
@@ -69,7 +70,8 @@ function RenameCell(props: {
 /** Admin > Workspace > Workspaces (REQ-730): the org's workspaces, create, rename, archive. */
 export function WorkspacesPage(): JSX.Element {
   const orgs = useMyOrgs();
-  const slug = orgs.data ? currentOrgSlug(orgs.data) : null;
+  const active = useActiveWorkspace();
+  const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const { workspaces, change } = useOrgWorkspaces(slug);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

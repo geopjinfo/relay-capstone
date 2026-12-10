@@ -53,6 +53,11 @@ const UserMenu = lazy(async () => {
   return { default: m.UserMenu };
 });
 
+const OrgSwitcher = lazy(async () => {
+  const m = await import('../components/org-switcher.js');
+  return { default: m.OrgSwitcher };
+});
+
 const HelpMenu = lazy(async () => {
   const m = await import('../components/help-menu.js');
   return { default: m.HelpMenu };
@@ -209,6 +214,11 @@ export function Shell(): JSX.Element {
       </>
     ) : session.status === 'signed_in' ? (
       <>
+        <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
+          <Suspense fallback={null}>
+            <OrgSwitcher />
+          </Suspense>
+        </SectionBoundary>
         {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
         <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
           <Suspense fallback={<span className={buttonClass('secondary')}>Help</span>}>

@@ -14,6 +14,7 @@ import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
 import {
   currentOrgSlug,
+  useActiveWorkspace,
   useMyOrgs,
   useOrgMembers,
   type OrgMemberChange,
@@ -271,7 +272,8 @@ const DONE: Record<OrgMemberChange['kind'], string> = {
 /** Admin > Organization members (REQ-732, REQ-733): org roles, workspace access, invites. */
 export function OrgMembersPage(): JSX.Element {
   const orgs = useMyOrgs();
-  const slug = orgs.data ? currentOrgSlug(orgs.data) : null;
+  const active = useActiveWorkspace();
+  const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const { members, change } = useOrgMembers(slug);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<{ copy: ConfirmCopy; change: OrgMemberChange } | null>(

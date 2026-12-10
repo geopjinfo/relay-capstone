@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { MyOrgs } from '@relay/contract';
+import { describe, expect, it } from 'vitest';
+import { axeViolations } from '../support/axe.js';
+import { json, type Recorded, type Responder } from '../support/fake-api.js';
+import { pageHeading, renderSignedIn } from '../support/render.js';
+import { currentSpace } from '../../src/hooks/use-org-settings.js';
+
+const MY_ORGS: MyOrgs = {
+  orgs: [
+    {
+      id: 'org_1',
+      slug: 'acme',
+      name: 'Acme',
+      role: 'admin',
+      personal: false,
+      workspaces: [
+        { id: 'ws_1', slug: 'prod', name: 'Production', role: 'editor', archived: false },
+        { id: 'ws_2', slug: 'staging', name: 'Staging', role: 'editor', archived: false },
+        { id: 'ws_3', slug: 'old', name: 'Old', role: 'editor', archived: true },
+      ],
+    },
+    {
+      id: 'org_2',
+      slug: 'ada',
+      name: 'Ada',
+      role: 'owner',
+      personal: true,
+      workspaces: [{ id: 'ws_9', slug: 'main', name: 'Main', role: 'owner', archived: false }],
+    },
+  ],
+  last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
+  can_create_org: true,
+};
+
+function open(routes: Record<string, Responder> = {}) {
+  return renderSignedIn({
+    hash: '#/',
+    routes: { 'GET /me/orgs': () => json(200, MY_ORGS), ...routes },
+  });
+}
+
+const switcher = (name: RegExp) => screen.findByRole('button', { name });
+const workspaceOf = (calls: Recorded[], path: string): string | null =>
+  calls.findLast((c) => c.path === path)?.headers.get('x-relay-workspace') ?? null;
+
+describe('v3 org and workspace switcher (REQ-731)', () => {
+  it('REQ-731: shows the last used workspace and lists active workspaces by org', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    const trigger = await switcher(/Organization and workspace:\s*Acme \/ Production/);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(trigger);
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitemradio', { name: /Production/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(menu.getByRole('menuitemradio', { name: /Staging/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(menu.queryByRole('menuitemradio', { name: /Old/ })).not.toBeInTheDocument();
+    expect(menu.getByText('Ada (personal)')).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'New workspace in Acme' })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'New organization' })).toBeInTheDocument();
+  });
+
+  it('REQ-731: picking a workspace sends it on every later call and reloads the pages', async () => {
+    const user = userEvent.setup();
+    const view = open();
+    await pageHeading(/./);
+    expect(workspaceOf(view.calls, '/runs')).toBeNull();
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+    expect(await switcher(/Ada \/ Main/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
+    });
+    expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_9');
+  });
+
+  it('REQ-731: creates a workspace from the menu and moves into it', async () => {
+    const user = userEvent.setup();
+    const view = open({
+      'GET /slugs/check?kind=workspace&slug=europe&org=acme': () =>
+        json(200, { slug: 'europe', available: true, reason: null }),
+      'POST /orgs/acme/workspaces': () =>
+        json(201, {
+          id: 'ws_5',
+          slug: 'europe',
+          name: 'Europe',
+          members: 1,
+          runs_this_period: 0,
+          archived: false,
+          created_at: '2026-12-09T10:00:00.000Z',
+        }),
+    });
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitem', { name: 'New workspace in Acme' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'New workspace' }));
+    await user.type(dialog.getByLabelText('Name'), 'Europe');
+    expect(await dialog.findByText('Available.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_5');
+    });
+    expect(view.calls.some((c) => c.method === 'POST' && c.path === '/orgs/acme/workspaces')).toBe(
+      true,
+    );
+  });
+
+  it('REQ-731: hidden when the api has no organizations', async () => {
+    renderSignedIn({ hash: '#/' });
+    await pageHeading(/./);
+    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+  });
+
+  it('REQ-731: a picked workspace wins, then last used, and archived ones never count', () => {
+    expect(currentSpace(MY_ORGS, 'ws_9')?.workspace?.name).toBe('Main');
+    expect(currentSpace(MY_ORGS, 'ws_3')?.workspace?.name).toBe('Production');
+    expect(currentSpace(MY_ORGS, 'gone')?.org.slug).toBe('acme');
+    expect(currentSpace({ ...MY_ORGS, last_used: null })?.workspace?.name).toBe('Production');
+    expect(currentSpace({ ...MY_ORGS, orgs: [] })).toBeNull();
+  });
+});
