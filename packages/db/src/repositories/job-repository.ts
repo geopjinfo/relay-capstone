@@ -289,13 +289,25 @@ const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | und
 /**
  * The fair claim's plan running cap (REQ-744, D-2024): an org at its plan's `running_jobs` live
  * leases is skipped. Sent only in multi mode, so a single-mode statement is the one it was. The
- * cap comes through a definer function (migration 0190), as the worker has no grant on the plans.
+ * caps come through a definer function (migration 0193), read once per claim, as the worker has
+ * no grant on the plans.
  */
 const planRunningCap = (planCaps: boolean) =>
   planCaps
     ? sql<boolean>`
-             AND coalesce(l.n, 0) < coalesce(relay_org_running_cap(o.org_id), 'Infinity'::numeric)`
+             AND coalesce(l.n, 0) < coalesce(pc.cap, 'Infinity'::numeric)`
     : sql``;
+
+/** Joins each candidate org to its plan cap, from the caps read once per claim (REQ-744). */
+const planCapsJoin = (planCaps: boolean) =>
+  planCaps
+    ? sql`
+            LEFT JOIN caps pc ON pc.org_id = o.org_id`
+    : sql``;
+
+/** The plan caps, read once per fair claim with plan caps on (REQ-744). */
+const planCapsCte = (planCaps: boolean) =>
+  planCaps ? sql`, caps AS MATERIALIZED (SELECT org_id, cap FROM relay_org_running_caps())` : sql``;
 
 /**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
@@ -754,11 +766,11 @@ export function createJobRepository(
           SELECT org_id, count(*)::int AS n FROM jobs
            WHERE state = 'leased' AND lease_expires_at >= now()
            GROUP BY org_id
-        ), order_by AS MATERIALIZED (
+        )${planCapsCte(planCaps)}, order_by AS MATERIALIZED (
           SELECT o.org_id
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
-            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
+            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id${planCapsJoin(planCaps)}
            WHERE o.org_id IS NOT NULL
              AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}${planRunningCap(planCaps)}
              AND (SELECT min(j.run_at) FROM jobs j

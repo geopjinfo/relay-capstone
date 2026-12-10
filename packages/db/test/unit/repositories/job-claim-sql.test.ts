@@ -128,8 +128,8 @@ it('REQ-744: plan caps add the running cap to the fair claim once, and to nothin
   const [batch] = await statementsOf((repo) => repo.claimBatch('w1', 20_000, 4, []));
   const [keyed] = await statementsOf((repo) => repo.claimKeyed('w1', 20_000, []));
   for (const statement of [fair, next, batch, keyed]) {
-    expect(statement).not.toMatch(/relay_org_running_cap/);
+    expect(statement).not.toMatch(/relay_org_running_caps/);
   }
-  expect(capped?.match(/relay_org_running_cap\(o\.org_id\)/g)).toHaveLength(1);
+  expect(capped?.match(/relay_org_running_caps\(\)/g)).toHaveLength(1);
   expect(capped).toMatch(/FOR UPDATE OF j SKIP LOCKED[\s\S]*FOR UPDATE OF j SKIP LOCKED/);
 });

@@ -226,6 +226,13 @@ describe('fair claim', () => {
       // The plan caps at 1; the override lifts it to no cap.
       await setPlan('{"running_jobs": 1}', '{"running_jobs": null}');
       expect(await next(null)).toBe(a2);
+      // An invalid value (a string, a negative, a fraction) holds the org, not every org.
+      for (const bad of ['"5"', '-1', '1.5', '{"n": 5}']) {
+        await setPlan(`{"running_jobs": ${bad}}`, null);
+        expect(await next(null), bad).toBeNull();
+      }
+      await setPlan('{"running_jobs": 0}', null);
+      expect(await next(null)).toBeNull();
       // A cap past int4 is a number like any other, not an error that stops every claim.
       await setPlan('{"running_jobs": 3000000000}', null);
       expect(await next(null)).toBe(a2);
@@ -254,7 +261,7 @@ describe('fair claim', () => {
           await sql`SELECT set_config('relay.workspace_id', ${ws}, true)`.execute(trx);
           const { rows } = await sql<{
             cap: string | null;
-          }>`SELECT relay_org_running_cap('org_fc_a') AS cap`.execute(trx);
+          }>`SELECT cap FROM relay_org_running_caps() WHERE org_id = 'org_fc_a'`.execute(trx);
           return rows[0]?.cap ?? null;
         });
       expect(await capOf('*')).toBe('3');
