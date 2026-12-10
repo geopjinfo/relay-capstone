@@ -370,6 +370,14 @@
     color: var(--status-queued-fg);
     background: var(--status-queued-bg);
     border-radius: 2px;
+    /* A status change cross-fades the chip's colours (D-2279); cut motion swaps them at once. */
+    transition:
+      color var(--dur-watch) var(--ease),
+      background-color var(--dur-watch) var(--ease);
+
+    @variant motion-cut {
+      transition: none;
+    }
   }
 
   .status-badge[data-labelled] {
@@ -625,6 +633,21 @@
 .scrim-fade[data-starting-style],
 .scrim-fade[data-ending-style] {
   opacity: 0;
+}
+
+/* A chip's icon and words fade in when its status changes after it first drew (D-2279). */
+.chip-swap {
+  animation: chip-swap var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes chip-swap {
+  from {
+    opacity: 0;
+  }
 }
 
 /*
