@@ -28,9 +28,18 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
   }, [catalog.data]);
   return (
     <section aria-labelledby="builder-title" className="grid gap-3">
-      <h1 id="builder-title" tabIndex={-1} className="m-0">
-        Builder: {workflow.data?.name ?? workflowId}
-      </h1>
+      {/* The builder's own bar (D-1984): the shell hides its nav column here, so the way back lives with the title. */}
+      <div
+        data-builder-bar
+        className="-mx-4 -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-surface px-4 py-2 md:-mx-6 md:px-6"
+      >
+        <a href={hrefFor({ name: 'workflow', workflowId })} className="text-sm">
+          Back to the workflow
+        </a>
+        <h1 id="builder-title" tabIndex={-1} className="m-0 text-base font-semibold">
+          Builder: {workflow.data?.name ?? workflowId}
+        </h1>
+      </div>
       {/* Only beside a canvas: a tip about moving steps means nothing on a load error. */}
       {workflow.data !== undefined && layout !== 'loading' && (
         <ContextualHint
@@ -40,9 +49,6 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
           hiddenFor={['viewer']}
         />
       )}
-      <p className="m-0 text-sm">
-        <a href={hrefFor({ name: 'workflow', workflowId })}>Back to the workflow</a>
-      </p>
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && layout !== 'loading' && (
