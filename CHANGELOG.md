@@ -843,6 +843,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Unlinking a provider on the Account page shows the api's reason for a 403 other than a stale sign-in (REQ-722, D-2292).
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.
 - The api starts and answers `/health` with no database again (REQ-783, REQ-091, D-2217): when the single-mode org check can't reach the database it logs a warning and runs again every 5 seconds, and the first answer still refuses a second org. A missing `relay_org_count()` or a denied login still stops startup.

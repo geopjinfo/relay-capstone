@@ -7478,3 +7478,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:** a leaked data key still needs the full re-seal, which this doesn't do. TOTP secrets stay under the install KEK, so `--org` leaves them alone. A workspace moved to another org keeps its old org's KEK until a write or a rewrap moves it. An org id in the file that no org has is accepted, so a typo leaves that org on the install KEK; the RUNBOOK check query shows where each org's keys are.
 - **Review:** one cold round, no blockers, SQL signed off. Its should-fixes added a test on the api's own login (the org read under row-level security) and stopped the boot error from echoing a bad JSON key.
 
+## D-2292 A refused provider sign-up keeps its invite only in memory
+- **Date:** 2026-12-10
+- **Decision:** `#/signup?invite=X&error=Y` reads the invite into page state once and drops both from the address (forgetToken). Invite tokens are never kept in the address or in page storage. The Account page likewise clears `?linked=` with an unknown provider from the address without a message, on purpose.
+- **Why:** an earlier review blocker (#939) required it, because the address bar, history and Referer leak tokens left there.
+- **Trade-off:** after a reload the sign-up page has no invite, and the person opens the email link again.
