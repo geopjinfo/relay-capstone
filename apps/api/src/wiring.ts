@@ -2170,10 +2170,13 @@ export function wireApi(w: Wiring): WiredApi {
             access: createAccessRepository(ex, currentScope()),
             members: createMembersRepository(ex, currentScope()),
             sessions: createSessionRepository(ex),
-            audit: createAuditRepository(ex),
+            // The request's workspace: multi mode's api role can't write the default's audit.
+            audit: createAuditRepository(ex, currentScope()),
+            ...(plansOn ? planReposFor(ex) : {}),
           }),
           hooks,
         ),
+        ...(plansOn ? { planLimits: { log: w.logger } } : {}),
       })
     : undefined;
   const membersController =
@@ -2913,6 +2916,27 @@ export function wireApi(w: Wiring): WiredApi {
                   orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
+                  // A new workspace counts against its org's plan, read in one of the org's
+                  // workspaces since org routes carry none (REQ-752, D-2185).
+                  ...(plansOn
+                    ? {
+                        planLimits: {
+                          log: w.logger,
+                          uow: (workspaceId: string) =>
+                            createUnitOfWork(
+                              w.db,
+                              (ex) => ({
+                                plans: createOrgPlanRepository(ex, { workspaceId }),
+                                planUsage: createPlanUsageRepository(ex, {
+                                  counters: planCounters,
+                                }),
+                                orgs: createOrgRepository(ex),
+                              }),
+                              { ...hooks, workspaceId },
+                            ),
+                        },
+                      }
+                    : {}),
                 }),
               }),
               eventsDep,

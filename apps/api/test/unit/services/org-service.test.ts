@@ -7,7 +7,9 @@ import type {
   OrgRepository,
   SpaceWrite,
 } from '@relay/db';
-import { createOrgService } from '../../../src/services/org-service.js';
+import { UNLIMITED_PLAN } from '@relay/engine';
+import { pino } from 'pino';
+import { createOrgService, type PlannedWorkspaceRepos } from '../../../src/services/org-service.js';
 
 const ANA = { id: 'usr_ana' };
 const newId = (prefix: 'org' | 'ws') => `${prefix}_TEST`;
@@ -353,5 +355,109 @@ describe('org service (REQ-730, REQ-731)', () => {
     );
     expect(notOwner.ok ? null : notOwner.error.code).toBe('forbidden');
     expect(r.calls.some(([name]) => name === 'transferOrg')).toBe(false);
+  });
+});
+
+describe('plan workspace limits (REQ-752)', () => {
+  const admin: OrgAccess = {
+    orgId: 'org_a',
+    slug: 'acme',
+    name: 'A',
+    role: 'admin',
+    personal: false,
+  };
+  const log = pino({ level: 'silent' });
+  const ws = (id: string) => ({
+    id,
+    slug: id,
+    name: id,
+    members: 1,
+    runsThisPeriod: 0,
+    archived: false,
+    createdAt: new Date(0),
+  });
+
+  function planned(used: number, max: number | null, write: SpaceWrite = 'done') {
+    const r = repo({ access: admin });
+    const anchors: string[] = [];
+    const created: unknown[][] = [];
+    const reads: string[] = [];
+    const orgs: OrgRepository = { ...r.orgs, workspaces: () => Promise.resolve([ws('ws_one')]) };
+    const repos: PlannedWorkspaceRepos = {
+      plans: {
+        current: () =>
+          Promise.resolve({
+            planKey: 'team',
+            limits: { ...UNLIMITED_PLAN.limits, workspaces: max },
+          }),
+      },
+      planUsage: {
+        used: (metric) => {
+          reads.push(metric);
+          return Promise.resolve(used);
+        },
+      },
+      orgs: {
+        createWorkspace: (...args) => {
+          created.push(args);
+          return Promise.resolve(write);
+        },
+      },
+    };
+    const service = createOrgService({
+      orgs,
+      multi: () => true,
+      newId,
+      planLimits: {
+        log,
+        uow: (workspaceId) => {
+          anchors.push(workspaceId);
+          return { transaction: (fn) => fn(repos) };
+        },
+      },
+    });
+    return { service, anchors, created, reads, direct: r.calls };
+  }
+  const create = (p: ReturnType<typeof planned>) =>
+    p.service.createWorkspace(ANA, 'acme', { name: 'Ops', slug: 'ops' });
+
+  it("REQ-752: at the workspaces limit a create is 409 plan_limit_reached and writes nothing, checked in one of the org's workspaces", async () => {
+    const p = planned(2, 2);
+    const res = await create(p);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.workspaces', message: '2 of 2 used' }],
+    });
+    expect(p.anchors).toEqual(['ws_one']);
+    expect(p.reads).toEqual(['workspaces']);
+    expect(p.created).toEqual([]);
+  });
+
+  it('REQ-752: a create that leaves the org at 80% carries the warning, written in the same transaction', async () => {
+    const p = planned(3, 4);
+    const res = await create(p);
+    expect(res.ok ? res.value : null).toMatchObject({
+      slug: 'ops',
+      planWarning: { limit: 'workspaces', used: 4, max: 4 },
+    });
+    expect(p.created).toEqual([['usr_ana', 'org_a', { id: 'ws_TEST', name: 'Ops', slug: 'ops' }]]);
+    const quiet = await create(planned(1, 4));
+    expect(quiet.ok && quiet.value.planWarning).toBeUndefined();
+  });
+
+  it('REQ-752: a slug clash under the plan still answers slug_taken', async () => {
+    const res = await create(planned(0, 4, 'slug_taken'));
+    expect(res.ok ? null : res.error.code).toBe('slug_taken');
+  });
+
+  it('REQ-752: without planLimits the workspace is written directly, with no warning', async () => {
+    const r = repo({ access: admin });
+    const res = await createOrgService({ orgs: r.orgs, multi: () => false, newId }).createWorkspace(
+      ANA,
+      'acme',
+      { name: 'Ops', slug: 'ops' },
+    );
+    expect(res.ok && res.value.planWarning).toBeUndefined();
+    expect(res.ok).toBe(true);
   });
 });

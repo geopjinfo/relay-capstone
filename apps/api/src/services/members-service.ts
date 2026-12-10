@@ -10,13 +10,16 @@ import type {
   AccessRepository,
   AuditRepository,
   MembersRepository,
+  PlanUsageRepository,
   SessionRepository,
   UnitOfWork,
 } from '@relay/db';
 import { auditSourceOf, type AuditSource, type AuthTrail } from '../lib/audit-source.js';
 import { can, type Actor } from '../lib/permissions.js';
 import { hashSessionToken } from '../lib/session-token.js';
+import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
+import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import type { SessionLifetimes } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
@@ -26,7 +29,12 @@ type Repos = {
   members: MembersRepository;
   sessions: Pick<SessionRepository, 'findActive'>;
   audit: Pick<AuditRepository, 'append'>;
-};
+  /** Read only with `planLimits` set. */
+  planUsage?: Pick<PlanUsageRepository, 'used' | 'memberCounted'>;
+} & Omit<PlanRepositories, 'planUsage'>;
+
+/** A new member, with the plan warning when they leave the org at 80% or more (REQ-752). */
+export type JoinedMember = WorkspaceMember & { readonly planWarning?: PlanWarning };
 
 export function memberChangeDenied(
   actorRole: WorkspaceRole,
@@ -45,6 +53,11 @@ const roleDiff = (before: WorkspaceRole | null, after: WorkspaceRole | null) => 
   after: after === null ? null : { role: after },
 });
 
+function counted(repos: Repos, userId: string): Promise<boolean> {
+  if (repos.planUsage === undefined) throw new Error('the plan repositories are not wired');
+  return repos.planUsage.memberCounted(userId);
+}
+
 export interface MembersService {
   list(actor: Actor | undefined): Promise<Result<WorkspaceMembers>>;
   change(
@@ -58,17 +71,20 @@ export interface MembersService {
     source: AuditSource,
     invite: InviteWrite,
   ): Promise<Result<InviteCreated>>;
-  accept(sessionToken: string, token: string, trail: AuthTrail): Promise<Result<WorkspaceMember>>;
+  accept(sessionToken: string, token: string, trail: AuthTrail): Promise<Result<JoinedMember>>;
 }
 
 export function createMembersService({
   workspaceId,
   uow,
   lifetimesFor,
+  planLimits,
 }: {
   workspaceId: WorkspaceRef;
   uow: UnitOfWork<Repos>;
   lifetimesFor: () => Promise<SessionLifetimes>;
+  /** Multi mode (REQ-752, D-2185): a person joining counts against the org plan's members. */
+  planLimits?: { readonly log: Logger };
 }): MembersService {
   function manage<T>(
     actor: Actor | undefined,
@@ -140,11 +156,17 @@ export function createMembersService({
       ),
 
     issue: (actor: Actor | undefined, source: AuditSource, { email, role }: InviteWrite) =>
-      manage(actor, true, async ({ members, audit }, current) => {
+      manage(actor, true, async (repos, current) => {
+        const { members, audit } = repos;
         if (memberChangeDenied(current.role, null, role, 0) !== null)
           return fail('forbidden', 'Only owners can invite another owner');
         if (await members.memberByEmail(email))
           return fail('revision_conflict', 'This email is already a member');
+        // An invite no one could accept is refused now rather than at the link (D-2185).
+        if (planLimits !== undefined) {
+          const planned = await planAdmits(repos, 'members', planLimits.log);
+          if (!planned.ok) return planned;
+        }
         const token = `rly_inv_${randomBytes(32).toString('base64url')}`;
         const previous = await members.inviteForEmail(email);
         if (previous?.active === true && previous.role === 'owner' && current.role !== 'owner')
@@ -178,7 +200,8 @@ export function createMembersService({
 
     async accept(sessionToken, token, trail) {
       const { idleSeconds, absoluteSeconds } = await lifetimesFor();
-      return uow.transaction(async ({ audit, members, sessions }) => {
+      return uow.transaction(async (repos): Promise<Result<JoinedMember>> => {
+        const { audit, members, sessions } = repos;
         const active = await sessions.findActive(
           hashSessionToken(sessionToken),
           idleSeconds,
@@ -195,6 +218,12 @@ export function createMembersService({
         if (email !== invite.email)
           return fail('forbidden', 'Sign in with the verified email on the invitation');
         const user_id = active.user.id;
+        // Held at accept as well as at issue: the org may have filled since the invite was sent.
+        const planned =
+          planLimits === undefined
+            ? ok(null)
+            : await planAdmits(repos, 'members', planLimits.log, () => counted(repos, user_id));
+        if (!planned.ok) return planned;
         if (!(await members.add(user_id, invite.role)))
           return fail('revision_conflict', 'This account is already a member');
         await members.consume(email);
@@ -214,7 +243,8 @@ export function createMembersService({
             summary: { ...roleDiff(null, invite.role), invite_id: invite.id },
           },
         );
-        return ok({ user_id, email: active.user.email, role: invite.role });
+        const joined = { user_id, email: active.user.email, role: invite.role };
+        return ok(planned.value === null ? joined : { ...joined, planWarning: planned.value });
       });
     },
   };
