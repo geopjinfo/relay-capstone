@@ -187,9 +187,8 @@ describe('Fields view (REQ-360)', () => {
   it('REQ-360: trigger input reads as fields with the usage schema’s titles, with JSON for Developers only', async () => {
     const user = userEvent.setup();
     renderSignedIn({ hash: '#/runs/run_1', routes });
-    const summary = await screen.findByText('Trigger input', { selector: 'summary' });
-    await user.click(summary);
-    const input = screen.getByRole('group', { name: 'Trigger input' });
+    // Open on arrival in its own panel (D-2352), with the JSON a tab away.
+    const input = await screen.findByRole('group', { name: 'Trigger input' });
     expect(within(input).getByText('Customer address', { selector: 'dt' })).toBeVisible();
     expect(within(input).getByText('ana@example.com')).toBeVisible();
     expect(within(input).getByText('$42.50')).toBeVisible();

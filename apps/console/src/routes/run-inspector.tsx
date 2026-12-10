@@ -5,6 +5,8 @@ import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
 import { formatDuration } from '../components/time.js';
 import { FactStrip, FactTile } from '../components/fact-strip.js';
+import { PageHeader } from '../components/page-header.js';
+import { Panel, PANEL_PAD } from '../components/panel.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
@@ -181,24 +183,25 @@ function TenantFact(props: { run: Run & RunSecretBinding; simple: boolean }): JS
   );
 }
 
-/** Two rows: what ran and where it stands, then the numbers as a fact strip (REQ-245, D-2167). */
-function Summary(props: { run: Run; now: number; waitReasonOn: boolean }): JSX.Element {
+/** The workflow the run belongs to and the version it ran, as the page's eyebrow (D-2352). */
+function Eyebrow(props: { run: Run }): JSX.Element {
+  const { run } = props;
+  const simple = useView() === 'simple';
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 normal-case">
+      <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
+      {!simple && <span className="font-mono text-xs">{run.workflow_id}</span>}
+      <RunVersionNote runId={run.run_id} />
+    </span>
+  );
+}
+
+/** The run's numbers as a fact strip, then where it came from (REQ-245, D-2167). */
+function Summary(props: { run: Run; now: number }): JSX.Element {
   const { run, now } = props;
   const simple = useView() === 'simple';
   return (
     <div className="grid gap-2">
-      <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <LiveStatusChip status={run.status} labelled />
-        <WaitReasonChip run={run} polledAt={now} enabled={props.waitReasonOn} />
-        <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
-        {!simple && <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>}
-        {run.rerun_of !== undefined && (
-          <span className="text-sm">
-            re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
-          </span>
-        )}
-        <RunVersionNote runId={run.run_id} />
-      </p>
       <FactStrip
         facts={[
           { term: 'Trigger', value: run.trigger_type },
@@ -215,6 +218,11 @@ function Summary(props: { run: Run; now: number; waitReasonOn: boolean }): JSX.E
         <RunAiCost run={run} />
         <TenantFact run={run} simple={simple} />
       </FactStrip>
+      {run.rerun_of !== undefined && (
+        <p className="m-0 text-sm">
+          Re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
+        </p>
+      )}
       <CallLinks run={run} />
     </div>
   );
@@ -278,103 +286,68 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
     opened.current = props.step;
   }, [props.step, step]);
 
+  const timelineHint = (
+    <span className="text-xs text-fg-muted">
+      Bars to scale.
+      {props.step === null && run.data !== undefined && run.data.steps.length > 0 && (
+        <> Pick a step to inspect it.</>
+      )}
+    </span>
+  );
+
   return (
     <section aria-labelledby="run-title" className="grid gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 id="run-title" className="m-0 flex flex-wrap items-baseline gap-2">
-          Run
-          {!simple && (
-            <>
-              {' '}
-              <span className="font-mono text-[0.8em] break-all">{runId}</span>
-            </>
-          )}
-        </h1>
-        {run.data !== undefined && (
-          <div className="flex flex-wrap items-start gap-2">
-            <RunActions run={run.data} />
-          </div>
-        )}
-      </div>
+      <PageHeader
+        titleId="run-title"
+        eyebrow={run.data === undefined ? undefined : <Eyebrow run={run.data} />}
+        title={
+          <span className="flex flex-wrap items-baseline gap-2">
+            Run
+            {!simple && (
+              <>
+                {' '}
+                <span className="font-mono text-[0.8em] font-medium break-all">{runId}</span>
+              </>
+            )}
+          </span>
+        }
+        help={
+          run.data === undefined ? undefined : (
+            <span className="flex flex-wrap items-center gap-2">
+              <LiveStatusChip status={run.data.status} labelled />
+              <WaitReasonChip run={run.data} polledAt={now} enabled={waitReasonOn} />
+            </span>
+          )
+        }
+        actions={run.data === undefined ? undefined : <RunActions run={run.data} />}
+      />
       {run.isPending && <Loading />}
       {run.isError && <ErrorBanner error={run.error} />}
       {run.data !== undefined && (
         <>
-          <Summary run={run.data} now={now} waitReasonOn={waitReasonOn} />
+          <Summary run={run.data} now={now} />
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
+          <RunStory lines={story} stepHref={stepHref} />
+          <Panel titleId="run-timeline-title" title="Timeline" actions={timelineHint} flush>
+            {run.data.steps.length === 0 ? (
+              <p className={`m-0 text-fg-muted ${PANEL_PAD}`}>No steps yet.</p>
+            ) : (
+              <RunWaterfall
+                steps={run.data.steps}
+                runStart={run.data.started_at}
+                runEnd={run.data.finished_at}
+                now={now}
+                selected={props.step}
+                stepHref={stepHref}
+              />
+            )}
+          </Panel>
+          {/* The open step beside what started the run, as the preview pairs them (D-2352). */}
           <div
             className={`grid gap-4 ${
-              // The inspector column only while a step is open, so the graph gets the width (#662).
-              props.step === null ? '' : 'xl:grid-cols-[minmax(0,1fr)_28rem]'
+              props.step === null ? '' : 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start'
             }`}
           >
-            <div className="grid min-w-0 content-start gap-3">
-              <RunStory lines={story} stepHref={stepHref} />
-              {run.data.steps.length === 0 ? (
-                <p className="m-0 text-fg-muted">No steps yet.</p>
-              ) : (
-                <RunWaterfall
-                  steps={run.data.steps}
-                  runStart={run.data.started_at}
-                  runEnd={run.data.finished_at}
-                  now={now}
-                  selected={props.step}
-                  stepHref={stepHref}
-                />
-              )}
-              <section aria-labelledby="run-graph-title" className="grid gap-2">
-                <h2 id="run-graph-title" className="m-0 text-base">
-                  Graph
-                </h2>
-                <SectionBoundary fallback="The graph couldn't be drawn. The timeline above has every step.">
-                  <Suspense fallback={<Loading />}>
-                    <RunPlayback run={run.data} selectedStep={props.step} stepHref={stepHref} />
-                  </Suspense>
-                </SectionBoundary>
-              </section>
-              <SectionBoundary fallback="The approval receipts couldn't be shown. Each approval keeps its own record.">
-                <ApprovalReceipts run={run.data} enabled={receiptsOn} />
-              </SectionBoundary>
-              {simple ? (
-                // The Simple view's readers come for what was sent, so it is open, not a disclosure.
-                <section aria-labelledby="trigger-input-title" className="grid gap-2">
-                  <h2 id="trigger-input-title" className="m-0 text-base">
-                    Trigger input
-                  </h2>
-                  <FieldsView
-                    value={run.data.input}
-                    schema={run.data.definition.usage?.input_schema}
-                    label="Trigger input"
-                  />
-                </section>
-              ) : (
-                <details>
-                  <summary>Trigger input</summary>
-                  <FieldsWithJson
-                    value={run.data.input}
-                    schema={run.data.definition.usage?.input_schema}
-                    label="Trigger input"
-                  />
-                </details>
-              )}
-              <TechnicalDetails about="run">
-                {simple && (
-                  <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-                    <dt className={TERM}>Run id</dt>
-                    <dd className={`${VALUE} font-mono text-xs break-all`}>{runId}</dd>
-                    <dt className={TERM}>Workflow id</dt>
-                    <dd className={`${VALUE} font-mono text-xs break-all`}>
-                      {run.data.workflow_id}
-                    </dd>
-                  </dl>
-                )}
-                {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
-                <details>
-                  <summary>Definition snapshot</summary>
-                  <JsonView value={run.data.definition} label="Definition snapshot" />
-                </details>
-              </TechnicalDetails>
-            </div>
             {props.step !== null &&
               (step === undefined ? (
                 <p className="m-0 text-sm text-fg-muted">
@@ -382,23 +355,61 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   <a href={runStepHref(runId, null)}>Close</a>
                 </p>
               ) : (
-                <div className="grid content-start gap-2">
-                  <StepInspector
-                    key={step.step_seq}
-                    step={step}
-                    definition={run.data.definition}
-                    steps={run.data.steps}
-                    {...(retries ? { runId } : {})}
-                  />
-                  <a href={runStepHref(runId, null)} className="text-sm">
-                    Close step {step.step_seq}
-                  </a>
-                </div>
+                <StepInspector
+                  key={step.step_seq}
+                  step={step}
+                  definition={run.data.definition}
+                  steps={run.data.steps}
+                  {...(retries ? { runId } : {})}
+                  actions={
+                    <a href={runStepHref(runId, null)} className="text-sm">
+                      Close step {step.step_seq}
+                    </a>
+                  }
+                />
               ))}
-            {props.step === null && run.data.steps.length > 0 && (
-              <p className="m-0 text-sm text-fg-muted">Pick a step to inspect it.</p>
-            )}
+            <Panel titleId="trigger-input-title" title="Trigger input">
+              {simple ? (
+                // The Simple view's readers come for what was sent, so it has no JSON (REQ-360).
+                <FieldsView
+                  value={run.data.input}
+                  schema={run.data.definition.usage?.input_schema}
+                  label="Trigger input"
+                />
+              ) : (
+                <FieldsWithJson
+                  value={run.data.input}
+                  schema={run.data.definition.usage?.input_schema}
+                  label="Trigger input"
+                />
+              )}
+            </Panel>
           </div>
+          <Panel titleId="run-graph-title" title="Graph">
+            <SectionBoundary fallback="The graph couldn't be drawn. The timeline above has every step.">
+              <Suspense fallback={<Loading />}>
+                <RunPlayback run={run.data} selectedStep={props.step} stepHref={stepHref} />
+              </Suspense>
+            </SectionBoundary>
+          </Panel>
+          <SectionBoundary fallback="The approval receipts couldn't be shown. Each approval keeps its own record.">
+            <ApprovalReceipts run={run.data} enabled={receiptsOn} />
+          </SectionBoundary>
+          <TechnicalDetails about="run">
+            {simple && (
+              <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                <dt className={TERM}>Run id</dt>
+                <dd className={`${VALUE} font-mono text-xs break-all`}>{runId}</dd>
+                <dt className={TERM}>Workflow id</dt>
+                <dd className={`${VALUE} font-mono text-xs break-all`}>{run.data.workflow_id}</dd>
+              </dl>
+            )}
+            {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
+            <details>
+              <summary>Definition snapshot</summary>
+              <JsonView value={run.data.definition} label="Definition snapshot" />
+            </details>
+          </TechnicalDetails>
         </>
       )}
     </section>
