@@ -20,7 +20,7 @@ import { Time } from './time.js';
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0';
 // The preview's large decision buttons: 44 px, a size up from the page's own.
-const DECIDE = 'min-h-11 px-4 text-base max-md:flex-1';
+const DECIDE = 'min-h-11 text-base max-md:flex-1';
 
 /** How a decision was made (REQ-214); a demo-token decision carries none of these fields. */
 function decidedBy(approval: Approval): string {
@@ -106,10 +106,16 @@ function previousLabel(type: string, status: string): string {
 
 const FACT_MAX = 80;
 
+/** Cut by code point, so an emoji at the edge isn't split into a broken half. */
+function cut(text: string): string {
+  const points = Array.from(text);
+  return points.length > FACT_MAX ? `${points.slice(0, FACT_MAX - 1).join('')}…` : text;
+}
+
 /**
  * The trigger input's first four top-level text, number or true/false values, as the preview's
  * key facts. Nested values stay in the full input below. Untrusted text, shown as text only and
- * cut at 80 characters so one long value can't push the decision bar off the screen.
+ * cut at 80 characters (keys too) so one long entry can't push the decision bar off the screen.
  */
 export function keyFacts(input: unknown): { term: string; value: string }[] {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return [];
@@ -117,11 +123,7 @@ export function keyFacts(input: unknown): { term: string; value: string }[] {
   for (const [term, raw] of Object.entries(input)) {
     if (out.length === 4) break;
     if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') continue;
-    const value = String(raw);
-    out.push({
-      term,
-      value: value.length > FACT_MAX ? `${value.slice(0, FACT_MAX - 1)}…` : value,
-    });
+    out.push({ term: cut(term), value: cut(String(raw)) });
   }
   return out;
 }
@@ -176,36 +178,44 @@ export function ApprovalDetail(props: {
   return (
     <aside aria-labelledby="approval-detail-title" className="grid min-w-0 content-start">
       <div className="grid gap-4 p-6 max-md:p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-control bg-cat-approval-bg px-2 py-0.5 text-sm text-cat-approval-fg">
-            <Hand {...ICON} />
-            {run.data?.workflow_name ?? 'Approval'}
-          </span>
-          {pending && (
-            <span className="rounded-control bg-subtle px-1.5 font-mono text-xs leading-5 text-fg-muted">
-              waiting <RelativeTime value={approval.created_at} now={now} />
-            </span>
-          )}
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2
+            id="approval-detail-title"
+            ref={title}
+            tabIndex={-1}
+            className="m-0 font-mono text-xs font-normal text-fg-muted"
+          >
+            {simple ? 'Approval' : `Approval ${approval.id}`}
+          </h2>
           <span className="ml-auto flex gap-3 text-sm">
             <a href={hrefFor({ name: 'approval_card', approvalId: approval.id })}>Card view</a>
             <a href={props.closeHref}>Close</a>
           </span>
         </div>
-        <h2
-          id="approval-detail-title"
-          ref={title}
-          tabIndex={-1}
-          className="m-0 justify-self-start font-mono text-xs font-normal text-fg-muted"
-        >
-          {simple ? 'Approval' : `Approval ${approval.id}`}
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-workflow-chip=""
+            className="inline-flex items-center gap-1.5 rounded-control bg-cat-approval-bg px-2 py-0.5 text-sm text-cat-approval-fg"
+          >
+            <Hand {...ICON} />
+            {run.data?.workflow_name ?? 'Approval'}
+          </span>
+          {pending && (
+            <span
+              data-wait=""
+              className="rounded-control bg-subtle px-1.5 font-mono text-xs leading-5 text-fg-muted"
+            >
+              waiting <RelativeTime value={approval.created_at} now={now} />
+            </span>
+          )}
+        </div>
         <div className="grid gap-1.5">
-          <p
+          <blockquote
             aria-describedby="approval-detail-untrusted"
             className="m-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words whitespace-pre-wrap max-md:text-xl"
           >
             {approval.message}
-          </p>
+          </blockquote>
           <p id="approval-detail-untrusted" className="m-0 text-xs text-fg-muted">
             The message is built from the request that started the run, so it can say anything the
             sender wrote. Check the context before you decide.

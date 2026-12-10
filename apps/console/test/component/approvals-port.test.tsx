@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
-import type { Approval } from '@relay/contract';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { Approval, Step } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { savePreference } from '../../src/app/settings.js';
 import { keyFacts } from '../../src/components/approval-detail.js';
+import { BUTTON_VARIANTS } from '../../src/components/button.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
@@ -26,7 +27,11 @@ function approval(id: string, over: Partial<Approval> = {}): Approval {
   };
 }
 
-function routes(rows: Approval[], previousType = 'ai') {
+function routes(
+  rows: Approval[],
+  previousType = 'ai',
+  previousStatus: Step['status'] = 'succeeded',
+) {
   const out: Record<string, () => Response> = {
     'GET /approvals?status=pending&limit=50': () =>
       json(200, { approvals: rows, next_cursor: null }),
@@ -48,6 +53,7 @@ function routes(rows: Approval[], previousType = 'ai') {
           step_seq: 1,
           node_id: 'classify',
           type: previousType,
+          status: previousStatus,
           output: { category: 'travel' },
         }),
       );
@@ -106,6 +112,46 @@ describe('approvals inbox in the app preview layout (REQ-247, D-2460)', () => {
     expect(within(pane).getByText('What came in')).toBeInTheDocument();
   });
 
+  it('REQ-247: an AI step that did not succeed is not marked as checked', async () => {
+    renderSignedIn({
+      hash: '#/approvals?approval=apr_1',
+      routes: routes([approval('apr_1')], 'ai', 'failed'),
+    });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    expect(await within(pane).findByText('Step before the gate')).toBeInTheDocument();
+    expect(within(pane).queryByText('AI check, passed its output schema')).toBeNull();
+  });
+
+  it('REQ-247: the detail leads with the workflow name on a chip, the wait, and a success-style Approve', async () => {
+    renderSignedIn({ hash: '#/approvals?approval=apr_1', routes: routes([approval('apr_1')]) });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    await waitFor(() => {
+      expect(pane.querySelector('[data-workflow-chip]')).toHaveTextContent('Expense approval');
+    });
+    expect(pane.querySelector('[data-wait]')).toHaveTextContent(/^waiting /);
+    const bar = within(pane).getByRole('group', { name: 'Decision' });
+    expect(within(bar).getByRole('button', { name: 'Approve' }).className).toContain(
+      BUTTON_VARIANTS.success,
+    );
+    expect(within(bar).getByRole('button', { name: 'Reject' }).className).toContain(
+      BUTTON_VARIANTS.destructive,
+    );
+    // The question is the sender's text, so it stays a quote, described as untrusted.
+    expect(within(pane).getByText('Expense of $250 needs approval (apr_1)').tagName).toBe(
+      'BLOCKQUOTE',
+    );
+  });
+
+  it('REQ-247: an empty Pending tab counts 0', async () => {
+    renderSignedIn({ hash: '#/approvals', routes: routes([]) });
+    const tabs = await screen.findByRole('navigation', { name: 'Approval lists' });
+    await waitFor(() => {
+      expect(
+        within(tabs).getByRole('link', { name: 'Pending' }).querySelector('[data-count]'),
+      ).toHaveTextContent('0');
+    });
+  });
+
   it('REQ-247: any other step before the gate gets a plain label', async () => {
     renderSignedIn({
       hash: '#/approvals?approval=apr_1',
@@ -137,5 +183,9 @@ describe('approvals inbox in the app preview layout (REQ-247, D-2460)', () => {
     expect(keyFacts(null)).toEqual([]);
     expect(keyFacts(['a'])).toEqual([]);
     expect(keyFacts({ long: 'x'.repeat(200) })[0]?.value).toHaveLength(80);
+    // Keys are cut too, and a cut never splits an emoji in half.
+    const [fact] = keyFacts({ ['k'.repeat(200)]: `${'x'.repeat(78)}🎉🎉🎉` });
+    expect(Array.from(fact?.term ?? '')).toHaveLength(80);
+    expect(fact?.value).toBe(`${'x'.repeat(78)}🎉…`);
   });
 });

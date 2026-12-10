@@ -210,7 +210,7 @@ function InboxPanes(props: {
               aria-current={filter.tab === tab ? 'page' : undefined}
             >
               {TAB_LABEL[tab]}
-              {tab === 'pending' && count !== null && count > 0 && (
+              {tab === 'pending' && count !== null && (
                 // For the eye: the list below says how many rows it holds.
                 <span
                   data-count=""
