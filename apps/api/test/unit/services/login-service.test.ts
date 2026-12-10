@@ -210,7 +210,7 @@ describe('break-glass owners under enforced SSO (REQ-736 part four)', () => {
         enforced,
         { candidate: owner(over), breakGlass: () => Promise.resolve(true), totpOptional: true },
       );
-      const { code: _omitted, ...noCode } = inDomain;
+      const noCode = { email: inDomain.email, password: inDomain.password, userAgent: null };
       expect(await service.login(noCode)).toMatchObject({
         ok: false,
         error: { code: 'unauthorized' },
