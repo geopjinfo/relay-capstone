@@ -109,6 +109,14 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
     },
     [services.tokens, sessions],
   );
+  // The picked workspace belonged to the person who just left; the next one starts afresh.
+  useEffect(
+    () =>
+      onCredentialEnd(() => {
+        services.workspace?.clear();
+      }),
+    [onCredentialEnd, services.workspace],
+  );
   const trial = useSyncExternalStore(subscribeHash, () => TRY_HASH.test(window.location.hash));
   return (
     // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).

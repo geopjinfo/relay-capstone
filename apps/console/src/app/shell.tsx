@@ -21,6 +21,7 @@ import { PageErrorBoundary } from '../components/error-boundary.js';
 import {
   useAiRequestsNav,
   useAiEvalsNav,
+  useAiAddonsNav,
   useAiUsageNav,
   useBootFlags,
   multiTenancyEnabled,
@@ -67,7 +68,14 @@ const HelpMenu = lazy(async () => {
 
 /** The org and workspace menu, on multi-tenant installs only (REQ-731). */
 function SwitcherSlot(): JSX.Element | null {
-  if (!multiTenancyEnabled(useBootFlags())) return null;
+  const boot = useBootFlags();
+  const { workspace } = useApi();
+  const multi = multiTenancyEnabled(boot);
+  // Outside multi mode nothing may pick a workspace, so a leftover pick is dropped.
+  useEffect(() => {
+    if (boot !== undefined && !multi) workspace?.clear();
+  }, [boot, multi, workspace]);
+  if (!multi) return null;
   return (
     <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
       <Suspense fallback={null}>
@@ -106,6 +114,7 @@ export function Shell(): JSX.Element {
   const aiNav = useAiRequestsNav(signedIn);
   const usageNav = useAiUsageNav(signedIn);
   const evalsNav = useAiEvalsNav(signedIn);
+  const addonsNav = useAiAddonsNav(signedIn);
   const templatesNav = useTemplatesNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
@@ -328,6 +337,16 @@ export function Shell(): JSX.Element {
                   label: 'AI evals',
                   href: hrefFor({ name: 'ai_evals' }),
                   current: route.name === 'ai_evals',
+                },
+              ]
+            : []),
+          // Only where the api offers them: production with RELAY_BYOK on (REQ-653).
+          ...(addonsNav
+            ? [
+                {
+                  label: 'AI add-ons',
+                  href: hrefFor({ name: 'ai_addons' }),
+                  current: route.name === 'ai_addons',
                 },
               ]
             : []),

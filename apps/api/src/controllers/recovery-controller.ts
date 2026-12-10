@@ -7,6 +7,7 @@ import type {
 } from '@relay/contract';
 import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
+import { PAYMENT_OVERDUE } from '../services/recovery-plan.js';
 import type { RecoveryService } from '../services/recovery-service.js';
 import { toErrorResult, type HttpResult } from './http-result.js';
 
@@ -55,6 +56,12 @@ export function toConfirmResponse(
       code: 'queue_full',
       message: `this workflow is on hold with ${String(value.heldCap)} or more runs waiting; retry after the hold is released`,
       retryAfterSeconds: HELD_RETRY_AFTER_SECONDS,
+    });
+  }
+  if (plan.reason === PAYMENT_OVERDUE) {
+    return toErrorResult({
+      code: 'forbidden',
+      message: 'payment for this organization is overdue; recovery starts again once it is paid',
     });
   }
   if (plan.reason === 'queue_full') {

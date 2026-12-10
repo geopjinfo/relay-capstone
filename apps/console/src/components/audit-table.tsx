@@ -43,7 +43,7 @@ export function AuditTable(props: {
   detailHref: (event: AuditEvent) => string;
 }): JSX.Element {
   return (
-    <table role="table" className="max-md:block">
+    <table role="table" className="max-md:block md:w-full">
       <caption className="visually-hidden">{props.caption}</caption>
       <thead role="rowgroup" className="max-md:sr-only">
         <tr role="row">
@@ -78,7 +78,7 @@ export function AuditTable(props: {
               aria-current={selected ? 'true' : undefined}
               className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${selected ? 'bg-subtle' : ''}`}
             >
-              <td role="cell" data-label="Time" className={CELL}>
+              <td role="cell" data-label="Time" className={`${CELL} md:whitespace-nowrap`}>
                 {/* The name starts with the id and keeps the visible time (WCAG 2.5.3). */}
                 <a href={props.detailHref(event)} data-event-link={event.id}>
                   <span className="visually-hidden">Event {event.id}, </span>
@@ -102,13 +102,13 @@ export function AuditTable(props: {
                   </span>
                 )}
               </td>
-              <td role="cell" data-label="Channel" className={CELL}>
+              <td role="cell" data-label="Channel" className={`${CELL} md:whitespace-nowrap`}>
                 {event.channel}
               </td>
               <td
                 role="cell"
                 data-label="Outcome"
-                className={`${CELL} ${OUTCOME_TONE[event.outcome]}`}
+                className={`${CELL} md:whitespace-nowrap ${OUTCOME_TONE[event.outcome]}`}
               >
                 {event.outcome}
               </td>

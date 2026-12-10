@@ -507,7 +507,8 @@ describe('REQ-486: the trial-images workflow (D-1845)', () => {
     for (const m of workflow.matchAll(/uses: (\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
     expect(workflow).toContain('platforms: linux/amd64');
     expect(workflow).toContain('tags: ${{ env.IMAGE }}:sha-${{ github.sha }}');
-    expect(workflow).toMatch(/app: \[api, worker, chaos, site\]/);
+    // Prism-lite since the add-ons (REQ-653, D-1974).
+    expect(workflow).toMatch(/app: \[api, worker, chaos, site, prism-lite\]/);
     expect(workflow).toMatch(/trial-tag:\n {4}needs: images/);
     // One run per ref at a time; only main moves trial, and the api, which deploy.sh reads, last.
     expect(workflow).toContain('group: trial-images-${{ github.ref }}\n  cancel-in-progress: true');

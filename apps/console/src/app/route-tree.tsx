@@ -1,3 +1,4 @@
+import { useApi } from '../api/api-context.js';
 import {
   createHashHistory,
   createRootRoute,
@@ -805,6 +806,33 @@ const aiEvalsRoute = createRoute({
   },
 });
 
+const AddonsPanel = lazy(async () => {
+  const module = await import('../routes/addons/addons-panel.js');
+  return { default: module.AddonsPanel };
+});
+
+/** `#/ai/addons`: the compiler and a gateway chat on the member's own model key (REQ-653). */
+const aiAddonsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/addons',
+  component: function AiAddonsRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    const { client } = useApi();
+    return (
+      <section aria-labelledby="ai-addons-title" className="flex flex-col gap-4">
+        <h1 id="ai-addons-title">AI add-ons</h1>
+        {signedIn ? (
+          <Suspense fallback={<Loading />}>
+            <AddonsPanel client={client} base="/addons" />
+          </Suspense>
+        ) : (
+          <p>The AI add-ons page needs a signed-in session. A token tab can&apos;t open it.</p>
+        )}
+      </section>
+    );
+  },
+});
+
 const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
   return { default: module.AppearancePage };
@@ -914,6 +942,7 @@ export const routeTree = rootRoute.addChildren([
   aiRequestsRoute,
   aiUsageRoute,
   aiEvalsRoute,
+  aiAddonsRoute,
   integrationsRoute,
   integrationChangesRoute,
   knowledgeBaseRoute,

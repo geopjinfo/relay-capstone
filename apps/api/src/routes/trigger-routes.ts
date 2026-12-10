@@ -14,6 +14,7 @@ import { errorBody, type HttpResult } from '../controllers/http-result.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
+import { setRequestTenant } from '../tenancy/request-tenant.js';
 import { rawBodyOf } from '../lib/raw-body.js';
 import { inboundSecret } from '../lib/inbound-email.js';
 import {
@@ -197,6 +198,11 @@ export function webhookRoutes(
      * secrets are public. The route stays registered so the documented api doesn't change.
      */
     readonly closed?: boolean;
+    /**
+     * Multi mode only (REQ-713): the workflow's workspace, found before the rate limit and the
+     * trigger run so both act in it. Single mode passes nothing and keeps the v1 path.
+     */
+    readonly tenantOf?: (workflowId: string) => Promise<string | null>;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
@@ -248,8 +254,23 @@ export function webhookRoutes(
       .code(404)
       .send(errorBody({ code: 'not_found', message: 'This server takes no webhooks' }));
   };
+  const { tenantOf } = opts;
+  const resolveTenant = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    if (tenantOf === undefined) return;
+    const id: unknown =
+      typeof req.params === 'object' && req.params !== null
+        ? Reflect.get(req.params, 'workflowId')
+        : undefined;
+    const workspaceId = typeof id === 'string' ? await tenantOf(id) : null;
+    if (workspaceId === null) {
+      await reply.code(404).send(errorBody({ code: 'not_found', message: 'Unknown workflow' }));
+      return;
+    }
+    setRequestTenant({ workspaceId });
+  };
   const onRequest = [
     ...(opts.closed === true ? [closed] : []),
+    ...(tenantOf === undefined ? [] : [resolveTenant]),
     ...(limiter === null ? [] : [hookRateLimit(limiter, opts.events)]),
   ];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {

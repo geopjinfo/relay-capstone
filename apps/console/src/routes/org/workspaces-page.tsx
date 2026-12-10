@@ -74,6 +74,9 @@ export function WorkspacesPage(): JSX.Element {
   const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const { workspaces, change } = useOrgWorkspaces(slug);
   const [creating, setCreating] = useState(false);
+  // A fresh dialog per opening, so a reopened one starts empty.
+  const [dialogKey, setDialogKey] = useState(0);
+  const [lastKind, setLastKind] = useState<WorkspaceChange['kind'] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ copy: ConfirmCopy; change: WorkspaceChange } | null>(
     null,
@@ -81,6 +84,7 @@ export function WorkspacesPage(): JSX.Element {
 
   const run = (c: WorkspaceChange, after?: () => void): void => {
     setNotice(null);
+    setLastKind(c.kind);
     change.mutate(c, {
       onSuccess: () => {
         setNotice(DONE[c.kind]);
@@ -112,13 +116,16 @@ export function WorkspacesPage(): JSX.Element {
           variant="primary"
           disabled={change.isPending}
           onClick={() => {
+            change.reset();
+            setDialogKey((k) => k + 1);
             setCreating(true);
           }}
         >
           New workspace
         </Button>
       </div>
-      {change.error !== null && <ErrorBanner error={change.error} />}
+      {/* A failed create shows in its dialog, which stays open over the page. */}
+      {change.error !== null && lastKind !== 'create' && <ErrorBanner error={change.error} />}
       <div
         className="table-scroll"
         role="region"
@@ -193,6 +200,8 @@ export function WorkspacesPage(): JSX.Element {
         </table>
       </div>
       <CreateSpaceDialog
+        key={dialogKey}
+        error={lastKind === 'create' ? change.error : null}
         kind="workspace"
         open={creating}
         orgSlug={slug}

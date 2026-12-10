@@ -3,6 +3,8 @@ import type { TokenStore } from './token-store.js';
 
 /** One constant, not env: the console has no config surface (SAD 5.3). */
 export const API_TIMEOUT_MS = 10_000;
+/** The contract's PROVIDER_KEY_HEADER, kept here so the bundle takes no schema code for it. */
+export const PROVIDER_KEY_HEADER = 'x-relay-provider-key';
 
 export type ApiErrorKind = 'http' | 'network' | 'timeout';
 
@@ -64,6 +66,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Lets the request outlive a closing page (`fetch` keepalive), for a goodbye such as REQ-330's. */
   keepalive?: boolean;
+  /** The caller's own model key, for this one add-on call (REQ-653); sent and never kept here. */
+  providerKey?: string;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -117,12 +121,15 @@ function parseBody(text: string): Parsed {
   }
 }
 
+const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function createApiClient(deps: ApiClientDeps): ApiClient {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
   const workspaceHeader = (): Record<string, string> => {
     const id = deps.workspace?.get() ?? null;
-    return id === null ? {} : { 'x-relay-workspace': id };
+    // Storage another script on the origin could edit: only an id-shaped value goes out.
+    return id === null || !WORKSPACE_ID.test(id) ? {} : { 'x-relay-workspace': id };
   };
 
   return {
@@ -166,6 +173,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       if (options.contextSha256 !== undefined) {
         headers['relay-context-sha256'] = options.contextSha256;
       }
+      if (options.providerKey !== undefined) headers[PROVIDER_KEY_HEADER] = options.providerKey;
 
       const waitMs = options.timeoutMs ?? timeoutMs;
       const timeout = AbortSignal.timeout(waitMs);

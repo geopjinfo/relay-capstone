@@ -184,6 +184,16 @@ export function useAiEvalsNav(signedIn: boolean): boolean {
   return signedIn && evalSuitesEnabled(boot);
 }
 
+/** Whether the shell links the AI add-ons page (REQ-653): production with RELAY_BYOK on. */
+export function useAiAddonsNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_BYOK' && value)
+  );
+}
+
 /** Whether the shell links the AI usage page (REQ-418), read from the cache like the log's link. */
 export function useAiUsageNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();

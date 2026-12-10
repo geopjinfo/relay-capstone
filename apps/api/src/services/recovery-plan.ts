@@ -52,6 +52,9 @@ const occurrence = (step: RecoveryStep): Occurrence => ({
   step_seq: step.stepSeq,
 });
 
+/** The refusal reason dunning gives a recovery (REQ-773); the confirm answers 403 forbidden. */
+export const PAYMENT_OVERDUE = 'payment_overdue';
+
 export const recoveryRefusal = (reason: string): Refusal => ({ outcome: 'ineligible', reason });
 
 /**
