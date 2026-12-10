@@ -52,6 +52,16 @@ describe('api config', () => {
     expect(Object.isFrozen(c)).toBe(true);
   });
 
+  it('REQ-746: the request hold cap is off by default and set by DATABASE_HOLD_CAP_MS', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: 'change-me' };
+    expect(loadApiConfig(env).holdCapMs).toBeNull();
+    expect(loadApiConfig({ ...env, DATABASE_HOLD_CAP_MS: '0' }).holdCapMs).toBeNull();
+    expect(loadApiConfig({ ...env, DATABASE_HOLD_CAP_MS: '3000' }).holdCapMs).toBe(3_000);
+    expect(errorFor({ ...env, DATABASE_HOLD_CAP_MS: '-1' }).variables).toEqual([
+      'DATABASE_HOLD_CAP_MS',
+    ]);
+  });
+
   it('REQ-070: a missing or invalid variable fails naming the variable', () => {
     expect(errorFor({ RELAY_DEMO_TOKEN: STRONG }).variables).toEqual(['DATABASE_URL']);
     expect(errorFor(BASE).variables).toEqual(['RELAY_DEMO_TOKEN']);

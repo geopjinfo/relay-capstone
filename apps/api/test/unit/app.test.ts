@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { ErrorBody, NoBody, TriggerRequest, WebhookBody } from '@relay/contract';
+import { HoldCapExceededError } from '@relay/db';
 import { DatabaseFailureError } from '@relay/engine';
 import {
   BODY_LIMIT_BYTES,
@@ -33,6 +34,9 @@ const platform: RouteRegistrar = (app) => {
     throw new DatabaseFailureError('connection terminated');
   });
   app.get('/item/:id', () => ({ ok: true }));
+  app.get('/held', () => {
+    throw new HoldCapExceededError(3_000);
+  });
 };
 const publicRoutes: RouteRegistrar = (app) => {
   app.post('/open', { schema: { body: WebhookBody } }, (req) => ({ keys: Object.keys(req.body) }));
@@ -235,5 +239,13 @@ describe('api shell', () => {
     const db = await api.inject({ method: 'GET', url: '/db', headers: AUTH });
     expect(db.statusCode).toBe(503);
     expect(errorOf(db.body).code).toBe('database_unavailable');
+  });
+
+  it('REQ-746: a transaction past the hold cap answers 503 database_busy with Retry-After', async () => {
+    const api = build();
+    const res = await api.inject({ method: 'GET', url: '/held', headers: AUTH });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['retry-after']).toBe('1');
+    expect(errorOf(res.body).code).toBe('database_busy');
   });
 });

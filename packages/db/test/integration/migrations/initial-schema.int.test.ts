@@ -170,6 +170,7 @@ describe('initial migration', () => {
       '0129_ai_ledger_simulations',
       '0130_validate_ai_ledger_origin',
       '0131_account_tokens',
+      '0132_role_statement_timeouts',
     ]);
   });
 

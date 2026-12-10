@@ -180,6 +180,15 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
   if (err instanceof NulInBodyError) {
     return send(reply, { code: 'invalid_request', message: err.message });
   }
+  // The request's transaction passed DATABASE_HOLD_CAP_MS and was rolled back (REQ-746).
+  if (err instanceof DatabaseFailureError && err.code === 'hold_cap_exceeded') {
+    req.log.warn({ err }, 'request transaction passed the hold cap');
+    void reply.header('retry-after', '1');
+    return send(reply, {
+      code: 'database_busy',
+      message: 'The request held its database connection too long; nothing was saved',
+    });
+  }
   if (err instanceof DatabaseFailureError) {
     req.log.error({ err }, 'database unavailable');
     return send(reply, { code: 'database_unavailable', message: 'The database is unavailable' });

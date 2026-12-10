@@ -326,7 +326,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
   database_busy:
-    'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',
+    'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS; retry after Retry-After',
   draining: 'The api is shutting down',
   internal_error: 'Anything unexpected; logged once with the request id',
 };

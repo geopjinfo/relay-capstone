@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Database fairness (v3 T4, REQ-746, D-2101): migration 0132 adds a 5s `statement_timeout` default to the `relay_api`, `relay_worker` and `relay_purge` roles, and the api's new `DATABASE_HOLD_CAP_MS` (off by default) cancels and rolls back a request transaction that holds its connection too long, answering 503 `database_busy`. `pnpm drill:slow-tenant` measures another tenant's p95 with the cap off and on (E-032).
 - RLS coverage lint (REQ-703, D-2030): a `db:int` check reads the migrated schema and fails on any table with a `workspace_id` or `org_id` that lacks row-level security and the api's restrictive tenant policy, or a partition the api can reach directly. Exceptions carry a reason and a stale one fails. The REQ-219 suite now takes its tenant tables from the catalog instead of a hand list.
 - Two-tenant test fixture (REQ-704, D-2031): `seedTwoTenants` seeds tenant A (the default workspace, or a fresh org) and tenant B (its own org) with a user, API key, published workflow, run parked on an approval, secret, connection and AI budget each, for the cross-tenant suites to share.
 - Single-use account tokens (v3 T2, REQ-721, D-2050): migration 0131 adds `account_tokens`, which keeps only the SHA-256 of each verify, reset or invite token, spends it once in one UPDATE, retires older ones on reissue and throttles resends per person and per address. No route uses it yet.

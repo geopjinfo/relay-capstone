@@ -224,6 +224,18 @@ const purgePool =
         },
       });
 const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
+// REQ-746: the hold cap cancels from a connection of its own, never one the holders have taken.
+const holdCapPool =
+  config.holdCapMs === null
+    ? null
+    : createPool(
+        { ...config.database, max: 1, applicationName: 'relay-api-hold-cap' },
+        {
+          onIdleClientError: (err) => {
+            logger.warn({ err }, 'idle hold cap client lost');
+          },
+        },
+      );
 // REQ-587: rate limit buckets and the run feed's fan-out on Redis, with Postgres as the fallback
 // while it doesn't answer. With neither feature on, nothing connects.
 const eventStreamOn = config.profile === 'production' && flagOn(config.flags, 'RELAY_EVENT_STREAM');
@@ -289,6 +301,9 @@ const wired = wireApi({
   priorityOffsetMs: config.priorityOffsetMs,
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
+  ...(config.holdCapMs === null || holdCapPool === null
+    ? {}
+    : { holdCap: { ms: config.holdCapMs, cancelDb: createDb(holdCapPool) } }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
   instance: { ...config.instance, telemetry: config.telemetry },
   errors,
@@ -454,7 +469,10 @@ const shutdown = createShutdown({
       if (redis !== null) closeRedis(redis);
       if (redisFeed !== null) closeRedis(redisFeed);
     },
-    () => db.destroy(),
+    async () => {
+      await db.destroy();
+      await holdCapPool?.end();
+    },
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
     // Side by side, so traces and error reports share one 2 s of the drain budget.

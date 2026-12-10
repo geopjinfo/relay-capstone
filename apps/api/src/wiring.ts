@@ -60,6 +60,7 @@ import {
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
+  type UnitOfWorkOptions,
   createSettingsRepository,
   createEvalRunRepository,
   createEvalSuiteRepository,
@@ -644,6 +645,11 @@ export interface Wiring {
   };
   /** Sentry (REQ-474); console errors go through it. Null or absent with SENTRY_DSN unset. */
   readonly errors?: ErrorReporter | null;
+  /**
+   * DATABASE_HOLD_CAP_MS (REQ-746, D-2101), absent when off. `cancelDb` is a one-connection pool
+   * of its own, so the cancel never waits behind the transactions holding the main pool.
+   */
+  readonly holdCap?: { readonly ms: number; readonly cancelDb: Kysely<Database> };
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
@@ -706,7 +712,10 @@ function gradedDefaults(): FlagsResponse {
  * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
  * D-287); the repositories filter by the same scope.
  */
-function apiHooks(logger: Logger) {
+function apiHooks(
+  logger: Logger,
+  holdCap?: Wiring['holdCap'],
+): UnitOfWorkOptions & { readonly workspaceId: string } {
   return {
     workspaceId: DEFAULT_SCOPE.workspaceId,
     onRollbackError: (err: unknown) => {
@@ -715,6 +724,15 @@ function apiHooks(logger: Logger) {
     onDeadlockRetry: (err: unknown) => {
       logger.warn({ err }, 'deadlock, retrying the transaction once');
     },
+    ...(holdCap === undefined
+      ? {}
+      : {
+          holdCapMs: holdCap.ms,
+          holdCapCancelDb: holdCap.cancelDb,
+          onHoldCapCancelError: (err: unknown) => {
+            logger.warn({ err }, 'hold cap cancel failed; the transaction still rolls back');
+          },
+        }),
   };
 }
 
@@ -1133,7 +1151,8 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
 }
 
 export function wireApi(w: Wiring): WiredApi {
-  const hooks = apiHooks(w.logger);
+  // Request transactions only: the sweepers and the purge role's jobs run without the cap.
+  const hooks = apiHooks(w.logger, w.holdCap);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
   const readiness = createReadinessService({
     state: w.state,
