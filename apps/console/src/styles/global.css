@@ -764,6 +764,22 @@
   transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
 }
 
+/* The approval card's reason sheet slides up from the decision bar once (D-2461). */
+.sheet-up {
+  animation: sheet-up var(--dur-base) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
 /* A new trigger or step filter cross-fades the template grid in, once per change. */
 .grid-swap {
   animation: grid-swap var(--dur-base) var(--ease) 1 both;
