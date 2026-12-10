@@ -240,6 +240,7 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 - Every api call sends `Authorization: Bearer <token>`.
 - A 401 clears the token and returns to the prompt.
 - No token is built into the bundle: no `VITE_` variable carries it, and a search of `apps/console/dist` for the demo token finds nothing.
+- A pasted token is checked at once with one read that sends it (and keeps it nowhere): the prompt says the api accepts it, or that the api refused it under the field with the field marked invalid. Only a 401 counts as refused; no answer says nothing, and Continue always tries the token. Typing is never sent, and an edit drops the answer.
 
 ### REQ-039 No secrets rendered in the console (M, EG Additional checks, SAD §5.5)
 - For each seed, the rendered workflow detail, run detail and approvals pages never contain its webhook secret, the bearer token or `AI_API_KEY`.
@@ -1234,6 +1235,7 @@ Depends on REQ-237. Decision D-1140.
 - KPI tiles: runs (linking to the runs list over the range), success rate of runs that ended, failed (linking to the failed runs), duration p50 and p95, approvals waiting now (linking to the inbox) and AI tokens. AI cost comes with the usage ledger (REQ-281, REQ-418). While the numbers are unknown each tile shows a dash read as "unknown".
 - A runs-by-status chart: one stacked column per bucket, empty buckets drawn as zero, failed runs at the baseline with a hatch as well as their colour, every other run above. It has a legend, a y-axis from zero to a round number, and UTC time labels that never collide. Hovering or focusing a column shows its counts in a line above the plot, which Escape clears; the columns are one tab stop, moved with the arrow keys, Home and End, and each is read out in words. The same numbers, every status per bucket, are in a table under "Show the numbers as a table". No chart library: plain SVG and HTML, so no new dependency and no inline style (REQ-083).
 - Needs attention: the 5 oldest approvals waiting, each linking to it in the inbox, and the 5 newest runs in the range that failed or were cancelled, with their error, each linking to the run, with links to the full lists. With neither it says nothing needs attention. Keeping a run listed until someone acknowledges it is REQ-372.
+- Each Needs attention row says what to do and has one action: Review for an approval, Acknowledge for a failed or cancelled run in production, Open run elsewhere.
 - Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
 - A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
 
@@ -2395,6 +2397,7 @@ Extends REQ-484. Decisions D-1732 and D-1733. Builds on REQ-592's drills and REQ
 - `apps/site/src/claims.json` lists every claim on the landing page and in the README, and the proofs it rests on. A proof is one of three things: a set of tests named by the REQ ids whose traceability rows list them, a result in `measured.json` (REQ-484), or a record or document such as the verification report or the threat model.
 - The landing page marks each claim with `data-claim` and links it to `/proof.html#claim-<id>`. The README marks each one with `<!-- claim: <id> -->` and links it to `docs/proof.md#claim-<id>`.
 - The proof page (`apps/site/proof.html`, built beside the landing page) and `docs/proof.md` are generated from the same list. Each proof shows the test or drill, the command to repeat it, the last result, the commit and the date. Security claims cite `docs/architecture/threat-model.md` (D-730).
+- The proof page opens with the graded gate's duplicate count in large type, with the command that produced it, its date and commit, and a link to the record (D-2385).
 - `pnpm proof:update` runs the test files behind every tests proof (browser tests aside, which need `--mode browser` and run in ci:local) and records each one's pass count, today's date and HEAD. A file that fails, is never reported, or a run that exits non-zero records `FAILED`. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
 - The claims lint (`test/unit/tooling/claims.test.ts`, every PR) fails any of these:
   - a claim marked on the page or in the README with no entry, or an entry not marked or not linked;
@@ -2837,6 +2840,7 @@ Depends on the NL compiler (REQ-101), the builder canvas (REQ-315) and REQ-562. 
 - In edit mode, a card's screen-reader help says how to select and move it.
 - In edit mode a condition card offers "Collapse Yes" and "Collapse No" for each branch that holds at least one step. A collapsed branch folds into one chip naming how many steps it hides ("3 steps"), with an Expand button. The branch hides only the cards every path to them runs through it: a card the other branch also reaches, or a loop's target above the condition, stays drawn and is linked from the chip (a loop still dashed). A branch folded inside another counts toward the outer chip. Collapse is page state until the sidecar (REQ-313) keeps it, and the canvas lays itself out again on each collapse. The read-only graph view never collapses.
 - The builder reads as the app preview's editor (D-2355): one bar holds the way back, a "Workflows / name" crumb with the name as the page heading, a count of what publish refuses or warns about that opens the Issues list, and Publish; a tools row under it holds icon Undo and Redo, Commands (Ctrl+K) and, in the Developer view, JSON. From a 72rem editor the canvas, Steps and step form run edge to edge at the window's height, split by hairlines, each scrolling on its own, under 48 px pane headers (Steps shows its step count). The canvas zoom tools are one group: zoom out, the current zoom, zoom in, fit.
+- Builder cards and Steps rows read as the app preview's (D-2356): each leads with its category's icon on a 28 px hue tile, then the category's words in its own ink with the type (and, for a named step, its id) over the step's name or id. A type with no category shows a neutral tile and Other. Steps rows drop their outline until hovered or selected.
 
 ### REQ-316 Editing commands (v2 Must, G7b)
 - The builder changes the definition through commands that each return a new definition and never edit the one they were given. The edited definition is page state until the builder saves drafts (REQ-314); each edit lays the canvas out again.
@@ -3317,6 +3321,7 @@ Depends on REQ-430 and REQ-435. Decision D-930.
 - When OIDC is configured, the owner can invite teammates through REQ-435. The owner can continue without inviting anyone with either sign-in method.
 - The owner can pick a showcase or blank workflow to finish setup.
 - The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
+- The wizard shows a four-step strip (Workspace name, Check sign-in, Invite teammates, Choose a workflow) as an ordered list with the current step marked; done steps are filled and the current one fills as it opens. Each step slides 16 px in from the right. Reduced motion shows both at once.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
@@ -3705,6 +3710,7 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
+- The page lists connected (ready) integrations first under Connected with a count, then the rest under Catalog; an empty group is left out.
 
 ### REQ-470 MCP client, part one: mcp connections (v2 Must, G10, size S)
 
@@ -5328,6 +5334,7 @@ Part two (D-1601) is the panel on the Try page.
 - `#/try` asks `GET /chaos/demo/stats` once with the visitor token. A 404 means the server has no chaos demo: the page asks no more and shows nothing new. Otherwise it shows a "Crash test" section with the four counters and a plain-words account of what a kill does, refreshed every 5 s.
 - A selected run gets a Kill worker button, enabled only while the run is `running`. A kill says the other worker takes over in about 10 s; each refusal (`not_leased`, `too_soon` with its wait, `rate_limited`, `worker_not_killable`) gets its own sentence, and anything else the usual error banner.
 - The visitor routes answer errors in the api's `{ error: { code, message } }` shape, so the console reads them like any api answer, and a lapsed token's 401 ends the visit as it does on the trial api.
+- The counters are KPI tiles (label over a large mono number). A tile whose number changes flashes once (none under reduced motion); the duplicates tile is green at 0 and red above it, and its label and number say the same without the colour.
 
 ### REQ-491 Chaos controller isolation (v2 Must, G12)
 - `apps/chaos` builds one image with two processes, run only by `compose.demo.yaml` under the `demo` profile: `chaos-gate`, the only process with the Docker socket, and `chaos`, the kill switch the demo page calls (D-1453).

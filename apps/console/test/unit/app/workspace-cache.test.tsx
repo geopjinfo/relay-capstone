@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import type { Stats } from '@relay/contract';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ import {
 } from '../../../src/app/query-client.js';
 import { queryKeys } from '../../../src/hooks/query-keys.js';
 import { useAccessPolicy } from '../../../src/hooks/use-org-settings.js';
+import { useOverviewStats } from '../../../src/hooks/use-overview.js';
 import { useWaitReason } from '../../../src/hooks/use-wait-reason.js';
 import { fakeFetch, json, type Responder } from '../../support/fake-api.js';
 
@@ -290,6 +292,68 @@ describe('writes and placeholders across a switch (REQ-718)', () => {
     });
     expect(seen.slice(before)).not.toContainEqual({ waiting: 'reason in ws_1' });
   });
+
+  it("REQ-718, REQ-248: the overview's numbers never show the workspace just left", async () => {
+    const second = later();
+    const statsIn = (total: number): Stats => ({
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      bucket: 'hour',
+      runs: {
+        total,
+        by_status: {
+          queued: 0,
+          running: 0,
+          waiting_approval: 0,
+          succeeded: total,
+          failed: 0,
+          cancelled: 0,
+        },
+        by_trigger: { manual: total, webhook: 0 },
+      },
+      success_rate: 1,
+      duration_ms: { p50: 1, p95: 2 },
+      ai_tokens_used: 0,
+      approvals_pending: 0,
+      series: [],
+    });
+    // The window ends now, so any /stats read is this page's, whatever its query.
+    const stats: Responder = (call) =>
+      call.headers.get('x-relay-workspace') === 'ws_1' ? json(200, statsIn(111)) : second.promise;
+    const routes = new Proxy<Record<string, Responder>>(
+      {},
+      {
+        get: (_, key) =>
+          typeof key === 'string' && key.startsWith('GET /stats?') ? stats : undefined,
+      },
+    );
+    const hook = signedIn(routes);
+    const seen: (number | undefined)[] = [];
+    const { result, rerender } = renderHook(
+      () => {
+        const query = useOverviewStats('24h');
+        seen.push(query.data?.stats.runs.total);
+        return query;
+      },
+      { wrapper: hook.wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.data?.stats.runs.total).toBe(111);
+    });
+    const before = seen.length;
+    act(() => {
+      hook.move('ws_2');
+    });
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    act(() => {
+      second.answer(statsIn(222));
+    });
+    await waitFor(() => {
+      expect(result.current.data?.stats.runs.total).toBe(222);
+    });
+    expect(seen.slice(before)).not.toContain(111);
+  });
 });
 
 describe('every placeholder is workspace-aware (REQ-718)', () => {
@@ -313,6 +377,6 @@ describe('every placeholder is workspace-aware (REQ-718)', () => {
       files.filter((f) =>
         readFileSync(join(src, f), 'utf8').includes('placeholderData: (previous, query)'),
       ),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
   });
 });
