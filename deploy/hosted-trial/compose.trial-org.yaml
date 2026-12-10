@@ -1,0 +1,52 @@
+# The hosted trial's demo account as an ordinary org on the shared multi-mode stack (REQ-719,
+# D-2195, RUNBOOK "Demo account as an org"). It replaces vps/compose.vps-account.yaml's separate
+# stack; load it last, over the multi-mode files:
+#   docker compose -f compose.yaml -f compose.multi.yaml \
+#     -f deploy/hosted-trial/compose.trial-org.yaml --env-file <env file> up -d --wait
+# deploy/hosted-trial/trial-org.env.example lists what the env file holds. The demo org is a
+# tenant like any other: row-level security, the SSRF guard and its plan hold it.
+services:
+  # After migrate, every start: the demo org, its workspace, plan and workflows, adding only what
+  # is missing. The owner's login, since the api and worker roles can't make orgs or plans.
+  trial-org:
+    image: relay-worker:local
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    command: ["node", "dist/trial-org.js"]
+    restart: "no"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      RELAY_PROFILE: production
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # The shared login signs in on its password alone while it stays an editor (REQ-652, D-2196).
+  api:
+    environment:
+      RELAY_LOCAL_LOGIN: "true"
+      RELAY_DEMO_ACCOUNT: "true"
+      RELAY_DEMO_ACCOUNT_EMAIL: ${RELAY_DEMO_ACCOUNT_EMAIL:?set RELAY_DEMO_ACCOUNT_EMAIL for the demo org}
+      # What the old account api turned on for the showcases (compose.vps-account.yaml).
+      RELAY_RECOVERY: "true"
+      RELAY_AI_INPUT_GUARD: "true"
+      # The trial's edge passes the visitor's address in X-Forwarded-For.
+      RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    depends_on:
+      trial-org: { condition: service_completed_successfully }
+    # The trial's edge reaches the api here (vps/compose.vps-org.yaml); make the network once
+    # with `docker network create relay-trial-org`.
+    networks:
+      default: {}
+      trial-edge:
+        aliases: [relay-org-api]
+
+networks:
+  trial-edge:
+    external: true
+    name: ${RELAY_TRIAL_EDGE_NETWORK:-relay-trial-org}

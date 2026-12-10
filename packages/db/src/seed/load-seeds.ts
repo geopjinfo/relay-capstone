@@ -14,6 +14,11 @@ export interface SeedInput {
   readonly seeds: unknown;
   /** The features publish allows for these seeds; none by default, as for the pack's (REQ-509). */
   readonly validate?: ValidateOptions;
+  /**
+   * Multi mode (REQ-719): each seed gets a fresh id from this and keeps its own id as the slug,
+   * so a seed present in the workspace is found by slug and another tenant's ids never collide.
+   */
+  readonly newId?: () => string;
 }
 
 export interface SeedResult {
@@ -54,7 +59,11 @@ export async function loadSeeds(
     const inserted: string[] = [];
     const existing: string[] = [];
     for (const seed of seeds) {
-      if (await repos.workflows.insertPublishedIfAbsent(seed)) inserted.push(seed.id);
+      const added =
+        input.newId === undefined
+          ? await repos.workflows.insertPublishedIfAbsent(seed)
+          : await repos.workflows.insertPublishedIfAbsent({ ...seed, id: input.newId() }, seed.id);
+      if (added) inserted.push(seed.id);
       else existing.push(seed.id);
     }
     return { ok: true, inserted, existing };

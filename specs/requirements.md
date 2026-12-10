@@ -5607,6 +5607,16 @@ Part one (D-2105) is the deploy files and the restore drill; part two, restoring
 - Two-org restore drill (`pnpm drill:two-org-restore`): two orgs, each with a workspace, a workflow, runs waiting on an approval, their steps, a workspace key and a secret, are dumped with `scripts/db-backup.sh` and restored with `scripts/db-restore.sh` into a fresh volume. Each org's row counts and row hashes match the source, a row written after the dump is gone, and the `relay_api` role still sees only the workspace its transaction names (and nothing with none named).
 - Part two (not built): restore one org into a running multi install from its REQ-769 export, without touching the other orgs.
 
+### REQ-719 The hosted trial's demo account as an ordinary org (v3 Could, T8)
+Dependencies REQ-711, REQ-780. Decisions D-2195, D-2196. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
+- `node dist/trial-org.js` (worker image, owner's login) makes the demo org `org_trial` with workspace `ws_trial` (both overridable), the free plan with the trial override (`TRIAL_LIMITS_OVERRIDE` in `@relay/engine`), and the pack's seeds and the three showcases published in that workspace. Each seed gets a server-picked id with its own id as the slug, and each webhook trigger a fresh secret.
+- Every part is insert-if-absent: a second run changes nothing, keeps an operator's later override and a grader's workflow edits, and publishes again only a seed that is gone. A workspace id another org holds is refused, and the default org is never touched.
+- The REQ-486 limits that map become the org's override (runs, steps, AI spend, members, workspaces, workflows, storage, one day of retention, 2 running and 50 queued jobs), each no looser than free; D-2195 says where each other trial limit lives.
+- `user-create --org <id> --workspace <id>` places the shared login in that org, with its audit row in that workspace.
+- In multi mode the shared login's password-only sign-in asks `relay_password_only_allowed` (migration 0167), an owner's function that answers only whether the user is a member of some workspace and admin or owner of no workspace and no org; single mode keeps its own workspace check.
+- `deploy/hosted-trial/compose.trial-org.yaml`, over `compose.yaml` and `compose.multi.yaml`, runs the provisioning after migrate and turns the shared login on; `deploy.sh` with `RELAY_VPS_ORG_NETWORK` sends the trial edge's non-trial paths to that api instead of the account stack, and refuses both at once.
+- Part two (not built): the showcases' mock-backed steps on the shared stack, and deleting the account stack after the cut-over.
+
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.
 - The site builds three static pages, `/terms.html`, `/privacy.html` and `/acceptable-use.html`, with the landing page's stylesheet, no script and the site's strict CSP.

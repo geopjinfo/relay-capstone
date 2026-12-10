@@ -444,5 +444,8 @@ export {
   catalogPlan,
   PLAN_CATALOG,
   SELF_SERVE_PLAN_KEYS,
+  TRIAL_LIMITS_OVERRIDE,
+  TRIAL_PLAN_KEY,
+  trialOrgLimits,
   type CatalogPlan,
 } from './plans/plan-catalog.js';
