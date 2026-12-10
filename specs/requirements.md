@@ -5517,7 +5517,10 @@ Part one (D-2009): server ids and per-workspace slugs on create.
 - In multi mode `POST /workflows` gives the workflow a server-picked id, `wf_` and a ULID (time-ordered, 80 random bits), and keeps the id the client sent as its slug. The stored definition's `id` is the new id; the 201 body carries it.
 - A slug is unique inside its workspace and free across workspaces (migration 0140, `workflows (workspace_id, slug)`); a taken slug is a 409 `workflow_already_exists`.
 - Single mode keeps the client's id as the workflow id, and the slug equals it; a trigger fills the slug for every insert path that names none. Responses and the graded contract are unchanged.
-- Part two: sub-workflow references, templates, imports and promotions resolve by slug inside the workspace, and responses show the slug.
+
+Part two (D-2016): references inside a definition.
+- A `call_workflow` step's `workflow_id` and a definition's `on_failure.workflow_id` name the other workflow by slug, looked up in the run's workspace; a workflow id still works, and a slug match wins. In single mode the slug is the id, so nothing changes; in multi mode an author writes the name they created the workflow under.
+- Part three: templates, imports and promotions resolve by slug, and responses show the slug.
 
 ## v3 T1 tenant routing
 
