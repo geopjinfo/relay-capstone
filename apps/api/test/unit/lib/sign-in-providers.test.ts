@@ -24,6 +24,24 @@ describe('provider sign-in flow (REQ-722, D-2134)', () => {
     expect(providerFlowFrom(header(cookie), NOW + 1_000)).toEqual(flow);
   });
 
+  it('REQ-720, REQ-727: a sign-up flow carries the accepted terms version, dots and all', () => {
+    const flow = newFlow('google', 'signup', null, 600, 'v2026.12-01_b');
+    const cookie = header(providerFlowCookie(flow, NOW));
+    expect(cookie.split('=')[1]?.split('.')).toHaveLength(9);
+    expect(providerFlowFrom(cookie, NOW)?.terms).toBe('v2026.12-01_b');
+    expect(
+      providerFlowFrom(header(providerFlowCookie(newFlow('google', 'signin', null, 600), NOW)), NOW)
+        ?.terms,
+    ).toBeNull();
+  });
+
+  it('REQ-722: a flow cookie from before the terms segment still parses, with no terms', () => {
+    const flow = newFlow('google', 'signin', null, 600);
+    const cookie = header(providerFlowCookie(flow, NOW)).replace(/\.-$/, '');
+    expect(cookie.split('=')[1]?.split('.')).toHaveLength(8);
+    expect(providerFlowFrom(cookie, NOW)).toEqual(flow);
+  });
+
   it('REQ-722: a late or malformed flow is no flow at all', () => {
     const cookie = header(providerFlowCookie(newFlow('google', 'signin', null, 600), NOW));
     expect(providerFlowFrom(cookie, NOW + (PROVIDER_FLOW_SECONDS + 1) * 1_000)).toBeNull();

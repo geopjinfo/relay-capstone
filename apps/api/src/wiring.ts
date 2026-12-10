@@ -1894,6 +1894,7 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      terms: createTermsAcceptanceRepository(ex),
     }),
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
@@ -2073,6 +2074,15 @@ export function wireApi(w: Wiring): WiredApi {
           clients: w.signInProviders ?? [],
           uow: totpUow,
           lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+          // Sign-up with a provider (REQ-720, D-2202): the REQ-724 limits without the captcha.
+          signup: {
+            open: (w.signup?.mode ?? 'open') === 'open',
+            termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            guard: createSignupGuard({
+              buckets: rateLimitBucketsFor(w),
+              disposableDomains: loadDisposableDomains(),
+            }),
+          },
         })
       : undefined;
   const providerRouteList = production
@@ -2168,7 +2178,9 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              signup: signupService !== undefined && signupMode === 'open',
+              signup:
+                (signupService !== undefined || providerSignIn !== undefined) &&
+                signupMode === 'open',
               password_reset: accountEmail !== null && localOn,
               captcha_site_key:
                 signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),

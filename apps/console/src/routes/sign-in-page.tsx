@@ -20,9 +20,12 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'An account with this email already exists. Sign in with your password, then link this provider from your account page.',
   identity_taken: 'That provider account is already linked to another Relay account.',
   reauth_required: 'For your safety, sign in again before linking a provider.',
+  terms_outdated: 'The terms changed while you were signing up. Read them again, then continue.',
+  signup_refused:
+    "We couldn't create an account that way. Try again later, or sign up with your email.",
 };
 
-function providerError(code: string | null): string | null {
+export function providerError(code: string | null): string | null {
   if (code === null) return null;
   for (const [known, message] of Object.entries(PROVIDER_ERRORS)) {
     if (known === code) return message;

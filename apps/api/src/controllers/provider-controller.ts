@@ -25,6 +25,7 @@ export interface ProviderController {
     invite: string | null,
     cookieHeader: string | undefined,
     log: Logger,
+    terms?: string | null,
   ): Promise<HttpResult<null>>;
   callback(
     provider: SignInProvider,
@@ -33,6 +34,7 @@ export interface ProviderController {
     userAgent: string | null,
     log: Logger,
     trail?: AuthTrail,
+    ip?: string,
   ): Promise<HttpResult<null>>;
 }
 
@@ -46,6 +48,8 @@ const ERROR_PARAM: Record<ProviderFailureReason, SignInError> = {
   link_required: 'link_required',
   identity_taken: 'identity_taken',
   reauth_required: 'reauth_required',
+  terms_outdated: 'terms_outdated',
+  signup_refused: 'signup_refused',
 };
 const NO_STORE = { 'cache-control': 'no-store' };
 
@@ -89,7 +93,7 @@ export function createProviderController(deps: {
   };
 
   return {
-    async start(provider, intent, invite, cookieHeader, log) {
+    async start(provider, intent, invite, cookieHeader, log, terms = null) {
       if (intent === 'link') {
         const current = await sessionOf(cookieHeader);
         if (current === null) return redirect(`${CONSOLE}#/sign-in`, [clearedProviderFlowCookie()]);
@@ -99,7 +103,7 @@ export function createProviderController(deps: {
           ]);
         }
       }
-      const res = await deps.service.start(provider, intent, invite);
+      const res = await deps.service.start(provider, intent, invite, terms);
       if (!res.ok) {
         log.warn(
           { provider, reason: res.reason, detail: res.detail },
@@ -118,7 +122,7 @@ export function createProviderController(deps: {
       };
     },
 
-    async callback(provider, callbackQuery, cookieHeader, userAgent, log, trail) {
+    async callback(provider, callbackQuery, cookieHeader, userAgent, log, trail, ip) {
       const flow: ProviderFlow | null = providerFlowFrom(cookieHeader, now());
       let res: ProviderOutcome;
       try {
@@ -129,6 +133,7 @@ export function createProviderController(deps: {
           session: flow?.intent === 'link' ? await sessionOf(cookieHeader) : null,
           userAgent,
           ...(trail === undefined ? {} : { trail }),
+          ...(ip === undefined ? {} : { ip }),
         });
       } catch (err) {
         log.error({ err, provider }, 'provider sign-in failed');

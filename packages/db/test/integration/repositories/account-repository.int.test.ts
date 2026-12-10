@@ -476,3 +476,86 @@ describe('account repository signing up (REQ-720, D-2200)', () => {
     ).rejects.toThrow(/argon2id/);
   });
 });
+
+describe('account repository signing up with a provider (REQ-720, REQ-722, D-2202)', () => {
+  const ISSUER = 'https://accounts.google.com';
+  const newOrg = (slug = `p-${randomUUID().slice(0, 8)}`) => ({
+    id: `org_${randomUUID().slice(0, 8)}`,
+    name: 'Ada',
+    slug,
+    workspaceId: `ws_${randomUUID().slice(0, 8)}`,
+  });
+  const run = (
+    email: string,
+    subject: string,
+    org: ReturnType<typeof newOrg> | null = newOrg(),
+    userId = `usr_${randomUUID()}`,
+  ) =>
+    account
+      .signUpWithProvider({ userId, email, displayName: 'Ada', issuer: ISSUER, subject, org })
+      .then((outcome) => ({ outcome, userId }));
+
+  it('REQ-720, REQ-722: makes a verified account with no password, linked, with a personal org', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const subject = randomUUID();
+    const { outcome, userId } = await run(email.toUpperCase(), subject);
+    expect(outcome).toBe('created');
+    const row = await ownerPool.query<{
+      verified: boolean;
+      email: string;
+      creds: number;
+      link: string;
+      personal: boolean;
+    }>(
+      `SELECT u.email_verified_at IS NOT NULL AS verified, u.email,
+              (SELECT count(*) FROM user_credentials c WHERE c.user_id = u.id)::int AS creds,
+              i.email AS link, o.personal
+         FROM users u JOIN user_identities i ON i.user_id = u.id
+         JOIN org_memberships m ON m.user_id = u.id AND m.role = 'owner'
+         JOIN organizations o ON o.id = m.org_id
+        WHERE u.id = $1 AND i.issuer = $2 AND i.subject = $3`,
+      [userId, ISSUER, subject],
+    );
+    expect(row.rows).toEqual([{ verified: true, email, creds: 0, link: email, personal: true }]);
+  });
+
+  it('REQ-720, REQ-722: a taken email, slug or provider account writes nothing at all', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const subject = randomUUID();
+    expect((await run(email, subject)).outcome).toBe('created');
+    const sameEmail = await run(email, randomUUID());
+    expect(sameEmail.outcome).toBe('email_taken');
+    const sameSubject = await run(`${randomUUID().slice(0, 8)}@example.com`, subject);
+    expect(sameSubject.outcome).toBe('identity_taken');
+    const slug = `taken-${randomUUID().slice(0, 8)}`;
+    expect(
+      (await run(`${randomUUID().slice(0, 8)}@example.com`, randomUUID(), newOrg(slug))).outcome,
+    ).toBe('created');
+    const sameSlug = await run(
+      `${randomUUID().slice(0, 8)}@example.com`,
+      randomUUID(),
+      newOrg(slug),
+    );
+    expect(sameSlug.outcome).toBe('slug_taken');
+    const ids = [sameEmail.userId, sameSubject.userId, sameSlug.userId];
+    const left = await ownerPool.query(
+      `SELECT (SELECT count(*) FROM users WHERE id = ANY($1))::int AS users,
+              (SELECT count(*) FROM user_identities WHERE user_id = ANY($1))::int AS links`,
+      [ids],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, links: 0 });
+  });
+
+  it('REQ-720: from an invite there is no org', async () => {
+    const { outcome, userId } = await run(
+      `${randomUUID().slice(0, 8)}@example.com`,
+      randomUUID(),
+      null,
+    );
+    expect(outcome).toBe('created');
+    const orgs = await ownerPool.query('SELECT 1 FROM org_memberships WHERE user_id = $1', [
+      userId,
+    ]);
+    expect(orgs.rowCount).toBe(0);
+  });
+});

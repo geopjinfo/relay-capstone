@@ -5,14 +5,14 @@ import { useSignInOptions } from '../../hooks/use-access.js';
 import { AccessLayout, forgetToken, hashParams, takeInvite } from './access-shared.js';
 import { InvitePage } from './invite-page.js';
 import { ResetConfirmPage, ResetRequestPage } from './reset-page.js';
-import { SignupPage } from './signup-page.js';
+import { SignupPage, signupProviderError } from './signup-page.js';
 import { CheckInboxPage, VerifyTokenPage } from './verify-page.js';
 
 /** The signed-out v3 addresses (REQ-720..723, REQ-732), outside the router and the sign-in gate. */
 export const ACCESS_HASH = /^#\/(signup|verify|reset|invite(?:\/[^/?]+)?)\/?(\?.*)?$/;
 
 export type AccessRoute =
-  | { name: 'signup'; invite: string | null }
+  | { name: 'signup'; invite: string | null; error: string | null }
   | { name: 'check_inbox'; email: string | null }
   | { name: 'verify'; token: string }
   | { name: 'reset_request' }
@@ -26,7 +26,9 @@ export function parseAccessHash(hash: string): AccessRoute | null {
   const head = match[1] ?? '';
   const params = hashParams(hash);
   const token = params.get('token');
-  if (head === 'signup') return { name: 'signup', invite: params.get('invite') };
+  if (head === 'signup') {
+    return { name: 'signup', invite: params.get('invite'), error: params.get('error') };
+  }
   if (head === 'verify')
     return token === null
       ? { name: 'check_inbox', email: params.get('email') }
@@ -41,7 +43,7 @@ export function parseAccessHash(hash: string): AccessRoute | null {
   }
 }
 
-function Signup(props: { invite: string | null }): JSX.Element {
+function Signup(props: { invite: string | null; error: string | null }): JSX.Element {
   const [sentTo, setSentTo] = useState<string | null>(null);
   // From the invite page the token comes in memory; an older `?invite=` link is read once and
   // dropped from the address bar.
@@ -70,14 +72,21 @@ function Signup(props: { invite: string | null }): JSX.Element {
       </AccessLayout>
     );
   }
-  return <SignupPage options={options.data} inviteToken={invite} onSent={setSentTo} />;
+  return (
+    <SignupPage
+      options={options.data}
+      inviteToken={invite}
+      providerFailure={signupProviderError(props.error)}
+      onSent={setSentTo}
+    />
+  );
 }
 
 function Page(props: { route: AccessRoute }): JSX.Element {
   const { route } = props;
   switch (route.name) {
     case 'signup':
-      return <Signup invite={route.invite} />;
+      return <Signup invite={route.invite} error={route.error} />;
     case 'check_inbox':
       return <CheckInboxPage email={route.email} />;
     case 'verify':

@@ -2,9 +2,11 @@ import type {
   AccountRepository,
   AuditRepository,
   SessionRepository,
+  TermsAcceptanceRepository,
   UnitOfWork,
   UserRepository,
 } from '@relay/db';
+import { randomUUID } from 'node:crypto';
 import type { SignInProvider } from '@relay/contract';
 import { OidcRejectedError, OidcUnavailableError } from '../lib/oidc-client.js';
 import {
@@ -19,13 +21,21 @@ import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, recordSignIn, type AuthTrail } from './auth-audit.js';
 import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
+import { newTenantId } from '../lib/tenant-id.js';
+import type { SignupGuard } from './signup-guard.js';
+import { personalOrgSlug, SLUG_TRIES } from './signup-service.js';
+import { termsAcceptance } from './terms-service.js';
 
 export interface ProviderSignInRepositories {
   readonly users: Pick<
     UserRepository,
     'findByIdentity' | 'findByEmail' | 'linkIdentity' | 'hasTotp'
   >;
-  readonly account: Pick<AccountRepository, 'unlinkIdentity' | 'profile' | 'endOtherSessions'>;
+  readonly account: Pick<
+    AccountRepository,
+    'unlinkIdentity' | 'profile' | 'endOtherSessions' | 'signUpWithProvider'
+  >;
+  readonly terms: Pick<TermsAcceptanceRepository, 'accept' | 'hasAccepted' | 'latest'>;
   readonly sessions: SessionRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
@@ -35,7 +45,10 @@ export interface ProviderSignInRepositories {
  * detail goes to the log only.
  *  - `unavailable`: the provider couldn't be reached.
  *  - `failed`: no flow cookie, a state, nonce or code check failed, or the person declined.
- *  - `no_account`: no Relay account matches (sign-up from a provider comes with REQ-720).
+ *  - `no_account`: no Relay account matches, and this was a sign-in, or sign-up is closed.
+ *  - `terms_outdated`: a sign-up whose accepted terms version isn't the current one.
+ *  - `signup_refused`: a sign-up the REQ-724 checks refused (too many from the network, a
+ *    throwaway address), or whose provider doesn't vouch for the address today.
  *  - `link_required`: the email matches an account with TOTP on; sign in with the password and
  *    link from the account page, so the provider can't step around the second factor.
  *  - `identity_taken`: the provider account is linked to another Relay user, or this user
@@ -44,7 +57,14 @@ export interface ProviderSignInRepositories {
  */
 
 export type ProviderFailureReason =
-  'unavailable' | 'failed' | 'no_account' | 'link_required' | 'identity_taken' | 'reauth_required';
+  | 'unavailable'
+  | 'failed'
+  | 'no_account'
+  | 'link_required'
+  | 'identity_taken'
+  | 'reauth_required'
+  | 'terms_outdated'
+  | 'signup_refused';
 
 export type ProviderOutcome =
   | {
@@ -69,6 +89,7 @@ export interface ProviderSignInService {
     provider: SignInProvider,
     intent: ProviderIntent,
     invite: string | null,
+    terms?: string | null,
   ): Promise<
     | { readonly ok: true; readonly url: URL; readonly flow: ProviderFlow }
     | {
@@ -84,6 +105,8 @@ export interface ProviderSignInService {
     /** The signed-in session, read from the cookie; a link needs a recent one. */
     readonly session: { readonly userId: string; readonly signedInAt: Date } | null;
     readonly userAgent: string | null;
+    /** The caller's address, for the sign-up limits (REQ-724). */
+    readonly ip?: string;
     readonly trail?: AuthTrail;
   }): Promise<ProviderOutcome>;
   /** Unlinks and ends every other session of the user, those the provider opened included. */
@@ -95,6 +118,8 @@ export interface ProviderSignInService {
   /** Whether a session is fresh enough to link a provider (signed in within 10 minutes). */
   recent(signedInAt: Date): boolean;
 }
+
+const MAX_DISPLAY_NAME = 120;
 
 const describe = (err: Error): string =>
   err.cause instanceof Error ? `${err.message}: ${err.cause.message}` : err.message;
@@ -112,6 +137,18 @@ export function createProviderSignInService(deps: {
   readonly uow: UnitOfWork<ProviderSignInRepositories>;
   readonly lifetimesFor: () => Promise<SessionLifetimes>;
   readonly now?: () => number;
+  /**
+   * Sign-up with a provider (REQ-720, D-2202): absent, or `open` false, an unknown address is
+   * `no_account` as before. The guard is the REQ-724 checks without the captcha, since the
+   * provider's own sign-in stands in for it.
+   */
+  readonly signup?: {
+    readonly open: boolean;
+    readonly termsVersion: string;
+    /** Built without a captcha, which only the email form can answer. */
+    readonly guard: SignupGuard;
+    readonly newUserId?: () => string;
+  };
 }): ProviderSignInService {
   const now = deps.now ?? Date.now;
   const recent = (signedInAt: Date): boolean =>
@@ -123,10 +160,128 @@ export function createProviderSignInService(deps: {
     flow: ProviderFlow | null,
   ): ProviderOutcome => ({ ok: false, reason, detail, flow });
 
+  type Found = NonNullable<
+    Awaited<ReturnType<ProviderSignInRepositories['users']['findByIdentity']>>
+  >;
+  const newUserId = deps.signup?.newUserId ?? (() => `usr_${randomUUID()}`);
+
+  type Refusal = ProviderOutcome & { ok: false };
+  /**
+   * The checks a provider sign-up passes before anything is written, outside any transaction:
+   * the REQ-724 limits first, so every attempt counts as `POST /signup`'s do, then the terms
+   * and whether the provider vouches for the address today. Null when it may go ahead.
+   */
+  async function vet(
+    account: ProviderAccount,
+    email: string,
+    flow: ProviderFlow,
+    ip: string,
+  ): Promise<Refusal | null> {
+    const signup = deps.signup;
+    if (signup === undefined || !signup.open) {
+      return { ok: false, reason: 'no_account', detail: 'sign-up is not open', flow };
+    }
+    if (ip === '')
+      return { ok: false, reason: 'signup_refused', detail: 'no caller address', flow };
+    const verdict = await signup.guard({ ip, email, captchaToken: null });
+    if (!verdict.ok) return { ok: false, reason: 'signup_refused', detail: verdict.reason, flow };
+    if (flow.terms !== signup.termsVersion) {
+      return {
+        ok: false,
+        reason: 'terms_outdated',
+        detail: 'accepted terms are not current',
+        flow,
+      };
+    }
+    if (!account.emailLinkable) {
+      return {
+        ok: false,
+        reason: 'signup_refused',
+        detail: 'provider does not vouch for the email now',
+        flow,
+      };
+    }
+    // The column's limit; a longer address can't be stored, so it is refused cleanly here.
+    if (email.length > 254) {
+      return { ok: false, reason: 'signup_refused', detail: 'email too long', flow };
+    }
+    return null;
+  }
+
+  /**
+   * A new account from a provider (REQ-720, D-2202): verified at once, no password, linked, and
+   * a personal org unless it comes from an invite. Only on the sign-up page, where the terms
+   * were accepted, and only while the provider vouches for the address today.
+   */
+  async function signUp(
+    repos: Pick<ProviderSignInRepositories, 'account' | 'users' | 'terms' | 'audit'>,
+    account: ProviderAccount,
+    email: string,
+    flow: ProviderFlow,
+    vetted: boolean,
+    trail: AuthTrail,
+  ): Promise<{ readonly ok: true; readonly user: Found } | (ProviderOutcome & { ok: false })> {
+    const signup = deps.signup;
+    // Only an attempt `vet` passed outside the transaction gets here.
+    if (!vetted || flow.intent !== 'signup' || signup === undefined) {
+      return { ok: false, reason: 'no_account', detail: 'no user with that email', flow };
+    }
+    const userId = newUserId();
+    // The contract's display-name limit; GitHub's client cuts at the same length.
+    const displayName = ((account.name ?? '').trim() || (email.split('@')[0] ?? email)).slice(
+      0,
+      MAX_DISPLAY_NAME,
+    );
+    const fromInvite = flow.invite !== null;
+    let outcome: Awaited<ReturnType<typeof repos.account.signUpWithProvider>> = 'slug_taken';
+    let orgId: string | null = null;
+    for (let i = 0; i < SLUG_TRIES && outcome === 'slug_taken'; i++) {
+      orgId = fromInvite ? null : newTenantId('org');
+      outcome = await repos.account.signUpWithProvider({
+        userId,
+        email,
+        displayName,
+        issuer: account.issuer,
+        subject: account.subject,
+        org:
+          orgId === null
+            ? null
+            : {
+                id: orgId,
+                name: displayName,
+                slug: personalOrgSlug(displayName, email),
+                workspaceId: newTenantId('ws'),
+              },
+      });
+    }
+    // A sign-up for the same address or provider account committed meanwhile: sign in again.
+    if (outcome === 'email_taken' || outcome === 'identity_taken') {
+      return { ok: false, reason: 'failed', detail: `concurrent sign-up: ${outcome}`, flow };
+    }
+    if (outcome === 'slug_taken') throw new Error('could not pick a free slug for a personal org');
+    const accepted = await termsAcceptance.accept(repos.terms, {
+      userId,
+      acceptedVersion: signup.termsVersion,
+      current: signup.termsVersion,
+      context: 'signup',
+    });
+    if (!accepted.ok) throw new Error('the current terms version was refused');
+    await recordAudit(repos.audit, authSource(trail, userId), {
+      area: 'auth',
+      action: 'signed_up',
+      targetType: 'user',
+      targetId: userId,
+      summary: { personal_org: orgId, from_invite: fromInvite, provider: flow.provider },
+    });
+    const user = await repos.users.findByIdentity(account.issuer, account.subject);
+    if (user?.id !== userId) throw new Error('the new account is not linked');
+    return { ok: true, user };
+  }
+
   return {
     providers: (['google', 'github'] as const).filter((p) => byName.has(p)),
 
-    async start(provider, intent, invite) {
+    async start(provider, intent, invite, terms = null) {
       const client = byName.get(provider);
       if (client === undefined) {
         return { ok: false, reason: 'not_configured', detail: `${provider} is not configured` };
@@ -137,7 +292,13 @@ export function createProviderSignInService(deps: {
       } catch {
         return { ok: false, reason: 'unavailable', detail: 'session settings lookup failed' };
       }
-      const flow = newFlow(provider, intent, invite, lifetimes.absoluteSeconds);
+      const flow = newFlow(
+        provider,
+        intent,
+        invite,
+        lifetimes.absoluteSeconds,
+        intent === 'signup' ? terms : null,
+      );
       try {
         return { ok: true, url: await client.begin(flow), flow };
       } catch (err) {
@@ -173,7 +334,24 @@ export function createProviderSignInService(deps: {
         return link(attempt.session.userId, account, flow, trail);
       }
       const lifetimes = await deps.lifetimesFor();
-      return deps.uow.transaction(async ({ users, sessions, audit, account: account_ }) => {
+      // A sign-up for an address nobody has is vetted before the write transaction opens: the
+      // limits use their own connection, which a transaction must not wait on.
+      let vetted = false;
+      const email = account.verifiedEmail;
+      if (flow.intent === 'signup' && deps.signup !== undefined && email !== null) {
+        const unknown = await deps.uow.transaction(async ({ users }) =>
+          ok(
+            (await users.findByIdentity(account.issuer, account.subject)) === null &&
+              (await users.findByEmail(email)) === null,
+          ),
+        );
+        if (unknown.ok && unknown.value) {
+          const refusal = await vet(account, email, flow, attempt.ip ?? '');
+          if (refusal !== null) return refusal;
+          vetted = true;
+        }
+      }
+      return deps.uow.transaction(async ({ users, sessions, audit, terms, account: account_ }) => {
         let user = await users.findByIdentity(account.issuer, account.subject);
         let linked = false;
         if (user === null) {
@@ -181,42 +359,56 @@ export function createProviderSignInService(deps: {
             return refuse('no_account', 'unlinked account without a verified email', flow);
           }
           const candidate = await users.findByEmail(account.verifiedEmail);
-          if (candidate === null) return refuse('no_account', 'no user with that email', flow);
-          if (candidate.disabledAt !== null) return refuse('no_account', 'user is disabled', flow);
-          if (!account.emailLinkable) {
-            return refuse('link_required', 'provider does not vouch for the email now', flow);
-          }
-          // Whoever made an account on an address they never proved must not gain the owner's
-          // provider sign-in (pre-account takeover).
-          if ((await account_.profile(candidate.id))?.emailVerified !== true) {
-            return refuse('link_required', 'the Relay account email is not verified', flow);
-          }
-          if (await users.hasTotp(candidate.id)) {
-            return refuse('link_required', 'user has TOTP, so is not linked by email', flow);
-          }
-          if (
-            !(await users.linkIdentity(
-              candidate.id,
-              account.issuer,
-              account.subject,
+          if (candidate === null) {
+            const made = await signUp(
+              { account: account_, users, terms, audit },
+              account,
               account.verifiedEmail,
-            ))
-          ) {
-            const holder = await users.findByIdentity(account.issuer, account.subject);
-            if (holder?.id !== candidate.id) {
-              return refuse('identity_taken', 'user has another account at this provider', flow);
-            }
-          } else {
+              flow,
+              vetted,
+              trail,
+            );
+            if (!made.ok) return made;
+            user = made.user;
             linked = true;
-            await recordAudit(audit, authSource(trail, candidate.id), {
-              area: 'auth',
-              action: 'identity_linked',
-              targetType: 'user',
-              targetId: candidate.id,
-              summary: { provider: flow.provider, by: 'verified_email' },
-            });
+          } else {
+            if (candidate.disabledAt !== null)
+              return refuse('no_account', 'user is disabled', flow);
+            if (!account.emailLinkable) {
+              return refuse('link_required', 'provider does not vouch for the email now', flow);
+            }
+            // Whoever made an account on an address they never proved must not gain the owner's
+            // provider sign-in (pre-account takeover).
+            if ((await account_.profile(candidate.id))?.emailVerified !== true) {
+              return refuse('link_required', 'the Relay account email is not verified', flow);
+            }
+            if (await users.hasTotp(candidate.id)) {
+              return refuse('link_required', 'user has TOTP, so is not linked by email', flow);
+            }
+            if (
+              !(await users.linkIdentity(
+                candidate.id,
+                account.issuer,
+                account.subject,
+                account.verifiedEmail,
+              ))
+            ) {
+              const holder = await users.findByIdentity(account.issuer, account.subject);
+              if (holder?.id !== candidate.id) {
+                return refuse('identity_taken', 'user has another account at this provider', flow);
+              }
+            } else {
+              linked = true;
+              await recordAudit(audit, authSource(trail, candidate.id), {
+                area: 'auth',
+                action: 'identity_linked',
+                targetType: 'user',
+                targetId: candidate.id,
+                summary: { provider: flow.provider, by: 'verified_email' },
+              });
+            }
+            user = candidate;
           }
-          user = candidate;
         }
         if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', flow);
         const signedIn = await openSession(sessions, user, 'oidc', {

@@ -44,7 +44,7 @@ export interface SignupService {
 }
 
 // Slugs are install-wide, so a name alone collides; a few random characters make that rare.
-const SLUG_TRIES = 3;
+export const SLUG_TRIES = 3;
 const suffix = (): string => randomBytes(4).toString('hex').slice(0, 5);
 export function personalOrgSlug(displayName: string, email: string): string {
   const base = slugify(displayName) ?? slugify(email.split('@')[0] ?? '') ?? 'org';
