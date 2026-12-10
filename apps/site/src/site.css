@@ -89,6 +89,7 @@ main {
 
 .hero {
   padding: 4rem 0;
+  view-timeline-name: --hero;
 }
 
 .hero h1 {
@@ -615,6 +616,17 @@ code {
       animation-timeline: --clip;
     }
 
+    /*
+     * Parallax (ADR-0013, D-2158): as the hero leaves, the Trace mark drifts up against the
+     * scroll by at most 12 px, so the words and the mark part slightly. Scroll-linked, so it
+     * never plays by itself; transform only.
+     */
+    .hero .trace {
+      animation: drift linear both;
+      animation-timeline: --hero;
+      animation-range: exit 0% exit 100%;
+    }
+
     .clip .f1 {
       animation-range: entry 40% cover 30%;
     }
@@ -630,6 +642,15 @@ code {
     .clip .f4 {
       animation-range: cover 35% cover 45%;
     }
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(-12px);
   }
 }
 

@@ -2144,6 +2144,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 
 ### REQ-399 Landing motion (v2 Must, G7h)
 - Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
+- As the hero scrolls out, its Trace mark drifts up against the scroll on the hero's own view timeline, by at most 12 px (ADR-0013's parallax cap, D-2158). It's scroll-linked, so it never plays by itself, and it stays put under reduced motion or without scroll timelines.
 - Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
 - When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
 
