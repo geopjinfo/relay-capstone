@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 5c61de81dd73208d71939bd3d6dd355aa761d1bfbb7b1042c5071745e84e1102, body c40de2fef6f41acf35b222f7b39eb87a90f2954b0155b2cde03c301814179f89.
+// Stamp: source fa7fb4566189a5fbb17336b1986886c21542896b03aa2c050d3161ad899fb3e2, body 5fd0eb9d4bd163dd91204935ab141af37296920a2170f81895ca49409ea1ea87.
 
 export interface paths {
   '/addons': {
@@ -284520,6 +284520,7 @@ export interface paths {
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
                   | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_FAIR_CLAIM'
                   | 'RELAY_THROTTLE_KEYS'
                   | 'RELAY_BYOK'
                 )[];
@@ -302492,6 +302493,7 @@ export interface paths {
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
                   | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_FAIR_CLAIM'
                   | 'RELAY_THROTTLE_KEYS'
                   | 'RELAY_BYOK'
                 )[];
@@ -304069,6 +304071,7 @@ export interface paths {
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
                   | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_FAIR_CLAIM'
                   | 'RELAY_THROTTLE_KEYS'
                   | 'RELAY_BYOK'
                 )[];
