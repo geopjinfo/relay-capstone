@@ -59,11 +59,13 @@ async function hooked(workspaceId: string, slug: string): Promise<string> {
 /** A workspace's own hook_workflow setting, through the settings API as that workspace. */
 async function setHookLimit(workspaceId: string, value: number): Promise<void> {
   const admin = await key(workspaceId, ['settings:manage']);
+  const current = await h.app.inject({ url: '/settings/runtime/hook_workflow', headers: admin });
+  const { version } = z.object({ version: z.number() }).parse(JSON.parse(current.body));
   const put = await h.app.inject({
     method: 'PUT',
     url: '/settings/runtime/hook_workflow',
     headers: { ...admin, 'content-type': 'application/json' },
-    payload: JSON.stringify({ version: 0, value }),
+    payload: JSON.stringify({ version, value }),
   });
   expect(put.statusCode, put.body).toBe(200);
 }
@@ -87,8 +89,8 @@ describe('webhooks in multi mode (REQ-766)', () => {
         RELAY_DEMO_TOKEN: '',
         RELAY_DEMO_TOKEN_DISABLED: 'true',
         RELAY_RATE_LIMITS: 'true',
+        RELAY_SAMPLE_CAPTURE: 'true',
         RELAY_RATE_WINDOW_SECONDS: '60',
-        RELAY_RATE_HOOK_IP: '3',
       },
     });
     await h.db.insertInto('organizations').values({ id: 'org_hook_b', name: 'B' }).execute();
@@ -96,6 +98,11 @@ describe('webhooks in multi mode (REQ-766)', () => {
       .insertInto('workspaces')
       .values({ id: B, org_id: 'org_hook_b', name: 'B' })
       .execute();
+    // The install's per-address limit is 3; B's org asks for far more, which must not apply.
+    await h.tdb.pool.query(
+      `INSERT INTO org_settings (org_id, key, value, version, changed_by)
+       VALUES ('org_default', 'hook_ip', '3', 1, 'test'), ('org_hook_b', 'hook_ip', '1000', 1, 'test')`,
+    );
   });
   afterAll(async () => {
     setTenancyMode('single');
@@ -119,6 +126,30 @@ describe('webhooks in multi mode (REQ-766)', () => {
     expect(codes).toEqual([404, 404, 404, 429, 429]);
   });
 
+  it("REQ-766: B's real webhook from one address is held to the install's limit, not B's org value", async () => {
+    const b = await hooked(B, 'b-one-address');
+    const ip = nextIp();
+    const codes: number[] = [];
+    for (let i = 0; i < 4; i += 1) codes.push((await fire(b, ip)).statusCode);
+    expect(codes).toEqual([202, 202, 202, 429]);
+  });
+
+  it('REQ-766: the capture address, which has no tenant, is limited the same way and never a 500', async () => {
+    const ip = nextIp();
+    const codes: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/capture/not-a-real-token',
+        remoteAddress: ip,
+        headers: { 'content-type': 'application/json' },
+        payload: '{}',
+      });
+      codes.push(res.statusCode);
+    }
+    expect(codes).toEqual([404, 404, 404, 429]);
+  });
+
   it("REQ-766: one tenant's flood of its own workflow leaves another tenant's workflow alone", async () => {
     await setHookLimit(DEFAULT_WORKSPACE_ID, 4);
     const a = await hooked(DEFAULT_WORKSPACE_ID, 'a-flooded');
@@ -127,13 +158,18 @@ describe('webhooks in multi mode (REQ-766)', () => {
     const flood: number[] = [];
     for (let i = 0; i < 6; i += 1) flood.push((await fire(a, nextIp())).statusCode);
     expect(flood).toEqual([202, 202, 202, 202, 429, 429]);
-    expect((await fire(b, nextIp())).statusCode).toBe(202);
+    // B's default (600) holds for five more after A is spent: its count is its own.
+    const quiet: number[] = [];
+    for (let i = 0; i < 5; i += 1) quiet.push((await fire(b, nextIp())).statusCode);
+    expect(quiet).toEqual([202, 202, 202, 202, 202]);
   });
 
   it("REQ-766: each tenant's own hook_workflow setting applies to its workflows only", async () => {
     await setHookLimit(B, 1);
-    const b = await hooked(B, 'b-tight');
+    // A's own limit is set here too, so this test stands alone.
     const a = await hooked(DEFAULT_WORKSPACE_ID, 'a-default');
+    await setHookLimit(DEFAULT_WORKSPACE_ID, 4);
+    const b = await hooked(B, 'b-tight');
     const bCodes = [(await fire(b, nextIp())).statusCode, (await fire(b, nextIp())).statusCode];
     expect(bCodes).toEqual([202, 429]);
     const aCodes = [(await fire(a, nextIp())).statusCode, (await fire(a, nextIp())).statusCode];

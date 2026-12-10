@@ -5360,7 +5360,7 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 ### REQ-766 Webhook URLs in multi mode (v3 Must, T6)
 D-2176. The path stays `POST /hooks/{workflowId}` with `X-Relay-Secret`; no tenant appears in it.
 - In multi mode the path takes the server's `wf_<ulid>` id (REQ-705); the definition's slug names nothing there and answers 404 like any unknown id.
-- With `RELAY_RATE_LIMITS` on, the per-address limit (`hook_ip`) is checked before the workflow's workspace is looked up, so probing unknown ids counts against it and a flood of probes stops at 429 without reaching the lookup. No tenant is known at that point, so the value is the install's (the default workspace's settings and env), never a tenant's.
+- With `RELAY_RATE_LIMITS` on, the per-address limit (`hook_ip`) is checked before the workflow's workspace is looked up, so probing unknown ids counts against it and a flood of probes stops at 429 without reaching the lookup. No tenant is known at that point, so the value is the install's (the default workspace's settings and env), never a tenant's. `/capture/{token}` shares that limit and works the same way in multi mode.
 - The per-workflow limit (`hook_workflow`) counts per workflow id and resolves in the workflow's own workspace: one tenant's flood of its workflow leaves another tenant's workflows untouched, and a workspace's own `hook_workflow` setting applies to its workflows only.
 - ADR-0012 records why no tenant slug is needed.
 
