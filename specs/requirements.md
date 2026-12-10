@@ -5486,6 +5486,13 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
 
+### REQ-767 Audit by org (v3 Must, T6)
+Part one (D-2174) is the data: the org column, its backfill and the org read. Part two adds the org-admin export route; operator actions join the org's audit with REQ-780.
+- Every audit event carries `org_id`, set on insert from its workspace by a trigger that ignores the writer's value, and rows written before the migration are backfilled. The column is never null.
+- The api role stays held to its workspace on `audit_events`, and to its org as well (REQ-703 org rule).
+- `relay_org_audit_page` reads one page of the org of the transaction's workspace, newest first, across every workspace in it and no other org; the caller can't name an org. It takes the workspace list's filters plus one workspace, applies them before the limit, pages by (time, id), and says per event whether that workspace's chain has sealed it. Only the api role may call it; unknown filter keys, a half cursor or a limit outside 1..10001 are refused.
+- Seal hashes don't cover `org_id`, so existing seals still verify.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 

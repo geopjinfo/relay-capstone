@@ -931,6 +931,8 @@ export interface AuditEventsTable {
   summary: ColumnType<unknown, string | undefined, never>;
   request_id: string | null;
   trace_id: string | null;
+  /** The workspace's org, filled on insert by a trigger (REQ-767). */
+  org_id: ColumnType<string, never, never>;
 }
 
 export interface AuditSealsTable {

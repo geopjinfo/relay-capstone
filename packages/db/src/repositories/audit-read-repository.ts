@@ -50,6 +50,20 @@ export interface AuditEventRecord {
   readonly sealed: boolean;
 }
 
+/** The org-wide filter (REQ-767): the workspace list's filters, plus one workspace of the org. */
+export interface OrgAuditFilter extends AuditFilter {
+  readonly workspaceId?: string;
+}
+
+export interface OrgAuditEventRecord extends AuditEventRecord {
+  readonly workspaceId: string;
+}
+
+export interface OrgAuditPage {
+  readonly events: readonly OrgAuditEventRecord[];
+  readonly next: AuditPageKey | null;
+}
+
 export interface AuditMatch {
   readonly from: string;
   readonly areas: readonly AuditAreaColumn[];
@@ -89,6 +103,16 @@ export interface AuditReadRepository {
   latest(match: AuditMatch, limit: number): Promise<readonly AuditEventRecord[]>;
   /** Newest first, at most `max` rows; `too_many` when the filter matches more. */
   export(filter: AuditFilter, max: number): Promise<readonly AuditEventRecord[] | 'too_many'>;
+  /**
+   * The org of the scope's workspace, every workspace in it, newest first (REQ-767). Callers
+   * check the actor is an org owner or admin first.
+   */
+  orgPage(filter: OrgAuditFilter, limit: number, after?: AuditPageKey): Promise<OrgAuditPage>;
+  /** As `export`, across the org. */
+  orgExport(
+    filter: OrgAuditFilter,
+    max: number,
+  ): Promise<readonly OrgAuditEventRecord[] | 'too_many'>;
   /**
    * Rehashes every seal over the range's sealed events and checks each links to the one before
    * (REQ-215b); `too_many` when those seals hold more than `maxEvents` events.
@@ -197,6 +221,40 @@ export function createAuditReadRepository(
     };
   };
 
+  async function orgRows(f: OrgAuditFilter, limit: number, after?: AuditPageKey) {
+    const filter: Record<string, string> = {};
+    const keys: readonly (readonly [keyof OrgAuditFilter, string])[] = [
+      ['from', 'from'],
+      ['to', 'to'],
+      ['workspaceId', 'workspace_id'],
+      ['actorType', 'actor_type'],
+      ['actorId', 'actor_id'],
+      ['channel', 'channel'],
+      ['area', 'area'],
+      ['action', 'action'],
+      ['targetType', 'target_type'],
+      ['targetId', 'target_id'],
+      ['outcome', 'outcome'],
+    ];
+    for (const [key, column] of keys) {
+      const v = f[key];
+      if (v !== undefined) filter[column] = v;
+    }
+    const res = await sql<Row & { workspace_id: string }>`
+      SELECT id::text AS id, ${OCCURRED_KEY} AS occurred_key, workspace_id, actor_type, actor_id,
+             channel, area, action, target_type, target_id, outcome, summary, request_id,
+             trace_id, sealed
+        FROM relay_org_audit_page(${JSON.stringify(filter)}::jsonb,
+          ${after?.occurredAt ?? null}::timestamptz, ${after?.id ?? null}::bigint, ${limit})`.execute(
+      db,
+    );
+    return res.rows;
+  }
+  const toOrgRecord = (r: Row & { workspace_id: string }): OrgAuditEventRecord => ({
+    ...toRecord(r),
+    workspaceId: r.workspace_id,
+  });
+
   return {
     async page(filter, limit, after) {
       // One extra row says whether another page exists, so the last page's next is null.
@@ -231,6 +289,24 @@ export function createAuditReadRepository(
     async export(filter, max) {
       const rows = await filtered(filter, max + 1).execute();
       return rows.length > max ? 'too_many' : rows.map(toRecord);
+    },
+
+    async orgPage(filter, limit, after) {
+      const rows = await orgRows(filter, limit + 1, after);
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        events: page.map(toOrgRecord),
+        next:
+          rows.length > limit && last !== undefined
+            ? { occurredAt: last.occurred_key, id: last.id }
+            : null,
+      };
+    },
+
+    async orgExport(filter, max) {
+      const rows = await orgRows(filter, max + 1);
+      return rows.length > max ? 'too_many' : rows.map(toOrgRecord);
     },
 
     verify: (range, maxEvents) => verifyChain(db, ws, range, maxEvents),

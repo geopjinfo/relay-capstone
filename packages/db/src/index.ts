@@ -271,6 +271,9 @@ export {
   type AuditPageKey,
   type AuditReadRepository,
   type AuditVerifyReport,
+  type OrgAuditEventRecord,
+  type OrgAuditFilter,
+  type OrgAuditPage,
 } from './repositories/audit-read-repository.js';
 export {
   createWorkerPresenceRepository,
