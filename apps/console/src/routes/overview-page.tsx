@@ -3,6 +3,7 @@ import type { Approval, RunSummary, Stats } from '@relay/contract';
 import {
   fillColumns,
   OVERVIEW_RANGE_KEYS,
+  type Column,
   OVERVIEW_RANGES,
   overviewSearch,
   type OverviewRange,
@@ -33,6 +34,11 @@ import { CountUp } from '../motion/count-up.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
 import { PageHeader } from '../components/page-header.js';
+import { Spark } from '../components/spark.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
+
+/** A sub-list's heading inside a flush panel. */
+const SUBHEAD = 'm-0 px-4 pt-3 pb-1 label-caps text-fg-muted';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -66,6 +72,8 @@ function Tile(props: {
   clock: Clock;
   children: ReactNode;
   detail?: ReactNode;
+  /** The range's trend under the number. */
+  spark?: ReactNode;
 }): JSX.Element {
   const { value } = props;
   const { stamp, since } = props.clock;
@@ -82,7 +90,9 @@ function Tile(props: {
   return (
     <div
       ref={ref}
-      className="grid content-start gap-1 rounded-control border border-border bg-surface p-3 shadow-card"
+      // Joined tiles (D-2283): each draws its top and left hairline and sits a pixel up and left,
+      // so the strip's own border hides the outer ones whichever way the row wraps.
+      className="-mt-px -ml-px grid content-start gap-1 border-t border-l border-border px-4 pt-3.5 pb-3"
     >
       <dt className="label-caps text-fg-muted">{props.label}</dt>
       <dd className="m-0 font-mono text-2xl font-medium tabular-nums [&_a]:text-fg">
@@ -90,6 +100,7 @@ function Tile(props: {
       </dd>
       {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
+      {props.spark !== undefined && <dd className="m-0">{props.spark}</dd>}
     </div>
   );
 }
@@ -112,22 +123,27 @@ interface Clock {
 
 function Tiles(props: {
   stats: Stats | undefined;
+  /** The chart's columns, for the tiles' trend lines; empty while unknown. */
+  columns: readonly Column[];
   range: OverviewRange;
   clock: Clock;
   /** The visit's first numbers count up once (ADR-0013); a later range just shows them. */
   countUp: boolean;
 }): JSX.Element {
-  const { stats, range, clock, countUp } = props;
+  const { stats, range, clock, countUp, columns } = props;
+  const totals = columns.map((c) => c.total);
+  const failures = columns.map((c) => c.by_status.failed);
   const count = (n: number): JSX.Element => (
     <CountUp value={n} format={(v) => COUNT.format(v)} run={countUp} />
   );
   const failed = stats?.runs.by_status.failed;
   return (
-    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
+    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] overflow-hidden rounded-control border border-border bg-surface shadow-card">
       <Tile
         label="Runs"
         value={stats === undefined ? null : String(stats.runs.total)}
         clock={clock}
+        spark={<Spark values={totals} />}
       >
         {stats === undefined ? (
           <Unknown />
@@ -146,7 +162,12 @@ function Tiles(props: {
       >
         {stats === undefined ? <Unknown /> : formatRate(stats.success_rate)}
       </Tile>
-      <Tile label="Failed" value={failed === undefined ? null : String(failed)} clock={clock}>
+      <Tile
+        label="Failed"
+        value={failed === undefined ? null : String(failed)}
+        clock={clock}
+        spark={<Spark values={failures} tone="danger" />}
+      >
         {failed === undefined ? (
           <Unknown />
         ) : failed === 0 ? (
@@ -231,7 +252,7 @@ function RangePicker(props: { range: OverviewRange }): JSX.Element {
 function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   const { approval, now } = props;
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2">
+    <li className={`flex flex-wrap items-baseline gap-x-2 ${PANEL_ROW}`}>
       <StatusChip status="waiting_approval" labelled />
       <a href={approvalHref(approval.id)}>
         {approval.message === '' ? approval.id : approval.message}
@@ -246,7 +267,7 @@ function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
 function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }): JSX.Element {
   const { run, now } = props;
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2">
+    <li className={`flex flex-wrap items-baseline gap-x-2 ${PANEL_ROW}`}>
       <StatusChip status={run.status} labelled />
       <a href={hrefFor({ name: 'run', runId: run.run_id })}>{run.workflow_name}</a>
       <span className="font-mono text-xs text-fg-muted">{run.run_id}</span>
@@ -310,21 +331,35 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
   }
 
   return (
-    <section aria-labelledby="attention-title" className="grid gap-2">
-      <h2 id="attention-title" ref={title} tabIndex={-1} className="m-0 text-base">
-        Needs attention
-      </h2>
+    <Panel
+      titleId="attention-title"
+      title="Needs attention"
+      titleRef={title}
+      flush
+      actions={
+        waiting.length + ended.length > 0 && (
+          <span className="font-mono text-xs text-fg-muted tabular-nums">
+            {waiting.length + ended.length}
+            <span className="visually-hidden"> shown</span>
+          </span>
+        )
+      }
+    >
       {approvals.error !== null && <ErrorBanner error={approvals.error} />}
       {runs.error !== null && <ErrorBanner error={runs.error} />}
       {acknowledge.error !== null && <ErrorBanner error={acknowledge.error} />}
-      {loading && <Loading />}
+      {loading && (
+        <div className={PANEL_PAD}>
+          <Loading />
+        </div>
+      )}
       {/* Only when both lists answered: a failed one is not an all-clear. */}
       {approvals.isSuccess &&
         runs.isSuccess &&
         anomalies.clear &&
         waiting.length === 0 &&
         ended.length === 0 && (
-          <p className="m-0 text-sm text-fg-muted">
+          <p className={`m-0 text-sm text-fg-muted ${PANEL_PAD}`}>
             {acknowledgeable === true
               ? 'Nothing needs attention: no approval is waiting and every failed or cancelled run has been acknowledged.'
               : `Nothing needs attention: no approval is waiting and no run failed or was cancelled in the last ${OVERVIEW_RANGES[props.range].label}.`}
@@ -332,25 +367,25 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
         )}
       {waiting.length > 0 && (
         <>
-          <h3 className="m-0 text-sm font-medium">Approvals waiting, oldest first</h3>
-          <ul className="m-0 grid list-none gap-1 p-0">
+          <h3 className={SUBHEAD}>Approvals waiting, oldest first</h3>
+          <ul className={PANEL_LIST}>
             {waiting.map((a) => (
               <ApprovalItem key={a.id} approval={a} now={approvals.dataUpdatedAt} />
             ))}
           </ul>
-          <a href={hrefFor({ name: 'approvals' })} className="text-sm">
+          <a href={hrefFor({ name: 'approvals' })} className={`block text-sm ${PANEL_PAD}`}>
             All approvals waiting
           </a>
         </>
       )}
       {ended.length > 0 && (
         <>
-          <h3 className="m-0 text-sm font-medium">
+          <h3 className={SUBHEAD}>
             {acknowledgeable === true
               ? 'Failed or cancelled, not yet acknowledged, newest first'
               : 'Failed or cancelled, newest first'}
           </h3>
-          <ul className="m-0 grid list-none gap-1 p-0">
+          <ul className={PANEL_LIST}>
             {ended.map((r) => (
               <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt}>
                 {acknowledgeable === true && (
@@ -373,13 +408,16 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
               </RunItem>
             ))}
           </ul>
-          <a href={runsHref(props.range, 'failed,cancelled')} className="text-sm">
+          <a
+            href={runsHref(props.range, 'failed,cancelled')}
+            className={`block text-sm ${PANEL_PAD}`}
+          >
             All failed or cancelled runs
           </a>
         </>
       )}
       {anomalies.view}
-    </section>
+    </Panel>
   );
 }
 
@@ -387,30 +425,36 @@ function RecentRuns(): JSX.Element {
   const recent = useRecentRuns();
   const rows = recent.data?.runs.slice(0, RECENT_ROWS) ?? [];
   return (
-    <section aria-labelledby="recent-title" className="grid gap-2">
-      <h2 id="recent-title" className="m-0 text-base">
-        Recent runs
-      </h2>
-      {recent.isPending && <Loading />}
+    <Panel titleId="recent-title" title="Recent runs" flush>
+      {recent.isPending && (
+        <div className={PANEL_PAD}>
+          <Loading />
+        </div>
+      )}
       {recent.error !== null && <ErrorBanner error={recent.error} />}
       {recent.isSuccess && rows.length === 0 && (
-        <EmptyState title="No runs yet">
-          Publish a workflow and start a run from its page, or send its webhook.
-        </EmptyState>
+        <div className={PANEL_PAD}>
+          <EmptyState title="No runs yet">
+            Publish a workflow and start a run from its page, or send its webhook.
+          </EmptyState>
+        </div>
       )}
       {rows.length > 0 && (
         <>
-          <ul className="m-0 grid list-none gap-1 p-0">
+          <ul className={PANEL_LIST}>
             {rows.map((r) => (
               <RunItem key={r.run_id} run={r} now={recent.dataUpdatedAt} />
             ))}
           </ul>
-          <a href={hrefFor({ name: 'runs', workflowId: null })} className="text-sm">
+          <a
+            href={hrefFor({ name: 'runs', workflowId: null })}
+            className={`block border-t border-border text-sm ${PANEL_PAD}`}
+          >
             All runs
           </a>
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -448,6 +492,17 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   if (known !== undefined && entrance?.range !== range) {
     setEntrance({ range, kind: entrance === null ? 'grow' : 'fade' });
   }
+  // The last column holds whichever is later, the api's window end or this clock, so runs a
+  // slower client clock hasn't reached yet still have a column.
+  const columns =
+    known === undefined
+      ? []
+      : fillColumns(
+          known.stats.series,
+          known.stats.from,
+          Math.max(known.now, Date.parse(known.stats.to) - 1),
+          bucket,
+        );
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <PageHeader
@@ -469,11 +524,12 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         range={range}
         clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
         countUp={entrance?.range === range && entrance.kind === 'grow'}
+        columns={columns}
       />
       {/* The chart and what needs attention side by side on a wide screen (D-2164): the list
           says which runs the chart's failures are. */}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 gap-4 rounded-control border border-border bg-surface p-4">
           {known === undefined ? (
             stats.isPending && <Loading />
           ) : (
@@ -483,14 +539,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
                 entrance={entrance?.range === range ? entrance.kind : 'grow'}
                 label={chartLabel}
                 bucket={bucket}
-                // The last column holds whichever is later, the api's window end or this clock, so
-                // runs a slower client clock hasn't reached yet still have a column.
-                columns={fillColumns(
-                  known.stats.series,
-                  known.stats.from,
-                  Math.max(known.now, Date.parse(known.stats.to) - 1),
-                  bucket,
-                )}
+                columns={columns}
               />
             </Suspense>
           )}

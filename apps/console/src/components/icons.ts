@@ -37,6 +37,7 @@ export {
   Puzzle,
   RotateCw,
   ScrollText,
+  Search,
   Send,
   Settings,
   Sparkles,

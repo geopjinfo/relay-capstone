@@ -313,4 +313,28 @@ describe('app shell', () => {
     const workflows = within(main).getByRole('link', { name: 'Workflows' });
     expect(workflows).toHaveClass('min-h-8', 'text-fg-muted', 'aria-[current=page]:text-fg');
   });
+
+  it('REQ-241: a session gets the sidebar layout, the page title in the top bar, and a search box that opens the palette', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ 'GET /runs': () => json(200, { runs: [], next_cursor: null }) }, '#/runs');
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    const banner = screen.getByRole('banner');
+    expect(banner.querySelector('[data-page-title]')).toHaveTextContent('Runs');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    // The nav and its product row share one full-height column from md up.
+    expect(nav.parentElement).toHaveClass('md:flex', 'md:flex-col', 'md:min-h-screen');
+    expect(nav.querySelector('[data-nav-mark]')).toHaveClass('bg-accent');
+    await user.click(within(banner).getByRole('button', { name: /Search or jump to/ }));
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  });
+
+  it("REQ-241: a token tab keeps v1's bar: no page title and no search box", async () => {
+    renderConsole({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, { runs: [], next_cursor: null }) },
+    });
+    const banner = await screen.findByRole('banner');
+    expect(banner.querySelector('[data-page-title]')).toBeNull();
+    expect(banner.querySelector('[data-search-box]')).toBeNull();
+  });
 });
