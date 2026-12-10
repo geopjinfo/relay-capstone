@@ -35,7 +35,7 @@ describe('inbound tenant (REQ-713 part two)', () => {
         ran = true;
         return Promise.resolve('accepted');
       },
-      () => Promise.resolve('refused'),
+      () => 'refused',
     );
     await expect(accept('ambiguous')).resolves.toBe('refused');
     expect(ran).toBe(false);
