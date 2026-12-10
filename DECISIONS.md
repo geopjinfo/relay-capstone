@@ -7646,3 +7646,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
 - **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
 - **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
+
+## D-2297 A pending invite's time left is a native meter
+- **Date:** 2026-12-10
+- **Decision:** each pending invite row on Admin > Organization members carries a `<meter>` of the time left between its `created_at` and `expires_at`, with `low` at a quarter and `optimum` at full, so the browser colours it amber near the end. The time is read once per mount, not ticked.
+- **Why:** App Preview audit (members row, P2): an admin should see at a glance which invites are about to lapse and need a resend.
+- **Trade-off:** no draining animation and no live tick; the console bans inline styles, and a native meter carries the state for assistive tech without one.

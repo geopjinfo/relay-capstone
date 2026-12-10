@@ -125,6 +125,17 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     expect(form.getByLabelText('Organization role')).toHaveValue('admin');
   });
 
+  it('REQ-732: each pending invite shows how much of its life is left', async () => {
+    open();
+    const meter = await screen.findByRole('meter', {
+      name: 'Time left on the invite for linus@acme.io',
+    });
+    expect(Number(meter.getAttribute('max'))).toBeGreaterThan(0);
+    expect(Number(meter.getAttribute('value'))).toBeLessThanOrEqual(
+      Number(meter.getAttribute('max')),
+    );
+  });
+
   it('REQ-732: revokes a pending invite', async () => {
     const user = userEvent.setup();
     const view = open({

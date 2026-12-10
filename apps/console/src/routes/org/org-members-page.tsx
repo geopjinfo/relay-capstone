@@ -1,4 +1,5 @@
 import type {
+  OrgInvite,
   OrgMember,
   OrgMembers,
   OrgRole,
@@ -117,6 +118,33 @@ function InviteForm(props: {
   );
 }
 
+/** How much of an invite's life is left, as the meter shows it (REQ-732, D-2297). */
+export function inviteLife(
+  invite: { created_at: string; expires_at: string },
+  now: number,
+): { total: number; left: number } {
+  const start = Date.parse(invite.created_at);
+  const end = Date.parse(invite.expires_at);
+  const total = Math.max(1, end - start);
+  return { total, left: Math.min(total, Math.max(0, end - now)) };
+}
+
+function InviteLifeMeter(props: { invite: OrgInvite; now: number }): JSX.Element {
+  const life = inviteLife(props.invite, props.now);
+  // Native meter, no inline style: amber once under a quarter of its life is left.
+  return (
+    <meter
+      aria-label={`Time left on the invite for ${props.invite.email}`}
+      className="mt-1 block h-1.5 w-32"
+      min={0}
+      max={life.total}
+      low={life.total * 0.25}
+      optimum={life.total}
+      value={life.left}
+    />
+  );
+}
+
 function Roster(props: {
   data: OrgMembers;
   workspaceNames: ReadonlyMap<string, string>;
@@ -126,6 +154,8 @@ function Roster(props: {
   onConfirm: (copy: ConfirmCopy, change: OrgMemberChange) => void;
 }): JSX.Element {
   const { data } = props;
+  // Read once per mount: the meter is a glance at how long is left, not a ticking clock.
+  const [now] = useState(() => Date.now());
   return (
     <div className="table-scroll" role="region" aria-label="Members and invites" tabIndex={0}>
       <table className="w-full border-collapse text-left">
@@ -243,6 +273,7 @@ function Roster(props: {
                 <span className="block text-sm text-fg-muted">
                   Invited by {inv.invited_by}, expires <Time value={inv.expires_at} />
                 </span>
+                <InviteLifeMeter invite={inv} now={now} />
               </th>
               <td className="py-2 pr-3">{inv.org_role}</td>
               <td className="py-2 pr-3 text-sm">{inv.workspaces.length} workspaces</td>
