@@ -24,7 +24,7 @@ export const LEGAL_PAGES: readonly LegalPage[] = [
     path: '/privacy.html',
     title: 'Privacy notice',
     label: 'Privacy',
-    version: '2026-12-09',
+    version: '2026-12-10',
   },
   {
     id: 'acceptable-use',
