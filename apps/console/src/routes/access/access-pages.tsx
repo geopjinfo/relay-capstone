@@ -3,10 +3,9 @@ import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { useSignInOptions } from '../../hooks/use-access.js';
 import { AccessLayout, forgetToken, hashParams, takeInvite } from './access-shared.js';
-import { providerError } from '../sign-in-page.js';
 import { InvitePage } from './invite-page.js';
 import { ResetConfirmPage, ResetRequestPage } from './reset-page.js';
-import { SignupPage } from './signup-page.js';
+import { SignupPage, signupProviderError } from './signup-page.js';
 import { CheckInboxPage, VerifyTokenPage } from './verify-page.js';
 
 /** The signed-out v3 addresses (REQ-720..723, REQ-732), outside the router and the sign-in gate. */
@@ -50,7 +49,7 @@ function Signup(props: { invite: string | null; error: string | null }): JSX.Ele
   // dropped from the address bar.
   const [invite] = useState(() => props.invite ?? takeInvite());
   // A provider sign-up that didn't finish comes back with `?error=`; kept past the URL clean-up.
-  const [providerFailure] = useState(() => providerError(props.error));
+  const [providerFailure] = useState(() => signupProviderError(props.error));
   useEffect(() => {
     if (props.invite !== null || props.error !== null) forgetToken('/signup');
   }, [props.invite, props.error]);

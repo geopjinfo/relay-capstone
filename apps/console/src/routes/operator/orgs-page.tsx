@@ -1,4 +1,4 @@
-import type { OperatorOrg } from '@relay/contract';
+import type { OperatorOrg, OperatorOrgListItem } from '@relay/contract';
 import { Link } from '@tanstack/react-router';
 import type { JSX } from 'react';
 import { buttonClass } from '../../components/button.js';
@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/page-header.js';
 import { Time } from '../../components/time.js';
 import { useOperatorOrgs } from '../../hooks/use-operator.js';
 import { formatUsage } from '../org/usage-page.js';
+import { SupportActiveBadge } from './support-grants.js';
 import { operatorRefusal, SuspendControl } from './suspend-control.js';
 
 const NOT_OPERATOR = 'Only platform operators can open this page.';
@@ -20,11 +21,19 @@ function planText(org: OperatorOrg): string {
   return overridden ? `${org.plan_key} (overridden)` : org.plan_key;
 }
 
-function State(props: { org: OperatorOrg }): JSX.Element {
+function State(props: { org: OperatorOrgListItem }): JSX.Element {
   const { org } = props;
-  if (!org.suspended) return <span>Active</span>;
+  const badge = org.support_active && <SupportActiveBadge />;
+  if (!org.suspended)
+    return (
+      <span className="grid justify-items-start gap-1">
+        <span>Active</span>
+        {badge}
+      </span>
+    );
   return (
-    <span className="grid gap-1">
+    <span className="grid justify-items-start gap-1">
+      {badge}
       <strong className="text-danger-text">Suspended</strong>
       <span className="text-sm">
         since <Time value={org.suspended_at} />

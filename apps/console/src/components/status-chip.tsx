@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { useLive } from '../app/live.js';
 import { statusLabel } from '../copy/copy.js';
 import {
@@ -53,6 +53,14 @@ export function StatusChip(props: {
   const turns = SPINS.has(status) && !paused;
   const label = props.labelled === true ? statusLabel(status) : status;
   const Icon = STATUS_ICONS[status] ?? CircleDot;
+  // A status that changes after the chip first drew fades its icon and words in (D-2279); the
+  // first draw doesn't, so a list never fades every chip on load.
+  const [shown, setShown] = useState(status);
+  const [changed, setChanged] = useState(false);
+  if (shown !== status) {
+    setShown(status);
+    setChanged(true);
+  }
   return (
     <span
       className="status-badge inline-flex max-w-full items-center gap-1 max-md:wrap-anywhere"
@@ -60,16 +68,22 @@ export function StatusChip(props: {
       // A brand label is words, set in the table's sans; an api value stays mono like other ids.
       data-labelled={props.labelled === true ? '' : undefined}
     >
-      {turns ? (
-        <>
-          {/* Turns in eight steps, like the brand's plotter; still under reduced motion. */}
-          <Icon {...ICON} className="animate-[spin_1.6s_steps(8)_infinite] motion-cut:hidden" />
-          <CircleDot {...ICON} className="hidden motion-cut:inline" />
-        </>
-      ) : (
-        <Icon {...ICON} />
-      )}
-      {label}
+      <span
+        key={status}
+        data-chip-content=""
+        className={`inline-flex min-w-0 items-center gap-1${changed ? ' chip-swap' : ''}`}
+      >
+        {turns ? (
+          <>
+            {/* Turns in eight steps, like the brand's plotter; still under reduced motion. */}
+            <Icon {...ICON} className="animate-[spin_1.6s_steps(8)_infinite] motion-cut:hidden" />
+            <CircleDot {...ICON} className="hidden motion-cut:inline" />
+          </>
+        ) : (
+          <Icon {...ICON} />
+        )}
+        {label}
+      </span>
     </span>
   );
 }

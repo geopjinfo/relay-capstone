@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { BillingState } from '../../src/api/billing.js';
+import type { BillingState } from '@relay/contract';
 import { billingNavigation } from '../../src/hooks/use-billing.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';

@@ -3,23 +3,19 @@ import type { AuditVerifyResult } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import type { AuditQuery } from '../api/endpoints.js';
 import {
-  AUDIT_ACTOR_FILTERS,
-  AUDIT_AREA_FILTERS,
-  AUDIT_CHANNEL_FILTERS,
   AUDIT_EXPORT_LIMIT,
-  AUDIT_OUTCOME_FILTERS,
   auditFilterSearch,
   isAuditFiltered,
   type AuditFilter,
 } from '../app/audit-filter.js';
 import { rangeStart, TIME_RANGES, toTimeRange } from '../app/run-filter.js';
 import { stringifySearch } from '../app/search.js';
+import { AuditFacets } from '../components/audit-facets.js';
 import { AuditDetail } from '../components/audit-detail.js';
 import { AuditTable } from '../components/audit-table.js';
 import { Button, buttonClass } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
 import { auditExportHref, useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
 import { PageHeader } from '../components/page-header.js';
@@ -143,55 +139,7 @@ export function AuditPage(props: {
       </p>
       {/* A filter bar above the list (D-2163): facets as chip rows, so the list keeps the width. */}
       <div className="grid gap-4">
-        <aside
-          aria-label="Filters"
-          className="grid content-start gap-2 border-b border-border pb-3"
-        >
-          <FacetGroup
-            layout="bar"
-            legend="Area"
-            single
-            anyLabel="Any area"
-            options={AUDIT_AREA_FILTERS.map((v) => ({ value: v, label: v }))}
-            selected={filter.area === null ? [] : [filter.area]}
-            onChange={([area]) => {
-              set({ area: area ?? null });
-            }}
-          />
-          <FacetGroup
-            layout="bar"
-            legend="Outcome"
-            single
-            anyLabel="Any outcome"
-            options={AUDIT_OUTCOME_FILTERS.map((v) => ({ value: v, label: v }))}
-            selected={filter.outcome === null ? [] : [filter.outcome]}
-            onChange={([outcome]) => {
-              set({ outcome: outcome ?? null });
-            }}
-          />
-          <FacetGroup
-            layout="bar"
-            legend="Channel"
-            single
-            anyLabel="Any channel"
-            options={AUDIT_CHANNEL_FILTERS.map((v) => ({ value: v, label: v }))}
-            selected={filter.channel === null ? [] : [filter.channel]}
-            onChange={([channel]) => {
-              set({ channel: channel ?? null });
-            }}
-          />
-          <FacetGroup
-            layout="bar"
-            legend="Actor"
-            single
-            anyLabel="Any actor"
-            options={AUDIT_ACTOR_FILTERS.map((v) => ({ value: v, label: v }))}
-            selected={filter.actorType === null ? [] : [filter.actorType]}
-            onChange={([actorType]) => {
-              set({ actorType: actorType ?? null });
-            }}
-          />
-        </aside>
+        <AuditFacets filter={filter} onChange={set} />
         <div className="grid min-w-0 content-start gap-3">
           <form
             role="search"

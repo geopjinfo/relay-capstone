@@ -370,6 +370,14 @@
     color: var(--status-queued-fg);
     background: var(--status-queued-bg);
     border-radius: 2px;
+    /* A status change cross-fades the chip's colours (D-2279); cut motion swaps them at once. */
+    transition:
+      color var(--dur-watch) var(--ease),
+      background-color var(--dur-watch) var(--ease);
+
+    @variant motion-cut {
+      transition: none;
+    }
   }
 
   .status-badge[data-labelled] {
@@ -627,6 +635,21 @@
   opacity: 0;
 }
 
+/* A chip's icon and words fade in when its status changes after it first drew (D-2279). */
+.chip-swap {
+  animation: chip-swap var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes chip-swap {
+  from {
+    opacity: 0;
+  }
+}
+
 /*
  * Template cards (D-2277): a card lifts 2 px and its edge darkens under a pointer that can hover,
  * so the grid reads as pickable; touch and cut motion keep the edge change only. A side sheet
@@ -686,6 +709,19 @@
 @keyframes grid-swap {
   from {
     opacity: 0;
+  }
+}
+
+/*
+ * The active tab's underline slides to the tab picked (D-2280). Base UI sets the active tab's
+ * box as variables, which TabIndicator's classes read; only the position transitions (ADR-0005
+ * rule 3), the width follows at once. Cut motion jumps.
+ */
+.tab-indicator {
+  transition: translate var(--dur-base) var(--ease);
+
+  @variant motion-cut {
+    transition: none;
   }
 }
 

@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
 import { getBilling, openPortal, startCheckout } from '../api/billing.js';
+import { queryKeys } from './query-keys.js';
 
 /** Leaves the console for Stripe; a test swaps `go`, since jsdom can't navigate away. */
 export const billingNavigation: { go: (url: string) => void } = {
@@ -36,7 +37,7 @@ const POLLS = 12;
 export function useBilling(awaitingPayment: boolean) {
   const { client } = useApi();
   return useQuery({
-    queryKey: ['billing'],
+    queryKey: queryKeys.billing(),
     queryFn: ({ signal }) => getBilling(client, signal),
     retry: false,
     refetchInterval: (query) =>

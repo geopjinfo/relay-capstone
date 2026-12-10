@@ -1,6 +1,7 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { AiSpend, Run } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import { getAiSpend } from '../api/ai-spend.js';
 import { runSpendParams } from '../app/ai-usage.js';
 import { queryKeys } from './query-keys.js';
@@ -16,6 +17,7 @@ export function useRunAiCost(
   enabled: boolean,
 ): UseQueryResult<AiSpend> {
   const { client } = useApi();
+  const cache = useQueryClient();
   return useQuery({
     queryKey: queryKeys.aiSpend(
       `run:${run.run_id}:${String(run.ai_tokens_used)}:${run.finished_at === null ? 'open' : 'ended'}`,
@@ -25,6 +27,6 @@ export function useRunAiCost(
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => (fromThisWorkspace(cache, query) ? previous : undefined),
   });
 }

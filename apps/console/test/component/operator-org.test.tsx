@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { focusManager } from '@tanstack/react-query';
 import type {
   MyOrgs,
+  OperatorActiveGrant,
+  SupportGrantHistory,
   SupportRunDetail,
   SupportRunList,
   SupportWorkflowList,
@@ -62,6 +64,8 @@ const DETAIL: SupportRunDetail = {
 
 const ORG = 'GET /operator/orgs/org_acme';
 const SUPPORT = '/operator/orgs/org_acme/support/';
+const GRANTS = `${SUPPORT}grants`;
+const HISTORY = `GET ${GRANTS}`;
 
 function open(routes: Record<string, Responder> = {}, hash = '#/operator/orgs/org_acme') {
   return renderSignedIn({
@@ -70,6 +74,7 @@ function open(routes: Record<string, Responder> = {}, hash = '#/operator/orgs/or
       'GET /ops/flags': multiTenant,
       'GET /operator/orgs?limit=1': () => json(200, { orgs: [ACME], next_cursor: null }),
       [ORG]: () => json(200, ACME),
+      [HISTORY]: () => json(200, { grants: [] } satisfies SupportGrantHistory),
       ...routes,
     },
   });
@@ -99,8 +104,11 @@ const MY_ORGS: MyOrgs = {
   can_create_org: true,
 };
 
-const supportReads = (calls: Recorded[]): number =>
-  calls.filter((c) => c.path.startsWith(SUPPORT)).length;
+// The grant history sits under the same prefix but reads no tenant data, so it isn't one of these.
+const isSupportRead = (c: Recorded): boolean =>
+  c.path.startsWith(SUPPORT) && !c.path.startsWith(GRANTS);
+
+const supportReads = (calls: Recorded[]): number => calls.filter(isSupportRead).length;
 
 const sent = (calls: Recorded[], method: string, path: string): unknown =>
   JSON.parse(calls.findLast((c) => c.method === method && c.path === path)?.body ?? 'null');
@@ -201,11 +209,11 @@ describe('operator support reads (REQ-781)', () => {
     const view = open();
     await pageHeading('Acme');
     expect(screen.getByText(/recorded in the audit log of every workspace/)).toBeInTheDocument();
-    expect(view.calls.some((c) => c.path.startsWith(SUPPORT))).toBe(false);
+    expect(view.calls.some(isSupportRead)).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Read under support access' }));
     // No grant: the api's 404, said plainly.
     expect(await screen.findByRole('region', { name: 'No active support access' })).toBeVisible();
-    expect(view.calls.filter((c) => c.path.startsWith(SUPPORT)).map((c) => c.path)).toEqual([
+    expect(view.calls.filter(isSupportRead).map((c) => c.path)).toEqual([
       `${SUPPORT}workflows`,
       `${SUPPORT}runs`,
     ]);
@@ -233,7 +241,7 @@ describe('operator support reads (REQ-781)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
     // Each read once: opening a run doesn't read the lists again.
     await waitFor(() => {
-      expect(view.calls.filter((c) => c.path.startsWith(SUPPORT))).toHaveLength(3);
+      expect(view.calls.filter(isSupportRead)).toHaveLength(3);
     });
   });
 
@@ -322,5 +330,88 @@ describe('operator support reads (REQ-781)', () => {
     expect(
       await screen.findByText(/grants it from Admin > Access > Support access\./),
     ).toBeInTheDocument();
+  });
+});
+
+const ACTIVE: OperatorActiveGrant = {
+  id: 'sgr_now',
+  granted_by: 'usr_owner',
+  scope: 'org_read_only',
+  created_at: '2026-12-10T08:00:00.000Z',
+  expires_at: UNTIL,
+};
+const HISTORY_BODY: SupportGrantHistory = {
+  grants: [
+    { ...ACTIVE, revoked_at: null, state: 'active' },
+    {
+      id: 'sgr_revoked',
+      granted_by: 'usr_admin',
+      scope: 'org_read_only',
+      created_at: '2026-12-05T09:00:00.000Z',
+      expires_at: '2026-12-06T09:00:00.000Z',
+      revoked_at: '2026-12-05T12:00:00.000Z',
+      state: 'revoked',
+    },
+    {
+      id: 'sgr_old',
+      granted_by: 'usr_owner',
+      scope: 'org_read_only',
+      created_at: '2026-11-20T09:00:00.000Z',
+      expires_at: '2026-11-21T09:00:00.000Z',
+      revoked_at: null,
+      state: 'expired',
+    },
+  ],
+};
+
+describe('operator grant panel and history (REQ-781)', () => {
+  it('REQ-781: the active grant panel shows who granted it, since when and until when', async () => {
+    open({ [ORG]: () => json(200, { ...ACME, active_grant: ACTIVE }) });
+    await pageHeading('Acme');
+    const panel = within(screen.getByRole('region', { name: 'Active support grant' }));
+    expect(panel.getByText('usr_owner')).toBeInTheDocument();
+    expect(panel.getByTitle(`${ACTIVE.created_at} (UTC)`)).toBeInTheDocument();
+    expect(panel.getByTitle(`${UNTIL} (UTC)`)).toBeInTheDocument();
+    expect(panel.queryByText('No active grant.')).toBeNull();
+  });
+
+  it('REQ-781: without an active grant the panel says so', async () => {
+    open();
+    await pageHeading('Acme');
+    const panel = within(screen.getByRole('region', { name: 'Active support grant' }));
+    expect(panel.getByText('No active grant.')).toBeInTheDocument();
+  });
+
+  it("REQ-781: the grant history lists each grant's state, granter and times, newest first", async () => {
+    open({ [HISTORY]: () => json(200, HISTORY_BODY) });
+    await pageHeading('Acme');
+    const table = within(await screen.findByRole('region', { name: 'Support grants' }));
+    const rows = table.getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual([
+      'Active',
+      'Revoked',
+      'Expired',
+    ]);
+    const revoked = within(rows[1] ?? document.body);
+    expect(revoked.getByText('usr_admin')).toBeInTheDocument();
+    expect(revoked.getByTitle('2026-12-05T12:00:00.000Z (UTC)')).toBeInTheDocument();
+    expect(within(rows[2] ?? document.body).getByText('Not revoked')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-781: an org that never granted access shows an empty history', async () => {
+    open();
+    await pageHeading('Acme');
+    expect(await screen.findByRole('region', { name: 'No grants yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Support grants' })).toBeNull();
+  });
+
+  it('REQ-781: the history is read on page open, while the support workflow and run reads still wait to be asked', async () => {
+    const view = open({ ...withGrant, [HISTORY]: () => json(200, HISTORY_BODY) });
+    await pageHeading('Acme');
+    expect(await screen.findByRole('region', { name: 'Support grants' })).toBeInTheDocument();
+    expect(view.calls.filter((c) => c.path === GRANTS)).toHaveLength(1);
+    expect(supportReads(view.calls)).toBe(0);
+    expect(screen.getByRole('button', { name: 'Read under support access' })).toBeInTheDocument();
   });
 });

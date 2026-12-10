@@ -11,6 +11,11 @@ const ProviderParams = z.strictObject({ provider: SignInProvider });
 const StartQuery = z.strictObject({
   intent: z.enum(PROVIDER_INTENTS).default('signin'),
   invite: InviteToken.optional(),
+  // The terms version the sign-up page showed (REQ-727); a new account needs the current one.
+  terms: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/)
+    .optional(),
 });
 // The provider's callback query: code, state, scope and the like, all short.
 const MAX_CALLBACK_QUERY = 4_096;
@@ -55,6 +60,7 @@ export function providerRoutes(
             req.query.invite ?? null,
             req.headers.cookie,
             req.log,
+            req.query.terms ?? null,
           ),
         );
       },
@@ -77,6 +83,7 @@ export function providerRoutes(
             req.headers['user-agent'] ?? null,
             req.log,
             authTrailFor(req),
+            req.ip,
           ),
         );
       },

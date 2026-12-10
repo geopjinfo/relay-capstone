@@ -28,6 +28,9 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'Linking a provider needs a recent sign-in. Sign in again, then link it under Account within 10 minutes.',
   sso_not_configured: 'No organization has single sign-on for that email domain.',
   sso_required: 'Your organization signs you in through its own provider. Use Sign in with SSO.',
+  terms_outdated: 'The terms changed while you were signing up. Read them again, then continue.',
+  signup_refused:
+    "We couldn't create an account that way. Try again later, or sign up with your email.",
 };
 
 function inviteInHash(): string | null {
