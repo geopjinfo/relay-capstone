@@ -60,6 +60,26 @@ describe('per-workspace background loops (REQ-715)', () => {
     await expect(broken.pass()).resolves.toBeUndefined();
   });
 
+  it('REQ-715: the first pass waits firstMs, not a whole interval, and a second start adds no timer', async () => {
+    let passes = 0;
+    const loop = perWorkspace({
+      name: 't',
+      everyMs: 3_600_000,
+      firstMs: 5,
+      workspaces: () => Promise.resolve(['ws_a']),
+      run: () => {
+        passes += 1;
+        return Promise.resolve();
+      },
+      log,
+    });
+    loop.start();
+    loop.start();
+    await new Promise((r) => setTimeout(r, 40));
+    await loop.stop();
+    expect(passes).toBe(1);
+  });
+
   it('REQ-715: started, it ticks on its own; stopped, it waits for the pass in flight', async () => {
     let passes = 0;
     let release: () => void = () => undefined;
@@ -107,6 +127,9 @@ describe('per-workspace background loops (REQ-715)', () => {
       },
     );
     expect(loops.map((l) => l.name)).toEqual(['schedules', 'limits']);
+    // Schedules poll at once on start, as single mode's scheduler does.
+    expect(loops[0]?.firstMs).toBe(0);
+    expect(loops[1]?.firstMs).toBeUndefined();
     // A schedules pass fires until nothing is due, as the single-mode poll does.
     await loops[0]?.run();
     expect(fires).toBe(3);

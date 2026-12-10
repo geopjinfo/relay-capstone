@@ -17,6 +17,8 @@ export interface PerWorkspaceLoop {
 export function perWorkspace(opts: {
   readonly name: string;
   readonly everyMs: number;
+  /** The wait before the first pass; defaults to `everyMs`. */
+  readonly firstMs?: number;
   readonly workspaces: () => Promise<readonly string[]>;
   readonly run: () => Promise<unknown>;
   readonly log: Logger;
@@ -46,21 +48,23 @@ export function perWorkspace(opts: {
     }
   }
 
-  function schedule(): void {
+  function schedule(delayMs: number = opts.everyMs): void {
     if (stopped) return;
     timer = setTimeout(() => {
       inFlight = pass().finally(() => {
         inFlight = undefined;
         schedule();
       });
-    }, opts.everyMs);
+    }, delayMs);
     timer.unref();
   }
 
   return {
     start() {
+      // A second start would run two timer chains.
+      if (timer !== undefined && !stopped) return;
       stopped = false;
-      schedule();
+      schedule(opts.firstMs ?? opts.everyMs);
     },
     async stop() {
       stopped = true;

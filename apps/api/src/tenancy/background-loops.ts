@@ -14,6 +14,7 @@ import {
 export interface LoopSpec {
   readonly name: string;
   readonly everyMs: number;
+  readonly firstMs?: number;
   readonly run: () => Promise<unknown>;
 }
 
@@ -42,9 +43,18 @@ export function perWorkspaceLoops(
   },
 ): LoopSpec[] {
   const loops: LoopSpec[] = [];
-  const add = (name: string, everyMs: number | null, run: (() => Promise<unknown>) | undefined) => {
-    if (run !== undefined && everyMs !== null) loops.push({ name, everyMs, run });
+  const add = (
+    name: string,
+    everyMs: number | null,
+    run: (() => Promise<unknown>) | undefined,
+    firstMs?: number,
+  ) => {
+    if (run !== undefined && everyMs !== null)
+      loops.push({ name, everyMs, run, ...(firstMs === undefined ? {} : { firstMs }) });
   };
+  // As the services' own timers do: hourly jobs look within a minute of a start, so a restart
+  // near midnight or on a Monday doesn't skip or delay a day's pass.
+  const soon = (everyMs: number) => Math.min(everyMs, 60_000);
   const scheduler = wired.scheduler;
   add(
     'schedules',
@@ -56,6 +66,7 @@ export function perWorkspaceLoops(
             if ((await scheduler.fireNext(extra.log)) === 'idle') break;
           }
         },
+    0,
   );
   add('limits', extra.limitsEveryMs, extra.limitsSweeper?.sweep.bind(extra.limitsSweeper));
   add('bulk_actions', BULK_TICK_MS, wired.bulkProcessor?.tick.bind(wired.bulkProcessor));
@@ -74,12 +85,19 @@ export function perWorkspaceLoops(
     'spend_anomalies',
     SPEND_ANOMALY_SWEEP_MS,
     wired.spendAnomalies?.sweep.bind(wired.spendAnomalies),
+    soon(SPEND_ANOMALY_SWEEP_MS),
   );
-  add('ai_drift', AI_DRIFT_SWEEP_MS, wired.aiDrift?.sweep.bind(wired.aiDrift));
+  add(
+    'ai_drift',
+    AI_DRIFT_SWEEP_MS,
+    wired.aiDrift?.sweep.bind(wired.aiDrift),
+    soon(AI_DRIFT_SWEEP_MS),
+  );
   add(
     'insight_digests',
     INSIGHT_DIGEST_SWEEP_MS,
     wired.insightDigests?.sweep.bind(wired.insightDigests),
+    soon(INSIGHT_DIGEST_SWEEP_MS),
   );
   add('retention', extra.retentionEveryMs, extra.retentionJob?.pass.bind(extra.retentionJob));
   return loops;
