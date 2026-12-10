@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Database leak suite, worker half (REQ-761, D-2036): the suite now runs once per database role, and a `relay_worker` run holds the worker to its job's workspace everywhere but the claim on `jobs`. It is the acceptance test for the worker's workspace policies (REQ-714 part two) and fails until they land.
 - Cross-tenant API leak suite, part three (REQ-760, D-2035): tenant B gets one of each resource the probes name, so every one of the 299 production operations is now a probe, list, write or upsert, or exempt with a reason; none waits on seed data. Nested probes also run under A's own parent with B's child id, B's snapshot now covers org- and user-keyed tables, and a control reads each seeded resource a GET probe names as B to prove the ids are real.
 - Cross-tenant API leak suite, part two (REQ-760, D-2034): the suite runs in multi mode as tenant A's owner session, so the 43 routes the demo token couldn't reach are probed for real. Gateway-answered AI routes are exempt like the other gateway routes.
 - v3 Plan and billing in Admin (REQ-774, D-2097), shown when `RELAY_BILLING` is on: the org's plan, Upgrade to Team through Stripe Checkout, the Customer Portal for invoices and the card, the failed-payment grace date, and a message on return from Checkout that waits for Stripe to confirm.

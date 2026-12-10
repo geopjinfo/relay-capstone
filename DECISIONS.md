@@ -6670,3 +6670,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
 - **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
 - **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.
+
+## D-2036 The worker half of the database leak suite is the acceptance test for worker RLS
+- **Date:** 2026-12-10
+- **Decision:** REQ-761 part two moves the database leak suite into one module run per role and adds a `relay_worker` run whose only exception is the claim on `jobs` (select and update). It is written before the worker's workspace policies exist (REQ-714 part two), and fails until they land: on main the worker reaches 29 tenant tables with no restrictive policy.
+- **Why:** writing the check first fixes what "the worker runs under RLS" means: the same reads, inserts, blind writes and moves the api is held to, with every cross-workspace use named and justified. A per-role exception list keeps any widening visible in review.
+- **Trade-off:** the PR stays a draft until REQ-714 part two is merged, since it can't pass before. `claimNext` also marks the run running before a workspace is set; REQ-714 part two has to set it there or the suite will name `runs`.
