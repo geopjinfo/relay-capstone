@@ -2,6 +2,7 @@ import type { Account, TotpEnrolment } from '@relay/contract';
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
+import { QrCode } from '../components/qr-code.js';
 import { Time } from '../components/time.js';
 import { useTotp } from '../hooks/use-account.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
@@ -189,11 +190,12 @@ function TurnOn(): JSX.Element {
       </p>
       <ol id={steps} className="m-0 grid gap-1 pl-4">
         <li>
-          Add Relay to your authenticator app:{' '}
-          <a href={enrolment.otpauth_uri}>open it in the app</a>, or type this key.
+          Scan the code with your authenticator app. On this device,{' '}
+          <a href={enrolment.otpauth_uri}>open it in the app</a> or type the key instead.
         </li>
         <li>Enter the 6-digit code the app shows.</li>
       </ol>
+      <QrCode value={enrolment.otpauth_uri} label="QR code to add Relay to an authenticator app" />
       <p className="m-0">
         <span className="block text-sm text-fg-muted">Setup key (shown once)</span>
         <code className="font-mono text-base break-all">{grouped(enrolment.secret)}</code>
