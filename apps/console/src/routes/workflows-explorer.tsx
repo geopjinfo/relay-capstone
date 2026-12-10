@@ -173,7 +173,7 @@ export function WorkflowsExplorer(props: {
     props.project === undefined || (flagsRead && (folder === undefined || current !== undefined)),
   );
   const stats = useWorkflowStats(null);
-  // A name or id filter over the loaded rows (AUDIT workflows list, D-2273); the count says how
+  // A name or id filter over the loaded rows (AUDIT workflows list, D-2274); the count says how
   // many match and that more may sit behind Load more.
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
