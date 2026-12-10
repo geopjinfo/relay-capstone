@@ -7010,3 +7010,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
+
+## D-2164 The overview puts Needs attention beside the chart and Getting started below it
+- **Date:** 2026-12-10
+- **Decision:** on the overview, the runs chart and Needs attention share one row at `xl` (1.6 : 1), Getting started moves from above the tiles to below that row, and Recent runs takes the full width at the end. Below `xl` it is one column in the same order.
+- **Why:** the design re-score found Getting started pushing the numbers down for every team that had already started, and the attention list far from the failures the chart shows. Beside the chart, the list names the runs behind the chart's red column. A new workspace still sees Getting started on the first screen at 1440, under the tiles and chart.
+- **Trade-off:** Getting started no longer opens the page; it keeps its own Hide, and collapsing it once one item is done is left for later.
