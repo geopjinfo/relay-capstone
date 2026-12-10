@@ -359,6 +359,17 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/requests/:requestId/content': on('ai:manage'),
 };
 
+/**
+ * Platform routes only a multi-mode api registers (REQ-781), kept apart from the table above so
+ * that table still equals the single-mode production route set. Support access needs an org
+ * admin; the service also checks the org role, and no key may grant it.
+ */
+export const MULTI_MODE_ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
+  'GET /support-access': on('members:manage'),
+  'POST /support-access': on('members:manage'),
+  'POST /support-access/:grantId/revoke': on('members:manage'),
+};
+
 /** The scope an API key needs for each platform route, read off its action. */
 export const ROUTE_SCOPES: Readonly<Record<string, RouteScope>> = Object.fromEntries(
   Object.entries(ROUTE_PERMISSIONS).map(([route, p]) => [route, KEY_SCOPE[p.action]]),
@@ -384,7 +395,7 @@ export function permissionFor(
   const key = `${verb} ${url}`;
   const cached = cache?.get(key);
   if (cached !== undefined) return cached;
-  const permission = ROUTE_PERMISSIONS[key];
+  const permission = ROUTE_PERMISSIONS[key] ?? MULTI_MODE_ROUTE_PERMISSIONS[key];
   // Only registered entries enter the cache, so arbitrary request paths cannot grow it.
   if (permission === undefined) return null;
   cache?.put(key, permission);

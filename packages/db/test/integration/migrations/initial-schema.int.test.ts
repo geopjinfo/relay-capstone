@@ -205,6 +205,7 @@ describe('initial migration', () => {
       '0166_ai_operator_key',
       '0167_org_rate_scope',
       '0168_org_count',
+      '0169_support_access',
     ]);
   });
 

@@ -490,6 +490,14 @@ export {
   type SuspendOutcome,
 } from './repositories/operator-repository.js';
 export {
+  createSupportAccessLookup,
+  createSupportGrantRepository,
+  type SupportAccess,
+  type SupportAccessLookup,
+  type SupportGrant,
+  type SupportGrantRepository,
+} from './repositories/support-access-repository.js';
+export {
   createRetentionRepository,
   type RetentionRepository,
 } from './repositories/retention-repository.js';

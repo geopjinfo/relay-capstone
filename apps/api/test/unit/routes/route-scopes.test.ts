@@ -24,11 +24,14 @@ import {
 } from '../../../src/adapters/gateway-admin-client.js';
 import type { ProviderConnectionAudit } from '../../../src/lib/provider-connection-audit.js';
 import {
+  MULTI_MODE_ROUTE_PERMISSIONS,
   NO_KEY,
+  permissionFor,
   ROUTE_PERMISSIONS,
   ROUTE_SCOPES,
   scopeFor,
 } from '../../../src/routes/route-scopes.js';
+import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { wireApi } from '../../../src/wiring.js';
 import { byokServiceFor } from '../../../src/byok-provider.js';
 
@@ -425,6 +428,40 @@ describe('route scopes', () => {
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
+  });
+
+  it('REQ-781: a multi-mode api adds exactly the multi-mode routes, each needing an admin and no key; single mode adds none', async () => {
+    const multiEnv = {
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      RELAY_DEMO_TOKEN: '',
+      RELAY_DEMO_TOKEN_DISABLED: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
+    };
+    const single = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+    });
+    await single.close();
+    setTenancyMode('multi');
+    try {
+      const multi = await platformRoutesFor(multiEnv);
+      await multi.close();
+      const added = multi.routes.filter((r) => !single.routes.includes(r));
+      expect(added).toEqual(Object.keys(MULTI_MODE_ROUTE_PERMISSIONS).sort());
+    } finally {
+      setTenancyMode('single');
+    }
+    for (const route of Object.keys(MULTI_MODE_ROUTE_PERMISSIONS)) {
+      expect(single.routes).not.toContain(route);
+      expect(Object.keys(ROUTE_PERMISSIONS)).not.toContain(route);
+      const [method, url] = route.split(' ');
+      expect(permissionFor(method ?? '', url)).toEqual({
+        action: 'members:manage',
+        target: 'workspace',
+      });
+      expect(scopeFor(method ?? '', url)).toBe(NO_KEY);
+    }
   });
 
   it('REQ-411: production proxies registration from a workspace admin and hides the routes when disabled', async () => {

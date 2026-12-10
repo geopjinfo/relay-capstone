@@ -8,9 +8,14 @@ import {
   OperatorOrgListQuery,
   OperatorOrgParams,
   OperatorSuspendRequest,
+  SupportRunDetail,
+  SupportRunList,
+  SupportRunParams,
+  SupportWorkflowList,
 } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { OperatorActor, OperatorController } from '../controllers/operator-controller.js';
+import type { SupportAccessController } from '../controllers/support-access-controller.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { errorBody } from '../controllers/http-result.js';
 import {
@@ -42,6 +47,8 @@ export interface OperatorRouteOptions {
   readonly operatorUserIds: readonly string[];
   readonly sessions: SessionVerifier;
   readonly events?: SecurityEventSink | null;
+  /** Reads under an org's support-access grant (REQ-781). */
+  readonly support?: SupportAccessController;
 }
 
 const operators = new WeakMap<FastifyRequest, string>();
@@ -204,7 +211,56 @@ export function operatorRoutes(
             await controller.setSuspended(req.params.orgId, null, actorOf(req), req.log),
           ),
       );
+      const support = opts.support;
+      if (support !== undefined) supportReads(scope, support);
       done();
     });
   };
+}
+
+/**
+ * Tenant reads under the org's active support-access grant (REQ-781, D-2194): read-only, each
+ * workspace read as itself and audited there. No grant, or a grant that doesn't cover the org,
+ * workspace or run, is 404 like every other operator refusal.
+ */
+function supportReads(scope: RelayFastify, support: SupportAccessController): void {
+  scope.get(
+    '/operator/orgs/:orgId/support/workflows',
+    {
+      schema: {
+        tags,
+        description: "The org's workflows, while the org grants support access.",
+        params: OperatorOrgParams,
+        response: { 200: SupportWorkflowList, ...ERRORS },
+      },
+    },
+    async (req, reply) =>
+      sendResult(reply, await support.workflows(req.params.orgId, actorOf(req), req.log)),
+  );
+  scope.get(
+    '/operator/orgs/:orgId/support/runs',
+    {
+      schema: {
+        tags,
+        description: "The newest runs of each of the org's workspaces, while it grants access.",
+        params: OperatorOrgParams,
+        response: { 200: SupportRunList, ...ERRORS },
+      },
+    },
+    async (req, reply) =>
+      sendResult(reply, await support.runs(req.params.orgId, actorOf(req), req.log)),
+  );
+  scope.get(
+    '/operator/orgs/:orgId/support/workspaces/:workspaceId/runs/:runId',
+    {
+      schema: {
+        tags,
+        description:
+          'One run with its steps, without inputs or outputs, while the org grants access.',
+        params: SupportRunParams,
+        response: { 200: SupportRunDetail, ...ERRORS },
+      },
+    },
+    async (req, reply) => sendResult(reply, await support.run(req.params, actorOf(req), req.log)),
+  );
 }

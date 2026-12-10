@@ -157,6 +157,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Accepted security risks (REQ-602): revoking is a column grant (checked below).
     security_acceptances: ['INSERT', 'SELECT'],
+    // Support-access grants (REQ-781): granting and revoking are column grants; nothing deletes one.
+    support_grants: ['SELECT'],
     // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
@@ -444,7 +446,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'users', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'support_grants', 'user_credentials', 'users', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -501,6 +503,8 @@ describe('database roles', () => {
       { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
+      { table_name: 'support_grants', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'support_grants', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'users', column_name: 'display_name', privilege_type: 'UPDATE' },
@@ -627,6 +631,19 @@ describe('database roles', () => {
        ORDER BY 1, 2`,
     );
     expect(throttleCols.rows).toEqual([{ grantee: 'relay_worker', column_name: 'starts' }]);
+    // REQ-781: a support grant's created_at always defaults to now(), so the 7-day bound it
+    // anchors can't be dodged by backdating the row.
+    const grantInsert = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'INSERT'
+         AND table_name = 'support_grants' ORDER BY 1`,
+    );
+    expect(grantInsert.rows.map((r) => r.column_name)).toEqual([
+      'expires_at',
+      'granted_by',
+      'id',
+      'org_id',
+    ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants
