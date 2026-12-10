@@ -113,7 +113,9 @@ export async function orgQueueAdmits(
     throw new Error('the plan repositories are not wired');
   }
   const max = (await repos.plans.current())?.limits.queued_jobs ?? null;
-  if (max === null) return null;
+  // Plan limits allow up to 2^53 - 1, but the count takes an int4 cap, and no org reaches 2^31
+  // waiting runs: a larger limit is no cap in practice.
+  if (max === null || max > 2_147_483_647) return null;
   const waiting = await queuedUpTo(max);
   if (waiting < max) return null;
   log.warn({ plan_limit: 'queued_jobs', limit: max }, 'trigger refused: org queue full');

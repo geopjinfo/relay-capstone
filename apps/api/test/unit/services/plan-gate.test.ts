@@ -165,4 +165,10 @@ describe('org queue admission (REQ-743)', () => {
     expect(await orgQueueAdmits(unset.repos, log, 30)).toBeNull();
     expect([...none.caps, ...unset.caps]).toEqual([]);
   });
+
+  it('REQ-743: a limit past int4, which plan limits allow, is no cap and is not counted', async () => {
+    const huge = queueRepos({ queued_jobs: 3_000_000_000 }, 99);
+    expect(await orgQueueAdmits(huge.repos, log, 30)).toBeNull();
+    expect(huge.caps).toEqual([]);
+  });
 });
