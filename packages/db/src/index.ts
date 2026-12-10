@@ -203,6 +203,7 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
   type DueByOrg,
   ORG_DUE_BUDGET,

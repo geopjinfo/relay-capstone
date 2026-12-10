@@ -27,7 +27,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 | Check | `warn` or `fail` means | Do |
 |---|---|---|
 | `clock` | Database and api clocks differ by more than 1 s (`warn`) or 5 s (`fail`). Leases use the database clock, logs the host's | Fix NTP on whichever host is off |
-| `leases` | A lease expired more than 60 s ago and nothing reclaimed it | See Lease churn and Workers saturated below; check `docker compose ps worker` |
+| `leases` | A lease expired more than 60 s ago and nothing reclaimed it. In multi mode a suspended org's expired leases are left on purpose until the suspension is lifted, so they warn too | See Lease churn and Workers saturated below; check `docker compose ps worker`. If the oldest expired lease belongs to a suspended org, the warning is expected |
 | `queue` | Work is due and no worker is live (`fail`) | Start a worker; see Queue backlog |
 | `retention` | More than ten purge batches behind, or no purge login | See Run retention; set `DATABASE_PURGE_URL` |
 | `migrations` | A bundled migration isn't applied (`fail`), or the database has one this api doesn't know (`warn`, an older api on a newer schema) | `pnpm db:migrate`, or finish the rollout of the newer api |
@@ -2351,7 +2351,7 @@ Every org has a plan in `org_plans` (REQ-750): `org_default` gets `unlimited`, S
    WHERE state = 'ready' AND run_at + priority_ms * interval '1 millisecond' <= now()
    GROUP BY 1 ORDER BY 2 DESC LIMIT 10;
   ```
-- If the runs are unwanted, cancel them (Bulk cancel and re-run) or revoke the keys sending them. If they are real, add workers to drain faster, and lower `RELAY_MAX_READY_JOBS` if a smaller per-workspace queue suits every tenant. Suspending an org waits for REQ-780, and sharing the queue fairly for REQ-742.
+- If the runs are unwanted, cancel them (Bulk cancel and re-run) or revoke the keys sending them. If they are real, add workers to drain faster, and lower `RELAY_MAX_READY_JOBS` if a smaller per-workspace queue suits every tenant. In multi mode the operator can suspend the org (REQ-780): new runs are refused, its queued jobs and expired leases stay as they are, unclaimed, and runs already holding a lease finish. Lifting the suspension resumes them on the next poll. While suspended, its due work still counts in `relay_queue_depth` and the KEDA due count, so workers may not scale to zero, and the plain claims walk past its backlog on every poll: with a deep backlog run the fair claim (`RELAY_FAIR_CLAIM=on`, REQ-742), which drops the org before reading its jobs. Apply migrations before rolling out workers: a multi worker fails every claim until the suspension function (D-2266) exists.
 
 **A signed-in call gets 400 `A signed-in request needs the X-Relay-Workspace header naming a workspace`.** The client sent no workspace, or a malformed one (`ws_` and up to 64 letters, digits, `_` or `-`). See Roles and logins for the console.
 

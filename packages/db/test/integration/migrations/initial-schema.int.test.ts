@@ -220,6 +220,7 @@ describe('initial migration', () => {
       '0181_saml_replay',
       '0182_plan_ai_spend',
       '0183_operator_request_limits',
+      '0184_suspended_org_claim',
     ]);
   });
 

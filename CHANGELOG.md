@@ -14,6 +14,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - AI spend month meter (REQ-429, D-2271): the usage page draws this month's spend, the projection with its likely range, and the workspace budget on one bar; it grows in, and a budget the projection crosses pulses once.
 - Saved marks on settings (REQ-252, REQ-434, D-2272): Appearance fields and runtime settings show "Saved" with a drawn check beside the control that changed.
 - Workflows list filter (REQ-246, D-2274): filter the loaded workflows by name or id, with a live count of matches.
+- A suspended org's queued jobs stop being claimed (REQ-780 part two, D-2265, D-2266): in multi mode every worker claim passes over a suspended org's due jobs and expired leases, which stay queued untouched and are claimed as before once the suspension is lifted. Migration 0184 adds `relay_suspended_org_ids`, which only the worker may run. Single mode's claim statements are unchanged.
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Overview layout (REQ-302, D-2164): Needs attention sits beside the runs chart on a wide screen, and Getting started moves below the numbers, so a returning team sees its runs first.

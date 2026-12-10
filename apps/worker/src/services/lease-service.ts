@@ -1,4 +1,5 @@
 import type {
+  ClaimFilter,
   ClaimOutcome,
   JobRepository,
   RunRepository,
@@ -51,6 +52,11 @@ export interface LeaseSettings {
    * org under `orgCap` live leases when set. Off, the claim statements are the graded ones.
    */
   readonly fairClaim?: { readonly orgCap: number | null };
+  /**
+   * Multi mode (REQ-780 part two): every claim passes over suspended orgs' jobs, which stay
+   * queued until the suspension is lifted. Off, the claim statements are the ones before it.
+   */
+  readonly skipSuspendedOrgs?: boolean;
 }
 
 export interface LeaseServiceDeps {
@@ -148,6 +154,9 @@ export function createLeaseService(
   settings: LeaseSettings,
   deps: LeaseServiceDeps,
 ): LeaseService {
+  // Passed only when on, so a single-mode claim makes exactly the call it made before.
+  const suspendedFilter: [] | [ClaimFilter] =
+    settings.skipSuspendedOrgs === true ? [{ skipSuspendedOrgs: true }] : [];
   async function endIfCapped(repos: LeaseRepositories, claim: ClaimOutcome): Promise<boolean> {
     const { lease, reclaimCount, lastError } = claim;
     if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) return false;
@@ -206,6 +215,7 @@ export function createLeaseService(
         settings.leaseMs,
         limit,
         settings.features ?? [],
+        ...suspendedFilter,
       ),
     }));
     const leases: ClaimedLease[] = [];
@@ -230,6 +240,7 @@ export function createLeaseService(
           settings.leaseMs,
           fair.orgCap,
           settings.features ?? [],
+          ...suspendedFilter,
         );
         return {
           ok: true,
@@ -244,6 +255,7 @@ export function createLeaseService(
           settings.owner,
           settings.leaseMs,
           settings.features ?? [],
+          ...suspendedFilter,
         );
         return {
           ok: true,
@@ -258,6 +270,7 @@ export function createLeaseService(
           settings.owner,
           settings.leaseMs,
           settings.features ?? [],
+          ...suspendedFilter,
         );
         if (claimed === null || claimed.kind === 'contended') {
           return { ok: true, claimed, capped: false };
