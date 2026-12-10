@@ -225,7 +225,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
     workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
-    workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
+    // A key is rewrapped through a column grant (checked below); shredding is the owner's (REQ-763).
+    workspace_keys: ['INSERT', 'SELECT'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['DELETE', 'INSERT', 'SELECT'],
     // Run retention per workspace (REQ-267): set by admins, never deleted.
@@ -464,7 +465,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'support_grants', 'user_credentials', 'users', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'support_grants', 'user_credentials', 'users', 'workflow_reviews', 'workspace_keys', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -532,6 +533,9 @@ describe('database roles', () => {
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'kek_id', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'rewrapped_at', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'wrapped_key', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);

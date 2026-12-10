@@ -5388,6 +5388,14 @@ D-2176. The path stays `POST /hooks/{workflowId}` with `X-Relay-Secret`; no tena
 - The per-workflow limit (`hook_workflow`) counts per workflow id and resolves in the workflow's own workspace: one tenant's flood of its workflow leaves another tenant's workflows untouched, and a workspace's own `hook_workflow` setting applies to its workflows only.
 - ADR-0012 records why no tenant slug is needed.
 
+### REQ-763 Keys per tenant (v3 Should, T6)
+Part one (D-2177) is crypto-shred. Per-org data key rotation and an optional per-org KEK come next; org deletion (REQ-726) calls the shred when it is built.
+- `workspace_keys.shredded_at` marks a destroyed key, whose wrap is then empty; a check keeps every row either live (a wrap, no shred time) or shredded (no wrap, a shred time).
+- Shredding an org destroys the key of each of its workspaces (a workspace with no key yet gets a shredded row), and no other org's, in one transaction with one `key_shredded` audit row per workspace (system, `cli`); a second shred finds nothing.
+- A shredded key never opens again: the worker's key read and the api's key lock refuse it as a missing key service (api 503 `secrets_unavailable`), and a secret write can't give the workspace a new key. A webhook delivery of a shredded workspace fails on its own without holding back other workspaces' deliveries.
+- The api role can't shred: its update grant covers only the wrap's columns, and a rewrap of a shredded row fails the check. The KEK rewrap tool skips shredded keys.
+- The operator's `secrets-shred --org <id> --confirm <id>` runs it with the owner's database URL, refuses the install's own org, an unknown org and a role row-level security limits, and prints only a count.
+
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)
 - The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
 - `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.

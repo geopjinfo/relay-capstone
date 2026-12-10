@@ -425,6 +425,7 @@ export {
   type SecretRef,
   SecretIntegrityError,
   SecretsUnavailableError,
+  WorkspaceKeyShreddedError,
   type WrappedKey,
 } from './ports/secret-cipher.js';
 export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';

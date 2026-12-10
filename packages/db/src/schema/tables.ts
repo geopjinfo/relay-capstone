@@ -430,6 +430,8 @@ export interface WorkspaceKeysTable {
   wrapped_key: Buffer;
   created_at: CreatedAt;
   rewrapped_at: Timestamp | null;
+  /** Set once the key is destroyed (REQ-763); the wrap is then empty. Only the owner sets it. */
+  shredded_at: ColumnType<Date | null, never, Date>;
 }
 
 export type SecretStatusColumn = 'active' | 'revoked';
