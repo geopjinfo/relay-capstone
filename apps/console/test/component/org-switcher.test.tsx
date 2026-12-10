@@ -161,18 +161,74 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     expect(window.sessionStorage.getItem('relay.workspace')).toBeNull();
   });
 
+  it('REQ-731: a tab with no pick is pinned to the workspace it shows', async () => {
+    const view = open();
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    // Another tab's switch moves the api's last used workspace; this tab stays where it is.
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_1');
+    });
+    const user = userEvent.setup();
+    const before = view.calls.length;
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    // The last used one was already served, so pinning it doesn't re-read the pages.
+    expect(view.calls.slice(before).filter((c) => c.path === '/runs')).toEqual([]);
+  });
+
+  it('REQ-731: switching workspace reconnects the run event stream with the new one', async () => {
+    const opened: (string | null)[] = [];
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: (_name: string, options: LockOptions, hold: () => Promise<void>) =>
+          Promise.resolve().then(() => {
+            options.signal?.throwIfAborted();
+            return hold();
+          }),
+      },
+    });
+    try {
+      const view = open({
+        'GET /events': (call) => {
+          opened.push(call.headers.get('x-relay-workspace'));
+          return new Response(new ReadableStream(), {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        },
+      });
+      const user = userEvent.setup();
+      await pageHeading(/./);
+      await waitFor(() => {
+        expect(opened.at(-1)).toBe('ws_1');
+      });
+      await user.click(await switcher(/Acme \/ Production/));
+      await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+      await waitFor(() => {
+        expect(opened.at(-1)).toBe('ws_9');
+      });
+      const streams = view.calls.filter((c) => c.path === '/events');
+      expect(streams.at(-2)?.signal?.aborted).toBe(true);
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
   it('REQ-731: a picked workspace that is archived or gone stops going out', async () => {
     window.sessionStorage.setItem('relay.workspace', 'ws_3');
     const view = open();
     expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    // Replaced by the workspace the menu shows, and the pages are read again with it.
     await waitFor(() => {
-      expect(window.sessionStorage.getItem('relay.workspace')).toBeNull();
+      expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_1');
     });
-    // The pages are read again without the dropped id.
     await waitFor(() => {
       const runs = view.calls.filter((c) => c.path === '/runs');
       expect(runs.length).toBeGreaterThan(1);
-      expect(workspaceOf(view.calls, '/runs')).toBeNull();
+      expect(workspaceOf(view.calls, '/runs')).toBe('ws_1');
     });
   });
 

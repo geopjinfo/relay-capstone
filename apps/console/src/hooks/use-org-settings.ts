@@ -29,14 +29,7 @@ import {
   type OrgMemberUpdate,
 } from '../api/org-settings.js';
 import { useApi } from '../api/api-context.js';
-
-const KEYS = {
-  myOrgs: ['me', 'orgs'] as const,
-  usage: (org: string) => ['orgs', org, 'usage'] as const,
-  access: ['settings', 'access'] as const,
-  members: (org: string) => ['orgs', org, 'members'] as const,
-  workspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
-};
+import { queryKeys } from './query-keys.js';
 
 const NO_STORE = {
   get: (): string | null => null,
@@ -68,18 +61,24 @@ function usable(orgs: MyOrgs, workspaceId: string): boolean {
 }
 
 /**
- * Drops a picked workspace the user can no longer use (archived, or access removed), so the
- * header the api gets matches the workspace the menu shows, then re-reads every page.
+ * Keeps this tab's workspace honest (REQ-731). A tab with no pick is pinned to the workspace it
+ * shows, so another tab's switch, which moves the api's last used one, can't move this tab under
+ * its cached pages. A pick the user can no longer use (archived, or access removed) is dropped,
+ * so the header the api gets matches the workspace the menu shows. Either way, if what the api
+ * serves changes, every page is re-read.
  */
-export function useForgetUnusableWorkspace(orgs: MyOrgs | null | undefined): void {
+export function useSettleWorkspace(orgs: MyOrgs | null | undefined): void {
   const { workspace } = useApi();
   const cache = useQueryClient();
   const active = useActiveWorkspace();
   useEffect(() => {
-    if (workspace === undefined || orgs === undefined || orgs === null || active === null) return;
-    if (usable(orgs, active)) return;
-    workspace.clear();
-    void cache.resetQueries();
+    if (workspace === undefined || orgs === undefined || orgs === null) return;
+    if (active !== null && usable(orgs, active)) return;
+    const shown = currentSpace(orgs)?.workspace?.id;
+    if (shown === undefined) workspace.clear();
+    else workspace.set(shown);
+    // With no pick the api served its last used workspace, so pinning that one changes nothing.
+    if (active !== null || shown !== orgs.last_used?.workspace_id) void cache.resetQueries();
   }, [workspace, cache, orgs, active]);
 }
 
@@ -111,12 +110,13 @@ export function currentOrgSlug(orgs: MyOrgs, active: string | null = null): stri
 export function useMyOrgs() {
   const { client } = useApi();
   return useQuery({
-    queryKey: KEYS.myOrgs,
+    queryKey: queryKeys.myOrgs(),
     queryFn: ({ signal }) => getMyOrgs(client, signal),
     retry: false,
-    // The header reads it on every page; it changes only through this console's own creates,
-    // switches and invites, which invalidate it, so focus and reconnect don't re-ask.
-    staleTime: Infinity,
+    // The header reads it on every page, so focus and reconnect don't re-ask (REQ-253a). Other
+    // people change it too (an invite accepted, a workspace archived, a role changed), so it goes
+    // stale after a minute and the next page that mounts it reads it again.
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -125,7 +125,7 @@ export function useMyOrgs() {
 export function useOrgUsage(orgSlug: string | null) {
   const { client } = useApi();
   return useQuery({
-    queryKey: KEYS.usage(orgSlug ?? ''),
+    queryKey: queryKeys.orgUsage(orgSlug ?? ''),
     queryFn: ({ signal }) => getOrgUsage(client, orgSlug ?? '', signal),
     enabled: orgSlug !== null,
     retry: false,
@@ -136,14 +136,16 @@ export function useAccessPolicy() {
   const { client } = useApi();
   const cache = useQueryClient();
   const policy = useQuery({
-    queryKey: KEYS.access,
+    queryKey: queryKeys.accessPolicy(),
     queryFn: ({ signal }) => getAccessPolicy(client, signal),
     retry: false,
   });
   const save = useMutation({
     mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
-    onSuccess: (saved) => {
-      cache.setQueryData(KEYS.access, saved);
+    onSuccess: async (saved) => {
+      cache.setQueryData(queryKeys.accessPolicy(), saved);
+      // The change is an audit event, so an open audit log shows it.
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
   });
   return { policy, save };
@@ -160,7 +162,7 @@ export type OrgMemberChange =
 export function useOrgMembers(orgSlug: string | null) {
   const { client } = useApi();
   const cache = useQueryClient();
-  const key = KEYS.members(orgSlug ?? '');
+  const key = queryKeys.orgMembers(orgSlug ?? '');
   const members = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getOrgMembers(client, orgSlug ?? '', signal),
@@ -187,6 +189,8 @@ export function useOrgMembers(orgSlug: string | null) {
     },
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: key });
+      // A role change or a transfer changes the user's own role in the switcher's list too.
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
   return { members, change };
@@ -202,7 +206,7 @@ export function useOrgWorkspaces(orgSlug: string | null) {
   const cache = useQueryClient();
   const org = orgSlug ?? '';
   const workspaces = useQuery({
-    queryKey: KEYS.workspaces(org),
+    queryKey: queryKeys.orgWorkspaces(org),
     queryFn: ({ signal }) => getOrgWorkspaces(client, org, signal),
     enabled: orgSlug !== null,
     retry: false,
@@ -215,8 +219,8 @@ export function useOrgWorkspaces(orgSlug: string | null) {
     },
     // The switcher lists workspaces too, so both reads refresh.
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.orgWorkspaces(org) });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
   return { workspaces, change };
@@ -229,8 +233,8 @@ export function useCreateWorkspace(orgSlug: string | null) {
   return useMutation({
     mutationFn: (body: SpaceCreate) => createWorkspace(client, org, body),
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.orgWorkspaces(org) });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
 }
@@ -241,7 +245,7 @@ export function useCreateOrg() {
   return useMutation({
     mutationFn: (body: SpaceCreate) => createOrg(client, body),
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
 }

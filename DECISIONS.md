@@ -6340,6 +6340,36 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** billing is an org limit, so it belongs beside Usage and limits rather than in a new place. Handing off to Stripe-hosted pages keeps card data out of the console. A short poll covers the usual webhook delay without a push channel. Holding the outcome in memory across the redirect keeps it out of the Admin URL, so a reload doesn't repeat it.
 - **Trade-off:** the console restates the three billing shapes instead of importing them, until the contract module is on main. The 7-day grace is a console constant that must follow the api's. If the webhook takes longer than a minute, the page keeps showing the free plan until it is reloaded.
 
+## D-2098 Billing follows only Stripe's hosts and waits for the plan to read active
+- **Date:** 2026-12-10
+- **Decision:** the console follows a Checkout or Portal URL only when it is `https:` on `checkout.stripe.com` or `billing.stripe.com` with no port; anything else the api answers becomes an error on the page and the browser stays. The `?checkout=done` return says only that the browser is back from Stripe, and says the payment is confirmed once `GET /billing` reads active. The return route records the outcome in `beforeLoad`, not during render.
+- **Why:** `window.location.assign` on whatever the api answers turns a bad config or a tampered answer into an open redirect from a trusted page. The return URL is a plain link anyone can type, so it can't claim money moved; the plan from the api can.
+- **Trade-off:** a Stripe host change or a custom Checkout domain needs a console release. Both hosts are Stripe's documented defaults for hosted Checkout and the Portal.
+
+## D-2099 Every tab is pinned to a workspace, and the run stream follows it
+- **Date:** 2026-12-10
+- **Decision:** once `/me/orgs` loads, a tab with no picked workspace stores the one the menu shows, and a pick that is no longer active is replaced the same way; pages are re-read only when that changes what the api serves. The shared run event stream's Web Lock and BroadcastChannel are named per workspace, so one leader tab holds the stream for each workspace in use, and the live provider reconnects with an empty cursor when the tab's workspace changes. Sign-out still goes out on the session-wide channel. The org list is stale after 60 s instead of never, still with no focus refetch.
+- **Why:** an unpinned tab followed the api's last used workspace, which another tab's switch moves, while its cached pages and query keys still held the old one. A stream shared across the origin carried the leader tab's workspace to every follower, and after a switch it kept the old one. Invites, archives and role changes by other people also change the org list, so caching it forever showed stale entries.
+- **Trade-off:** a user with tabs in three workspaces holds three streams. Event ids are per workspace, so a switch drops the cursor and the new stream starts from now; the page reset on switch covers what was missed.
+
+## D-2120 The signed-out pages move focus, and v3 cache keys join queryKeys
+- **Date:** 2026-12-10
+- **Decision:** `AccessLayout` focuses its heading whenever its title changes after mount, and a submit failure renders as a focused `role=alert` line. A non-Relay error with an HTTP status reads "Relay couldn't answer just now (HTTP n)". The access, org settings and account hooks take their keys from `queryKeys` (`authOptions`, `invitePreview`, `myOrgs`, `account`, `accessPolicy`, `orgUsage`, `orgMembers`, `orgWorkspaces`), and an accepted invite invalidates `myOrgs`. Password inputs read `MIN_PASSWORD_LENGTH`.
+- **Why:** after a submit the button the user pressed is gone or unchanged, so without a focus move a screen reader stays silent or on a dead control. A proxy's 502 told the user to check their connection. Private key objects could not be invalidated from another hook, which is why accepting an invite left the switcher's list stale.
+- **Trade-off:** the first page load keeps the browser's own focus; only a change of step moves it. The keys keep their old values, so no cached data changes shape. The billing key moves when its open PR lands.
+
+## D-2121 Org admin forms keep input on refusal and say what changed where it happened
+- **Date:** 2026-12-10
+- **Decision:** the invite form resets only after the api accepts the invite. Member changes, a transfer included, invalidate `myOrgs` as well as the member list. Remove and Make owner carry the member's email as screen-reader text, like Revoke. The access policy parses domains only in allowed-domains mode; a domain problem sits under the field with `aria-invalid` and focus, apart from the polite save line, which clears on any edit. A policy save invalidates the audit queries. Status lines on the members and workspaces pages stay mounted so their text is announced. After Save name, focus returns to the row's Rename once the save settles, and the slug line keeps "Checking..." visible but out of the live region.
+- **Why:** each was a cold-review should-fix: a refused invite wiped the inputs, the old owner kept "Make owner" and got a 403, a hidden textarea blocked an "Anyone" save, a screen reader heard "Remove" with no row, and every pause in typing announced "Checking".
+- **Trade-off:** the member list and the org list are both re-read after every change, one extra GET per change.
+
+## D-2122 Account changes update the session, and deletion leaves like sign-out
+- **Date:** 2026-12-10
+- **Decision:** a successful rename writes the new display name into the session store, so the user menu shows it without a new session probe. A successful deletion cancels in-flight queries, sets the session signed out and posts `signed-out` on the session's run event channel, the same steps as Sign out after the api has ended the cookie.
+- **Why:** the menu reads the name from the session, which is only read at sign-in, so a rename looked lost until a reload. Deletion only flipped this tab, so the session's other tabs kept polling until each got a 401.
+- **Trade-off:** the store is patched from the request, not from the api's answer, which is the same name unless the api trims it differently. The sole-owner link still opens the current org's members, not the named org's, until links carry an org (T1).
+
 ## D-2052 Account email goes through an outbox that the worker drains
 - **Date:** 2026-12-09
 - **Decision:** verify, reset and invite emails are rows in `email_outbox`, inserted by the api in the same transaction as the change that needs them. Workers with an email transport and a sender drain it every 2 s: claim up to 10 due rows with `FOR UPDATE SKIP LOCKED` and a 60 s lease, send through the same `EmailTransport` and `RELAY_EMAIL_CHANNEL_CREDENTIAL` as email channels with the row id as the idempotency key, and settle fenced on the lease owner. Transient failures retry after 10 s, 1, 5, 15, 30 and 90 minutes; permanent ones fail at once. A settled row drops its subject and bodies (enforced by a check) and is deleted after 7 days. The table has no workspace_id. The api may insert and read a row's state, but not its subject or body. A settle that fails after a send is logged and left to the lease, so a delivered email is never recorded as failed.

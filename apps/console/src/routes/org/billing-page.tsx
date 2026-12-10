@@ -5,7 +5,11 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { takeCheckoutOutcome, type CheckoutOutcome } from '../../app/billing-return.js';
-import { useBilling, useBillingRedirect } from '../../hooks/use-billing.js';
+import {
+  UnexpectedRedirectError,
+  useBilling,
+  useBillingRedirect,
+} from '../../hooks/use-billing.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 // Matches the api's dunning grace (REQ-773): after it the org is read-only until paid.
@@ -24,7 +28,9 @@ function addDays(iso: string, days: number): Date {
 }
 
 const RETURNED: Record<CheckoutOutcome, string> = {
-  done: 'Stripe took the payment. The plan changes as soon as Stripe confirms it, usually within a minute.',
+  // `?checkout=done` is only where Stripe sends the browser back, and anyone can type it, so it
+  // claims nothing about the payment: the plan read from the api says whether it went through.
+  done: 'Back from Stripe. The plan changes once Stripe confirms the payment, usually within a minute.',
   cancelled: 'Checkout was cancelled. Nothing was charged.',
 };
 
@@ -71,7 +77,9 @@ export function BillingPage(): JSX.Element {
     <div className="grid gap-3">
       {outcome !== null && (
         <p role="status" className="m-0">
-          {RETURNED[outcome]}
+          {outcome === 'done' && state.status === 'active'
+            ? 'Stripe confirmed the payment. The Team plan is active.'
+            : RETURNED[outcome]}
         </p>
       )}
       <section aria-labelledby="billing-plan" className={SETTINGS_CARD}>
@@ -112,7 +120,13 @@ export function BillingPage(): JSX.Element {
           {state.status === 'past_due' && portal('Update payment method')}
           {state.status === 'canceled' && state.has_customer && portal('Past invoices')}
         </div>
-        {redirect.error !== null && <ErrorBanner error={redirect.error} />}
+        {redirect.error instanceof UnexpectedRedirectError ? (
+          <p role="alert" className="m-0">
+            {redirect.error.message}
+          </p>
+        ) : (
+          redirect.error !== null && <ErrorBanner error={redirect.error} />
+        )}
       </section>
       <p className="m-0 text-sm text-fg-muted">
         This period’s use against the plan is in{' '}

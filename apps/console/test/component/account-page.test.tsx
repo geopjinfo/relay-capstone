@@ -3,12 +3,15 @@ import '../support/dom.js';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Account } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { BroadcastChannel as NodeBroadcastChannel } from 'node:worker_threads';
+import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
 
 const AT = '2026-12-01T10:00:00.000Z';
+// The run event session renderSignedIn's session probe answers with.
+const RUN_EVENT_SESSION = 'a'.repeat(64);
 const ACCOUNT: Account = {
   id: 'usr_1',
   email: 'ops@example.com',
@@ -63,6 +66,8 @@ describe('v3 account settings (REQ-726)', () => {
     await user.click(screen.getByRole('button', { name: 'Save name' }));
     expect(await screen.findByText('Name saved.')).toBeInTheDocument();
     expect(sent(view.calls, 'PATCH', '/account')).toEqual({ display_name: 'Ada' });
+    // The user menu shows the new name without a sign-in.
+    expect(await screen.findByRole('button', { name: 'Ada' })).toBeInTheDocument();
 
     const form = within(screen.getByRole('form', { name: 'Change password' }));
     const submit = form.getByRole('button', { name: 'Change password' });
@@ -103,6 +108,11 @@ describe('v3 account settings (REQ-726)', () => {
 
   it('REQ-726: deleting needs the email and a code, then signs out', async () => {
     const user = userEvent.setup();
+    // The session's other tabs hear about it, as on sign-out.
+    vi.stubGlobal('BroadcastChannel', NodeBroadcastChannel);
+    const otherTab = new NodeBroadcastChannel(`relay-run-events:${RUN_EVENT_SESSION}`);
+    const heard = vi.fn();
+    otherTab.onmessage = heard;
     const view = open(
       { ...ACCOUNT, totp_enabled: true },
       { 'DELETE /account': () => new Response(null, { status: 204 }) },
@@ -119,6 +129,27 @@ describe('v3 account settings (REQ-726)', () => {
       confirm_email: 'OPS@example.com',
       code: '123456',
     });
+    try {
+      await vi.waitFor(() => {
+        expect(heard).toHaveBeenCalledWith(expect.objectContaining({ data: 'signed-out' }));
+      });
+    } finally {
+      otherTab.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('REQ-726: a refused deletion keeps the dialog open with the api words', async () => {
+    const user = userEvent.setup();
+    open(ACCOUNT, {
+      'DELETE /account': () => apiError(400, 'validation_failed', 'The email does not match'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete your account?' }));
+    await user.type(dialog.getByLabelText('Email'), 'ops@example.com');
+    await user.click(dialog.getByRole('button', { name: 'Delete account' }));
+    expect(await dialog.findByText(/The email does not match/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sign in/ })).toBeNull();
   });
 
   it('REQ-726: a refusal shows the api words; an older api says accounts are needed', async () => {

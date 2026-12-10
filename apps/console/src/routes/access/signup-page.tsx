@@ -3,7 +3,7 @@ import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenanc
 import { useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { Button, buttonClass } from '../../components/button.js';
-import { AccessLayout, Field, failureText, PASSWORD_HINT } from './access-shared.js';
+import { AccessLayout, Field, failureText, PASSWORD_HINT, FailureLine } from './access-shared.js';
 
 const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' } as const;
 
@@ -86,7 +86,7 @@ export function SignupPage(props: {
       )}
       {options.local && (
         <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Sign up with email">
-          {failure !== null && <p role="alert">{failure}</p>}
+          <FailureLine text={failure} />
           <Field
             label="Your name"
             autoComplete="name"
@@ -108,7 +108,7 @@ export function SignupPage(props: {
             label="Password"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={MIN_PASSWORD_LENGTH}
             hint={PASSWORD_HINT}
             value={form.password}
             onChange={(password) => {
