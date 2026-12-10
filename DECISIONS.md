@@ -7640,3 +7640,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** The header workspace switcher uses a combobox popup with a search input and grouped workspace options, while keeping create actions below the list.
 - **Why:** Menu has typeahead but no free-text search; with many orgs a search is the fast way.
 - **Trade-off:** create entries are plain buttons after the list, reached with Tab, not arrow keys.
+
+## D-2296 Usage says what each limit does before it is reached
+- **Date:** 2026-12-10
+- **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
+- **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
+- **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
