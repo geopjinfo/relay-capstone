@@ -48,7 +48,7 @@ export function orgRoutes(
   controller: OrgController,
   opts: {
     readonly events?: SecurityEventSink;
-    /** False where invites aren't offered: their routes answer 404 before reading the body. */
+    /** False where invites aren't offered: their routes answer 404 before the body is read. */
     readonly invites?: boolean;
   } = {},
 ): RouteRegistrar {
@@ -219,19 +219,17 @@ export function orgRoutes(
       // Invites (REQ-732): the link goes by email only, never in the answer.
       const invitesAbsent = async (_req: FastifyRequest, reply: FastifyReply) => {
         if (opts.invites === true) return;
-        await reply
-          .code(ERROR_STATUS.not_found)
-          .send(
-            errorBody({
-              code: 'not_found',
-              message: 'Invites need multi mode and RELAY_PUBLIC_URL',
-            }),
-          );
+        await reply.code(ERROR_STATUS.not_found).send(
+          errorBody({
+            code: 'not_found',
+            message: 'Invites need multi mode and RELAY_PUBLIC_URL',
+          }),
+        );
       };
       app.post(
         '/orgs/:slug/invites',
         {
-          preValidation: invitesAbsent,
+          onRequest: invitesAbsent,
           bodyLimit: SMALL_BODY_BYTES,
           schema: {
             tags: ['orgs'],
@@ -246,7 +244,7 @@ export function orgRoutes(
       app.delete(
         '/orgs/:slug/invites/:inviteId',
         {
-          preValidation: invitesAbsent,
+          onRequest: invitesAbsent,
           bodyLimit: EMPTY_BODY_BYTES,
           schema: { tags: ['orgs'], params: InviteParams, response: { 204: NoBody, ...writes } },
         },

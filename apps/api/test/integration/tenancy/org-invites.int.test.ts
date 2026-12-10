@@ -240,6 +240,18 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(sixth.statusCode).toBe(429);
     expect(sixth.headers['retry-after']).toBe('3600');
     expect(await mailTo(email)).toHaveLength(5);
+    // The 429 comes after the invite row is written; the refusal rolls it back with no link.
+    const open = OrgMembers.parse(
+      JSON.parse((await send(ana, 'GET', `/orgs/${slug}/members`)).body),
+    ).invites.filter((i) => i.email === email);
+    expect(open).toHaveLength(1);
+    const links = await owner.db
+      .selectFrom('account_tokens')
+      .select('id')
+      .where('purpose', '=', 'invite')
+      .where('email', '=', email)
+      .execute();
+    expect(links).toHaveLength(5);
   });
 
   it('REQ-732: the five-an-hour limit is per address across orgs, and an existing member is already_member first', async () => {
@@ -294,7 +306,24 @@ describe.each([
   });
 
   it('REQ-732: the invite routes answer 404, signed in or not', async () => {
-    for (const headers of [{ 'x-relay-csrf': '1' }, ana.headers]) {
+    const id = `usr_${randomUUID()}`;
+    await bare.db.insertInto('users').values({ id, email: 'bare@person.test' }).execute();
+    const minted = mintSessionToken();
+    await createSessionRepository(bare.db).create({
+      id: `ses_${randomUUID()}`,
+      tokenSha256: minted.tokenSha256,
+      userId: id,
+      method: 'local',
+      expiresAt: new Date(Date.now() + 60_000),
+      userAgent: null,
+    });
+    const signedIn = {
+      cookie: sessionCookie(minted.token, 60).split(';')[0] ?? '',
+      'x-relay-csrf': '1',
+    };
+    const me = await bare.app.inject({ method: 'GET', url: '/me/orgs', headers: signedIn });
+    expect(me.statusCode, me.body).toBe(200);
+    for (const headers of [{ 'x-relay-csrf': '1' }, signedIn]) {
       const created = await bare.app.inject({
         method: 'POST',
         url: `/orgs/${slug}/invites`,
@@ -307,7 +336,7 @@ describe.each([
         method: 'POST',
         url: `/orgs/${slug}/invites`,
         headers: { ...headers, ...JSON_TYPE },
-        payload: '{}',
+        payload: '{"broken',
       });
       expect(junk.statusCode).toBe(404);
       const revoked = await bare.app.inject({
