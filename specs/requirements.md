@@ -5324,6 +5324,7 @@ Part one (D-1600) is the kill switch a trial visitor can reach; part two puts it
 Part two (D-1601) is the panel on the Try page.
 - `#/try` asks `GET /chaos/demo/stats` once with the visitor token. A 404 means the server has no chaos demo: the page asks no more and shows nothing new. Otherwise it shows a "Crash test" section with the four counters and a plain-words account of what a kill does, refreshed every 5 s.
 - A selected run gets a Kill worker button, enabled only while the run is `running`. A kill says the other worker takes over in about 10 s; each refusal (`not_leased`, `too_soon` with its wait, `rate_limited`, `worker_not_killable`) gets its own sentence, and anything else the usual error banner.
+- The crash test shows each worker holding runs, marks the worker a visitor killed, and names the worker that took their run over.
 - The visitor routes answer errors in the api's `{ error: { code, message } }` shape, so the console reads them like any api answer, and a lapsed token's 401 ends the visit as it does on the trial api.
 
 ### REQ-491 Chaos controller isolation (v2 Must, G12)

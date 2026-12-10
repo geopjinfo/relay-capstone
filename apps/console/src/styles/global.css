@@ -809,6 +809,25 @@
   }
 }
 
+.takeover-mark {
+  animation: takeover-mark var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes takeover-mark {
+  from {
+    opacity: 0.6;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /*
  * A run the list held back while it was being read (useHeldRows) tints once as it lands at the
  * top, about a second (AUDIT runs list, D-2270). Cut motion skips the tint; the row says "new".

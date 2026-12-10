@@ -7847,3 +7847,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
+## D-2388 Chaos demo worker tiles and takeover mark
+- **Date:** 2026-12-10
+- **Context:** The trial chaos demo counters showed only totals, so a visitor could kill a worker but not see which workers currently held leases or when another worker took their killed run over.
+- **Decision:** When the kill gate is enabled, `/demo/stats` adds the current worker lease holders from one read-only jobs query and the calling visitor's own most recent successful kill, keyed by token hash and capped in memory. The Try page renders worker tiles, marks a killed worker that no longer holds a lease, and calls out the worker that took the run over.
+- **Trade-off:** The last-kill memory is per controller process and resets with it, which keeps visitor run ids out of shared storage but means the mark is transient.
