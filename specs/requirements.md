@@ -5964,7 +5964,7 @@ Part one (D-2014): the claim statement, not yet used by the worker.
 - It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
 
 Part two (D-2015): the worker uses it.
-- With `RELAY_FAIR_CLAIM=true` (refused under graded) the worker claims with `claimFair`, one job per transaction, and `RELAY_FAIR_ORG_CAP` sets the per-org cap (unset: none). Off, the worker sends the graded claim statements unchanged.
+- With `RELAY_FAIR_CLAIM=true` (refused under graded) the worker claims with `claimFair`, one job per transaction, and `RELAY_FAIR_ORG_CAP` sets the per-org cap (unset: none). Off, the worker sends the graded claim statements unchanged in single mode; in multi mode they carry REQ-780's suspension filter (D-2265).
 - The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` or with `RELAY_CLAIM_BATCH` above 1, and `RELAY_FAIR_ORG_CAP` without the flag.
 
 Part three: the REQ-740 drill re-run with the flag on, with each tenant in its own org.
