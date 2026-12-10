@@ -9,6 +9,7 @@ import {
   type Database,
   type JobRepository,
 } from '@relay/db';
+import { dueOrLeasedLessSuspended } from '../../../src/repositories/job-repository.js';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -101,11 +102,51 @@ const suspend = (org: Org) =>
 
 interface PlanNode {
   readonly 'Relation Name'?: string;
+  readonly 'Index Name'?: string;
   readonly 'Actual Rows'?: number;
   readonly 'Actual Loops'?: number;
+  readonly 'Rows Removed by Filter'?: number;
   readonly Plans?: readonly PlanNode[];
 }
 const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
+/** EXPLAIN ANALYZE of a statement as sent, on the test's owner pool. */
+async function explain(query: CompiledQuery): Promise<PlanNode> {
+  const res = await db.pool.query<{ 'QUERY PLAN': readonly { Plan: PlanNode }[] }>(
+    `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
+    [...query.parameters],
+  );
+  const plan = res.rows[0]?.['QUERY PLAN'][0]?.Plan;
+  if (plan === undefined) throw new Error('EXPLAIN returned no plan');
+  return plan;
+}
+
+/** Rows of `jobs` a plan read, those its filters threw away included. */
+const jobRowsRead = (plan: PlanNode): number => {
+  const read = (n: PlanNode) => (n['Actual Rows'] ?? 0) + (n['Rows Removed by Filter'] ?? 0);
+  return nodes(plan)
+    .filter((n) => n['Relation Name'] === 'jobs')
+    .reduce((sum, n) => sum + read(n) * (n['Actual Loops'] ?? 1), 0);
+};
+
+/** `count` due ready jobs of org a, each with its own run, as a deep backlog. */
+async function backlog(count: number): Promise<void> {
+  // Fresh run ids per call: run_events outlive the runs beforeEach deletes.
+  const prefix = `run_cn_deep_${randomUUID()}_`;
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                       workspace_id)
+     SELECT $3 || g, w.id, w.definition, 'queued', 'manual', 'trace', 'ws_cn_a'
+       FROM workflows w, generate_series(1, $2::int) g WHERE w.id = $1`,
+    [wfs.get('a'), count, prefix],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, run_at, workspace_id)
+     SELECT $2 || g, 'ready', now() - interval '1 minute', 'ws_cn_a'
+       FROM generate_series(1, $1::int) g`,
+    [count, prefix],
+  );
+}
 
 /** A read as the worker's metrics make it: the worker role, across every workspace. */
 function asWorker<T>(read: (jobs: JobRepository) => Promise<T>): Promise<T> {
@@ -170,18 +211,7 @@ describe('queue counts with a suspended org', () => {
   });
 
   it("REQ-780: relay_org_jobs_due never reads a suspended org's backlog", async () => {
-    await db.pool.query(
-      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
-                         workspace_id)
-       SELECT 'run_cn_deep_' || g, w.id, w.definition, 'queued', 'manual', 'trace', 'ws_cn_a'
-         FROM workflows w, generate_series(1, 2000) g WHERE w.id = $1`,
-      [wfs.get('a')],
-    );
-    await db.pool.query(
-      `INSERT INTO jobs (run_id, state, run_at, workspace_id)
-       SELECT 'run_cn_deep_' || g, 'ready', now() - interval '1 minute', 'ws_cn_a'
-         FROM generate_series(1, 2000) g`,
-    );
+    await backlog(2_000);
     await job('b', 'due');
     await db.pool.query('ANALYZE jobs');
     await suspend('a');
@@ -195,17 +225,49 @@ describe('queue counts with a suspended org', () => {
     await createRepositories(logged).jobs.dueByOrg(5, MULTI);
     const query = sent[0];
     if (query === undefined) throw new Error('no statement sent');
-    const res = await db.pool.query<{ 'QUERY PLAN': readonly { Plan: PlanNode }[] }>(
-      `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
-      [...query.parameters],
-    );
-    const plan = res.rows[0]?.['QUERY PLAN'][0]?.Plan;
-    if (plan === undefined) throw new Error('EXPLAIN returned no plan');
+    const plan = await explain(query);
     const jobRows = nodes(plan)
       .filter((n) => n['Relation Name'] === 'jobs')
       .reduce((sum, n) => sum + (n['Actual Rows'] ?? 0) * (n['Actual Loops'] ?? 0), 0);
     // The walk's org probes and org b's one job; none of org a's 2,000.
     expect(jobRows).toBeLessThan(20);
+  });
+
+  it("REQ-780: the multi-mode KEDA due count never reads a suspended org's backlog in full", async () => {
+    await backlog(2_000);
+    await job('a', 'expired');
+    await job('b', 'due');
+    await job('b', 'live');
+    await db.pool.query('ANALYZE jobs');
+    await suspend('a');
+    // Org b's due job and live lease; org a's backlog and expired lease are taken off.
+    expect(await asWorker((j) => j.countDueOrLeased(MULTI))).toBe(2);
+    expect(await asWorker((j) => j.countDueOrLeased())).toBe(2_003);
+
+    const sent: CompiledQuery[] = [];
+    const logged = new Kysely<Database>({
+      dialect: new PostgresDialect({ pool }),
+      log: (event) => {
+        sent.push(event.query);
+      },
+    });
+    await createRepositories(logged).jobs.countDueOrLeased(MULTI);
+    const query = sent[0];
+    if (query === undefined) throw new Error('no statement sent');
+    // The suspended org's due jobs are counted from the org index, up to the cap, not per job.
+    const plan = await explain(query);
+    expect(nodes(plan).some((n) => n['Index Name'] === 'jobs_ready_org_run_at_idx')).toBe(true);
+
+    // The same statement with caps below the backlog: every read of jobs stops at its cap, so
+    // the backlog is never read in full whatever its depth. The real caps are 100,000 each.
+    const small = dueOrLeasedLessSuspended({ count: 100, suspended: 50 }).compile(kdb);
+    const bounded = await explain(small);
+    // The unfiltered scan's 100 + 50, the suspended orgs' 50, the expired lease and slack.
+    expect(jobRowsRead(bounded)).toBeLessThan(250);
+    // Past the suspended cap the count can only be over, never under the 2 there are.
+    const { rows } = await db.pool.query<{ count: string }>(small.sql, [...small.parameters]);
+    expect(Number(rows[0]?.count)).toBeGreaterThanOrEqual(2);
+    expect(Number(rows[0]?.count)).toBeLessThanOrEqual(100);
   });
 
   it('REQ-780: single mode (no filter) counts a suspended org as before', async () => {

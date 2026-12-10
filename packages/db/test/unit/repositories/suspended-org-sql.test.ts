@@ -91,14 +91,25 @@ it('REQ-780: single mode sends the queue depth, KEDA due count and org due reads
 
 it("REQ-780: multi mode's queue depth and KEDA due count leave out suspended orgs, a live lease aside", async () => {
   const { depth, due } = await counts({ skipSuspendedOrgs: true });
-  for (const statement of [depth, due]) {
-    expect(statement?.match(/relay_suspended_org_ids/g)).toHaveLength(1);
-    // A lease a worker still holds is work on a worker, suspended or not.
-    expect(statement).toMatch(
-      /org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)\s+OR \(?"?state"? = 'leased' AND "?lease_expires_at"? > now\(\)\)/,
-    );
-  }
-  expect(due).toMatch(/LIMIT 100000\) AS work$/);
+  expect(depth?.match(/relay_suspended_org_ids/g)).toHaveLength(1);
+  // A lease a worker still holds is work on a worker, suspended or not.
+  expect(depth).toMatch(
+    /org_id <> ALL \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)\s+OR \(?"?state"? = 'leased' AND "?lease_expires_at"? > now\(\)\)/,
+  );
+  // The due count stays bounded: the trigger's scan, unfiltered, with room for what is taken off,
+  // less the suspended orgs' due jobs (per org, from the org index) and expired leases, capped.
+  expect(due).toMatch(
+    /^SELECT GREATEST\(LEAST\(t\.n - s\.n, 100000\), 0\) AS count\s+FROM \(SELECT count\(\*\) AS n FROM \(SELECT 1 FROM jobs WHERE state = 'leased'\s+OR \(state = 'ready' AND run_at <= now\(\)\s+AND run_at \+ priority_ms \* interval '1 millisecond' <= now\(\)\)\s+LIMIT 200000\) AS work\) t,/,
+  );
+  expect(due?.match(/relay_suspended_org_ids/g)).toHaveLength(2);
+  expect(due).toMatch(
+    /unnest\(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\) AS o\(org_id\)\s+CROSS JOIN LATERAL \(SELECT 1 FROM jobs j\s+WHERE j\.state = 'ready' AND j\.org_id = o\.org_id AND j\.run_at <= now\(\)\s+AND j\.run_at \+ j\.priority_ms \* interval '1 millisecond' <= now\(\)\s+LIMIT 100000\) d/,
+  );
+  expect(due).toMatch(
+    /j\.state = 'leased' AND j\.lease_expires_at <= now\(\)\s+AND j\.org_id = ANY \(\(SELECT relay_suspended_org_ids\(\)\)::text\[\]\)\)\s+LIMIT 100000\) AS held\) s$/,
+  );
+  // No per-job suspension check, which would read a suspended backlog in full.
+  expect(due).not.toMatch(/org_id <> ALL/);
 });
 
 it('REQ-780: multi mode drops a suspended org from relay_org_jobs_due before counting its jobs', async () => {
