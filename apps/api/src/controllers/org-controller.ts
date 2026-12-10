@@ -192,18 +192,20 @@ export function createOrgController(deps: {
       );
     },
     async createInvite(token, orgSlug, body) {
+      // Before the session check: where invites aren't offered the route is simply absent.
+      if (deps.invites === undefined) return NO_INVITES;
       const who = await signedIn(token);
       if (!who.ok) return who.result;
-      if (deps.invites === undefined) return NO_INVITES;
       return answer(
         SUCCESS_STATUS.createOrgInvite,
         await deps.invites.invite(who.user, orgSlug, body),
       );
     },
     async revokeInvite(token, orgSlug, inviteId) {
+      // Before the session check: where invites aren't offered the route is simply absent.
+      if (deps.invites === undefined) return NO_INVITES;
       const who = await signedIn(token);
       if (!who.ok) return who.result;
-      if (deps.invites === undefined) return NO_INVITES;
       return answer(
         SUCCESS_STATUS.revokeOrgInvite,
         await deps.invites.revoke(who.user, orgSlug, inviteId),

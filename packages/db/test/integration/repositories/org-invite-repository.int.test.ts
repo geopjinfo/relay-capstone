@@ -200,12 +200,36 @@ describe('org invite repository (REQ-732, D-2205)', () => {
     expect(await make('bulk1@person.test')).toBe('done');
   });
 
+  it('REQ-732: two admins inviting one address at once both succeed and leave one open invite', async () => {
+    const email = 'race@person.test';
+    const make = (who: string) =>
+      invites.create(who, 'org_inv', {
+        id: nextId(),
+        email,
+        orgRole: 'member',
+        workspaces: [],
+        expiresAt: week(),
+      });
+    for (let round = 0; round < 5; round += 1) {
+      expect(await Promise.all([make(OWNER), make(ADMIN)])).toEqual(['done', 'done']);
+    }
+    const open = await db.pool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM org_invites
+        WHERE email = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
+      [email],
+    );
+    expect(open.rows[0]?.n).toBe('1');
+  });
+
   it('REQ-732: an org makes at most 100 invites an hour, revoked ones included', async () => {
     await db.pool.query(`
       INSERT INTO org_invites (id, org_id, email, org_role, invited_by, expires_at, revoked_at)
       SELECT 'inv_hour' || g, 'org_inv', 'hour' || g || '@person.test', 'member', '${OWNER}',
              now() + interval '7 days', now()
         FROM generate_series(1, 100) g;
+      INSERT INTO org_invites (id, org_id, email, org_role, invited_by, created_at, expires_at)
+      VALUES ('inv_houropen', 'org_inv', 'late@person.test', 'member', '${OWNER}',
+              now() - interval '1 day', now() + interval '6 days');
     `);
     expect(
       await invites.create(OWNER, 'org_inv', {
@@ -216,6 +240,11 @@ describe('org invite repository (REQ-732, D-2205)', () => {
         expiresAt: week(),
       }),
     ).toBe('too_many');
+    // A refused re-invite leaves the address's open invite as it was.
+    const kept = await db.pool.query<{ revoked: boolean }>(
+      `SELECT revoked_at IS NOT NULL AS revoked FROM org_invites WHERE id = 'inv_houropen'`,
+    );
+    expect(kept.rows).toEqual([{ revoked: false }]);
   });
 
   it('REQ-732: the api role reads and writes org_invites only through the functions', async () => {

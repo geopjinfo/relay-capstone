@@ -225,7 +225,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   already_member:
     'Inviting an email that already belongs to someone in the org (production profile)',
   invite_limit_reached:
-    'Inviting someone while the org already has 200 open invites; revoke some first (production profile)',
+    'Inviting someone while the org has 200 open invites or made 100 in the last hour; revoke some or wait (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:

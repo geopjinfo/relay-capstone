@@ -167,6 +167,35 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(codeOf(existing.body)).toBe('already_member');
     expect(await mailTo(email)).toEqual([]);
     expect(await mailTo(mo.email)).toEqual([]);
+    // A refusal rolls back the link issued before it, so it uses none of the address's limit.
+    const links = await owner.db
+      .selectFrom('account_tokens')
+      .select('id')
+      .where('purpose', '=', 'invite')
+      .where('email', 'in', [email, mo.email])
+      .execute();
+    expect(links).toEqual([]);
+  });
+
+  it('REQ-732: an org past its hourly invite count gets 409 invite_limit_reached and sends nothing', async () => {
+    const res0 = await send(ana, 'POST', '/orgs', { name: 'Busy', slug: `busy-${slug}` });
+    const busy = SwitcherOrg.parse(JSON.parse(res0.body));
+    await owner.tdb.pool.query(
+      `INSERT INTO org_invites (id, org_id, email, org_role, expires_at, revoked_at)
+       SELECT 'inv_busy' || g, $1, 'busy' || g || '@person.test', 'member',
+              now() + interval '7 days', now()
+         FROM generate_series(1, 100) g`,
+      [busy.id],
+    );
+    const email = `${randomUUID().slice(0, 8)}@person.test`;
+    const res = await send(ana, 'POST', `/orgs/${busy.slug}/invites`, {
+      email,
+      org_role: 'member',
+      workspaces: [],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(codeOf(res.body)).toBe('invite_limit_reached');
+    expect(await mailTo(email)).toEqual([]);
   });
 
   it('REQ-732: inviting again replaces the open invite; revoke removes it from the list once', async () => {
@@ -192,13 +221,55 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
 
   it('REQ-732: one address gets at most five invite links an hour (D-2050 limits)', async () => {
     const email = `${randomUUID().slice(0, 8)}@person.test`;
-    const body = { email, org_role: 'member', workspaces: [] };
+    // Each spelled differently: the limit counts the address, not the text sent.
+    const spelled = (i: number) =>
+      email.replace(/[a-z]/g, (ch, at: number) => ((i >> (at % 6)) & 1 ? ch.toUpperCase() : ch));
     for (let i = 0; i < 5; i += 1) {
-      expect((await send(ana, 'POST', `/orgs/${slug}/invites`, body)).statusCode).toBe(201);
+      const res = await send(ana, 'POST', `/orgs/${slug}/invites`, {
+        email: ` ${spelled(i)} `,
+        org_role: 'member',
+        workspaces: [],
+      });
+      expect(res.statusCode, res.body).toBe(201);
     }
-    const sixth = await send(ana, 'POST', `/orgs/${slug}/invites`, body);
+    const sixth = await send(ana, 'POST', `/orgs/${slug}/invites`, {
+      email: spelled(5),
+      org_role: 'member',
+      workspaces: [],
+    });
     expect(sixth.statusCode).toBe(429);
     expect(sixth.headers['retry-after']).toBe('3600');
     expect(await mailTo(email)).toHaveLength(5);
+  });
+});
+
+describe('org invites need multi mode and a public URL (REQ-732, D-2205)', () => {
+  let bare: ApiHarness;
+  beforeAll(async () => {
+    setTenancyMode('multi');
+    const env = Object.fromEntries(Object.entries(ENV).filter(([k]) => k !== 'RELAY_PUBLIC_URL'));
+    bare = await startApi({ env });
+  });
+  afterAll(async () => {
+    setTenancyMode('single');
+    await bare.close();
+  });
+
+  it('REQ-732: without RELAY_PUBLIC_URL the invite routes answer 404, signed in or not', async () => {
+    for (const headers of [{ 'x-relay-csrf': '1' }, ana.headers]) {
+      const created = await bare.app.inject({
+        method: 'POST',
+        url: `/orgs/${slug}/invites`,
+        headers: { ...headers, ...JSON_TYPE },
+        payload: JSON.stringify({ email: 'x@person.test', org_role: 'member', workspaces: [] }),
+      });
+      expect(created.statusCode).toBe(404);
+      const revoked = await bare.app.inject({
+        method: 'DELETE',
+        url: `/orgs/${slug}/invites/inv_nothing`,
+        headers,
+      });
+      expect(revoked.statusCode).toBe(404);
+    }
   });
 });

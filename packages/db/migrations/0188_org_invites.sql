@@ -27,6 +27,9 @@ CREATE TABLE org_invites (
 CREATE UNIQUE INDEX org_invites_open_key ON org_invites (org_id, email)
   WHERE accepted_at IS NULL AND revoked_at IS NULL;
 CREATE INDEX org_invites_org_created_idx ON org_invites (org_id, created_at);
+-- Account deletion sets these to NULL; without an index each deletion scans the table.
+CREATE INDEX org_invites_invited_by_idx ON org_invites (invited_by) WHERE invited_by IS NOT NULL;
+CREATE INDEX org_invites_accepted_by_idx ON org_invites (accepted_by) WHERE accepted_by IS NOT NULL;
 
 REVOKE ALL ON org_invites FROM PUBLIC;
 ALTER TABLE org_invites ENABLE ROW LEVEL SECURITY;
@@ -60,7 +63,11 @@ BEGIN
       IF jsonb_typeof(p_workspaces) <> 'array' THEN
         RAISE EXCEPTION 'workspaces must be an array' USING ERRCODE = '22023';
       END IF;
-      -- The caller's users row then their membership row, as every org write takes them (0144).
+      -- First, before any row lock (D-2212's rule: never wait on an advisory lock while holding
+      -- a row): one invite write per org at a time, so the limits hold and two admins inviting
+      -- one address replace rather than collide on org_invites_open_key.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_invites:' || p_org_id, 0));
+      -- Then the caller's users row and membership row, as every org write takes them (0144).
       v_role := relay_org_role_locked(p_user, p_org_id);
       IF v_role IS NULL OR v_role NOT IN ('owner', 'admin') THEN
         RETURN 'denied';
@@ -89,19 +96,20 @@ BEGIN
       THEN
         RETURN 'member';
       END IF;
-      UPDATE org_invites SET revoked_at = now()
-       WHERE org_id = p_org_id AND email = v_email
-         AND accepted_at IS NULL AND revoked_at IS NULL;
-      -- Bounds the mail one org can send: open invites, and invites made in the last hour
-      -- (revoked or not), so revoke-and-resend can't send without limit.
+      -- Bounds the mail one org can send: open invites (the one this replaces doesn't count), and
+      -- invites made in the last hour, revoked or not, so revoke-and-resend can't send without
+      -- limit. Checked before anything is written, so a refusal leaves the open invite alone.
       IF (SELECT count(*) FROM org_invites
            WHERE org_id = p_org_id AND accepted_at IS NULL AND revoked_at IS NULL
-             AND expires_at > now()) >= 200
+             AND expires_at > now() AND email <> v_email) >= 200
          OR (SELECT count(*) FROM org_invites
               WHERE org_id = p_org_id AND created_at > now() - interval '1 hour') >= 100
       THEN
         RETURN 'too_many';
       END IF;
+      UPDATE org_invites SET revoked_at = now()
+       WHERE org_id = p_org_id AND email = v_email
+         AND accepted_at IS NULL AND revoked_at IS NULL;
       INSERT INTO org_invites (id, org_id, email, org_role, workspaces, invited_by, expires_at)
       VALUES (p_id, p_org_id, v_email, p_org_role,
               COALESCE((SELECT jsonb_agg(jsonb_build_object('workspace_id', e->>'workspace_id',
@@ -147,6 +155,7 @@ BEGIN
     DECLARE
       v_role text;
     BEGIN
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_invites:' || p_org_id, 0));
       v_role := relay_org_role_locked(p_user, p_org_id);
       IF v_role IS NULL OR v_role NOT IN ('owner', 'admin') THEN
         RETURN 'denied';

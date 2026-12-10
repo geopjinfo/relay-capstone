@@ -72,10 +72,13 @@ export function createOrgInviteService(deps: {
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const id = newInviteId();
+      // The contract lowercases it; trimmed again so every limit and lookup sees one spelling.
+      const email = body.email.trim().toLowerCase();
+      // A refusal below returns ok: false, which rolls back the link issued before it.
       return deps.uow.transaction(async ({ invites, tokens, outbox }) => {
         const allowed = await accountTokens.mayResend(
           tokens,
-          { purpose: 'invite', subject: id, email: body.email },
+          { purpose: 'invite', subject: id, email },
           deps.resendPolicy,
         );
         if (!allowed.ok) {
@@ -91,11 +94,11 @@ export function createOrgInviteService(deps: {
         const minted = await accountTokens.issue(tokens, {
           purpose: 'invite',
           subject: id,
-          email: body.email,
+          email,
         });
         const written = await invites.create(user.id, org.value.orgId, {
           id,
-          email: body.email,
+          email,
           orgRole: body.org_role,
           workspaces: body.workspaces.map((w) => ({ workspaceId: w.workspace_id, role: w.role })),
           expiresAt: minted.expiresAt,
