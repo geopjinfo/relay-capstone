@@ -155,8 +155,9 @@ function DecisionBar(props: {
     onConfirm('reject', trimmed);
   };
 
+  // A suggestion fills an empty field and adds to a typed reason, never replacing it.
   const pick = (text: string): void => {
-    setReason(text);
+    setReason((typed) => (typed.trim() === '' ? text : `${typed.trimEnd()} ${text}`));
     if (invalid) setInvalid(false);
     reasonRef.current?.focus();
   };
@@ -218,9 +219,9 @@ function DecisionBar(props: {
         <div
           role="group"
           aria-labelledby="reject-sheet-title"
-          className="sheet-up grid gap-3 rounded-control border border-border bg-surface p-4 shadow-popover"
+          className="sheet-up grid gap-3 rounded-control border border-border bg-surface p-4"
         >
-          <h2 id="reject-sheet-title" className="m-0 text-base">
+          <h2 id="reject-sheet-title" className="m-0 text-sm font-semibold">
             Why are you rejecting it?
           </h2>
           <form noValidate onSubmit={submitReject} className="grid gap-3">
@@ -344,11 +345,6 @@ function ApprovalCard(props: {
           <Hand {...ICON} />
           Approval
         </span>
-        {pending && (
-          <span className="rounded-control bg-subtle px-1.5 font-mono text-xs leading-5 text-fg-muted">
-            waiting <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
-          </span>
-        )}
       </div>
       <figure className="m-0 grid gap-2">
         <WorkflowName runId={approval.run_id} workflowId={approval.workflow_id} />
