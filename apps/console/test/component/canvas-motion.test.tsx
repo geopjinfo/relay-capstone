@@ -78,11 +78,15 @@ describe('builder canvas motion (REQ-355)', () => {
     for (const path of container.querySelectorAll('path.graph-edge-arrive')) {
       expect(path.getAttribute('pathLength')).toBe('1');
     }
+    // One settled state, read as a whole: React Flow takes the canvas's nodes and edges into its
+    // own store after the commit that ends the glide, so the card and links lose their arrival
+    // classes a commit after the canvas box does. Checking them after the box alone raced that
+    // second commit under load (CI, 2026-12-10).
     await waitFor(() => {
       expect(box(container).className).not.toContain('canvas-settle');
+      expect(card(container, id).className).not.toContain('canvas-arrive');
+      expect(container.querySelector('.graph-edge-arrive')).toBeNull();
     });
-    expect(card(container, id).className).not.toContain('canvas-arrive');
-    expect(container.querySelector('.graph-edge-arrive')).toBeNull();
   });
 
   it('REQ-355: a step deleted glides the cards that close the gap, with nothing new arriving', async () => {

@@ -212,6 +212,10 @@ export {
   StripeError,
   type CheckoutRequest,
   type MeterEvent,
+  type PriceChange,
+  type PriceChangePreview,
   type StripeClient,
   type StripeClientConfig,
+  type StripePrice,
+  type StripeSubscription,
 } from './billing/stripe-client.js';
