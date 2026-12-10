@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workflow page layout (REQ-302, D-2161): a signed-in workflow page opens with the page header (id, name, Runs, Test cases, Edit in builder), a fact strip for status, trigger, entry and limits, and the graph above the nodes table and the definition JSON.
 - Signed-in request limit in multi mode (REQ-787, D-2111): with `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, each signed-in user gets `RELAY_RATE_SESSION` (default 1200) platform requests per window across all their sessions, then 429 `rate_limited` with `Retry-After`. Migration 0143 adds the `session` scope to `rate_limit_buckets`. Single mode and the graded OpenAPI document are unchanged; ASVS V2.4.1 moves from Not met to Partial in multi mode.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Noisy-neighbour drill in own workspaces (REQ-740, D-2110): `pnpm drill:noisy-neighbour` now seeds each tenant as its own org and workspace by default (`--workspaces default` keeps E-033's shared workspace); the rerun is EXPERIMENTS.md E-034.
