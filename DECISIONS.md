@@ -7841,3 +7841,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
 - **Why:** cold review of #1128 (D-2441): a member saw the disabled form, the domains and the DNS challenges whenever the api answered 200; a draft could outlive an org change; and a legacy `anyone` left no radio checked and saved into a 400.
 - **Trade-off:** picking a workspace in the switcher already navigates home, so the key is a guard for other ways the shown org can change, not a fix seen today.
+
+## D-2442 The SSO page shows break-glass owners from the api
+- **Date:** 2026-12-10
+- **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
+- **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
+- **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
