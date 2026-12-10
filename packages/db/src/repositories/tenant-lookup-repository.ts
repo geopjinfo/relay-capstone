@@ -10,6 +10,8 @@ export interface TenantLookupRepository {
   workspaceOfWorkflow(workflowId: string): Promise<string | null>;
   /** Every workspace id, sorted, for multi mode's per-workspace background loops (REQ-715). */
   workspaceIds(): Promise<readonly string[]>;
+  /** How many orgs the install holds, for single mode's startup check (REQ-783). */
+  orgCount(): Promise<number>;
 }
 
 export function createTenantLookupRepository(db: Kysely<Database>): TenantLookupRepository {
@@ -23,6 +25,10 @@ export function createTenantLookupRepository(db: Kysely<Database>): TenantLookup
     async workspaceIds() {
       const res = await sql<{ id: string }>`SELECT relay_workspace_ids() AS id`.execute(db);
       return res.rows.map((r) => r.id);
+    },
+    async orgCount() {
+      const res = await sql<{ n: string }>`SELECT relay_org_count() AS n`.execute(db);
+      return Number(res.rows[0]?.n ?? 0);
     },
   };
 }

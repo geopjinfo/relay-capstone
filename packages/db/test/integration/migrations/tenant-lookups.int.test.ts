@@ -86,4 +86,15 @@ describe('tenant lookups (0135)', () => {
     expect([...ids.listed].sort()).toEqual(ids.listed);
     expect(ids.visible).toBe(1);
   });
+
+  it('REQ-783: the api role counts every org through relay_org_count while it sees only its own', async () => {
+    const counted = await asApi('ws_default', async (c) => {
+      const n = await c.query<{ n: string }>('SELECT relay_org_count() AS n');
+      const visible = await c.query('SELECT id FROM organizations');
+      return { n: Number(n.rows[0]?.n), visible: visible.rowCount };
+    });
+    const all = await db.pool.query<{ n: string }>('SELECT count(*) AS n FROM organizations');
+    expect(counted).toEqual({ n: Number(all.rows[0]?.n), visible: 1 });
+    expect(counted.n).toBeGreaterThanOrEqual(2);
+  });
 });
