@@ -549,3 +549,106 @@ describe('org members (REQ-733)', () => {
     expect(kept.rows[0]).toEqual({ n: 1 });
   });
 });
+
+describe('slug redirects (REQ-707)', () => {
+  const CY = 'usr_org_cy';
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${CY}', 'cy@example.com');
+      INSERT INTO organizations (id, name, slug) VALUES ('org_moves', 'Moves', 'moves-old');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES
+        ('ws_moves_a', 'org_moves', 'A', 'alpha'), ('ws_moves_b', 'org_moves', 'B', 'beta');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${CY}', 'org_moves', 'owner');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_moves_a', '${CY}', 'owner'), ('ws_moves_b', '${CY}', 'owner');
+    `);
+  });
+
+  it('REQ-707: a re-slugged org answers to its old slug for 30 days, only for its members, and nobody else can take it', async () => {
+    expect(await orgs.updateOrg(CY, 'org_moves', { slug: 'moves-new' })).toBe('done');
+    expect(await orgs.orgBySlug(CY, 'moves-old')).toMatchObject({
+      orgId: 'org_moves',
+      slug: 'moves-new',
+    });
+    expect(await orgs.orgBySlug(BEN, 'moves-old')).toBeNull();
+    expect(await orgs.slugTaken(BEN, 'org', 'moves-old')).toBe(true);
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_squat',
+        name: 'S',
+        slug: 'moves-old',
+        workspaceId: 'ws_squat',
+      }),
+    ).toBe('slug_taken');
+    expect(await orgs.updateOrg(BEN, 'org_ben', { slug: 'moves-old' })).toBe('slug_taken');
+    const kept = await db.pool.query<{ days: number }>(
+      `SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days
+         FROM slug_redirects WHERE org_id = 'org_moves' AND old_slug = 'moves-old'`,
+    );
+    expect(kept.rows).toEqual([{ days: 30 }]);
+  });
+
+  it('REQ-707: an org takes its own old slug back, and an expired redirect frees the slug', async () => {
+    expect(await orgs.updateOrg(CY, 'org_moves', { slug: 'moves-old' })).toBe('done');
+    expect((await orgs.orgBySlug(CY, 'moves-new'))?.slug).toBe('moves-old');
+    const left = await db.pool.query(
+      `SELECT old_slug FROM slug_redirects WHERE org_id = 'org_moves' AND kind = 'org'`,
+    );
+    expect(left.rows).toEqual([{ old_slug: 'moves-new' }]);
+    await db.pool.query(`UPDATE slug_redirects SET expires_at = now() WHERE org_id = 'org_moves'`);
+    expect(await orgs.orgBySlug(CY, 'moves-new')).toBeNull();
+    expect(await orgs.slugTaken(BEN, 'org', 'moves-new')).toBe(false);
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_later',
+        name: 'L',
+        slug: 'moves-new',
+        workspaceId: 'ws_later',
+      }),
+    ).toBe('done');
+  });
+
+  it("REQ-707: a re-slugged workspace is still found by its old slug, which the org's other workspaces can't take", async () => {
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { slug: 'alpha-two' })).toBe(
+      'done',
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { name: 'A renamed' })).toBe(
+      'done',
+    );
+    expect(
+      (await orgs.workspaces(CY, 'org_moves')).find((w) => w.id === 'ws_moves_a'),
+    ).toMatchObject({ slug: 'alpha-two', name: 'A renamed' });
+    expect(await orgs.slugTaken(CY, 'workspace', 'alpha', 'org_moves')).toBe(true);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { slug: 'alpha' })).toBe(
+      'slug_taken',
+    );
+    expect(
+      await orgs.createWorkspace(CY, 'org_moves', { id: 'ws_moves_c', name: 'C', slug: 'alpha' }),
+    ).toBe('slug_taken');
+    // The same slug in another org is unaffected.
+    expect(await orgs.slugTaken(BEN, 'workspace', 'alpha', 'org_ben')).toBe(false);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha-two', { slug: 'alpha' })).toBe(
+      'done',
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { name: 'A' })).toBe('done');
+  });
+
+  it('REQ-707: an expired workspace redirect resolves nothing, frees the slug, and is cleared by a re-slug that touches it', async () => {
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { slug: 'beta-two' })).toBe('done');
+    await db.pool.query(
+      `UPDATE slug_redirects SET expires_at = now() WHERE org_id = 'org_moves' AND old_slug = 'beta'`,
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { name: 'X' })).toBe('denied');
+    expect(await orgs.slugTaken(CY, 'workspace', 'beta', 'org_moves')).toBe(false);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { slug: 'beta' })).toBe('done');
+    const rows = await db.pool.query<{ old_slug: string; target_workspace: string }>(
+      `SELECT old_slug, target_workspace FROM slug_redirects
+        WHERE org_id = 'org_moves' AND kind = 'workspace' ORDER BY old_slug`,
+    );
+    // The expired 'beta' row is gone; the live ones from earlier renames stay.
+    expect(rows.rows).toEqual([
+      { old_slug: 'alpha', target_workspace: 'ws_moves_a' },
+      { old_slug: 'alpha-two', target_workspace: 'ws_moves_a' },
+    ]);
+  });
+});

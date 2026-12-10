@@ -194,6 +194,7 @@ describe('initial migration', () => {
       '0153_org_members',
       '0154_run_runtime_limits',
       '0155_account_deletion',
+      '0156_slug_redirects',
     ]);
   });
 

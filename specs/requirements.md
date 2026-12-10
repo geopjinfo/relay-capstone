@@ -5319,6 +5319,13 @@ Part two (D-1601) is the panel on the Try page.
 - Lookups that cross workspaces by a client value go through owner's functions keyed by workflow id (`relay_workflow_workspace`), which is server-picked in multi mode; there is no other client-named lookup.
 - A new install-wide unique key fails the `db:int` check, named with its table and columns, until it is made per tenant or reviewed. A reviewed entry whose index is gone, or that now holds a tenant column, is reported as stale.
 
+### REQ-707 Org and workspace slugs (v3 Should, T0)
+- Slugs are 3 to 40 lower-case letters, digits or single hyphens, and reserved words are refused (REQ-730, D-2142). An org slug is unique across the install and a workspace slug inside its org.
+- Re-slugging an org or a workspace leaves the old slug as a redirect for 30 days (migration 0156, D-2211). In that window the old slug still opens the org for its members, and still names the workspace in the org's workspace routes. Answers carry the current slug, so the console can move its address.
+- Nobody else can take a slug a live redirect holds: another org can't take an org's old slug, and another workspace in the org can't take a workspace's old slug. Each is a 409 `slug_taken`, and `GET /slugs/check`, which answers for the create dialogs, says taken. The org or workspace that gave it up can take it back through a rename, which ends the redirect.
+- An expired redirect resolves nothing and frees the slug. An org re-slug clears the org's expired org redirects; a workspace re-slug clears expired ones for the two slugs it touches.
+- A slug is never an authorization input: an old slug answers only to the org's members, exactly as the current one does, and a stranger reads it as missing.
+
 ## v3 T2 sign-up primitives
 
 ### REQ-721 Single-use account tokens (v3 Must, T2)

@@ -6895,3 +6895,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** a hand-written audit goes stale with the next migration. Reading the catalog makes each new global key a review decision in the PR that adds it.
 - **Trade-off:** the list is long (77 keys) and names indexes, so a rename touches it; the stale check makes that loud rather than silent. Email and SSO identities stay global, which per-org SSO (REQ-736) must revisit.
 
+## D-2211 Old slugs resolve for 30 days and stay reserved meanwhile
+- **Date:** 2026-12-10
+- **Decision:** a re-slug writes the old slug to `slug_redirects` (org-keyed, read only by owner's functions) with a 30-day expiry. Org lookups and the workspace update path fall back to a live redirect when no current slug matches; the answer carries the current slug. Every write that claims a slug takes `pg_advisory_xact_lock` on it (a pair in sorted order for a re-slug) after its row locks, then refuses a slug another org's or workspace's live redirect holds with the same unique_violation a taken slug raises, so the api's `slug_taken` mapping is unchanged. The api resolves rather than answering 3xx, so JSON clients and the console need nothing new.
+- **Why:** links and bookmarks survive a rename, and a freed slug can't be grabbed to catch traffic meant for the old owner. 30 days matches the plan's window and is long enough for shared links to be noticed.
+- **Trade-off:** the lookup costs one more indexed probe on a miss. The table's workspace column is `target_workspace`, not `workspace_id`, on purpose: the api has no grant on it and rows are found by org, so the REQ-703 lint holds it to the org rule; a future api grant must add the workspace policy first. Expired rows of an org that never writes again stay until the org goes. Personal orgs made by sign-up must claim their slug through the same check once that lane lands.
+
