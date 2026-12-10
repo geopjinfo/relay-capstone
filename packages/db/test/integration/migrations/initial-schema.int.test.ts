@@ -180,9 +180,10 @@ describe('initial migration', () => {
       '0139_stripe_meter_reports',
       '0140_workflow_slugs',
       '0141_workspace_list',
+      '0142_role_statement_timeouts',
       '0143_jobs_org_id',
       '0144_jobs_org_validate',
-      '0145_org_claim_marks',
+      '0148_org_claim_marks',
     ]);
   });
 

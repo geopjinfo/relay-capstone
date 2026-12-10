@@ -80,6 +80,31 @@ describe('builder canvas', () => {
     expect(document.title).toBe(`Builder: ${WF} · Relay`);
   });
 
+  it('REQ-315: the builder goes full bleed, with its title and way back in a bar of its own', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
+    });
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: `Builder: ${workflowFor(WF).name}`,
+    });
+    // The nav column steps aside from md up; the wrapped mobile row stays, so a phone can leave.
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveClass('md:hidden');
+    expect(screen.getByRole('main')).not.toHaveClass('max-w-[80rem]');
+    const bar = title.closest<HTMLElement>('[data-builder-bar]');
+    if (bar === null) throw new Error('the title sits outside the builder bar');
+    expect(within(bar).getByRole('link', { name: 'Back to the workflow' })).toHaveAttribute(
+      'href',
+      `#/workflows/${WF}`,
+    );
+    // Every other page keeps the nav column and the capped page.
+    window.location.hash = `#/workflows/${WF}`;
+    expect(await screen.findByRole('link', { name: 'Open in builder' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Main' })).not.toHaveClass('md:hidden');
+    expect(screen.getByRole('main')).toHaveClass('max-w-[80rem]');
+  });
+
   it('REQ-315: a token tab gets no builder and makes no call for it', async () => {
     const { calls } = renderConsole({ hash: `#/workflows/${WF}/builder` });
     expect(

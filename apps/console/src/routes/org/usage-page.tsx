@@ -4,7 +4,12 @@ import type { JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
-import { currentOrgSlug, useMyOrgs, useOrgUsage } from '../../hooks/use-org-settings.js';
+import {
+  currentOrgSlug,
+  useActiveWorkspace,
+  useMyOrgs,
+  useOrgUsage,
+} from '../../hooks/use-org-settings.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 const METRIC_NAMES: Record<UsageMetric, string> = {
@@ -64,7 +69,7 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
       )}
       {level === 'over' && (
         <p className="m-0 text-sm text-danger-text">
-          At the limit. New {name.toLowerCase()} are refused until the period resets.
+          At the limit. Anything more is refused until the period resets.
         </p>
       )}
       {line.by_workspace.length > 1 && (
@@ -109,7 +114,8 @@ const UNAVAILABLE = (
 /** Admin > Usage and limits (REQ-755): this period's use against the org's plan. */
 export function UsagePage(): JSX.Element {
   const orgs = useMyOrgs();
-  const slug = orgs.data ? currentOrgSlug(orgs.data) : null;
+  const active = useActiveWorkspace();
+  const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const usage = useOrgUsage(slug);
   if (orgs.isPending) return <Loading />;
   if (orgs.isError) return <ErrorBanner error={orgs.error} onRetry={() => void orgs.refetch()} />;

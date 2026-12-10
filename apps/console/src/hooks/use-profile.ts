@@ -35,6 +35,18 @@ export function useBootFlagsQuery(): UseQueryResult<FlagsResponse> {
   });
 }
 
+/**
+ * Multi-tenant installs (REQ-701) report `RELAY_TENANCY` on in production; only they serve
+ * `/me/orgs`, so the switcher waits for it rather than asking every api. Read by name until the
+ * flag is in the contract registry.
+ */
+export function multiTenancyEnabled(boot: FlagsResponse | undefined): boolean {
+  const flag: string = 'RELAY_TENANCY';
+  return (
+    boot?.profile === 'production' && boot.flags.some(({ name, value }) => name === flag && value)
+  );
+}
+
 /** The api serves the gateway's log only in production with `RELAY_AI_GATEWAY` on (REQ-419). */
 export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   return (

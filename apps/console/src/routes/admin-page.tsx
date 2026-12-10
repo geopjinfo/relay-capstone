@@ -21,7 +21,9 @@ import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { AccessPolicyPage } from './org/access-policy-page.js';
 import { OrgMembersPage } from './org/org-members-page.js';
+import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
+import { BillingPage } from './org/billing-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
@@ -30,11 +32,11 @@ import { MemberRoleGuidance } from './settings-page.js';
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin', 'organization', 'projects'] },
+  { label: 'Workspace', pages: ['admin', 'organization', 'workspaces', 'projects'] },
   { label: 'Access', pages: ['members', 'org-members', 'api-keys', 'security', 'access'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
-  { label: 'Limits', pages: ['limits', 'usage'] },
+  { label: 'Limits', pages: ['limits', 'usage', 'billing'] },
   { label: 'System', pages: ['system', 'features'] },
   { label: 'AI', pages: ['ai'] },
 ];
@@ -68,6 +70,12 @@ function bootFlagEnabled(boot: FlagsResponse, flag: FlagName): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
 }
 
+// RELAY_BILLING joins the flag registry with the billing api (REQ-771), so it is read by name.
+function billingEnabled(boot: FlagsResponse): boolean {
+  const flag: string = 'RELAY_BILLING';
+  return boot.flags.some(({ name, value }) => name === flag && value);
+}
+
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
@@ -77,11 +85,13 @@ function AdminNav({
   production,
   projects,
   ai,
+  billing,
 }: {
   writable: boolean;
   production: boolean;
   projects: boolean;
   ai: boolean;
+  billing: boolean;
 }): JSX.Element {
   return (
     <nav
@@ -97,7 +107,12 @@ function AdminNav({
                 page === 'security' ? production && writable : writable || !isManagementPage(page),
               )
               // The organization and its projects come with the same flag (REQ-448).
-              .filter((page) => projects || (page !== 'projects' && page !== 'organization'))
+              .filter(
+                (page) =>
+                  projects ||
+                  (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
+              )
+              .filter((page) => billing || page !== 'billing')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -205,8 +220,10 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'members' ||
       page === 'ai' ||
       page === 'usage' ||
+      page === 'billing' ||
       page === 'access' ||
       page === 'org-members' ||
+      page === 'workspaces' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -271,12 +288,18 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </p>
           );
         return <OrganizationPage writable={writable} />;
+      case 'workspaces':
+        if (graded) return <p>Workspaces are available in production.</p>;
+        return <WorkspacesPage />;
       case 'org-members':
         if (graded) return <p>Organization members are available in production.</p>;
         return <OrgMembersPage />;
       case 'usage':
         if (graded) return <p>Usage and limits are available in production.</p>;
         return <UsagePage />;
+      case 'billing':
+        if (graded) return <p>Plan and billing are available in production.</p>;
+        return <BillingPage />;
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
         return <AccessPolicyPage writable={writable} />;
@@ -357,6 +380,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
           verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
         }
         ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
+        billing={verified !== undefined && billingEnabled(verified.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
