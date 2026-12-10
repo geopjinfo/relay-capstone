@@ -48,9 +48,20 @@ export interface AccountRepository {
   unlinkIdentity(userId: string, issuer: string): Promise<UnlinkOutcome>;
   /** Marks the email verified, keeping the first time it was; false for an unknown user. */
   markEmailVerified(userId: string): Promise<boolean>;
+  /**
+   * Deletes the user through an owner's function, unless they are the only owner of an org or a
+   * workspace: then `sole_owner`, and nothing changes. `busy` when they became an owner of
+   * another org while it ran; retrying is safe. Keys they made are revoked, not deleted.
+   */
+  deleteAccount(userId: string): Promise<DeleteAccountOutcome>;
   /** Ends every session of the user, such as after a password reset; how many ended. */
   endAllSessions(userId: string): Promise<number>;
 }
+
+export type DeleteAccountOutcome = 'deleted' | 'not_found' | 'sole_owner' | 'busy';
+const DELETE_OUTCOMES: readonly string[] = ['deleted', 'not_found', 'sole_owner', 'busy'];
+const isDeleteOutcome = (v: unknown): v is DeleteAccountOutcome =>
+  typeof v === 'string' && DELETE_OUTCOMES.includes(v);
 
 export type UnlinkOutcome = 'unlinked' | 'not_linked' | 'last_method';
 const UNLINK_OUTCOMES: readonly string[] = ['unlinked', 'not_linked', 'last_method'];
@@ -141,6 +152,14 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
     async endAllSessions(userId) {
       const res = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
       return Number(res.numDeletedRows);
+    },
+
+    async deleteAccount(userId) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_delete_account(${userId}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isDeleteOutcome(outcome)) throw new Error('relay_delete_account answered unexpectedly');
+      return outcome;
     },
 
     async unlinkIdentity(userId, issuer) {

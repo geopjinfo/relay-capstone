@@ -178,6 +178,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /auth/{provider}/start': exempt('Sign-in starts before any tenant is known.'),
   'GET /auth/{provider}/callback': exempt('Sign-in finishes before any tenant is known.'),
   'GET /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'DELETE /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'GET /auth/options': exempt(
     "Sign-in options are the install's, shown before any tenant is known.",
   ),

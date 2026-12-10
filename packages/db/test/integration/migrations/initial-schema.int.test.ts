@@ -193,6 +193,7 @@ describe('initial migration', () => {
       '0152_email_verification',
       '0153_org_members',
       '0154_run_runtime_limits',
+      '0155_account_deletion',
     ]);
   });
 

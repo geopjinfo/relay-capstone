@@ -4,6 +4,7 @@ import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService } from '../services/login-service.js';
 import type { ProviderSignInService } from '../services/provider-sign-in-service.js';
 import type { AccountUser, TotpEnrolmentService } from '../services/totp-enrolment-service.js';
+import { clearedSessionCookie } from '../lib/session-token.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 // A TOTP secret or the person's own details are in these answers: nothing in between may keep them.
@@ -35,6 +36,11 @@ export interface AccountController {
   disableTotp(
     token: string | null,
     code: string,
+    trail: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
+  deleteAccount(
+    token: string | null,
+    confirm: { readonly email: string; readonly code?: string | undefined },
     trail: AuthTrail,
   ): Promise<HttpResult<null | ErrorBody>>;
 }
@@ -97,6 +103,23 @@ export function createAccountController(deps: {
         SUCCESS_STATUS.unlinkIdentity,
         await deps.providers.unlink(caller(who), provider, trail),
       );
+    },
+    async deleteAccount(token, confirm, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      const res = await deps.account.deleteAccount(
+        caller(who),
+        confirm,
+        (code) => deps.totp.proveCode(who.user, code),
+        trail,
+      );
+      if (!res.ok) return toErrorResult(res.error);
+      // Its sessions went with the account; this clears the browser's copy too.
+      return {
+        status: SUCCESS_STATUS.deleteAccount,
+        body: null,
+        headers: { ...NO_STORE, 'set-cookie': clearedSessionCookie() },
+      };
     },
     async getAccount(token) {
       const who = await signedIn(token);
