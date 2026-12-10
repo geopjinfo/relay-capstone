@@ -175,7 +175,16 @@ describe('run detail v2', () => {
   it('REQ-245: the run page reads as the app preview: eyebrow, status by the title, titled panels', async () => {
     renderSignedIn({
       hash: '#/runs/run_1?step=2',
-      routes: { 'GET /runs/run_1': () => json(200, failed) },
+      routes: {
+        'GET /runs/run_1': () => json(200, failed),
+        'GET /runs/run_1/version': () =>
+          json(200, {
+            run_id: 'run_1',
+            workflow_id: failed.workflow_id,
+            workflow_version: 3,
+            current_version: 3,
+          }),
+      },
     });
     await screen.findByRole('table', { name: 'Step timeline' });
     const header = document.getElementById('run-title')?.closest('[data-page-header]');
@@ -184,6 +193,7 @@ describe('run detail v2', () => {
     const eyebrow = header.querySelector('[data-eyebrow]');
     if (!(eyebrow instanceof HTMLElement)) throw new Error('no eyebrow');
     expect(within(eyebrow).getByRole('link', { name: failed.workflow_name })).toBeVisible();
+    expect(await within(eyebrow).findByText('Ran on v3')).toBeVisible();
     expect(within(header).getByText('Failed')).toBeVisible();
     for (const name of ['What happened', 'Timeline', 'Trigger input', 'Graph']) {
       const heading = screen.getByRole('heading', { level: 2, name });
@@ -364,6 +374,10 @@ describe('run detail v2', () => {
       routes: { 'GET /runs/run_1': () => json(200, failed) },
     });
     expect(await screen.findByText(/Step 9 isn.t in this run yet\./)).toBeInTheDocument();
+    // Framed like an open step, so the pair under the timeline keeps its shape (D-2352).
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Step 9' }).closest('[data-panel]'),
+    ).not.toBeNull();
   });
 
   it('REQ-245: a waiting run is approved inline, after a confirm, and says so', async () => {

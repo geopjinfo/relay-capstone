@@ -229,7 +229,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
 }
 
 /**
- * The v2 run detail (REQ-245) for a signed-in session: a two-row summary, the run's error or
+ * The v2 run detail (REQ-245) for a signed-in session: a header and fact strip, the run's error or
  * why it waits (with Approve and Reject on a waiting gate), the steps as a waterfall, and the
  * step named in the URL in a tabbed inspector. It polls like v1 until the run ends.
  */
@@ -354,10 +354,19 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
           >
             {props.step !== null &&
               (step === undefined ? (
-                <p className="m-0 text-sm text-fg-muted">
-                  Step {props.step} isn&apos;t in this run yet.{' '}
-                  <a href={runStepHref(runId, null)}>Close</a>
-                </p>
+                <Panel
+                  titleId="step-title"
+                  title={`Step ${String(props.step)}`}
+                  actions={
+                    <a href={runStepHref(runId, null)} className="text-sm">
+                      Close
+                    </a>
+                  }
+                >
+                  <p className="m-0 text-sm text-fg-muted">
+                    Step {props.step} isn&apos;t in this run yet.
+                  </p>
+                </Panel>
               ) : (
                 <StepInspector
                   key={step.step_seq}

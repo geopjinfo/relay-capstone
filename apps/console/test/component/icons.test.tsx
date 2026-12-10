@@ -102,7 +102,7 @@ describe('icon system (REQ-304)', () => {
 
   it('REQ-304: the run waterfall shows each step type as icon and name', () => {
     const waterfall = readFileSync(join(consoleDir, 'src/components/run-waterfall.tsx'), 'utf8');
-    expect(waterfall).toMatch(/<NodeTypeIcon type=\{step\.type\}( tile)? \/>/);
+    expect(waterfall).toMatch(/<NodeTypeIcon type=\{step\.type\} tile \/>/);
     expect(waterfall).not.toMatch(/>\{step\.type\}</);
   });
 });
