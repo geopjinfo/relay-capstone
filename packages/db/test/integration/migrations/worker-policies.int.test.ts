@@ -39,6 +39,7 @@ beforeAll(async () => {
   url.username = LOGIN;
   url.password = PASSWORD;
   worker = new pg.Pool({ connectionString: url.toString(), max: 2 });
+  worker.on('error', () => undefined);
 });
 afterAll(async () => {
   await worker.end();
