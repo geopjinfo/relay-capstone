@@ -93,11 +93,15 @@ describe('lease service with concurrency keys', () => {
 });
 
 describe('lease service with the fair claim', () => {
-  it('REQ-742: the worker claims with claimFair, passing its org cap, and never with claimNext', async () => {
+  it('REQ-742, REQ-744: the worker claims with claimFair, passing its org cap and plan caps, and never with claimNext', async () => {
     const { uow, claimFair, claimNext, claimKeyed } = fakeUow([claimed('run_f')]);
-    const leases = createLeaseService(uow, { ...keyed, fairClaim: { orgCap: 3 } }, { log: silent });
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, fairClaim: { orgCap: 3, planCaps: true } },
+      { log: silent },
+    );
     expect(await leases.claim()).toMatchObject({ runId: 'run_f' });
-    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 3, []);
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 3, [], undefined, true);
     expect(claimNext).not.toHaveBeenCalled();
     expect(claimKeyed).not.toHaveBeenCalled();
   });
@@ -106,7 +110,7 @@ describe('lease service with the fair claim', () => {
     const { uow, claimFair } = fakeUow([claimed('a'), claimed('b'), null]);
     const leases = createLeaseService(
       uow,
-      { ...keyed, fairClaim: { orgCap: null } },
+      { ...keyed, fairClaim: { orgCap: null, planCaps: false } },
       { log: silent },
     );
     expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['a', 'b']);
@@ -132,7 +136,7 @@ describe('lease service workspace scope', () => {
     });
     const leases = createLeaseService(
       uow,
-      { ...keyed, fairClaim: { orgCap: null } },
+      { ...keyed, fairClaim: { orgCap: null, planCaps: false } },
       { log: silent },
     );
     expect(await leases.claim()).toMatchObject({ runId: 'run_b', workspaceId: 'ws_b' });
@@ -193,8 +197,12 @@ describe('lease service with suspended orgs', () => {
     expect(claimNext).toHaveBeenCalledWith('w1', 10_000, [], filter);
     await createLeaseService(uow, { ...multi, concurrencyKeys: true }, { log: silent }).claim();
     expect(claimKeyed).toHaveBeenCalledWith('w1', 10_000, [], filter);
-    await createLeaseService(uow, { ...multi, fairClaim: { orgCap: 2 } }, { log: silent }).claim();
-    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 2, [], filter);
+    await createLeaseService(
+      uow,
+      { ...multi, fairClaim: { orgCap: 2, planCaps: true } },
+      { log: silent },
+    ).claim();
+    expect(claimFair).toHaveBeenCalledWith('w1', 10_000, 2, [], filter, true);
     const claimBatch = vi.fn<JobRepository['claimBatch']>(() => Promise.resolve([]));
     await createLeaseService(
       {

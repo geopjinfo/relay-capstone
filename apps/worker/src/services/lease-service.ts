@@ -53,9 +53,10 @@ export interface LeaseSettings {
   readonly concurrencyKeys?: boolean;
   /**
    * RELAY_FAIR_CLAIM (REQ-742): claim with the fair claim, one job per transaction, holding each
-   * org under `orgCap` live leases when set. Off, the claim statements are the graded ones.
+   * org under `orgCap` live leases when set, and, with `planCaps` (multi mode, REQ-744), under its
+   * plan's `running_jobs`. Off, the claim statements are the graded ones.
    */
-  readonly fairClaim?: { readonly orgCap: number | null };
+  readonly fairClaim?: { readonly orgCap: number | null; readonly planCaps: boolean };
   /**
    * Multi mode (REQ-780 part two): every claim passes over suspended orgs' jobs, which stay
    * queued until the suspension is lifted. Off, the claim statements are the ones before it.
@@ -244,7 +245,8 @@ export function createLeaseService(
           settings.leaseMs,
           fair.orgCap,
           settings.features ?? [],
-          ...suspendedFilter,
+          suspendedFilter[0],
+          fair.planCaps,
         );
         return {
           ok: true,

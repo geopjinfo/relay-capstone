@@ -923,10 +923,11 @@ describe('worker AI budgets config (REQ-417)', () => {
     expect(loadWorkerConfig(PROD).fairClaim).toBeNull();
     expect(loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
       orgCap: null,
+      planCaps: false,
     });
     expect(
       loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_FAIR_ORG_CAP: '4' }).fairClaim,
-    ).toEqual({ orgCap: 4 });
+    ).toEqual({ orgCap: 4, planCaps: false });
     expect(errorFor({ ...BASE, RELAY_FAIR_CLAIM: 'true' }).variables).toContain('RELAY_FAIR_CLAIM');
     expect(
       errorFor({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_CONCURRENCY_KEYS: 'true' }).variables,
@@ -993,6 +994,13 @@ describe('multi-mode AI keys (REQ-754)', () => {
     RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
   };
   const PRISM = { AI_PROVIDER: 'prism', RELAY_AI_GATEWAY: 'true' };
+
+  it('REQ-744: in multi mode the fair claim also holds each org to its plan running_jobs', () => {
+    expect(loadWorkerConfig({ ...MULTI, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
+      orgCap: null,
+      planCaps: true,
+    });
+  });
 
   it('REQ-754: a multi-mode worker with a real key needs the cost ledger, so operator-key spend is metered', () => {
     const err = errorFor({ ...MULTI, ...PRISM });

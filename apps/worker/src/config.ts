@@ -625,7 +625,7 @@ export interface WorkerConfig {
   /** RELAY_THROTTLE_KEYS: the keyed claim also holds each throttle key to its starts per window (REQ-266). */
   readonly throttleKeys: boolean;
   /** RELAY_FAIR_CLAIM on: the claim shares workers across orgs (REQ-742); null claims as before. */
-  readonly fairClaim: { readonly orgCap: number | null } | null;
+  readonly fairClaim: { readonly orgCap: number | null; readonly planCaps: boolean } | null;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -935,7 +935,8 @@ export function loadWorkerConfig(
     concurrencyKeys: flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS'),
     throttleKeys: flagOn(profile.flags, 'RELAY_THROTTLE_KEYS'),
     fairClaim: flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
-      ? { orgCap: e.RELAY_FAIR_ORG_CAP ?? null }
+      ? // Plan limits hold only in multi mode (REQ-752), so only there is the plan's cap read.
+        { orgCap: e.RELAY_FAIR_ORG_CAP ?? null, planCaps: multi }
       : null,
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
