@@ -7220,3 +7220,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
+
+## D-2274 The workflows list filters its loaded rows by name or id
+- **Date:** 2026-12-10
+- **Decision:** a search box above the workflows table filters the rows already loaded, case-insensitive on name or id, with a `role="status"` count beside it. While more pages remain the count says "loaded" and to load more; no match shows a Clear the filter button. The text stays in component state, not the URL.
+- **Why:** the app preview audit's workflows-list row asks for a count of matches next to the search; the console list had no search at all. Filtering what's loaded needs no API change and answers at once; the count is honest about pages not yet loaded.
+- **Trade-off:** it doesn't search past the loaded pages; a workspace with more than 50 workflows has to Load more first, and the count says so. A server-side name filter can replace it later without changing the control.
