@@ -6,7 +6,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Deleting the account while it owns an org or workspace alone says what to do (REQ-726, D-2128): the 409 `sole_org_owner` shows a line linking to Organization members, and the Account page is read again.
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Signed-in request limit in multi mode (REQ-787, D-2111): with `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, each signed-in user gets `RELAY_RATE_SESSION` (default 1200) platform requests per window across all their sessions, then 429 `rate_limited` with `Retry-After`. Migration 0146 adds the `session` scope to `rate_limit_buckets`. Single mode and the graded OpenAPI document are unchanged; ASVS V2.4.1 moves from Not met to Partial in multi mode.
