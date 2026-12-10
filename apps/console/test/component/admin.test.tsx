@@ -52,6 +52,65 @@ it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async
   expect(await axeViolations(document.body)).toEqual([]);
 });
 
+it('REQ-437: filters Admin navigation links by label', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const nav = within(await screen.findByRole('navigation', { name: 'Admin' }));
+  await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'runtime');
+
+  expect(nav.getByRole('link', { name: 'Runtime limits' })).toBeInTheDocument();
+  expect(nav.queryByRole('link', { name: 'Workspace overview' })).not.toBeInTheDocument();
+  expect(nav.getByRole('status')).toHaveTextContent('1 setting');
+});
+
+it('REQ-437: filters Admin navigation by group label', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const nav = within(await screen.findByRole('navigation', { name: 'Admin' }));
+  await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'access');
+
+  expect(nav.getByRole('heading', { name: 'Access' })).toBeInTheDocument();
+  expect(nav.getByRole('link', { name: 'Members and roles' })).toBeInTheDocument();
+  expect(nav.getByRole('link', { name: 'Sign-in and access' })).toBeInTheDocument();
+  expect(nav.queryByRole('heading', { name: 'Workspace' })).not.toBeInTheDocument();
+});
+
+it('REQ-437: reports no matching Admin settings', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const nav = within(await screen.findByRole('navigation', { name: 'Admin' }));
+  await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'nonesuch');
+
+  expect(nav.getByText('No settings match “nonesuch”.')).toBeInTheDocument();
+  expect(nav.getByRole('status')).toHaveTextContent('0 settings');
+  expect(nav.queryByRole('link')).not.toBeInTheDocument();
+});
+
+it('REQ-437: Escape clears the Admin navigation filter without moving focus', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const nav = within(await screen.findByRole('navigation', { name: 'Admin' }));
+  const search = nav.getByRole('searchbox', { name: 'Find a setting' });
+  await user.type(search, 'runtime');
+  const hash = window.location.hash;
+  await user.keyboard('{Escape}');
+
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('');
+  expect(window.location.hash).toBe(hash);
+  expect(nav.getByRole('link', { name: 'Workspace overview' })).toBeInTheDocument();
+});
+
+it('REQ-437: marks matching text without changing link names', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/admin' });
+  const nav = within(await screen.findByRole('navigation', { name: 'Admin' }));
+  await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'run');
+
+  const link = nav.getByRole('link', { name: 'Runtime limits' });
+  expect(within(link).getByText('Run', { selector: 'mark' })).toBeInTheDocument();
+});
+
 it('REQ-432: keyboard navigation lets the Admin heading scroll into view after restoration', async () => {
   const user = userEvent.setup();
   const focus = vi.spyOn(HTMLElement.prototype, 'focus');

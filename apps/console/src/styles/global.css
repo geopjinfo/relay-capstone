@@ -726,6 +726,21 @@
   }
 }
 
+/* Only the Admin section pane fades on section changes; the nav stays stable. */
+.section-fade {
+  animation: section-fade var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes section-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 /*
  * The active tab's underline slides to the tab picked (D-2280). Base UI sets the active tab's
  * box as variables, which TabIndicator's classes read; only the position transitions (ADR-0005

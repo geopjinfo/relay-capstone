@@ -7772,3 +7772,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a keyboard move pans with duration 0 (`goTo(id, true)`); other jumps keep the eased pan. The canvas also remembers the card the arrows move, and when it is drawn again while focus sits on the page, it takes focus back. A real blur (the element still in the page) ends that claim, so a click elsewhere is never undone. The test now sends its presses back to back.
 - **Trade-off:** the view jumps rather than glides while you nudge a card past the edge. With the refocus alone, 3 of 60 fast presses were still lost while the card was out of the page, so the instant pan is the fix and the refocus is the backstop.
 
+## D-2381 Admin settings search and section fade
+- **Date:** 2026-12-10
+- **Decision:** Settings > Admin keeps the left navigation in place while a labelled search field filters setting links by their visible label or group. Matching label text is marked in the link, the current result count is announced politely, and Escape clears the field without changing focus or the URL. Changing Admin sections keys a fade-in wrapper inside the right-hand section only, with the motion-cut rule removing the effect under reduced motion.
+- **Why:** Admin has enough settings that finding one by group or name is faster than scanning every link, and animating only the content pane confirms the section change without making the navigation feel unstable.
+- **Trade-off:** A group-label match keeps the whole group visible but only labels that contain the typed text are marked, so links in a matched group are not decorated unless their own text also matches.
+

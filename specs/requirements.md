@@ -3350,6 +3350,7 @@ Depends on REQ-212, REQ-223, REQ-233, REQ-237 and REQ-432. Decision D-920.
 - Each section uses its existing management workflow and API routes. Production owners and admins can manage API keys, secret versions, outbound endpoints and deliveries, and pause or resume schedules. Other workspace members can inspect schedules when API permissions allow and have no schedule write controls or access to credential management. Inbound webhooks retain their existing section.
 - API key creation and outbound signing-secret issuance retain their pending navigation guards. One-time values from a visit the user leaves are discarded, including when issuance completes after navigation. Secret values remain write-only.
 - `RELAY_ADMIN_INTEGRATIONS` defaults off and is production-only. When enabled, Admin explains which backing deployment flag must be enabled for an unavailable section and skips its management API calls. When off, the existing screens keep their endpoint-based availability handling. Graded and demo-token management behavior stays unchanged.
+- The Admin navigation has a Find a setting field that filters links by name or group, marks the match and says how many settings match; Esc clears it. Switching section fades the content in, not the navigation (none under reduced motion).
 
 ### REQ-443 Features in Admin (v2 Must, G9, size S)
 
