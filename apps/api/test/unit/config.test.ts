@@ -1087,7 +1087,7 @@ describe('stripe billing config (REQ-771)', () => {
     expect(loadApiConfig(env).billing?.checkout).toEqual({
       secretKey: 'k'.repeat(32),
       teamPriceId: 'price_Team123',
-      returnUrl: 'https://relay.example.com/#/billing',
+      returnUrl: 'https://relay.example.com/console/#/billing',
     });
     const without = (name: keyof typeof env) =>
       errorFor(Object.fromEntries(Object.entries(env).filter(([k]) => k !== name))).variables;

@@ -10,7 +10,7 @@ import {
 import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 
 const log = pino({ level: 'silent' });
-const RETURN = 'https://relay.example.com/#/billing';
+const RETURN = 'https://relay.example.com/console/#/billing';
 
 function setup(account: Partial<BillingAccount> = {}, failWith?: Error) {
   const calls: { method: string; args: unknown[] }[] = [];

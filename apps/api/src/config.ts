@@ -1316,7 +1316,7 @@ function checkoutOf(e: {
     : {
         secretKey: e.STRIPE_SECRET_KEY,
         teamPriceId: e.STRIPE_TEAM_PRICE_ID,
-        returnUrl: `${base}/#/billing`,
+        returnUrl: `${base}/console/#/billing`,
       };
 }
 

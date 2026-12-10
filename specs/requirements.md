@@ -5517,7 +5517,7 @@ Part three (D-2077) lets an org owner start and manage the subscription.
 - Only an owner's signed-in session may call them; no API key or the demo token can. A Checkout started twice within the same 10-minute window replays one Stripe session.
 - `GET /billing` answers the status, when a failing streak began, and whether a customer exists.
 - `POST /billing/checkout` takes `{"plan_key": "team"}` (other keys are 400), makes the org a Stripe customer if it isn't one (the key `relay-customer-<org>` lets a retry within 24 h reuse it), and answers the Checkout URL. It is refused with 400 while the org's subscription is `active` or `past_due`, so a second subscription can't bill twice.
-- `POST /billing/portal` answers a Customer Portal URL for the org's customer, or 404 before there is one. Both pages send the browser back to `<RELAY_PUBLIC_URL>/#/billing`.
+- `POST /billing/portal` answers a Customer Portal URL for the org's customer, or 404 before there is one. Both pages send the browser back to `<RELAY_PUBLIC_URL>/console/#/billing` (the console page, with `?checkout=done` or `?checkout=cancelled` after Checkout).
 - Each started Checkout and opened Portal is an audit row (`platform`, `checkout_started` or `portal_opened`). Stripe is called between short transactions, never inside one; a Stripe failure is logged with Stripe's status and code and answered 500.
 
 ### REQ-772 Metered usage to Stripe (v3 Could, T7)
