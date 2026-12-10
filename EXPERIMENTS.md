@@ -520,6 +520,39 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Decision:** this is the bar for REQ-742 (D-2102): with the fair claim on, B's p95 at these settings should be about one claim cycle, not a fraction of A's drain. Rerun the drill with `--workspaces own` once REQ-714 lands, and with `RELAY_FAIR_CLAIM` on after REQ-742. Raw output (the drill's table and JSON line) is kept outside the repository with the other run output.
 - **Cross-check:** the worker-tenancy lane measured org B on another 4-core host with tenants in their own workspaces: p50 79 s and p95 105 s at 1 worker, p50 5.8 s and p95 32 s at 3 workers (E-031). Both runs show the same shape: B waits behind A's flood, and the wait only shrinks as fast as the drain does.
 
+## E-032 Slow-tenant drill: another tenant's latency with the hold cap off and on (REQ-746)
+- **Question:** when one tenant's slow transactions take every connection of the api's pool, how long does another tenant's short request wait, and does the request hold cap bound it?
+- **Setup:** branch `feature/db-fairness` on main `58cd6b68`, `pnpm drill:slow-tenant` (`test/drills/slow-tenant.drill.ts`): one pool of 4 connections. Tenant A runs 4 loops of one-statement transactions that each sleep 1 s; tenant B runs one loop of `SELECT now()` transactions with a 20 ms pause between them, timed from asking for the transaction to its commit, pool wait included. Three 10 s phases: B alone, B beside A with no cap, B beside A with a 250 ms cap cancelling from its own one-connection pool. Postgres 16 (`pgvector/pgvector:0.8.7-pg16`) in Docker on a 4 vCPU cloud container. Two runs.
+- **Result:**
+
+  | Phase | B requests | B p50 | B p95 | B max | B errors | A committed | A cut by the cap |
+  |---|---|---|---|---|---|---|---|
+  | B alone | 436, 437 | 2.2, 2.3 ms | 4.0, 3.5 ms | 19.8, 19.6 ms | 0 | none | none |
+  | Beside A, cap off | 10, 10 | 984 ms | 986, 988 ms | 986, 988 ms | 0 | 40, 40 | 0 |
+  | Beside A, cap 250 ms | 39, 39 | 237 ms | 241 ms | 243, 251 ms | 0 | 0 | 156, 156 |
+
+- **What the numbers say:** with the pool full, B waits for whichever A transaction ends first, so its latency is A's transaction length: about 1 s with no cap, about one cap with it. The cap moves B's p95 from 988 ms to 241 ms and lets it through four times as often, but it is still sixty times B's idle p95. The cap limits how long a slow tenant can make others wait; it doesn't give them their own share of the pool, and every A transaction longer than the cap now fails.
+- **Decision:** ship the cap off by default (D-2101). An operator turns it on with a value well above the slowest legitimate request transaction, as a backstop against one tenant holding the pool, not as the fairness mechanism; per-tenant pool shares or admission (REQ-743) are what bring B back near idle.
+
+## E-034 Noisy-neighbour drill with each tenant in its own org and workspace (REQ-740, REQ-714)
+- **Question:** E-033 ran both tenants in `ws_default` because the worker could only write steps there. With worker tenancy on main (REQ-714 part one, PR #948), does B's wait change when A and B are separate orgs with separate workspaces, as REQ-740 describes them?
+- **Setup:** main at afb2fa84 plus this change (the `--workspaces own` refusal lifted, `own` the default; no engine change). Same machine class and settings as E-033: a fresh Postgres 16.16 (`pgvector/pgvector:0.8.7-pg16`, default settings) in Docker, migrated with `pnpm db:migrate` to 0142; workers are `apps/worker/src/main.ts` processes run from source with the compose defaults (concurrency 1, claim batch 1, poll 500 ms, `LOG_LEVEL=info`), and the pack's mock world on the host. Each phase seeds A and B as an `organizations` row, a `workspaces` row and a published one-node workflow (a chat `notify`) each; the step needs no workspace key, secret, connection or budget, so nothing else is seeded. 4 vCPU (Xeon 2.1 GHz), 15 GB cloud container, Docker 29.9; Postgres, workers, mock world and the drill share the box. A `--workspaces default` control ran straight after on the same database (its 20,000 extra finished runs from the first run left in place).
+- **Command:** `DATABASE_URL=postgres://relay:relay@127.0.0.1:55471/relay pnpm drill:noisy-neighbour --workspaces own` (defaults `--runs 10000 --workers 1,3 --b-interval-ms 1000 --batch 1000`); 4 min 28 s for both phases. Control: the same with `--workspaces default`, 4 min 36 s.
+- **Result:** every run of both tenants succeeded, and every step the worker wrote is in its run's workspace (0 steps elsewhere). Each tenant's runs sit in its own `ws_nn_*` workspace under its own `org_nn_*` org.
+
+  | Mode | Workers | A runs | B runs | B p50 | B p95 | B max | A drain | A runs/s |
+  |---|---|---|---|---|---|---|---|---|
+  | own (this entry) | 1 | 10,000 | 196 | 98.8 s | 186.1 s | 195.0 s | 196.0 s | 51.0 |
+  | own (this entry) | 3 | 10,000 | 63 | 31.6 s | 59.4 s | 62.4 s | 63.6 s | 157.2 |
+  | default, same box | 1 | 10,000 | 203 | 103.6 s | 192.8 s | 202.6 s | 203.7 s | 49.1 |
+  | default, same box | 3 | 10,000 | 63 | 31.9 s | 59.7 s | 62.7 s | 63.9 s | 156.5 |
+  | default, E-033 | 1 | 10,000 | 154 | 81.7 s | 146.8 s | 153.7 s | 154.4 s | 64.8 |
+  | default, E-033 | 3 | 10,000 | 89 | 46.5 s | 83.8 s | 87.8 s | 89.1 s | 112.3 |
+  | own, T1 lane (E-033 cross-check) | 1 | | | 79 s | 105 s | | | |
+  | own, T1 lane (E-033 cross-check) | 3 | | | 5.8 s | 32 s | | | |
+
+- **What the numbers say:** own workspaces and the shared one measure the same queue. On the same box, minutes apart, the two modes are within 4% at 1 worker and 1% at 3, which is run-to-run noise. The claim still reads neither workspace nor org, so B waits behind A's whole flood either way: p50 about half of A's drain and p95 almost all of it, as in E-033. Against E-033 itself, A drained at 21% fewer runs a second with 1 worker and 40% more with 3 on this container; the shape holds and both modes moved together, so the difference is the shared host, not the seeding. 3 workers drain 3.1 times as fast as 1 here (1.7 in E-033), so B's p95 drops from about 3 minutes to 1. The T1 lane's own-workspace numbers (cross-checked in E-033) have the same shape at 1 worker; its 3-worker p50 of 5.8 s is far below every run here and is not reproduced.
+- **Decision:** `--workspaces own` is now the drill's default and this is the REQ-740 baseline REQ-742's fair claim has to beat: with fair claiming on, B's p95 at these settings should be about one claim cycle, not most of A's drain (D-2110). Compare REQ-742's run against the same-box `own` rows, rerun on its host, not against E-033's numbers. Raw output (the drill's table and JSON line) is kept outside the repository with the other run output.
 
 ## Planned
 

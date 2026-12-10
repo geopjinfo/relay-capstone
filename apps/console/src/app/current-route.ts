@@ -67,6 +67,8 @@ export function routeOf(
     case '/settings/$page':
       if (isLegacySettingsPage(page)) return { name: 'settings', page };
       break;
+    case '/billing':
+      return { name: 'settings', page: 'billing' };
     case '/settings/audit':
       return { name: 'audit' };
     case '/ai/requests':

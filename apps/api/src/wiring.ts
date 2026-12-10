@@ -62,6 +62,7 @@ import {
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
+  type UnitOfWorkOptions,
   createSettingsRepository,
   createEvalRunRepository,
   createEvalSuiteRepository,
@@ -693,6 +694,11 @@ export interface Wiring {
   };
   /** Sentry (REQ-474); console errors go through it. Null or absent with SENTRY_DSN unset. */
   readonly errors?: ErrorReporter | null;
+  /**
+   * DATABASE_HOLD_CAP_MS (REQ-746, D-2101), absent when off. `cancelDb` is a one-connection pool
+   * of its own, so the cancel never waits behind the transactions holding the main pool.
+   */
+  readonly holdCap?: { readonly ms: number; readonly cancelDb: Kysely<Database> };
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
@@ -755,7 +761,10 @@ function gradedDefaults(): FlagsResponse {
  * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
  * D-287); the repositories filter by the same scope.
  */
-function apiHooks(logger: Logger) {
+function apiHooks(
+  logger: Logger,
+  holdCap?: Wiring['holdCap'],
+): UnitOfWorkOptions & { readonly workspaceId: () => string } {
   return {
     // Read per transaction: the request's own workspace, or ws_default in single mode (REQ-712).
     workspaceId: currentWorkspaceId,
@@ -765,6 +774,15 @@ function apiHooks(logger: Logger) {
     onDeadlockRetry: (err: unknown) => {
       logger.warn({ err }, 'deadlock, retrying the transaction once');
     },
+    ...(holdCap === undefined
+      ? {}
+      : {
+          holdCapMs: holdCap.ms,
+          holdCapCancelDb: holdCap.cancelDb,
+          onHoldCapCancelError: (err: unknown) => {
+            logger.warn({ err }, 'hold cap cancel failed; the transaction still rolls back');
+          },
+        }),
   };
 }
 
@@ -1221,8 +1239,14 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
 }
 
 export function wireApi(w: Wiring): WiredApi {
-  const hooks = apiHooks(w.logger);
+  // REQ-746: only request transactions carry the hold cap. Background work (the bulk processor,
+  // the scheduler, the child-run and failure routers, the approval and AI sweepers) gets bgHooks
+  // and units of work of its own: a long tick there holds no caller, and a 503 would have no one
+  // to retry it.
+  const hooks = apiHooks(w.logger, w.holdCap);
+  const bgHooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, currentScope()), hooks);
+  const bgUow = createUnitOfWork(w.db, (ex) => createRepositories(ex, currentScope()), bgHooks);
   // Read through an owner's function, before any tenant is known (REQ-713).
   const tenantLookup = createTenantLookupRepository(w.db);
   const readiness = createReadinessService({
@@ -1418,7 +1442,7 @@ export function wireApi(w: Wiring): WiredApi {
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
   const billingOn = w.billing !== undefined;
-  const triggerUow =
+  const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
     secretsOn || connectionsOn || billingOn
       ? createUnitOfWork(
           w.db,
@@ -1436,54 +1460,59 @@ export function wireApi(w: Wiring): WiredApi {
               : {}),
             ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
           }),
-          hooks,
+          h,
         )
-      : uow;
+      : plain;
+  const triggerUow = triggerUowFor(hooks, uow);
+  const bgTriggerUow = triggerUowFor(bgHooks, bgUow);
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const maxHeldRuns = w.maxHeldRuns ?? DEFAULT_MAX_HELD_RUNS;
-  const triggerService = createTriggerService({
-    uow: triggerUow,
-    secrets: secretsOn,
-    connections: connectionsOn,
-    ...(secretBindingsOn ? { secretBindings: true } : {}),
-    ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
-    ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
-    ...(throttleKeysOn ? { throttleKeys: true } : {}),
-    ...(w.secretCipher === undefined
-      ? {}
-      : { cipher: w.secretCipher, workspaceId: currentWorkspaceId }),
-    ...(usageOn ? { inputCheck: createInputChecker() } : {}),
-    ...(rateLimiter === undefined
-      ? {}
-      : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
-    ...(admissionOn
-      ? {
-          admission: {
-            maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
-            retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS,
-            ...(w.metrics === undefined
-              ? {}
-              : {
-                  onRefused: (t: TriggerType) => {
-                    w.metrics?.queueFull(t === 'webhook' ? 'webhook' : 'manual');
-                  },
-                }),
-          },
-        }
-      : {}),
-    ...(intakeHoldOn
-      ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
-      : {}),
-    ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
-  });
+  const triggerServiceFor = (u: typeof triggerUow) =>
+    createTriggerService({
+      uow: u,
+      secrets: secretsOn,
+      connections: connectionsOn,
+      ...(secretBindingsOn ? { secretBindings: true } : {}),
+      ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
+      ...(concurrencyKeysOn ? { concurrencyKeys: true } : {}),
+      ...(throttleKeysOn ? { throttleKeys: true } : {}),
+      ...(w.secretCipher === undefined
+        ? {}
+        : { cipher: w.secretCipher, workspaceId: currentWorkspaceId }),
+      ...(usageOn ? { inputCheck: createInputChecker() } : {}),
+      ...(rateLimiter === undefined
+        ? {}
+        : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
+      ...(admissionOn
+        ? {
+            admission: {
+              maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+              retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS,
+              ...(w.metrics === undefined
+                ? {}
+                : {
+                    onRefused: (t: TriggerType) => {
+                      w.metrics?.queueFull(t === 'webhook' ? 'webhook' : 'manual');
+                    },
+                  }),
+            },
+          }
+        : {}),
+      ...(intakeHoldOn
+        ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
+        : {}),
+      ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
+    });
+  const triggerService = triggerServiceFor(triggerUow);
+  const bgTriggerService = triggerServiceFor(bgTriggerUow);
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
   // through the trigger path, delivers its end, and cancels children nobody waits for.
   const childRuns = flagOn(flags.flags, 'RELAY_SUBWORKFLOWS')
     ? createChildRunRouter({
-        uow: triggerUow,
-        triggers: triggerService,
-        cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+        uow: bgTriggerUow,
+        triggers: bgTriggerService,
+        cancel: createCancelService({ uow: bgUow, ...metricsDep(w.metrics) }),
         everyMs: w.childRunPollMs ?? CHILD_RUN_POLL_MS,
         batch: 100,
         log: w.logger,
@@ -1492,20 +1521,22 @@ export function wireApi(w: Wiring): WiredApi {
   // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
   // trigger path, in a transaction that also holds the schedule row.
   const schedulesOn = flagOn(flags.flags, 'RELAY_SCHEDULES');
-  const schedules = schedulesOn
-    ? createScheduleService({
-        uow: triggerUow,
-        triggers: triggerService,
-        ...(w.metrics === undefined
-          ? {}
-          : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
-      })
-    : undefined;
+  // The routes' service carries the cap; the scheduler main.ts polls with gets one without it.
+  const scheduleServiceFor = (u: typeof triggerUow, t: TriggerService) =>
+    createScheduleService({
+      uow: u,
+      triggers: t,
+      ...(w.metrics === undefined
+        ? {}
+        : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
+    });
+  const schedules = schedulesOn ? scheduleServiceFor(triggerUow, triggerService) : undefined;
+  const scheduler = schedulesOn ? scheduleServiceFor(bgTriggerUow, bgTriggerService) : undefined;
   // Failure routing (REQ-238): a change feed consumer that starts handlers through the trigger
   // path, in the relay's cursor transaction.
   const failureRouter = flagOn(flags.flags, 'RELAY_FAILURE_ROUTING')
     ? createFailureRouter({
-        triggers: triggerService,
+        triggers: bgTriggerService,
         log: w.logger,
         ...(w.metrics === undefined
           ? {}
@@ -2079,13 +2110,13 @@ export function wireApi(w: Wiring): WiredApi {
   );
   // Bulk cancel and re-run (REQ-232, D-327): production only. Both the request and the
   // background processor use the trigger unit of work, which pins secrets when the store is on,
-  // so a bulk re-run checks exactly what a single one does.
+  // so a bulk re-run checks exactly what a single one does. The processor's copy has no hold cap.
   const bulk = w.bulk ?? DEFAULT_BULK;
   const bulkProcessor = production
     ? createBulkProcessor({
-        uow: triggerUow,
-        cancel: createCancelService({ uow }),
-        triggers: triggerService,
+        uow: bgTriggerUow,
+        cancel: createCancelService({ uow: bgUow }),
+        triggers: bgTriggerService,
         perTick: bulk.ratePerSecond,
         everyMs: BULK_TICK_MS,
         log: w.logger,
@@ -2104,19 +2135,21 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // Approval policies (REQ-287): the decision gets the policy repository in its own
   // transaction, so votes and the decision commit together; without the flag every gate is v1's.
-  const approvalUow =
-    production && flagOn(flags.flags, 'RELAY_APPROVAL_POLICIES')
-      ? createUnitOfWork(
-          w.db,
-          (ex) => ({
-            ...createRepositories(ex, currentScope()),
-            policies: createApprovalPolicyRepository(ex, currentScope()),
-            members: createMembersRepository(ex, currentScope()),
-            access: createAccessRepository(ex, currentScope()),
-          }),
-          hooks,
-        )
-      : undefined;
+  const approvalPoliciesOn = production && flagOn(flags.flags, 'RELAY_APPROVAL_POLICIES');
+  const approvalUowFor = (h: ReturnType<typeof apiHooks>) =>
+    createUnitOfWork(
+      w.db,
+      (ex) => ({
+        ...createRepositories(ex, currentScope()),
+        policies: createApprovalPolicyRepository(ex, currentScope()),
+        members: createMembersRepository(ex, currentScope()),
+        access: createAccessRepository(ex, currentScope()),
+      }),
+      h,
+    );
+  const approvalUow = approvalPoliciesOn ? approvalUowFor(hooks) : undefined;
+  // The expiry sweeper's own copy, without the hold cap.
+  const bgApprovalUow = approvalPoliciesOn ? approvalUowFor(bgHooks) : undefined;
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
   const sampleCaptures =
     production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
@@ -2144,7 +2177,7 @@ export function wireApi(w: Wiring): WiredApi {
               spendAnomalies: createSpendAnomalyRepository(ex, currentScope()),
               webhookDerive: createWebhookDeriveRepository(ex),
             }),
-            hooks,
+            bgHooks,
           ),
           workspaceId: currentWorkspaceId,
           everyMs: SPEND_ANOMALY_SWEEP_MS,
@@ -2162,7 +2195,7 @@ export function wireApi(w: Wiring): WiredApi {
             aiDrift: createAiDriftRepository(ex, currentScope()),
             webhookDerive: createWebhookDeriveRepository(ex),
           }),
-          hooks,
+          bgHooks,
         ),
         workspaceId: currentWorkspaceId,
         everyMs: AI_DRIFT_SWEEP_MS,
@@ -2172,28 +2205,33 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // AI insights read the ledger; the weekly digest is stored either way and sent only with
   // RELAY_WEBHOOKS (REQ-599).
-  const insightService: AiInsightService | undefined =
+  // Built twice: the routes' copy carries the cap, the digest sweeper's doesn't.
+  const insightsOn =
     production &&
     flagOn(flags.flags, 'RELAY_AI_INSIGHTS') &&
-    flagOn(flags.flags, 'RELAY_COST_LEDGER')
-      ? createAiInsightService({
-          uow: createUnitOfWork(
-            w.db,
-            (ex) => ({ aiInsights: createAiInsightRepository(ex, currentScope()) }),
-            hooks,
-          ),
-          forecast: createAiSpendForecastService({ uow }),
-          ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
-        })
-      : undefined;
-  const digestUow = createUnitOfWork(
-    w.db,
-    (ex) => ({
-      aiInsightDigests: createAiInsightDigestRepository(ex, currentScope()),
-      webhookDerive: createWebhookDeriveRepository(ex),
-    }),
-    hooks,
-  );
+    flagOn(flags.flags, 'RELAY_COST_LEDGER');
+  const insightServiceFor = (h: ReturnType<typeof apiHooks>, base: typeof uow): AiInsightService =>
+    createAiInsightService({
+      uow: createUnitOfWork(
+        w.db,
+        (ex) => ({ aiInsights: createAiInsightRepository(ex, currentScope()) }),
+        h,
+      ),
+      forecast: createAiSpendForecastService({ uow: base }),
+      ...(spendAnomalies === undefined ? {} : { anomalies: base }),
+    });
+  const insightService = insightsOn ? insightServiceFor(hooks, uow) : undefined;
+  const bgInsightService = insightsOn ? insightServiceFor(bgHooks, bgUow) : undefined;
+  const digestUowFor = (h: ReturnType<typeof apiHooks>) =>
+    createUnitOfWork(
+      w.db,
+      (ex) => ({
+        aiInsightDigests: createAiInsightDigestRepository(ex, currentScope()),
+        webhookDerive: createWebhookDeriveRepository(ex),
+      }),
+      h,
+    );
+  const digestUow = digestUowFor(hooks);
   // The config refuses the wording flag without the gateway and secrets; main.ts passes both then.
   const insightWorder =
     insightService !== undefined &&
@@ -2208,7 +2246,7 @@ export function wireApi(w: Wiring): WiredApi {
               runKeys: createAiRunKeyRepository(ex, currentScope()),
               secretReads: createSecretReader(ex),
             }),
-            hooks,
+            bgHooks,
           ),
           cipher: w.secretCipher,
           chat: w.routeChat,
@@ -2217,11 +2255,11 @@ export function wireApi(w: Wiring): WiredApi {
         })
       : undefined;
   const insightDigests: InsightDigestSweeper | undefined =
-    insightService === undefined
+    bgInsightService === undefined
       ? undefined
       : createInsightDigestSweeper({
-          uow: digestUow,
-          insights: insightService,
+          uow: digestUowFor(bgHooks),
+          insights: bgInsightService,
           ...(insightWorder === undefined ? {} : { worder: insightWorder }),
           workspaceId: currentWorkspaceId,
           everyMs: INSIGHT_DIGEST_SWEEP_MS,
@@ -2515,21 +2553,23 @@ export function wireApi(w: Wiring): WiredApi {
       : [];
   // Approval receipts (REQ-383): both units of work carry the receipts store.
   const approvalReceipts = production && flagOn(flags.flags, 'RELAY_APPROVAL_RECEIPTS');
-  const approvalService = createApprovalService({
-    uow: approvalUow ?? uow,
-    receipts: approvalReceipts,
-    pageKey: toApprovalPageKey,
-    ...metricsDep(w.metrics),
-    noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
-    ...(approvalUow === undefined ? {} : { formCheck: createInputChecker({ root: ['form'] }) }),
-  });
+  const approvalServiceFor = (u: NonNullable<typeof approvalUow> | typeof uow) =>
+    createApprovalService({
+      uow: u,
+      receipts: approvalReceipts,
+      pageKey: toApprovalPageKey,
+      ...metricsDep(w.metrics),
+      noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+      ...(approvalUow === undefined ? {} : { formCheck: createInputChecker({ root: ['form'] }) }),
+    });
+  const approvalService = approvalServiceFor(approvalUow ?? uow);
   // Expiry rejects through the same service as POST /approvals/{id}/reject (REQ-287 part three).
   const approvalExpiry =
-    approvalUow === undefined
+    bgApprovalUow === undefined
       ? undefined
       : createApprovalExpirySweeper({
-          uow: approvalUow,
-          approvals: approvalService,
+          uow: bgApprovalUow,
+          approvals: approvalServiceFor(bgApprovalUow),
           everyMs: APPROVAL_EXPIRY_SWEEP_MS,
           batch: 100,
           log: w.logger,
@@ -2550,7 +2590,7 @@ export function wireApi(w: Wiring): WiredApi {
               policies: createApprovalPolicyRepository(ex, currentScope()),
               webhookDerive: createWebhookDeriveRepository(ex),
             }),
-            hooks,
+            bgHooks,
           ),
           everyMs: APPROVAL_REMINDER_SWEEP_MS,
           batch: 200,
@@ -2646,7 +2686,7 @@ export function wireApi(w: Wiring): WiredApi {
   });
   return {
     logger: w.logger,
-    ...(schedules === undefined ? {} : { scheduler: schedules }),
+    ...(scheduler === undefined ? {} : { scheduler }),
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
