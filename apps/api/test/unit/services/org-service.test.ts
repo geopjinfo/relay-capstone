@@ -16,7 +16,7 @@ import { pino } from 'pino';
 import {
   createOrgService,
   type OrgUsageRepos,
-  type PlannedWorkspaceRepos,
+  type PlannedOrgRepos,
 } from '../../../src/services/org-service.js';
 
 const ANA = { id: 'usr_ana' };
@@ -399,7 +399,7 @@ describe('plan workspace limits (REQ-752)', () => {
         return Promise.resolve(anchor);
       },
     };
-    const repos: PlannedWorkspaceRepos = {
+    const repos: PlannedOrgRepos = {
       plans: {
         current: () =>
           Promise.resolve({

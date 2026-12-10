@@ -76,7 +76,6 @@ export interface OrgMemberRow {
 export type MemberWrite =
   'done' | 'denied' | 'not_member' | 'protected' | 'invalid_workspace' | 'last_owner';
 
-/** A field left undefined is kept as it is. */
 /** Why a removal would be refused (REQ-733); null when it would go through. */
 export type RemovalBlock = 'not_member' | 'protected' | 'last_owner';
 
@@ -95,6 +94,7 @@ export interface RemovalImpactRow {
 
 export type UndoRemoval = 'done' | 'denied' | 'not_found' | 'already_member';
 
+/** A field left undefined is kept as it is. */
 export interface SpaceChange {
   readonly name?: string | undefined;
   readonly slug?: string | undefined;

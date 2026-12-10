@@ -9,8 +9,6 @@
 -- keeps nothing, since no one else should bring you back.
 SET lock_timeout = '5s';
 
-LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE;
-
 CREATE TABLE org_member_removals (
   id               text PRIMARY KEY,
   org_id           text NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
@@ -23,7 +21,9 @@ CREATE TABLE org_member_removals (
   workspace_roles  jsonb NOT NULL CHECK (jsonb_typeof(workspace_roles) = 'array'),
   revoked_key_ids  text[] NOT NULL DEFAULT '{}',
   removed_at       timestamptz NOT NULL DEFAULT now(),
-  undone_at        timestamptz,
+  -- Set when the removal is undone, or when a later removal of the same person (leaving
+  -- included) makes it stale, so only the latest removal can ever be put back.
+  closed_at        timestamptz,
   CHECK (org_role IS NULL OR org_joined_at IS NOT NULL)
 );
 CREATE INDEX org_member_removals_target_idx ON org_member_removals (org_id, user_id, removed_at);
@@ -121,6 +121,8 @@ BEGIN
         FROM workspaces w
        WHERE u.id = p_target AND w.id = u.last_workspace_id AND w.org_id = p_org_id;
       DELETE FROM org_memberships WHERE org_id = p_org_id AND user_id = p_target;
+      UPDATE org_member_removals SET closed_at = now()
+       WHERE org_id = p_org_id AND user_id = p_target AND closed_at IS NULL;
       IF p_target <> p_user THEN
         INSERT INTO org_member_removals (id, org_id, user_id, removed_by, org_role, org_joined_at,
                                          workspace_roles, revoked_key_ids)
@@ -135,7 +137,7 @@ BEGIN
   -- Puts back the latest removal of p_target from the org made in the last 15 minutes, for an
   -- owner or admin: 'done', 'denied', 'not_found' (none to undo) or 'already_member' (they are
   -- back in some other way). Workspaces the org no longer has are skipped; keys come back only
-  -- if they are still revoked as of the removal.
+  -- in the org's workspaces and only if they are still revoked as of the removal.
   EXECUTE format($f$
     CREATE FUNCTION relay_undo_org_member_removal(p_user text, p_org_id text, p_target text)
       RETURNS text
@@ -145,6 +147,7 @@ BEGIN
       v_caller text;
       v_ws text;
       v_removal org_member_removals%%ROWTYPE;
+      v_restored integer;
     BEGIN
       PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       FOR v_ws IN SELECT id FROM workspaces WHERE org_id = p_org_id ORDER BY id LOOP
@@ -161,7 +164,7 @@ BEGIN
         RETURN 'denied';
       END IF;
       SELECT * INTO v_removal FROM org_member_removals
-       WHERE org_id = p_org_id AND user_id = p_target AND undone_at IS NULL
+       WHERE org_id = p_org_id AND user_id = p_target AND closed_at IS NULL
          AND removed_at > now() - interval '15 minutes'
        ORDER BY removed_at DESC
        LIMIT 1
@@ -184,10 +187,17 @@ BEGIN
         FROM jsonb_to_recordset(v_removal.workspace_roles)
                AS r(workspace_id text, role text, joined_at timestamptz)
         JOIN workspaces w ON w.id = r.workspace_id AND w.org_id = p_org_id;
-      UPDATE api_keys SET revoked_at = NULL
-       WHERE id = ANY (v_removal.revoked_key_ids)
-         AND revoked_at = v_removal.removed_at;
-      UPDATE org_member_removals SET undone_at = now() WHERE id = v_removal.id;
+      GET DIAGNOSTICS v_restored = ROW_COUNT;
+      -- Nothing left to put them back into: leave the removal as it was and say so.
+      IF v_removal.org_role IS NULL AND v_restored = 0 THEN
+        RETURN 'not_found';
+      END IF;
+      UPDATE api_keys k SET revoked_at = NULL
+        FROM workspaces w
+       WHERE w.id = k.workspace_id AND w.org_id = p_org_id
+         AND k.id = ANY (v_removal.revoked_key_ids)
+         AND k.revoked_at = v_removal.removed_at;
+      UPDATE org_member_removals SET closed_at = now() WHERE id = v_removal.id;
       RETURN 'done';
     END
     $body$
@@ -266,7 +276,8 @@ BEGIN
         END,
         (SELECT count(*)::integer FROM api_keys k
           WHERE k.workspace_id IN (SELECT id FROM ws)
-            AND k.created_by_user_id = p_target AND k.revoked_at IS NULL),
+            AND k.created_by_user_id = p_target AND k.revoked_at IS NULL
+            AND (k.expires_at IS NULL OR k.expires_at > now())),
         (SELECT count(*)::integer FROM gates WHERE named AND NOT voted),
         (SELECT count(*)::integer FROM gates
           WHERE named AND NOT voted AND others_left + others_voted < required),

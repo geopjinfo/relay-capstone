@@ -331,8 +331,8 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
 
   it("REQ-733: undoing a removal is refused once someone else has taken the member's seat", async () => {
     const made = await org('plan-undo', { members: 2 });
-    const bo = await person(owner, 'bo@plan.example');
-    const cy = await person(owner, 'cy@plan.example');
+    const bo = await person(owner, 'undo-bo@plan.example');
+    const cy = await person(owner, 'undo-cy@plan.example');
     await owner.db
       .insertInto('org_memberships')
       .values({ user_id: bo.id, org_id: made.id, role: 'member' })

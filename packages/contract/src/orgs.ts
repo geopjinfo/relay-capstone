@@ -188,7 +188,7 @@ export const MEMBER_REMOVAL_UNDO_SECONDS = 15 * 60;
  * `GET /orgs/{slug}/members/{userId}/removal`: what removing this member would do, for the
  * remove dialog. `blocked` says why it would be refused (`protected`: the owner; `last_owner`:
  * they own a workspace alone). Approvals count gates still waiting in the org whose approval
- * policy names them as an approver or backup.
+ * policy names them as an approver, a backup, or the assignee the run's input names.
  */
 export const OrgMemberRemoval = z.strictObject({
   user_id: UserId,

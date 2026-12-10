@@ -260,6 +260,15 @@ describe('org members (REQ-733)', () => {
     expect((await send(ana, 'POST', `/orgs/team-undo/members/${mo.id}/restore`)).statusCode).toBe(
       404,
     );
+    // Back another way since the removal: the undo has nothing to do.
+    expect((await send(zed, 'DELETE', `/orgs/team-undo/members/${mo.id}`)).statusCode).toBe(204);
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: mo.id, org_id: orgId, role: 'member' })
+      .execute();
+    const again = await send(ana, 'POST', `/orgs/team-undo/members/${mo.id}/restore`);
+    expect(again.statusCode, again.body).toBe(409);
+    expect(JSON.parse(again.body)).toMatchObject({ error: { code: 'already_member' } });
   });
 
   it('REQ-733: only the owner hands the org to an existing member, and stays on as an admin', async () => {

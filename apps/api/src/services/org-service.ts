@@ -38,8 +38,11 @@ import { fail, ok, type Result } from './result.js';
 /** A new workspace, with the plan warning when it leaves the org at 80% or more (REQ-752). */
 export type CreatedWorkspace = OrgWorkspace & { readonly planWarning?: PlanWarning };
 
-/** What a workspace create touches when the org plan holds it (REQ-752, D-2185). */
-export type PlannedWorkspaceRepos = PlanRepositories & {
+/**
+ * What an org write held to the plan touches: a workspace create (REQ-752, D-2185) or the undo
+ * of a member removal (REQ-733, D-2404).
+ */
+export type PlannedOrgRepos = PlanRepositories & {
   readonly orgs: Pick<OrgRepository, 'createWorkspace' | 'undoRemoval'>;
 };
 
@@ -205,12 +208,13 @@ export function createOrgService(deps: {
   readonly multi: () => boolean;
   readonly newId: (prefix: 'org' | 'ws') => string;
   /**
-   * Multi mode (REQ-752, D-2185): a new workspace counts against the org plan's workspaces. The
-   * check and the insert share one transaction acting in one of the org's workspaces, since the
-   * plan and its use are read through that workspace's org.
+   * Multi mode (REQ-752, D-2185): a new workspace counts against the org plan's workspaces, and
+   * an undone removal against its members (D-2404). The check and the write share one
+   * transaction acting in one of the org's workspaces, since the plan and its use are read
+   * through that workspace's org.
    */
   readonly planLimits?: {
-    readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
+    readonly uow: (workspaceId: string) => UnitOfWork<PlannedOrgRepos>;
     readonly log: Logger;
   };
   /** The org's open invites for its members page (REQ-732); none when invites aren't wired. */

@@ -109,6 +109,13 @@ beforeAll(async () => {
   await gate(wf, 'assignee', 1, [BOB], { owner: 'MEM@example.com' }, 'owner');
   // Anyone may decide: she isn't named.
   await gate(wf, 'anyone', 1, []);
+  // A version saved after the runs started doesn't apply to them, as the decision path pins it.
+  await db.pool.query(
+    `INSERT INTO approval_policies (workspace_id, workflow_id, node_id, version, required_approvals,
+       approver_user_ids, created_by)
+     VALUES ('ws_r_a', $1, 'two_of_two', 2, 1, $2, $3), ('ws_r_a', $1, 'one_of_two', 2, 1, $2, $3)`,
+    [wf, [BOB], OWN],
+  );
   const login = `relay_rem_${randomBytes(5).toString('hex')}`;
   const password = randomBytes(16).toString('hex');
   await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE relay_api`);
@@ -178,11 +185,11 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
     expect(await orgs.removeMember(ADM, 'org_r', MEM)).toBe('done');
     await db.pool.query(
       `UPDATE org_member_removals SET removed_at = now() - interval '16 minutes'
-        WHERE user_id = '${MEM}' AND undone_at IS NULL`,
+        WHERE user_id = '${MEM}' AND closed_at IS NULL`,
     );
     expect(await orgs.undoRemoval(ADM, 'org_r', MEM)).toBe('not_found');
     await db.pool.query(
-      `UPDATE org_member_removals SET removed_at = now() WHERE user_id = '${MEM}' AND undone_at IS NULL`,
+      `UPDATE org_member_removals SET removed_at = now() WHERE user_id = '${MEM}' AND closed_at IS NULL`,
     );
     await db.pool.query(
       `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ('ws_r_b', '${MEM}', 'viewer')`,
@@ -198,5 +205,105 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
     expect(await orgs.undoRemoval(ADM, 'org_r', WSO)).toBe('done');
     expect(await rolesOf(WSO)).toEqual(before);
     expect(await orgs.undoRemoval(ADM, 'org_r', OUT)).toBe('not_found');
+  });
+
+  it('REQ-733: the impact says when removal is refused for someone who owns a workspace alone', async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('usr_r_solo', 'solo@example.com');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_r_solo', 'org_r', 'Solo', 'solo');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_r_solo', 'org_r', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_r_solo', 'usr_r_solo', 'owner');
+    `);
+    expect(await orgs.removalImpact(ADM, 'org_r', 'usr_r_solo')).toMatchObject({
+      blocked: 'last_owner',
+    });
+  });
+
+  it('REQ-733: only the latest removal can be undone; leaving after a rejoin leaves nothing to undo', async () => {
+    expect(await orgs.removeMember(ADM, 'org_r', MEM)).toBe('done');
+    // Back by invite, then gone on her own.
+    await db.pool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${MEM}', 'org_r', 'member')`,
+    );
+    expect(await orgs.removeMember(MEM, 'org_r', MEM)).toBe('done');
+    expect(await orgs.undoRemoval(ADM, 'org_r', MEM)).toBe('not_found');
+    const key = await db.pool.query(
+      `SELECT revoked_at IS NOT NULL AS revoked FROM api_keys WHERE id = 'key_r_live'`,
+    );
+    expect(key.rows[0]).toEqual({ revoked: true });
+    await db.pool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${MEM}', 'org_r', 'member')`,
+    );
+  });
+
+  it('REQ-733: undo skips a workspace the org no longer has, and with nothing to put back leaves the removal open', async () => {
+    const LEA = 'usr_r_lea';
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${LEA}', 'lea@example.com');
+      INSERT INTO organizations (id, name, slug, personal) VALUES ('org_r2', 'Other', 'other', false);
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES
+        ('ws_r_c', 'org_r', 'C', 'ccc'), ('ws_r_d', 'org_r', 'D', 'ddd');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_r_c', '${OWN}', 'owner'), ('ws_r_d', '${OWN}', 'owner'),
+        ('ws_r_c', '${LEA}', 'editor'), ('ws_r_d', '${LEA}', 'viewer');
+      INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id)
+      VALUES ('key_r_lea', 'ws_r_d', 'k', 'rly_test_remkey03', decode(repeat('06', 32), 'hex'),
+              '{workflows:read}', '${LEA}');
+    `);
+    expect(await orgs.removeMember(ADM, 'org_r', LEA)).toBe('done');
+    await db.pool.query(`UPDATE workspaces SET org_id = 'org_r2' WHERE id IN ('ws_r_c', 'ws_r_d')`);
+    // A workspace-only member with nowhere to go back to: nothing is spent.
+    expect(await orgs.undoRemoval(ADM, 'org_r', LEA)).toBe('not_found');
+    await db.pool.query(`UPDATE workspaces SET org_id = 'org_r' WHERE id = 'ws_r_c'`);
+    expect(await orgs.undoRemoval(ADM, 'org_r', LEA)).toBe('done');
+    const back = await db.pool.query(
+      `SELECT workspace_id FROM workspace_memberships WHERE user_id = '${LEA}' ORDER BY workspace_id`,
+    );
+    expect(back.rows).toEqual([{ workspace_id: 'ws_r_c' }]);
+    // The key sits in a workspace the org no longer has, so it stays revoked.
+    const key = await db.pool.query(
+      `SELECT revoked_at IS NOT NULL AS revoked FROM api_keys WHERE id = 'key_r_lea'`,
+    );
+    expect(key.rows[0]).toEqual({ revoked: true });
+  });
+
+  it('REQ-733: undo waits behind the workspace member lock account deletion takes, and two undos restore once', async () => {
+    const SAM = 'usr_r_sam';
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${SAM}', 'sam@example.com');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${SAM}', 'org_r', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ('ws_r_a', '${SAM}', 'viewer');
+    `);
+    expect(await orgs.removeMember(ADM, 'org_r', SAM)).toBe('done');
+    const holder = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('relay.members:ws_r_a', 0))`,
+      );
+      const undo = orgs.undoRemoval(ADM, 'org_r', SAM);
+      let waiting = 0;
+      for (let i = 0; i < 100 && waiting === 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+        const res = await db.pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'
+              AND query LIKE '%relay_undo_org_member_removal%'`,
+        );
+        waiting = res.rows[0]?.n ?? 0;
+      }
+      expect(waiting).toBe(1);
+      await holder.query('COMMIT');
+      expect(await undo).toBe('done');
+    } finally {
+      holder.release();
+    }
+    expect(await orgs.removeMember(ADM, 'org_r', SAM)).toBe('done');
+    const both = await Promise.all([
+      orgs.undoRemoval(ADM, 'org_r', SAM),
+      orgs.undoRemoval(OWN, 'org_r', SAM),
+    ]);
+    expect(both.sort()).toEqual(['done', 'not_found']);
   });
 });
