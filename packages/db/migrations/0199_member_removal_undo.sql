@@ -203,8 +203,8 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- What removing p_target would do, for the org's owners and admins: one row whose `allowed`
-  -- says whether the caller may ask. `blocked` is why the removal would be refused, if it would.
+  -- What removing p_target would do, for the org's owners and admins (and p_target asking about
+  -- leaving): one row, or none for anyone else. `blocked` is why the removal would be refused, if it would.
   -- Approvals count only gates still waiting in the org's workspaces whose pinned policy (the
   -- newest version no later than the run, as the decision path picks it) names p_target as an
   -- approver, a backup, or the assignee the run's input names. `stalled` are those the others the
@@ -261,7 +261,7 @@ BEGIN
                                '{}') AS ids) people
          WHERE a.workspace_id IN (SELECT id FROM ws) AND a.status = 'pending')
       SELECT
-        caller.role IN ('owner', 'admin') OR (p_user = p_target AND target.role IS NOT NULL),
+        true,
         CASE
           WHEN target.role IS NULL THEN 'not_member'
           WHEN target.role = 'owner' THEN 'protected'
@@ -285,6 +285,8 @@ BEGIN
       FROM target
       LEFT JOIN LATERAL (SELECT role FROM org_memberships
                           WHERE org_id = p_org_id AND user_id = p_user) caller ON true
+      -- Nothing at all for anyone else: no row is read as denied, and no count is worked out.
+      WHERE caller.role IN ('owner', 'admin') OR (p_user = p_target AND target.role IS NOT NULL)
     $body$
   $f$, current_schema());
 END

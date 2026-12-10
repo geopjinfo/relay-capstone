@@ -489,6 +489,176 @@ describe('plan workspace limits (REQ-752)', () => {
   });
 });
 
+describe('member removal impact and undo (REQ-733, D-2404)', () => {
+  const admin: OrgAccess = {
+    orgId: 'org_a',
+    slug: 'acme',
+    name: 'A',
+    role: 'admin',
+    personal: false,
+  };
+  const bob: OrgMemberRow = {
+    userId: 'usr_bob',
+    email: 'bob@example.com',
+    displayName: null,
+    orgRole: 'member',
+    joinedAt: new Date('2026-12-01T00:00:00Z'),
+    totpEnabled: false,
+    workspaces: [{ workspaceId: 'ws_one', role: 'editor' }],
+  };
+  const log = pino({ level: 'silent' });
+
+  function undoing(opts: {
+    undo: 'done' | 'denied' | 'not_found' | 'already_member';
+    members: OrgMemberRow[];
+    anchor?: string | null;
+    used?: number;
+  }) {
+    const r = repo({ access: admin, members: opts.members });
+    const reads: string[] = [];
+    const undone: unknown[][] = [];
+    const orgs: OrgRepository = {
+      ...r.orgs,
+      anchorWorkspace: () => Promise.resolve(opts.anchor === undefined ? 'ws_one' : opts.anchor),
+    };
+    const repos: PlannedOrgRepos = {
+      plans: {
+        current: () =>
+          Promise.resolve({ planKey: 'team', limits: { ...UNLIMITED_PLAN.limits, members: 2 } }),
+      },
+      planUsage: {
+        used: (metric) => {
+          reads.push(metric);
+          return Promise.resolve(opts.used ?? 1);
+        },
+      },
+      orgs: {
+        createWorkspace: () => Promise.reject(new Error('not for the undo')),
+        undoRemoval: (...args) => {
+          undone.push(args);
+          return Promise.resolve(opts.undo);
+        },
+      },
+    };
+    const service = createOrgService({
+      orgs,
+      multi: () => true,
+      newId,
+      planLimits: { log, uow: () => ({ transaction: (fn) => fn(repos) }) },
+    });
+    return { service, reads, undone };
+  }
+
+  it('REQ-733: the impact maps a lost role to 403 and a non-member to 404, and answers the counts with the undo window', async () => {
+    const answer = (impact: Awaited<ReturnType<OrgRepository['removalImpact']>>) =>
+      createOrgService({
+        orgs: { ...repo({ access: admin }).orgs, removalImpact: () => Promise.resolve(impact) },
+        multi: () => true,
+        newId,
+      }).removalImpact(ANA, 'acme', 'usr_bob');
+    const lost = await answer('denied');
+    expect(lost.ok ? null : lost.error.code).toBe('forbidden');
+    const gone = await answer({
+      blocked: 'not_member',
+      apiKeys: 0,
+      approvalsNamed: 0,
+      approvalsStalled: 0,
+      approvalsVoted: 0,
+    });
+    expect(gone.ok ? null : gone.error.code).toBe('not_found');
+    const counted = await answer({
+      blocked: 'last_owner',
+      apiKeys: 2,
+      approvalsNamed: 3,
+      approvalsStalled: 1,
+      approvalsVoted: 4,
+    });
+    expect(counted.ok ? counted.value : null).toEqual({
+      user_id: 'usr_bob',
+      blocked: 'last_owner',
+      api_keys: 2,
+      approvals: { named: 3, stalled: 1, voted: 4 },
+      undo_seconds: 900,
+    });
+  });
+
+  it('REQ-733: an undo for someone still in the org skips the plan count and answers already_member', async () => {
+    const u = undoing({ undo: 'already_member', members: [bob], used: 2 });
+    const res = await u.service.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(res.ok ? null : res.error.code).toBe('already_member');
+    expect(toErrorResult(res.ok ? { code: 'internal_error', message: '' } : res.error).status).toBe(
+      409,
+    );
+    expect(u.reads).toEqual([]);
+  });
+
+  it('REQ-733: a full plan refuses the undo before it runs; with room it answers the member', async () => {
+    const full = undoing({ undo: 'done', members: [], used: 2 });
+    const refused = await full.service.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(refused.ok ? null : refused.error.code).toBe('plan_limit_reached');
+    expect(full.undone).toEqual([]);
+    // The first read (still in?) finds no bob; the re-read after the undo does.
+    let reads = 0;
+    const svc = createOrgService({
+      orgs: {
+        ...repo({ access: admin }).orgs,
+        anchorWorkspace: () => Promise.resolve('ws_one'),
+        members: () => Promise.resolve((reads += 1) === 1 ? [] : [bob]),
+      },
+      multi: () => true,
+      newId,
+      planLimits: {
+        log,
+        uow: () => ({
+          transaction: (fn) =>
+            fn({
+              plans: {
+                current: () =>
+                  Promise.resolve({
+                    planKey: 'team',
+                    limits: { ...UNLIMITED_PLAN.limits, members: 2 },
+                  }),
+              },
+              planUsage: { used: () => Promise.resolve(1) },
+              orgs: {
+                createWorkspace: () => Promise.reject(new Error('not for the undo')),
+                undoRemoval: () => Promise.resolve('done'),
+              },
+            }),
+        }),
+      },
+    });
+    const back = await svc.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(back.ok ? back.value : null).toMatchObject({ user_id: 'usr_bob', org_role: 'member' });
+  });
+
+  it('REQ-733: no anchor workspace is an internal error; a role lost meanwhile is 403; a member gone again is 404', async () => {
+    const noAnchor = undoing({ undo: 'done', members: [], anchor: null });
+    const none = await noAnchor.service.undoRemoval(ANA, 'acme', 'usr_bob');
+    expect(none.ok ? null : none.error.code).toBe('internal_error');
+    expect(noAnchor.undone).toEqual([]);
+    const denied = await undoing({ undo: 'denied', members: [] }).service.undoRemoval(
+      ANA,
+      'acme',
+      'usr_bob',
+    );
+    expect(denied.ok ? null : denied.error.code).toBe('forbidden');
+    const missing = await undoing({ undo: 'not_found', members: [] }).service.undoRemoval(
+      ANA,
+      'acme',
+      'usr_bob',
+    );
+    expect(missing.ok ? null : missing.error.message).toMatch(/15 minutes/);
+    // Undone, then removed again before the re-read.
+    const goneAgain = await undoing({ undo: 'done', members: [] }).service.undoRemoval(
+      ANA,
+      'acme',
+      'usr_bob',
+    );
+    expect(goneAgain.ok ? null : goneAgain.error.code).toBe('not_found');
+  });
+});
+
 describe('org usage (REQ-755)', () => {
   const access = (role: OrgAccess['role']): OrgAccess => ({
     orgId: 'org_a',

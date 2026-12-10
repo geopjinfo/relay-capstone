@@ -25,12 +25,14 @@ async function gate(
   approvers: string[],
   input: Record<string, unknown> = {},
   assigneePath: string | null = null,
+  backups: string[] = [],
 ): Promise<string> {
   await db.pool.query(
     `INSERT INTO approval_policies (workspace_id, workflow_id, node_id, version, required_approvals,
-       approver_user_ids, created_by, assignee_input_path)
-     VALUES ('ws_r_a', $1, $2, 1, $3, $4, $5, $6)`,
-    [wf, node, required, approvers, OWN, assigneePath],
+       approver_user_ids, created_by, assignee_input_path, escalate_after_seconds,
+       escalation_user_ids)
+     VALUES ('ws_r_a', $1, $2, 1, $3, $4, $5, $6, $7, $8)`,
+    [wf, node, required, approvers, OWN, assigneePath, backups.length > 0 ? 600 : null, backups],
   );
   const run = newRunId();
   await db.pool.query(
@@ -92,6 +94,10 @@ beforeAll(async () => {
        '{workflows:read}', '${MEM}', NULL),
       ('key_r_old', 'ws_r_a', 'k', 'rly_test_remkey02', decode(repeat('05', 32), 'hex'),
        '{workflows:read}', '${MEM}', now() - interval '1 day');
+    INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id,
+                          created_at, expires_at)
+    VALUES ('key_r_exp', 'ws_r_a', 'k', 'rly_test_remkey04', decode(repeat('07', 32), 'hex'),
+            '{workflows:read}', '${MEM}', now() - interval '2 days', now() - interval '1 hour');
   `);
   const wf = await insertWorkflow(db.pool, { workspaceId: 'ws_r_a' });
   // Two needed from Mia and Bob: Bob alone can't finish it.
@@ -109,6 +115,10 @@ beforeAll(async () => {
   await gate(wf, 'assignee', 1, [BOB], { owner: 'MEM@example.com' }, 'owner');
   // Anyone may decide: she isn't named.
   await gate(wf, 'anyone', 1, []);
+  // Named only as the backup; Bob can still finish it.
+  await gate(wf, 'backup', 1, [BOB], {}, null, [MEM]);
+  // The other approver isn't in the workspace, so without her no one can.
+  await gate(wf, 'left_alone', 1, [MEM, OUT]);
   // A version saved after the runs started doesn't apply to them, as the decision path pins it.
   await db.pool.query(
     `INSERT INTO approval_policies (workspace_id, workflow_id, node_id, version, required_approvals,
@@ -135,13 +145,14 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
   it('REQ-733: says which waiting approvals name the member, which would stall, and which they voted on', async () => {
     expect(await orgs.removalImpact(ADM, 'org_r', MEM)).toEqual({
       blocked: null,
+      // The expired key already doesn't work.
       apiKeys: 1,
-      approvalsNamed: 3,
-      approvalsStalled: 1,
+      approvalsNamed: 5,
+      approvalsStalled: 2,
       approvalsVoted: 1,
     });
     // Leaving yourself gets the same answer; anyone else's needs an owner or admin.
-    expect(await orgs.removalImpact(MEM, 'org_r', MEM)).toMatchObject({ approvalsNamed: 3 });
+    expect(await orgs.removalImpact(MEM, 'org_r', MEM)).toMatchObject({ approvalsNamed: 5 });
     expect(await orgs.removalImpact(MEM, 'org_r', BOB)).toBe('denied');
     expect(await orgs.removalImpact(OUT, 'org_r', MEM)).toBe('denied');
     expect(await orgs.removalImpact(ADM, 'org_r', OWN)).toMatchObject({ blocked: 'protected' });
@@ -162,9 +173,16 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
         WHERE created_by_user_id = '${MEM}' ORDER BY id`,
     );
     expect(keys.rows).toEqual([
+      { id: 'key_r_exp', revoked: false },
       { id: 'key_r_live', revoked: false },
       { id: 'key_r_old', revoked: true },
     ]);
+    // Approvals and votes are as they were.
+    const approvals = await db.pool.query(
+      `SELECT (SELECT count(*)::int FROM approvals WHERE status <> 'pending') AS decided,
+              (SELECT count(*)::int FROM approval_votes) AS votes`,
+    );
+    expect(approvals.rows[0]).toEqual({ decided: 0, votes: 1 });
     // Done once.
     expect(await orgs.undoRemoval(OWN, 'org_r', MEM)).toBe('not_found');
   });
@@ -221,6 +239,7 @@ describe('member removal impact and undo (REQ-733, D-2404)', () => {
   });
 
   it('REQ-733: only the latest removal can be undone; leaving after a rejoin leaves nothing to undo', async () => {
+    await db.pool.query(`UPDATE api_keys SET revoked_at = NULL WHERE id = 'key_r_live'`);
     expect(await orgs.removeMember(ADM, 'org_r', MEM)).toBe('done');
     // Back by invite, then gone on her own.
     await db.pool.query(
