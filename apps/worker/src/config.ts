@@ -97,6 +97,8 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
     RELAY_CLAIM_BATCH: int().default(1),
+    // REQ-745: how many orgs relay_org_jobs_due names (multi only); 0 turns the gauge off.
+    RELAY_ORG_DUE_TOP_N: int(0, 50).optional(),
     WORKER_DRAIN_MS: int().default(30_000),
     // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
     AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
@@ -468,6 +470,11 @@ export interface WorkerConfig {
     readonly auditSealMs: number;
   };
   readonly metrics: { readonly host: string; readonly port: number };
+  /**
+   * Multi only (REQ-745): the queue-wait histogram, and the per-org due-work gauge for this many
+   * orgs (0: no gauge). Null under single, which exports nothing new.
+   */
+  readonly fairShareMetrics: { readonly orgDueTopN: number } | null;
   readonly engine: {
     readonly maxStepsCeiling: number;
     readonly maxAttempts: number;
@@ -650,6 +657,12 @@ export function loadWorkerConfig(
       : []),
     ...(multi && parsed.success && parsed.data.RELAY_EMAIL_TRANSPORT === 'none'
       ? [{ path: 'RELAY_EMAIL_TRANSPORT', message: 'must name a sender with RELAY_TENANCY=multi' }]
+      : []),
+    ...(parsed.success &&
+    tenancy?.ok === true &&
+    !multi &&
+    parsed.data.RELAY_ORG_DUE_TOP_N !== undefined
+      ? [{ path: 'RELAY_ORG_DUE_TOP_N', message: 'needs RELAY_TENANCY=multi' }]
       : []),
     ...(lease !== null && lease.heartbeatMs >= lease.leaseMs / 2
       ? [{ path: 'WORKER_HEARTBEAT_MS', message: 'must be below WORKER_LEASE_MS / 2' }]
@@ -855,6 +868,7 @@ export function loadWorkerConfig(
       auditSealMs: e.AUDIT_SEAL_MS,
     },
     metrics: { host: e.METRICS_HOST, port: e.WORKER_METRICS_PORT },
+    fairShareMetrics: multi ? { orgDueTopN: e.RELAY_ORG_DUE_TOP_N ?? 10 } : null,
     engine: {
       maxStepsCeiling: e.ENGINE_MAX_STEPS_CEILING,
       maxAttempts: e.HTTP_MAX_RETRIES + 1,

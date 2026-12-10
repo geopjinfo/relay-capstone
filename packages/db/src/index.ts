@@ -197,6 +197,7 @@ export {
   createJobRepository,
   type ClaimContended,
   type ClaimOutcome,
+  type DueByOrg,
   type JobConcurrency,
   type JobThrottle,
   type JobRepository,

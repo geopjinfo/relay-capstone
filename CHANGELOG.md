@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Fair-share metrics in multi mode (v3, REQ-745, D-2230, D-2231): the worker exports `relay_org_jobs_due{org_id}` for the `RELAY_ORG_DUE_TOP_N` orgs with the most due work (default 10) plus `other`, read every 30 s from the ready org index, and `relay_queue_wait_seconds`, a due-to-claim histogram with no labels in buckets up to 30 minutes. Single mode exports nothing new, and KEDA still scales on total due work.
 - Signed-in request limit in multi mode (REQ-787, D-2111): with `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, each signed-in user gets `RELAY_RATE_SESSION` (default 1200) platform requests per window across all their sessions, then 429 `rate_limited` with `Retry-After`. Migration 0143 adds the `session` scope to `rate_limit_buckets`. Single mode and the graded OpenAPI document are unchanged; ASVS V2.4.1 moves from Not met to Partial in multi mode.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Noisy-neighbour drill in own workspaces (REQ-740, D-2110): `pnpm drill:noisy-neighbour` now seeds each tenant as its own org and workspace by default (`--workspaces default` keeps E-033's shared workspace); the rerun is EXPERIMENTS.md E-034.

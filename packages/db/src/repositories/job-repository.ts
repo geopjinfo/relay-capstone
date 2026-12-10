@@ -42,6 +42,14 @@ export interface JobThrottle {
   readonly periodMs: number;
 }
 
+/** Due ready jobs of the orgs with the most, and the rest summed (relay_org_jobs_due, REQ-745). */
+export interface DueByOrg {
+  /** At most the asked-for number of orgs, most due first, ties by org id; none with 0 due. */
+  readonly top: readonly { readonly orgId: string; readonly due: number }[];
+  /** Every other org's due ready jobs together. */
+  readonly other: number;
+}
+
 /** Jobs not yet done, by state (relay_queue_depth). */
 export type QueueDepth = Readonly<Record<Exclude<JobStateColumn, 'done'>, number>>;
 
@@ -123,6 +131,12 @@ export interface JobRepository {
   depthByState(): Promise<QueueDepth>;
   /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
   countDueOrLeased(): Promise<number>;
+  /**
+   * Due ready jobs per org for the `topN` orgs with the most, the rest summed (REQ-745). Finds
+   * orgs by a loose scan of `jobs_ready_org_run_at_idx` and counts each one's due jobs from the
+   * same index, no further than 100,000 per org. A periodic metrics read, never the claim's.
+   */
+  dueByOrg(topN: number): Promise<DueByOrg>;
   /**
    * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
    * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
@@ -728,6 +742,45 @@ export function createJobRepository(
         AND run_at + priority_ms * interval '1 millisecond' <= now())
         LIMIT 100000) AS work`.execute(db);
       return dueWorkCount.parse(rows[0]).count;
+    },
+    async dueByOrg(topN) {
+      if (!Number.isInteger(topN) || topN < 1) {
+        throw new RangeError(`topN must be a positive integer, got ${String(topN)}`);
+      }
+      // org_ids walks the ready org index one org at a time, as the fair claim does, so the cost
+      // is one probe per org plus its due jobs, capped like the KEDA count. Ranked in SQL so only
+      // topN rows and the summed rest come back, whatever the number of orgs.
+      const { rows } = await sql<{ org_id: string | null; n: string | number }>`
+        WITH RECURSIVE org_ids(org_id) AS (
+          (SELECT org_id FROM jobs WHERE state = 'ready' ORDER BY org_id LIMIT 1)
+          UNION ALL
+          SELECT (SELECT j.org_id FROM jobs j
+                   WHERE j.state = 'ready' AND j.org_id > o.org_id
+                   ORDER BY j.org_id LIMIT 1)
+            FROM org_ids o WHERE o.org_id IS NOT NULL
+        ), due AS (
+          SELECT o.org_id,
+                 (SELECT count(*) FROM (
+                    SELECT 1 FROM jobs j
+                     WHERE j.state = 'ready' AND j.org_id = o.org_id AND j.run_at <= now()
+                       AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                     LIMIT 100000) d) AS n
+            FROM org_ids o WHERE o.org_id IS NOT NULL
+        ), ranked AS (
+          SELECT org_id, n, row_number() OVER (ORDER BY n DESC, org_id) AS rank
+            FROM due WHERE n > 0
+        )
+        SELECT CASE WHEN rank <= ${topN} THEN org_id END AS org_id, sum(n) AS n
+          FROM ranked GROUP BY 1`.execute(db);
+      const top: { orgId: string; due: number }[] = [];
+      let other = 0;
+      for (const row of rows) {
+        const n = toSafeInt(row.n, 'count(jobs)');
+        if (row.org_id === null) other = n;
+        else top.push({ orgId: row.org_id, due: n });
+      }
+      top.sort((a, b) => b.due - a.due || (a.orgId < b.orgId ? -1 : 1));
+      return { top, other };
     },
     async dueReadyUpTo(cap) {
       const row = await db

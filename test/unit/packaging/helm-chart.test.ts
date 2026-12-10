@@ -97,6 +97,17 @@ describe('Helm due-work scaling (REQ-643)', () => {
     expect(chartExpr).toBe(scopedExpr);
     expect(expressions(readPrometheus('tests/relay-rules.test.yml'))).toContain(chartExpr);
   });
+
+  it('REQ-745: both KEDA triggers scale on total due work, never on the per-org gauge', () => {
+    const chartQuery = template.match(/query: >-\n((?: {10}[^\n]+\n)+)/)?.[1] ?? '';
+    // One count over every org's jobs: no org filter or grouping, the REQ-643 statement.
+    expect(chartQuery).toMatch(/^\s*SELECT count\(\*\) FROM \(SELECT 1 FROM jobs WHERE/);
+    expect(chartQuery).not.toMatch(/org_id|GROUP BY/);
+    const promQuery = template.match(/query: >-\n {10}(max\([^\n]+)\n/)?.[1] ?? '';
+    expect(promQuery).toMatch(/^max\(relay_jobs_due_or_leased\{/);
+    expect(template).not.toContain('relay_org_jobs_due');
+    expect(read('templates/worker-prometheus-rule.yaml')).not.toContain('relay_org_jobs_due');
+  });
 });
 
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */
