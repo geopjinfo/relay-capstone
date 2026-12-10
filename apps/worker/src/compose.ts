@@ -757,6 +757,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       features,
       ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}),
       ...(config.fairClaim === null ? {} : { fairClaim: config.fairClaim }),
+      ...(config.tenancy === 'multi' ? { skipSuspendedOrgs: true } : {}),
     },
     { log: logger, metrics },
   );

@@ -203,6 +203,7 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
   type JobConcurrency,
   type JobThrottle,
