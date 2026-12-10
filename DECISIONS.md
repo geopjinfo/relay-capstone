@@ -6658,3 +6658,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** Admin > Workspace > Workspaces lists the current org's workspaces from `GET /orgs/{slug}/workspaces` with member and run counts, and creates, renames, archives and restores them. Create uses one dialog for orgs and workspaces: the address follows `slugify(name)` until edited, `localSlugProblem` answers reserved or invalid as typed, and `GET /slugs/check` is asked for `taken` 300 ms after typing stops. Create stays disabled until the address reads available. Archive asks first; restore does not. The section shows with the projects flag, like Organization.
 - **Why:** the switcher will create orgs and workspaces too, so the dialog and the slug check live once. Checking shape and reserved words locally keeps the api to one question per pause in typing. Archive stops triggers, so it gets the confirm; restoring only brings a workspace back.
 - **Trade-off:** a failed availability check reads as available, so the create call is the last word on a clash and its error shows in the page. Rename is inline per row with no undo.
+
+## D-2108 Abuse reports go to info@georgepj.me
+- **Date:** 2026-12-10
+- **Decision:** REQ-784. `ABUSE_ADDRESS` in `apps/site/src/legal.ts` and every page that shows it (landing footer, terms, privacy, acceptable use) use `info@georgepj.me`, replacing the `abuse@georgepj.me` that D-2104 named. Terms and acceptable use move to version 2026-12-10, since the address is part of their text.
+- **Why:** George confirmed `info@georgepj.me` is a working mailbox and `abuse@georgepj.me` does not exist, so reports sent to the old address would be lost.
+- **Trade-off:** one shared inbox for abuse and general mail means reports aren't separated by address; a dedicated mailbox can replace it later with a new version of the pages.
+
