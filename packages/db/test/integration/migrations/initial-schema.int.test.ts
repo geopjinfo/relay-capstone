@@ -183,8 +183,8 @@ describe('initial migration', () => {
       '0142_role_statement_timeouts',
       '0143_jobs_org_id',
       '0144_jobs_org_validate',
-      '0148_org_claim_marks',
-      '0149_worker_workspace_policies',
+      '0159_org_claim_marks',
+      '0160_worker_workspace_policies',
     ]);
   });
 
