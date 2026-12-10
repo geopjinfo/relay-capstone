@@ -3,11 +3,13 @@ import {
   ErrorBody,
   MyOrgs,
   NoBody,
+  InvitePreview,
   OrgCreate,
   OrgInvite,
   OrgInviteCreate,
   OrgMember,
   OrgMemberParams,
+  OrgMemberRemoval,
   OrgMembers,
   OrgMemberUpdate,
   OrgUpdate,
@@ -38,6 +40,8 @@ const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 503: 
 const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
 const WorkspaceParams = OrgParams.extend({ workspaceSlug: z.string().min(1).max(100) });
 const InviteParams = OrgParams.extend({ inviteId: z.string().min(1).max(64) });
+// Any text: a malformed link is a 404 like an unknown one, so the answer says nothing more.
+const InviteTokenParams = z.strictObject({ token: z.string().min(1).max(100) });
 
 /**
  * The switcher's org routes (REQ-730, REQ-731): production only, both tenancy modes. They act
@@ -217,6 +221,39 @@ export function orgRoutes(
             await controller.removeMember(token(req), req.params.slug, req.params.userId),
           ),
       );
+      // The confirm dialog's facts: waiting approvals and keys this removal touches (REQ-733).
+      app.get(
+        '/orgs/:slug/members/:userId/removal',
+        {
+          schema: {
+            tags: ['orgs'],
+            params: OrgMemberParams,
+            response: { 200: OrgMemberRemoval, ...reads },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.memberRemoval(token(req), req.params.slug, req.params.userId),
+          ),
+      );
+      // Undo for a removal in the last 15 minutes.
+      app.post(
+        '/orgs/:slug/members/:userId/restore',
+        {
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgMemberParams,
+            response: { 200: OrgMember, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.restoreMember(token(req), req.params.slug, req.params.userId),
+          ),
+      );
       // Invites (REQ-732): the link goes by email only, never in the answer.
       const invitesAbsent = async (_req: FastifyRequest, reply: FastifyReply) => {
         if (opts.invites === true) return;
@@ -254,6 +291,33 @@ export function orgRoutes(
             reply,
             await controller.revokeInvite(token(req), req.params.slug, req.params.inviteId),
           ),
+      );
+      // The link's own routes (REQ-732 part two): the preview needs no session.
+      app.get(
+        '/invites/:token',
+        {
+          onRequest: invitesAbsent,
+          schema: {
+            tags: ['orgs'],
+            params: InviteTokenParams,
+            response: { 200: InvitePreview, ...reads },
+          },
+        },
+        async (req, reply) => sendResult(reply, await controller.invitePreview(req.params.token)),
+      );
+      app.post(
+        '/invites/:token/accept',
+        {
+          onRequest: invitesAbsent,
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: InviteTokenParams,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.acceptInvite(token(req), req.params.token)),
       );
       // This month's use against the plan, for owners and admins (REQ-755).
       app.get(

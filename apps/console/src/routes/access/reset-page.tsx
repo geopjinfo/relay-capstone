@@ -3,7 +3,7 @@ import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from '@relay/contract/tenancy-rules';
-import { useEffect, useState, type JSX, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { Button } from '../../components/button.js';
 import {
@@ -13,6 +13,7 @@ import {
   forgetToken,
   PASSWORD_HINT,
   FailureLine,
+  StepStrip,
 } from './access-shared.js';
 
 /** `#/reset`: ask for a link. The answer is the same whether or not the address has an account. */
@@ -49,6 +50,7 @@ export function ResetRequestPage(): JSX.Element {
   if (sent) {
     return (
       <AccessLayout title="Check your inbox">
+        <StepStrip step={2} />
         <p role="status">
           If {email.trim()} has a Relay account, a reset link is on its way. It works once and lasts
           an hour.
@@ -61,6 +63,7 @@ export function ResetRequestPage(): JSX.Element {
   }
   return (
     <AccessLayout title="Reset your password">
+      <StepStrip step={1} />
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Reset password">
         <FailureLine text={failure} />
         <Field label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
@@ -83,6 +86,8 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [againError, setAgainError] = useState<string | null>(null);
+  const againRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     forgetToken('/reset');
@@ -92,9 +97,12 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
     event.preventDefault();
     if (busy) return;
     if (password !== again) {
-      setFailure("The two passwords don't match.");
+      setFailure(null);
+      setAgainError("The two passwords don't match.");
+      againRef.current?.focus();
       return;
     }
+    setAgainError(null);
     if (!EMAIL_TOKEN_PATTERN.test(props.token)) {
       setFailure("That link isn't valid. Ask for a new one.");
       return;
@@ -105,6 +113,7 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
     }
     setBusy(true);
     setFailure(null);
+    setAgainError(null);
     actions
       .confirmPasswordReset({ token: props.token, password })
       .then(() => {
@@ -130,6 +139,7 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
   }
   return (
     <AccessLayout title="Choose a new password">
+      <StepStrip step={3} />
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Set a new password">
         <FailureLine text={failure} />
         <Field
@@ -139,14 +149,22 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
           minLength={MIN_PASSWORD_LENGTH}
           hint={PASSWORD_HINT}
           value={password}
-          onChange={setPassword}
+          onChange={(value) => {
+            setPassword(value);
+            setAgainError(null);
+          }}
         />
         <Field
+          ref={againRef}
           label="Repeat the new password"
           type="password"
           autoComplete="new-password"
           value={again}
-          onChange={setAgain}
+          error={againError}
+          onChange={(value) => {
+            setAgain(value);
+            setAgainError(null);
+          }}
         />
         <Button variant="primary" type="submit" aria-disabled={busy}>
           {busy ? 'Saving...' : 'Set password'}

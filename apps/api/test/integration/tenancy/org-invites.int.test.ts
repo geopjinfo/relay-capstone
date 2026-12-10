@@ -1,12 +1,21 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, OrgInvite, OrgMembers, SwitcherOrg } from '@relay/contract';
+import {
+  ErrorBody,
+  InvitePreview,
+  MyOrgs,
+  OrgInvite,
+  OrgMembers,
+  SwitcherOrg,
+} from '@relay/contract';
+import { sql } from 'kysely';
 import { createSessionRepository } from '@relay/db';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 
-// REQ-732 part one: sending, listing and revoking org invites on a multi-mode api, as relay_api.
+// REQ-732 parts one and two: sending, listing, revoking, previewing and accepting org invites on a
+// multi-mode api, as relay_api.
 const PUBLIC_URL = 'https://relay.example.test';
 const ENV = {
   RELAY_PROFILE: 'production',
@@ -27,10 +36,13 @@ interface Person {
   readonly headers: Record<string, string>;
 }
 
-async function person(name: string | null): Promise<Person> {
+async function person(name: string | null, verified = true): Promise<Person> {
   const id = `usr_${randomUUID()}`;
   const email = `${randomUUID().slice(0, 8)}@example.com`;
-  await owner.db.insertInto('users').values({ id, email, display_name: name }).execute();
+  await owner.db
+    .insertInto('users')
+    .values({ id, email, display_name: name, email_verified_at: verified ? new Date() : null })
+    .execute();
   const minted = mintSessionToken();
   await createSessionRepository(owner.db).create({
     id: `ses_${randomUUID()}`,
@@ -52,6 +64,20 @@ const send = (who: Person, method: 'GET' | 'POST' | 'DELETE', url: string, body?
     ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
   });
 
+/** The link in the newest invite email to the address. */
+async function linkTo(email: string): Promise<string> {
+  const rows = await owner.db
+    .selectFrom('email_outbox')
+    .select('body_text')
+    .where('to_address', '=', email)
+    .where('template', '=', 'invite')
+    .orderBy('created_at', 'desc')
+    .execute();
+  const token = /#\/invite\/(rly_inv_[A-Za-z0-9_-]{43})/.exec(rows[0]?.body_text ?? '')?.[1];
+  if (token === undefined) throw new Error(`no invite link to ${email}`);
+  return token;
+}
+
 async function mailTo(email: string) {
   return owner.db
     .selectFrom('email_outbox')
@@ -65,6 +91,7 @@ let mo: Person;
 let stranger: Person;
 let slug: string;
 let defaultWs: string;
+let orgId: string;
 
 beforeAll(async () => {
   setTenancyMode('multi');
@@ -88,9 +115,16 @@ beforeAll(async () => {
   expect(res.statusCode, res.body).toBe(201);
   const org = SwitcherOrg.parse(JSON.parse(res.body));
   defaultWs = org.workspaces[0]?.id ?? '';
+  orgId = org.id;
   await owner.db
     .insertInto('org_memberships')
     .values({ user_id: mo.id, org_id: org.id, role: 'member' })
+    .execute();
+  // Room for everyone the tests let in; the free plan's three would fill up.
+  await owner.db
+    .updateTable('org_plans')
+    .set({ plan_key: 'team', limits: JSON.stringify({ members: 50, workspaces: 5 }) })
+    .where('org_id', '=', org.id)
     .execute();
 });
 afterAll(async () => {
@@ -313,6 +347,205 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
   });
 });
 
+describe('org invites, part two: preview and accept (REQ-732, REQ-752, D-2207)', () => {
+  const inviteAs = async (
+    who: Person,
+    orgSlug = slug,
+    workspaces = [{ workspace_id: defaultWs, role: 'editor' }],
+  ) => {
+    const res = await send(ana, 'POST', `/orgs/${orgSlug}/invites`, {
+      email: who.email,
+      org_role: 'admin',
+      workspaces,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return linkTo(who.email);
+  };
+  const anon = (url: string) => h.app.inject({ method: 'GET', url });
+
+  it('REQ-732: the link previews the org, inviter and roles without a session, and says nothing for a bad one', async () => {
+    const pat = await person(null);
+    const link = await inviteAs(pat);
+    const res = await anon(`/invites/${link}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const preview = InvitePreview.parse(JSON.parse(res.body));
+    expect(preview).toMatchObject({
+      org_name: 'Acme Invites',
+      invited_by: 'Ana Admin',
+      email: pat.email,
+      org_role: 'admin',
+      workspaces: [{ role: 'editor' }],
+    });
+    expect(res.body).not.toContain(ana.email);
+    for (const bad of [`rly_inv_${'A'.repeat(43)}`, 'not-a-token', `${link}x`]) {
+      const miss = await anon(`/invites/${encodeURIComponent(bad)}`);
+      expect(miss.statusCode).toBe(404);
+    }
+  });
+
+  it('REQ-732: accept joins the org with the invite roles, spends the link and drops the invite', async () => {
+    const pat = await person(null);
+    const link = await inviteAs(pat);
+    const res = await send(pat, 'POST', `/invites/${link}/accept`);
+    expect(res.statusCode, res.body).toBe(204);
+    const mine = MyOrgs.parse(JSON.parse((await send(pat, 'GET', '/me/orgs')).body));
+    const joined = mine.orgs.find((o) => o.slug === slug);
+    expect(joined?.role).toBe('admin');
+    expect(joined?.workspaces.map((w) => [w.id, w.role])).toEqual([[defaultWs, 'editor']]);
+    expect((await anon(`/invites/${link}`)).statusCode).toBe(404);
+    expect((await send(pat, 'POST', `/invites/${link}/accept`)).statusCode).toBe(404);
+    const list = OrgMembers.parse(
+      JSON.parse((await send(ana, 'GET', `/orgs/${slug}/members`)).body),
+    );
+    expect(list.invites.map((i) => i.email)).not.toContain(pat.email);
+    expect(list.members.map((m) => m.user_id)).toContain(pat.id);
+  });
+
+  it('REQ-732: accept needs a session (401) as the invited, verified email; a refusal keeps the link', async () => {
+    const pat = await person(null);
+    const link = await inviteAs(pat);
+    const noSession = await h.app.inject({
+      method: 'POST',
+      url: `/invites/${link}/accept`,
+      headers: { 'x-relay-csrf': '1' },
+    });
+    expect(noSession.statusCode).toBe(401);
+    const wrong = await send(stranger, 'POST', `/invites/${link}/accept`);
+    expect(wrong.statusCode).toBe(403);
+    expect(codeOf(wrong.body)).toBe('forbidden');
+    const unverified = await person(null, false);
+    const ulink = await inviteAs(unverified);
+    const notYet = await send(unverified, 'POST', `/invites/${ulink}/accept`);
+    expect(notYet.statusCode).toBe(403);
+    expect(codeOf(notYet.body)).toBe('email_unverified');
+    // Neither refusal spent a link: both still preview, and the right person still joins.
+    expect((await anon(`/invites/${ulink}`)).statusCode).toBe(200);
+    expect((await anon(`/invites/${link}`)).statusCode).toBe(200);
+    expect((await send(pat, 'POST', `/invites/${link}/accept`)).statusCode).toBe(204);
+  });
+
+  it('REQ-732: a revoked, replaced or expired invite kills its link, and someone already in the org is already_member', async () => {
+    const dead = async (link: string) => {
+      expect((await anon(`/invites/${link}`)).statusCode).toBe(404);
+    };
+    const members = async () =>
+      OrgMembers.parse(JSON.parse((await send(ana, 'GET', `/orgs/${slug}/members`)).body));
+    const rev = await person(null);
+    const revLink = await inviteAs(rev);
+    const revId = (await members()).invites.find((i) => i.email === rev.email)?.id ?? '';
+    expect((await send(ana, 'DELETE', `/orgs/${slug}/invites/${revId}`)).statusCode).toBe(204);
+    await dead(revLink);
+    expect((await send(rev, 'POST', `/invites/${revLink}/accept`)).statusCode).toBe(404);
+    const again = await person(null);
+    const oldLink = await inviteAs(again);
+    const newLink = await inviteAs(again);
+    await dead(oldLink);
+    expect((await send(again, 'POST', `/invites/${oldLink}/accept`)).statusCode).toBe(404);
+    expect((await anon(`/invites/${newLink}`)).statusCode).toBe(200);
+    const late = await person(null);
+    const lateLink = await inviteAs(late);
+    await sql`UPDATE org_invites SET created_at = now() - interval '8 days',
+                     expires_at = now() - interval '1 second'
+               WHERE email = ${late.email}`.execute(owner.db);
+    await dead(lateLink);
+    expect((await send(late, 'POST', `/invites/${lateLink}/accept`)).statusCode).toBe(404);
+    const inside = await person(null);
+    const insideLink = await inviteAs(inside);
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: inside.id, org_id: orgId, role: 'member' })
+      .execute();
+    const res = await send(inside, 'POST', `/invites/${insideLink}/accept`);
+    expect(res.statusCode).toBe(409);
+    expect(codeOf(res.body)).toBe('already_member');
+  });
+
+  it('REQ-752: an invite from a full org is 409 plan_limit_reached and sends nothing', async () => {
+    const full = SwitcherOrg.parse(
+      JSON.parse(
+        (await send(ana, 'POST', '/orgs', { name: 'Packed', slug: `packed-${slug}` })).body,
+      ),
+    );
+    await owner.db
+      .updateTable('org_plans')
+      .set({ plan_key: 'team', limits: JSON.stringify({ members: 1 }) })
+      .where('org_id', '=', full.id)
+      .execute();
+    const pat = await person(null);
+    const res = await send(ana, 'POST', `/orgs/${full.slug}/invites`, {
+      email: pat.email,
+      org_role: 'member',
+      workspaces: [],
+    });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(codeOf(res.body)).toBe('plan_limit_reached');
+    expect(await mailTo(pat.email)).toEqual([]);
+    const open = await sql<{ n: number }>`SELECT count(*)::int AS n FROM org_invites
+                                           WHERE org_id = ${full.id}`.execute(owner.db);
+    expect(open.rows).toEqual([{ n: 0 }]);
+  });
+
+  it('REQ-752: an accept that brings the org to 80% of members answers with Relay-Plan-Warning', async () => {
+    const warm = SwitcherOrg.parse(
+      JSON.parse((await send(ana, 'POST', '/orgs', { name: 'Warm', slug: `warm-${slug}` })).body),
+    );
+    const warmWs = warm.workspaces[0]?.id ?? '';
+    for (const who of [await person(null), await person(null)]) {
+      await owner.db
+        .insertInto('org_memberships')
+        .values({ user_id: who.id, org_id: warm.id, role: 'member' })
+        .execute();
+    }
+    await owner.db
+      .updateTable('org_plans')
+      .set({ plan_key: 'team', limits: JSON.stringify({ members: 5 }) })
+      .where('org_id', '=', warm.id)
+      .execute();
+    const pat = await person(null);
+    const link = await inviteAs(pat, warm.slug, [{ workspace_id: warmWs, role: 'viewer' }]);
+    const res = await send(pat, 'POST', `/invites/${link}/accept`);
+    expect(res.statusCode, res.body).toBe(204);
+    expect(res.headers['relay-plan-warning']).toBe('members; used=4; limit=5');
+  });
+
+  it('REQ-732, REQ-752: an accept with the org at its members limit is 409 plan_limit_reached and writes nothing', async () => {
+    const full = SwitcherOrg.parse(
+      JSON.parse((await send(ana, 'POST', '/orgs', { name: 'Full', slug: `full-${slug}` })).body),
+    );
+    const fullWs = full.workspaces[0]?.id ?? '';
+    const pat = await person(null);
+    const link = await inviteAs(pat, full.slug, [{ workspace_id: fullWs, role: 'viewer' }]);
+    await owner.db
+      .updateTable('org_plans')
+      .set({ plan_key: 'team', limits: JSON.stringify({ members: 1 }) })
+      .where('org_id', '=', full.id)
+      .execute();
+    const res = await send(pat, 'POST', `/invites/${link}/accept`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(codeOf(res.body)).toBe('plan_limit_reached');
+    const memberships = await owner.db
+      .selectFrom('org_memberships')
+      .select('role')
+      .where('user_id', '=', pat.id)
+      .execute();
+    expect(memberships).toEqual([]);
+    const wsRows = await owner.db
+      .selectFrom('workspace_memberships')
+      .select('role')
+      .where('user_id', '=', pat.id)
+      .execute();
+    expect(wsRows).toEqual([]);
+    // The invite and its link are kept.
+    expect((await anon(`/invites/${link}`)).statusCode).toBe(200);
+    const audit = await owner.db
+      .selectFrom('audit_events')
+      .select('id')
+      .where('actor_id', '=', pat.id)
+      .execute();
+    expect(audit).toEqual([]);
+  });
+});
+
 describe.each([
   ['multi mode without RELAY_PUBLIC_URL', 'multi' as const],
   ['single mode', 'single' as const],
@@ -371,6 +604,18 @@ describe.each([
         headers,
       });
       expect(revoked.statusCode).toBe(404);
+      const preview = await bare.app.inject({
+        method: 'GET',
+        url: `/invites/rly_inv_${'A'.repeat(43)}`,
+        headers,
+      });
+      expect(preview.statusCode).toBe(404);
+      const accept = await bare.app.inject({
+        method: 'POST',
+        url: `/invites/rly_inv_${'A'.repeat(43)}/accept`,
+        headers,
+      });
+      expect(accept.statusCode).toBe(404);
     }
   });
 });

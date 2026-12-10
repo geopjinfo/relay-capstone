@@ -1,6 +1,6 @@
 import type { OrgUsage, UsageLine, UsageMetric } from '@relay/contract';
 import { usageLevel } from '@relay/contract/tenancy-rules';
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
@@ -10,6 +10,7 @@ import {
   useMyOrgs,
   useOrgUsage,
 } from '../../hooks/use-org-settings.js';
+import { animate } from '../../motion/animate.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 const METRIC_NAMES: Record<UsageMetric, string> = {
@@ -20,6 +21,19 @@ const METRIC_NAMES: Record<UsageMetric, string> = {
   workspaces: 'Workspaces',
   workflows: 'Workflows',
   storage_bytes: 'Storage',
+};
+
+// What the api does at 100% of each limit (REQ-752), said before anyone gets there.
+const AT_LIMIT: Record<UsageMetric, string> = {
+  runs: 'At the limit, new runs are refused until the next UTC month. Runs already going finish.',
+  steps: "Shown for reference; steps aren't held to the limit yet.",
+  ai_spend_micros:
+    "At the limit, AI steps on Relay's key fail until the next UTC month. Steps on your own key keep running.",
+  members:
+    "At the limit, invites can't be sent or accepted until someone is removed or the plan grows.",
+  workspaces: 'At the limit, no new workspace can be made. Archived ones still count.',
+  workflows: 'At the limit, no new workflow can be made.',
+  storage_bytes: "Shown for reference; storage isn't held to the limit yet.",
 };
 
 const GB = 1024 ** 3;
@@ -33,6 +47,27 @@ export function formatUsage(metric: UsageMetric, value: number): string {
     return value >= GB ? `${(value / GB).toFixed(1)} GB` : `${(value / 1024 ** 2).toFixed(1)} MB`;
   }
   return value.toLocaleString('en-US');
+}
+
+function UsageMeter(props: { name: string; used: number; limit: number }): JSX.Element {
+  const meter = useRef<HTMLMeterElement>(null);
+  useEffect(() => {
+    const node = meter.current;
+    if (node === null) return;
+    animate(node, { transform: ['scaleX(0)', 'scaleX(1)'] }, { speed: 'watch' });
+  }, []);
+  return (
+    <meter
+      ref={meter}
+      aria-label={`${props.name} used`}
+      className="h-2 w-full origin-left"
+      min={0}
+      max={props.limit}
+      high={props.limit * 0.8}
+      optimum={0}
+      value={Math.min(props.used, props.limit)}
+    />
+  );
 }
 
 function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> }): JSX.Element {
@@ -52,26 +87,13 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
       </div>
       {line.limit !== null && line.limit > 0 && (
         // A native meter: its high mark at 80% matches the warning, and it needs no inline style.
-        <meter
-          aria-label={`${name} used`}
-          className="h-2 w-full"
-          min={0}
-          max={line.limit}
-          high={line.limit * 0.8}
-          optimum={0}
-          value={Math.min(line.used, line.limit)}
-        />
+        <UsageMeter name={name} used={line.used} limit={line.limit} />
       )}
       {level === 'warning' && (
-        <p className="m-0 text-sm text-warning-text">
-          Over 80% of the limit. New work stops at 100%.
-        </p>
+        <p className="m-0 text-sm text-warning-text">Over 80% of the limit.</p>
       )}
-      {level === 'over' && (
-        <p className="m-0 text-sm text-danger-text">
-          At the limit. Anything more is refused until the period resets.
-        </p>
-      )}
+      {level === 'over' && <p className="m-0 text-sm text-danger-text">At the limit now.</p>}
+      {line.limit !== null && <p className="m-0 text-sm text-fg-muted">{AT_LIMIT[line.metric]}</p>}
       {line.by_workspace.length > 1 && (
         <details>
           <summary>By workspace</summary>

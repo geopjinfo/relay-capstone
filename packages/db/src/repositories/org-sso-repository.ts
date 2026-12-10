@@ -61,6 +61,17 @@ export interface OrgDomainRow {
   readonly verifiedAt: Date | null;
 }
 
+/** An org owner and what their own account has for signing in without the provider. */
+export interface BreakGlassOwnerRow {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string | null;
+  readonly hasPassword: boolean;
+  readonly hasTotp: boolean;
+  /** Can sign in while SSO is enforced: also a verified email and not disabled (D-2402). */
+  readonly ready: boolean;
+}
+
 export interface OrgSsoSecret {
   readonly sealed: Buffer;
   readonly kekId: string;
@@ -72,6 +83,7 @@ export type SsoWrite =
   | 'secret_required'
   | 'not_configured'
   | 'no_verified_domain'
+  | 'no_break_glass'
   | 'verified'
   | 'taken'
   | 'limit'
@@ -100,7 +112,10 @@ export interface OrgSsoRepository {
     orgId: string,
     saml: OrgSamlSettings & { readonly joinRole: SsoJoinRole; readonly mfa: SsoMfa },
   ): Promise<SsoWrite>;
+  /** Turning enforcement on also needs a break-glass owner (`no_break_glass`). */
   enforce(userId: string, orgId: string, enforced: boolean): Promise<SsoWrite>;
+  /** The org's owners, for its owners and admins; empty for anyone else. */
+  breakGlass(userId: string, orgId: string): Promise<BreakGlassOwnerRow[]>;
   deleteSso(userId: string, orgId: string): Promise<SsoWrite>;
   addDomain(userId: string, orgId: string, domain: string, challenge: string): Promise<SsoWrite>;
   /** `challenge` is the one the api found in DNS. */
@@ -114,6 +129,7 @@ const RESULTS: readonly SsoWrite[] = [
   'secret_required',
   'not_configured',
   'no_verified_domain',
+  'no_break_glass',
   'verified',
   'taken',
   'limit',
@@ -191,6 +207,24 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
       write(
         sql<{ r: string }>`SELECT relay_enforce_org_sso(${userId}, ${orgId}, ${enforced}) AS r`,
       ),
+    async breakGlass(userId, orgId) {
+      const res = await sql<{
+        user_id: string;
+        email: string;
+        display_name: string | null;
+        has_password: boolean;
+        has_totp: boolean;
+        ready: boolean;
+      }>`SELECT * FROM relay_org_break_glass(${userId}, ${orgId})`.execute(db);
+      return res.rows.map((r) => ({
+        userId: r.user_id,
+        email: r.email,
+        displayName: r.display_name,
+        hasPassword: r.has_password,
+        hasTotp: r.has_totp,
+        ready: r.ready,
+      }));
+    },
     deleteSso: (userId, orgId) =>
       write(sql<{ r: string }>`SELECT relay_delete_org_sso(${userId}, ${orgId}) AS r`),
     addDomain: (userId, orgId, domain, challenge) =>

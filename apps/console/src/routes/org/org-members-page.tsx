@@ -1,5 +1,7 @@
 import type {
+  OrgInvite,
   OrgMember,
+  OrgMemberRemoval,
   OrgMembers,
   OrgRole,
   SwitcherWorkspace,
@@ -17,6 +19,7 @@ import {
   useActiveWorkspace,
   useMyOrgs,
   useOrgMembers,
+  useRemovalUndo,
   type OrgMemberChange,
 } from '../../hooks/use-org-settings.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
@@ -43,6 +46,59 @@ export function pickedGrants(
     const role = fields.get(`ws-${ws.id}`);
     return typeof role === 'string' && isWorkspaceRole(role) ? [{ workspace_id: ws.id, role }] : [];
   });
+}
+
+const count = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+/**
+ * The remove confirm from the api's impact read (REQ-733), or the reason it can't happen. Every
+ * count the api reports gets a line, so nobody removes the last person who could pass a gate
+ * without being told.
+ */
+export function removalCopy(m: OrgMember, impact: OrgMemberRemoval): ConfirmCopy | string {
+  if (impact.blocked === 'protected')
+    return `${who(m)} owns this organization and can't be removed. Transfer ownership first.`;
+  if (impact.blocked === 'last_owner')
+    return `${who(m)} is the only owner of a workspace here. Give that workspace another owner first.`;
+  const { named, stalled, voted } = impact.approvals;
+  const minutes = Math.max(1, Math.round(impact.undo_seconds / 60));
+  const lines = [
+    `${m.email} loses every workspace in this organization. Their workflows and runs stay.`,
+    ...(impact.api_keys > 0
+      ? [
+          impact.api_keys === 1
+            ? '1 API key of theirs here stops working.'
+            : `${String(impact.api_keys)} API keys of theirs here stop working.`,
+        ]
+      : []),
+    ...(named > 0
+      ? [
+          `${count(named, 'waiting approval names', 'waiting approvals name')} them, and they can't decide it any more.`,
+        ]
+      : []),
+    ...(stalled > 0
+      ? [
+          `${count(stalled, 'approval', 'approvals')} can't finish without them: the other people named can't reach the count.`,
+        ]
+      : []),
+    ...(voted > 0
+      ? [`Their votes on ${count(voted, 'waiting approval', 'waiting approvals')} stay counted.`]
+      : []),
+    `You can undo this for ${String(minutes)} minutes, until someone else is removed.`,
+  ];
+  return {
+    title: `Remove ${who(m)}?`,
+    description: (
+      <ul className="m-0 grid gap-1 pl-4">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    ),
+    confirm: 'Remove member',
+    destructive: true,
+  };
 }
 
 function InviteForm(props: {
@@ -117,6 +173,33 @@ function InviteForm(props: {
   );
 }
 
+/** How much of an invite's life is left, as the meter shows it (REQ-732, D-2297). */
+export function inviteLife(
+  invite: { created_at: string; expires_at: string },
+  now: number,
+): { total: number; left: number } {
+  const start = Date.parse(invite.created_at);
+  const end = Date.parse(invite.expires_at);
+  const total = Math.max(1, end - start);
+  return { total, left: Math.min(total, Math.max(0, end - now)) };
+}
+
+function InviteLifeMeter(props: { invite: OrgInvite; now: number }): JSX.Element {
+  const life = inviteLife(props.invite, props.now);
+  // Native meter, no inline style: amber once under a quarter of its life is left.
+  return (
+    <meter
+      aria-label={`Time left on the invite for ${props.invite.email}`}
+      className="mt-1 block h-1.5 w-32"
+      min={0}
+      max={life.total}
+      low={life.total * 0.25}
+      optimum={life.total}
+      value={life.left}
+    />
+  );
+}
+
 function Roster(props: {
   data: OrgMembers;
   workspaceNames: ReadonlyMap<string, string>;
@@ -124,8 +207,11 @@ function Roster(props: {
   isOwner: boolean;
   onChange: (change: OrgMemberChange) => void;
   onConfirm: (copy: ConfirmCopy, change: OrgMemberChange) => void;
+  onRemove: (member: OrgMember) => void;
 }): JSX.Element {
   const { data } = props;
+  // Read once per mount: the meter is a glance at how long is left, not a ticking clock.
+  const [now] = useState(() => Date.now());
   return (
     <div className="table-scroll" role="region" aria-label="Members and invites" tabIndex={0}>
       <table className="w-full border-collapse text-left">
@@ -196,15 +282,7 @@ function Roster(props: {
                         variant="secondary"
                         disabled={props.busy}
                         onClick={() => {
-                          props.onConfirm(
-                            {
-                              title: `Remove ${who(m)}?`,
-                              description: `${m.email} loses every workspace in this organization, and their API keys here stop working. Their workflows and runs stay.`,
-                              confirm: 'Remove member',
-                              destructive: true,
-                            },
-                            { kind: 'remove', userId: m.user_id },
-                          );
+                          props.onRemove(m);
                         }}
                       >
                         Remove<span className="sr-only"> {m.email}</span>
@@ -243,6 +321,7 @@ function Roster(props: {
                 <span className="block text-sm text-fg-muted">
                   Invited by {inv.invited_by}, expires <Time value={inv.expires_at} />
                 </span>
+                <InviteLifeMeter invite={inv} now={now} />
               </th>
               <td className="py-2 pr-3">{inv.org_role}</td>
               <td className="py-2 pr-3 text-sm">{inv.workspaces.length} workspaces</td>
@@ -266,11 +345,17 @@ function Roster(props: {
   );
 }
 
+// The removed row (and its Remove button) is gone, so focus lands on the Undo that replaced it.
+function focusOnMount(node: HTMLButtonElement | null): void {
+  node?.focus();
+}
+
 const DONE: Record<OrgMemberChange['kind'], string> = {
   invite: 'Invite sent.',
   revoke: 'Invite revoked.',
   update: 'Role saved.',
   remove: 'Member removed.',
+  restore: 'Member restored.',
   transfer: 'Ownership transferred.',
 };
 
@@ -279,7 +364,10 @@ export function OrgMembersPage(): JSX.Element {
   const orgs = useMyOrgs();
   const active = useActiveWorkspace();
   const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
-  const { members, change } = useOrgMembers(slug);
+  const { members, change, checkRemoval } = useOrgMembers(slug);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<unknown>(null);
+  const undo = useRemovalUndo(slug);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<{ copy: ConfirmCopy; change: OrgMemberChange } | null>(
     null,
@@ -289,10 +377,53 @@ export function OrgMembersPage(): JSX.Element {
     setNotice(null);
     change.mutate(c, {
       onSuccess: () => {
-        setNotice(DONE[c.kind]);
+        // A removal says so beside its Undo instead.
+        setNotice(c.kind === 'remove' ? null : DONE[c.kind]);
         done?.();
       },
     });
+  };
+
+  const askRemove = (m: OrgMember): void => {
+    setNotice(null);
+    setCheckError(null);
+    setChecking(true);
+    checkRemoval(m.user_id)
+      .then((impact) => {
+        const copy = removalCopy(m, impact);
+        if (typeof copy === 'string') {
+          setNotice(copy);
+          return;
+        }
+        // Only the window's length goes with the confirm; it starts when the delete succeeds.
+        const offer = { who: who(m), email: m.email, seconds: impact.undo_seconds };
+        setPending({ copy, change: { kind: 'remove', userId: m.user_id, undo: offer } });
+      })
+      .catch((error: unknown) => {
+        setCheckError(error);
+      })
+      .finally(() => {
+        setChecking(false);
+      });
+  };
+
+  const undoRemoval = (): void => {
+    const offer = undo.offer;
+    if (offer === null || change.isPending) return;
+    if (Date.now() > offer.until) {
+      undo.drop();
+      setNotice(`The time to undo removing ${offer.who} has passed.`);
+      return;
+    }
+    setNotice(null);
+    change.mutate(
+      { kind: 'restore', userId: offer.userId },
+      {
+        onSuccess: () => {
+          setNotice(`${offer.who} is back, with their roles and API keys.`);
+        },
+      },
+    );
   };
 
   if (orgs.isPending || (slug !== null && members.isPending)) return <Loading />;
@@ -320,16 +451,26 @@ export function OrgMembersPage(): JSX.Element {
       <p role="status" className="m-0 empty:hidden">
         {notice}
       </p>
+      {undo.offer !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="m-0">Removed {undo.offer.who}.</p>
+          <Button variant="secondary" ref={focusOnMount} onClick={undoRemoval}>
+            Undo<span className="sr-only"> removing {undo.offer.email}</span>
+          </Button>
+        </div>
+      )}
       {change.error !== null && <ErrorBanner error={change.error} />}
+      {checkError !== null && <ErrorBanner error={checkError} />}
       <Roster
         data={members.data}
         workspaceNames={names}
-        busy={change.isPending}
+        busy={change.isPending || checking}
         isOwner={isOwner}
         onChange={run}
         onConfirm={(copy, c) => {
           setPending({ copy, change: c });
         }}
+        onRemove={askRemove}
       />
       <InviteForm workspaces={workspaces} busy={change.isPending} onInvite={run} />
       <ConfirmDialog

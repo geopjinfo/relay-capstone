@@ -628,6 +628,21 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** the shipped claim serves the oldest due job first, so B waits behind the whole flood: its p95 is A's drain time, 3 to 3.5 minutes at 1 worker and over a minute at 3, as in E-033 and E-034. The fair claim takes B's run at the next claim: p95 21 to 24 ms under the flood, below the near-idle 42 to 152 ms (an idle worker waits out its 500 ms poll, a busy one claims back to back), so the 2x bound holds with room. A pays for the per-org ordering: about 7% at 1 worker (mean 42.8 vs 46.8 runs/s) and 13% at 3 (122.7 vs 142.0) across these runs, with up to 15% between runs of one arm. The kill -9 leaves the lease to expire (10 s) and the reclaim goes through the same fence, so the crash shows only in A's drain.
 - **Decision:** the T4 drill passes (D-2022). `RELAY_FAIR_CLAIM` stays off by default, since a single-org install gains nothing from it and pays the per-claim cost; multi-mode operators turn it on, and the RUNBOOK says so. REQ-744's org-wide key is where a hard cap would go if a tenant needs one.
 
+## E-039 Is the capped fair claim's time over the uncapped one a sound test bound? (REQ-744)
+- **Question:** `claim-fair-depth.int.test.ts` checked that, with 200 due orgs all on plans, the capped fair claim's best of three `EXPLAIN ANALYZE` times was under 2 ms over the uncapped claim's best on the same data. GitHub CI failed it at 2.74 ms (#1132 at 9afe46388). Is the 2 ms gap a property of the claim, or noise?
+- **Setup:** main at e6299b8f3, the test's own fixture (200 orgs, one due run each, every org on a plan with `running_jobs: 2`), Postgres 16 from testcontainers on a 4 vCPU Xeon. Five runs quiet, then five with three CPU-bound processes running beside the test. Each run takes the best of three timed plans per arm after one warm-up.
+- **Command:** `npx vitest run --project db:int packages/db/test/integration/claim-fair-depth.int.test.ts -t REQ-744`, with the test writing both arms' times to a file.
+- **Result:** best capped / best uncapped / difference, in ms.
+
+  | Load | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 |
+  |---|---|---|---|---|---|
+  | quiet | 5.54 / 5.00 / 0.54 | 5.66 / 4.90 / 0.76 | 7.99 / 4.92 / 3.07 | 6.66 / 4.82 / 1.84 | 5.61 / 7.36 / -1.75 |
+  | 3 busy cores | 5.59 / 4.86 / 0.73 | 5.95 / 4.83 / 1.13 | 5.52 / 4.90 / 0.62 | 5.53 / 5.17 / 0.36 | 5.64 / 4.98 / 0.65 |
+
+  Every plan called `relay_org_running_caps` once (one Function Scan, one loop). With the cap read as a correlated subquery per candidate org instead, the plan shows the call per org, and a check on the call count catches it.
+- **What the numbers say:** reading the caps costs about 0.4 to 1.1 ms at 200 orgs, but one arm's best of three moves by 2 to 3 ms between runs on the same machine. The run-3 gap of 3.07 ms would have failed locally too, and run 5 has the capped claim faster. A ms bound on the difference of two noisy minimums is not a property of the claim. The regression it was meant to catch, the caps read per org (10.5 ms against 7.0 at 500 orgs in D-2024), shows up in the plan without timing anything.
+- **Decision:** D-2371. The test keeps its 10 ms claim budget and its no-seq-scan check, and checks in every timed plan that the caps function runs once, with one loop, in place of the 2 ms gap.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

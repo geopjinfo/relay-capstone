@@ -68,6 +68,8 @@ export interface RequestOptions {
   keepalive?: boolean;
   /** The caller's own model key, for this one add-on call (REQ-653); sent and never kept here. */
   providerKey?: string;
+  /** Sent instead of the held token, for the token prompt's paste check (D-2380); never kept. */
+  bearer?: string;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -165,7 +167,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         'x-relay-csrf': '1',
         ...workspaceHeader(),
       };
-      const token = options.cookieOnly === true ? null : deps.tokens.get();
+      const token = options.cookieOnly === true ? null : (options.bearer ?? deps.tokens.get());
       if (token !== null) headers.authorization = `Bearer ${token}`;
       if (options.body !== undefined) headers['content-type'] = 'application/json';
       if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey;

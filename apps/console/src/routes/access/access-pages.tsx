@@ -54,7 +54,7 @@ function Signup(props: { invite: string | null; error: string | null }): JSX.Ele
     if (props.invite !== null || props.error !== null) forgetToken('/signup');
   }, [props.invite, props.error]);
   const options = useSignInOptions();
-  if (sentTo !== null) return <CheckInboxPage email={sentTo} />;
+  if (sentTo !== null) return <CheckInboxPage email={sentTo} fromInvite={invite !== null} />;
   if (options.isPending) return <Loading />;
   if (options.isError) {
     return (

@@ -1,4 +1,4 @@
-import { Menu } from '@base-ui/react/menu';
+import { Combobox } from '@base-ui/react/combobox';
 import { useRouter } from '@tanstack/react-router';
 import type { MyOrgs } from '@relay/contract';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -18,17 +18,24 @@ import { OrgPicker } from './org-picker.js';
 import { useToast } from './toaster.js';
 
 const ITEM =
-  'flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
+  'flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-left text-fg no-underline data-highlighted:bg-hover data-disabled:cursor-not-allowed data-disabled:bg-transparent data-disabled:text-fg-muted';
 // How long after the org picker closes a remounted menu button still takes focus.
 const REFOCUS_MS = 3_000;
 let focusMenuUntil = 0;
 // Set while a switch waits for the overview to open: the menu remounts once it lands.
 let switching = false;
 const LABEL = 'label-caps px-2 pt-2 pb-1 text-fg-muted';
+const INPUT =
+  'mb-1 w-full rounded-control border border-border bg-surface px-2 py-1 text-fg placeholder:text-fg-muted';
+const LIST = 'max-h-[calc(70vh-5rem)] overflow-auto';
+
+const matchesQuery = (name: string, query: string): boolean =>
+  name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
 
 /**
- * The header's org and workspace menu (REQ-731): every org the user is in with its active
- * workspaces, the current one checked, and create entries where the user may create. Picking a
+ * The header's org and workspace switcher (REQ-731, D-2295): a search box over every org the user
+ * is in with its workspaces (archived ones greyed and not pickable), the current one checked,
+ * and create entries where the user may create. Picking a
  * workspace makes this tab send it with every call and reloads what the pages show. Hidden
  * when the api has no `/me/orgs` (single mode before v3).
  */
@@ -38,6 +45,9 @@ export function OrgSwitcher(): JSX.Element | null {
   const orgs = useMyOrgs();
   const active = useActiveWorkspace();
   const [creating, setCreating] = useState<'org' | 'workspace' | null>(null);
+  const [openMenu, setOpenMenu] = useState(false);
+  const [afterClose, setAfterClose] = useState<'org' | 'workspace' | null>(null);
+  const [query, setQuery] = useState('');
   const here = orgs.data ? currentSpace(orgs.data, active) : null;
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
@@ -85,6 +95,16 @@ export function OrgSwitcher(): JSX.Element | null {
   };
   const canAddWorkspace = here.org.role === 'owner' || here.org.role === 'admin';
   const label = here.workspace ? `${here.org.name} / ${here.workspace.name}` : here.org.name;
+  const normalizedQuery = query.trim();
+  const shownOrgs = data.orgs
+    .map((org) => {
+      const orgMatches = matchesQuery(org.name, normalizedQuery);
+      const workspaces = org.workspaces.filter(
+        (workspace) => orgMatches || matchesQuery(workspace.name, normalizedQuery),
+      );
+      return { org, workspaces };
+    })
+    .filter((org) => org.workspaces.length > 0);
   // Moves in only once the re-read list has what was made: a pick the list lacks would be
   // dropped as unusable. A list that lags gets a word instead of a silent close.
   const enterOnceListed = (name: string, pick: (fresh: MyOrgs) => string | null): void => {
@@ -102,77 +122,114 @@ export function OrgSwitcher(): JSX.Element | null {
       });
     });
   };
+  // The dialog opens once the popup has finished closing, so the popup's focus return to the
+  // trigger is done before the dialog takes focus, not racing it (D-2299).
   const open = (kind: 'org' | 'workspace'): void => {
-    createWorkspace.reset();
-    createOrg.reset();
-    setCreating(kind);
+    setAfterClose(kind);
+    setOpenMenu(false);
   };
 
   return (
     <>
-      <Menu.Root modal={false}>
-        <Menu.Trigger
+      <Combobox.Root
+        modal={false}
+        open={openMenu}
+        value={here.workspace?.id ?? null}
+        // The list is filtered here by workspace and org name; the built-in filter would match ids.
+        filter={null}
+        onOpenChange={(nextOpen) => {
+          setOpenMenu(nextOpen);
+          if (!nextOpen) setQuery('');
+        }}
+        onOpenChangeComplete={(isOpen) => {
+          if (isOpen || afterClose === null) return;
+          createWorkspace.reset();
+          createOrg.reset();
+          setCreating(afterClose);
+          setAfterClose(null);
+        }}
+        inputValue={query}
+        onInputValueChange={setQuery}
+        onValueChange={(workspaceId) => {
+          if (typeof workspaceId === 'string') enter(workspaceId);
+        }}
+      >
+        <Combobox.Trigger
           ref={placeTrigger}
+          // A combobox takes no name from its text, so the label is spelled out.
+          aria-label={`Organization and workspace: ${label}`}
           className={buttonClass('secondary', 'max-w-72 truncate text-left')}
         >
-          <span className="sr-only">Organization and workspace: </span>
           {label}
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner align="start" sideOffset={4} className="z-20">
-            <Menu.Popup className="max-h-[70vh] max-w-[calc(100vw-2rem)] overflow-auto rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
-              <Menu.RadioGroup
-                value={here.workspace?.id ?? ''}
-                onValueChange={(value: unknown) => {
-                  if (typeof value === 'string') enter(value);
-                }}
-              >
-                {data.orgs.map((org) => (
-                  <Menu.Group key={org.id}>
-                    <Menu.GroupLabel className={LABEL}>
+        </Combobox.Trigger>
+        <Combobox.Portal>
+          <Combobox.Positioner align="start" sideOffset={4} className="z-20">
+            <Combobox.Popup className="max-h-[70vh] max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+              <Combobox.Input
+                aria-label="Find a workspace"
+                placeholder="Find a workspace or organization"
+                className={INPUT}
+              />
+              <Combobox.List className={LIST}>
+                {shownOrgs.map(({ org, workspaces }) => (
+                  <Combobox.Group key={org.id}>
+                    <Combobox.GroupLabel className={LABEL}>
                       {org.name}
                       {org.personal && ' (personal)'}
-                    </Menu.GroupLabel>
-                    {org.workspaces
-                      .filter((w) => !w.archived)
-                      .map((w) => (
-                        <Menu.RadioItem key={w.id} value={w.id} className={ITEM} closeOnClick>
-                          <span className="w-4" aria-hidden="true">
-                            <Menu.RadioItemIndicator>✓</Menu.RadioItemIndicator>
-                          </span>
-                          {w.name}
-                        </Menu.RadioItem>
-                      ))}
-                  </Menu.Group>
+                    </Combobox.GroupLabel>
+                    {workspaces.map((workspace) => (
+                      <Combobox.Item
+                        key={workspace.id}
+                        value={workspace.id}
+                        className={ITEM}
+                        disabled={workspace.archived}
+                      >
+                        <span className="w-4" aria-hidden="true">
+                          <Combobox.ItemIndicator>✓</Combobox.ItemIndicator>
+                        </span>
+                        <span>
+                          {workspace.name}
+                          {workspace.archived && ' (archived)'}
+                        </span>
+                      </Combobox.Item>
+                    ))}
+                  </Combobox.Group>
                 ))}
-              </Menu.RadioGroup>
+                {shownOrgs.length === 0 && (
+                  <Combobox.Empty className="px-2 py-3 text-fg-muted">
+                    No workspace matches.
+                  </Combobox.Empty>
+                )}
+              </Combobox.List>
               {(canAddWorkspace || data.can_create_org) && (
-                <Menu.Separator className="my-1 border-t border-border" />
+                <div className="my-1 border-t border-border" />
               )}
               {canAddWorkspace && (
-                <Menu.Item
+                <button
+                  type="button"
                   className={ITEM}
                   onClick={() => {
                     open('workspace');
                   }}
                 >
                   New workspace in {here.org.name}
-                </Menu.Item>
+                </button>
               )}
               {data.can_create_org && (
-                <Menu.Item
+                <button
+                  type="button"
                   className={ITEM}
                   onClick={() => {
                     open('org');
                   }}
                 >
                   New organization
-                </Menu.Item>
+                </button>
               )}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
       {asking && data.orgs.length > 1 && creating === null && (
         <OrgPicker
           orgs={data}

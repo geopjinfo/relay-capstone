@@ -10,6 +10,7 @@ import {
 } from '../../../src/lib/sign-in-providers.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { inviteTo } from '../../support/invite-fixture.js';
 
 const TERMS = '2026-12-09';
 const CSRF = { 'x-relay-csrf': '1' };
@@ -280,7 +281,7 @@ describe('sign-up with Google or GitHub in multi mode (REQ-720, REQ-722, REQ-727
 
   it('REQ-720: from an invite there is no personal org and the invite is carried on', async () => {
     const email = newEmail();
-    const invite = `rly_inv_${'b'.repeat(43)}`;
+    const invite = await inviteTo(h, email);
     const res = await signUp(googleAccount(email), { invite });
     expect(res.headers.location).toBe(`/console/#/invite/${invite}`);
     const orgs = await h.db
@@ -290,6 +291,40 @@ describe('sign-up with Google or GitHub in multi mode (REQ-720, REQ-722, REQ-727
       .where('u.email', '=', email)
       .execute();
     expect(orgs).toHaveLength(0);
+    // The provider vouched for the address, so the new session can accept at once (REQ-732).
+    const session = pair(named(setCookies(res), '__Host-relay_session'));
+    const accept = await h.app.inject({
+      method: 'POST',
+      url: `/invites/${invite}/accept`,
+      headers: { cookie: session, ...CSRF },
+    });
+    expect(accept.statusCode, accept.body).toBe(204);
+    const joined = await h.db
+      .selectFrom('users as u')
+      .innerJoin('org_memberships as m', 'm.user_id', 'u.id')
+      .innerJoin('organizations as o', 'o.id', 'm.org_id')
+      .select(['o.name', 'm.role'])
+      .where('u.email', '=', email)
+      .execute();
+    expect(joined).toEqual([{ name: 'Invited Co', role: 'member' }]);
+  });
+
+  it('REQ-732: an invite that is not live, or went to another address, makes no account', async () => {
+    const dead = `rly_inv_${'b'.repeat(43)}`;
+    const email = newEmail();
+    const gone = await signUp(googleAccount(email), { invite: dead });
+    expect(gone.headers.location).toBe(`/console/#/signup?error=signup_refused&invite=${dead}`);
+    const elsewhere = await inviteTo(h, newEmail());
+    const other = await signUp(googleAccount(email), { invite: elsewhere });
+    expect(other.headers.location).toBe(
+      `/console/#/signup?error=signup_refused&invite=${elsewhere}`,
+    );
+    const user = await h.db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', email)
+      .executeTakeFirst();
+    expect(user).toBeUndefined();
   });
 });
 
@@ -303,6 +338,15 @@ describe('provider sign-up when sign-up is invite-only (REQ-720, REQ-722, D-2202
       expect(res.headers.location).toBe('/console/#/signup?error=no_account');
       const opts = await h.app.inject({ method: 'GET', url: '/auth/options', headers: CSRF });
       expect(SignInOptions.parse(JSON.parse(opts.body)).signup).toBe(false);
+      // A live invite to the address is the one way in (REQ-729, REQ-732).
+      const invited = newEmail();
+      const invite = await inviteTo(h, invited);
+      const joined = await viaGoogle(h, googleAccount(invited), {
+        intent: 'signup',
+        terms: TERMS,
+        invite,
+      });
+      expect(joined.headers.location).toBe(`/console/#/invite/${invite}`);
     } finally {
       setTenancyMode('single');
       await h.close();

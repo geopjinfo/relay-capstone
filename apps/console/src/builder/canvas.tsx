@@ -585,6 +585,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // Counted on the whole graph, so folding near the line doesn't switch the drawing mode.
   const visibleOnly = editing && graph.nodes.length >= VISIBLE_ONLY_FROM;
   const box = useRef<HTMLDivElement>(null);
+  // The card the arrow keys are moving. With visible-only drawing React Flow can drop it from the
+  // page for a frame while the view catches up; the page takes focus then, with no blur event,
+  // and the next presses would go nowhere (#1129). It gets focus back as soon as it is drawn.
+  const held = useRef<string | null>(null);
   // With visible-only drawing, the cards React Flow has in the page; null draws them all.
   const [rendered, setRendered] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => {
@@ -604,6 +608,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
           ? before
           : ids,
       );
+      const moved = held.current;
+      const now = document.activeElement;
+      if (moved !== null && ids.has(moved) && (now === null || now === document.body)) {
+        cardElement(root, moved)?.focus({ preventScroll: true });
+      }
     };
     read();
     const watch = new MutationObserver(read);
@@ -736,6 +745,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const flow = useRef<ReactFlowInstance<StepNode, GraphEdge> | null>(null);
   // A card to bring into view and focus once it is laid out (after an unfold) and drawn.
   const going = useRef<string | null>(null);
+  // An arrow-key move pans at once: an eased pan restarted on every press falls behind the card.
+  const goingNow = useRef(false);
   const [goTick, setGoTick] = useState(0);
   const goes = useRef(0);
   useEffect(
@@ -748,7 +759,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     noteIdOf(id) === null
       ? graph.nodes.some((n) => n.id === id)
       : (notes?.some((n) => noteCardId(n.id) === id) ?? false);
-  const goTo = (id: string): void => {
+  const goTo = (id: string, now = false): void => {
     if (!exists(id)) return;
     if (!nodes.some((n) => n.id === id)) {
       setFolds((prev) => ({ from: prev.from, keys: revealing(graph, prev.keys, id) }));
@@ -759,6 +770,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }
     setFocusedCard(id);
     going.current = id;
+    goingNow.current = now;
     setGoTick((t) => t + 1);
   };
   useEffect(() => {
@@ -793,7 +805,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (!inView) {
         void instance.setCenter(card.position.x + w / 2, card.position.y + h / 2, {
           zoom,
-          duration: viewDuration(),
+          duration: goingNow.current ? 0 : viewDuration(),
         });
       }
     }
@@ -898,7 +910,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
       },
     );
     // Keeps the moved card in view, and drawn when only the cards in view are (80 and up).
-    goTo(id);
+    held.current = id;
+    goTo(id, true);
   };
 
   return (
@@ -923,6 +936,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 : undefined
             }
             onKeyDownCapture={editing ? moveByKey : undefined}
+            onBlurCapture={(event) => {
+              const from = event.target;
+              // A card React Flow took out of the page keeps its claim; a real move of focus ends it.
+              queueMicrotask(() => {
+                if (from.isConnected && from.dataset['id'] === held.current) held.current = null;
+              });
+            }}
             onKeyDown={(event) => {
               // Bubbling through React, so a control inside the canvas that took the key first wins.
               if (viewKeys.current?.(event.nativeEvent) === true) {

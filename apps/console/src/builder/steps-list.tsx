@@ -13,7 +13,13 @@ import { useStableHandler } from '../hooks/use-stable-handler.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { stepVendor } from '../components/integration-vendor.js';
 import { useStepMarkFiles } from './imported-marks.js';
-import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
+import {
+  CategoryContext,
+  CategoryLegend,
+  CategoryMark,
+  CategoryTile,
+  categoryLabel,
+} from './categories.js';
 import type { EdgeRef } from './edits.js';
 import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
 
@@ -102,11 +108,16 @@ export function StepsList(props: {
   return (
     <section
       aria-labelledby={titleId}
-      className="grid content-start gap-3 rounded-control border p-3 md:max-h-[70vh] md:overflow-auto"
+      className="grid content-start gap-3 rounded-control border bg-surface px-3 pb-3 md:max-h-[70vh] md:overflow-auto @6xl:h-full @6xl:max-h-none @6xl:rounded-none @6xl:border-0 @6xl:px-4"
     >
-      <h2 id={titleId} className="m-0 text-base">
-        Steps
-      </h2>
+      <div className="-mx-3 flex min-h-12 items-center gap-2 border-b px-3 py-2.5 @6xl:-mx-4 @6xl:px-4">
+        <h2 id={titleId} className="m-0 flex-1 text-sm font-semibold">
+          Steps
+        </h2>
+        <span className="text-xs text-fg-muted">
+          {`${String(rows.length)} ${rows.length === 1 ? 'step' : 'steps'}`}
+        </span>
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <CategoryMark category="trigger" />
         <span>{props.trigger}</span>
@@ -228,16 +239,33 @@ const StepRowItem = memo(function StepRowItem(props: RowProps): JSX.Element {
             data-step-row={String(row.index)}
             aria-pressed={props.selected}
             aria-describedby={`${titleId}-${String(row.index)}`}
-            className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border border-border bg-transparent px-2 py-1 text-left text-sm text-fg aria-pressed:border-accent aria-pressed:bg-subtle`}
+            className={`${TARGET} flex items-center gap-2.5 rounded-control border border-transparent bg-transparent px-2 py-1.5 text-left text-sm text-fg hover:bg-hover aria-pressed:border-accent aria-pressed:bg-subtle`}
             onClick={(e: MouseEvent) => {
               props.onChoose(row, e.shiftKey);
             }}
           >
-            <CategoryMark category={props.category} />
-            <RowMark type={row.type} params={node?.params} />
-            {name !== undefined && name !== '' && <span>{plainText(name)}</span>}
-            <code className="font-mono">{id}</code>
-            <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
+            {/*
+             * The app preview's row (D-2356): tile, then the step over its category and type.
+             * The category comes first in the DOM, so the row's name still reads "category id
+             * type"; the grid places it on the second line.
+             */}
+            <CategoryTile category={props.category} />
+            <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1">
+              <span className="row-start-2 text-xs text-fg-muted">
+                {categoryLabel(props.category)}
+              </span>
+              <span className="col-span-2 row-start-1 flex min-w-0 items-center gap-1.5">
+                <RowMark type={row.type} params={node?.params} />
+                {name !== undefined && name !== '' && (
+                  <span className="truncate font-medium">{plainText(name)}</span>
+                )}
+                <code className="truncate font-mono">{id}</code>
+              </span>
+              <span className="row-start-2 truncate text-xs text-fg-muted">
+                <span aria-hidden="true">· </span>
+                {plainText(row.type)}
+              </span>
+            </span>
           </button>
           {/* Two lines in the pane; the full sentence is the button's description either way. */}
           <p

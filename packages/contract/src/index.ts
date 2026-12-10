@@ -927,6 +927,8 @@ export {
   type RetryReason,
 } from './step-retries.js';
 export {
+  AccessDomainStatus,
+  ACCESS_DOMAIN_STATES,
   AccessPolicy,
   AccessPolicyWrite,
   Account,
@@ -962,6 +964,8 @@ export {
   OrgMember,
   OrgMemberUpdate,
   OrgMemberParams,
+  OrgMemberRemoval,
+  MEMBER_REMOVAL_UNDO_SECONDS,
   OrgMembers,
   OrgRole,
   OrgUpdate,
@@ -993,6 +997,7 @@ export {
   OrgSamlIdp,
   OrgSamlServiceProvider,
   OrgSamlWrite,
+  BreakGlassOwner,
   OrgSso,
   OrgSsoEnforce,
   OrgSsoWrite,
