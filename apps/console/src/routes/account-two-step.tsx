@@ -192,14 +192,19 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
       <h2 id={`${id}-h`} className="m-0 text-base">
         Two-step sign-in
       </h2>
-      {account.totp_enabled ? (
+      {account.totp_enabled && account.totp_required ? (
+        // Single mode, or an org shared with others: the api refuses to turn it off.
+        <p className="m-0">
+          Two-step is on, and it has to stay on: this install, or an organization you share with
+          others, requires it for password sign-in.
+        </p>
+      ) : account.totp_enabled ? (
         <TurnOff />
       ) : account.has_password ? (
         <>
           {account.totp_required && (
             <p className="m-0 font-semibold">
-              Someone else is in an organization you belong to, so turn this on before working in
-              its workspaces.
+              Required: turn this on before working in an organization you share with others.
             </p>
           )}
           <TurnOn />

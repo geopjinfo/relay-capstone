@@ -6372,9 +6372,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 
 ## D-2123 TOTP set-up on Account keeps the key out of the cache and has no QR code yet
 - **Date:** 2026-12-10
-- **Decision:** the Two-step card holds the enrolment answer only as the `begin` mutation's result, resets it once TOTP is on or on Cancel, and so never puts the secret in the query cache. It shows the key as text in groups of four and the `otpauth://` URI as a link, with no QR code. The throttle reads "wait a few minutes" instead of a time, because the client caps `Retry-After` at 10 s for page loads. Error banners link to the Account page for the shared-org 403, matched by its exact message until the api gives it a code (`totp_enrolment_required` is matched already).
+- **Decision:** the Two-step card holds the enrolment answer only as the `begin` mutation's result, resets it once TOTP is on or on Cancel, and so never puts the secret in the query cache. It shows the key as text in groups of four and the `otpauth://` URI as a link, with no QR code. The throttle reads "wait a few minutes" instead of a time, because the client caps `Retry-After` at 10 s for page loads. Error banners link to the Account page for the shared-org 403 by its code, `totp_enrolment_required`. When `totp_required` is true and TOTP is on, the card says it has to stay on and offers no turn-off, since the api would refuse it.
 - **Why:** a cached secret would outlive the card and show up in devtools or a cache dump. A QR code needs a new dependency or a hand-rolled encoder, and phone apps open the link directly. Saying the wrong wait is worse than saying none.
-- **Trade-off:** a desktop user must type the key into a phone app. A QR code is a follow-up if George wants one. Matching the message text breaks if the api rewords it; the TODO goes when the code lands.
+- **Trade-off:** a desktop user must type the key into a phone app. A QR code is a follow-up if George wants one. A person whose org later stops being shared sees turn-off again only after the account is read again.
 
 ## D-2124 The two-step QR code comes from uqr 0.1.3, drawn as one SVG path
 - **Date:** 2026-12-10

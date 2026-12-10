@@ -4,17 +4,13 @@ import { Button } from './button.js';
 
 const PANEL = 'my-2 rounded-control border border-danger-solid';
 
-// The api's 403 for an account that must turn on TOTP before using a shared org (REQ-725).
-// TODO: match only the code once the api sends `totp_enrolment_required` instead of `forbidden`.
-const ACCOUNT_TOTP_MESSAGE =
-  'Someone else is in an org you belong to, so turn on TOTP on your account page first.';
-
-/** A 403 the user can fix on the Account page, so the banner links there. */
+/**
+ * The 403 for an account that must turn on TOTP before using a shared org (REQ-725): the user
+ * can fix it on the Account page, so the banner links there.
+ */
 export function needsAccountTotp(error: unknown): boolean {
   return (
-    error instanceof ApiError &&
-    error.status === 403 &&
-    (error.code === 'totp_enrolment_required' || error.message === ACCOUNT_TOTP_MESSAGE)
+    error instanceof ApiError && error.status === 403 && error.code === 'totp_enrolment_required'
   );
 }
 
