@@ -180,7 +180,12 @@ describe('claim with suspended orgs', () => {
     for (const kind of ['claimFair', 'claimNext', 'claimKeyed', 'claimBatch'] as const) {
       expect(await claim(kind, MULTI)).toEqual([]);
     }
-    expect(await jobOf(lost)).toMatchObject({ state: 'leased', claims: 1, lease_owner: 'w-dead' });
+    expect(await jobOf(lost)).toMatchObject({
+      state: 'leased',
+      claims: 1,
+      lease_owner: 'w-dead',
+      lease_version: '1',
+    });
     await unsuspend('a');
     expect(await claim('claimFair', MULTI)).toEqual([lost]);
     expect(await jobOf(lost)).toMatchObject({ claims: 2, lease_owner: 'w-sc' });
