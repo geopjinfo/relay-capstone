@@ -140,31 +140,37 @@ describe('REQ-283: AI evals page', () => {
         "The AI evals page needs a signed-in session. A token tab can't open it.",
       ),
     ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI evals' })).not.toBeInTheDocument();
+    expect(within(mainNav()).queryByRole('link', { name: 'Evals' })).not.toBeInTheDocument();
     expect(evalCalls(calls)).toEqual([]);
   });
 
   it.each([
     ['production with the flag off', flags('production', false)],
     ['graded', flags('graded', true)],
-  ])('REQ-283: %s shows the page as off, with no nav link and no call', async (_name, response) => {
-    const { calls } = renderSignedIn({
-      hash: '#/ai/evals',
-      routes: { 'GET /ops/flags': () => response.clone() },
-    });
-    expect(
-      await screen.findByText(
-        'The AI evals page is off. It needs the production profile with RELAY_EVAL_SUITES on.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI evals' })).not.toBeInTheDocument();
-    expect(evalCalls(calls)).toEqual([]);
-  });
+  ])(
+    'REQ-283: %s shows the page as off, with its nav link marked Off and no call',
+    async (_name, response) => {
+      const { calls } = renderSignedIn({
+        hash: '#/ai/evals',
+        routes: { 'GET /ops/flags': () => response.clone() },
+      });
+      expect(
+        await screen.findByText(
+          'The AI evals page is off. It needs the production profile with RELAY_EVAL_SUITES on.',
+        ),
+      ).toBeInTheDocument();
+      // Off still links the page (D-2350), marked, so it can be found.
+      expect(
+        await within(mainNav()).findByRole('link', { name: 'Evals, Off' }),
+      ).toBeInTheDocument();
+      expect(evalCalls(calls)).toEqual([]);
+    },
+  );
 
   it('REQ-283: with the flag on, the nav links the page and it lists the suites', async () => {
     renderSignedIn({ hash: '#/ai/evals', routes: ON });
     await pageHeading('AI evals');
-    const link = await within(mainNav()).findByRole('link', { name: 'AI evals' });
+    const link = await within(mainNav()).findByRole('link', { name: 'Evals' });
     expect(link).toHaveAttribute('href', '#/ai/evals');
     expect(link).toHaveAttribute('aria-current', 'page');
     const table = await screen.findByRole('table', { name: 'Eval suites' });

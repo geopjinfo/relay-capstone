@@ -2560,7 +2560,7 @@ apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-551: a repl
 apps/console/test/component/ai-decision.test.tsx > AI decision card > REQ-370: a step that isn’t AI has no card
 apps/console/test/component/ai-decision.test.tsx > AI decision card > REQ-370: the AI tab opens with the first try, the choices and the way taken
 apps/console/test/component/ai-decision.test.tsx > AI decision card > REQ-370: the repair diff marks the changed field, and model text stays text
-apps/console/test/component/ai-evals.test.tsx > REQ-283: AI evals page > REQ-283: %s shows the page as off, with no nav link and no call
+apps/console/test/component/ai-evals.test.tsx > REQ-283: AI evals page > REQ-283: %s shows the page as off, with its nav link marked Off and no call
 apps/console/test/component/ai-evals.test.tsx > REQ-283: AI evals page > REQ-283: a run at its limit shows the api error
 apps/console/test/component/ai-evals.test.tsx > REQ-283: AI evals page > REQ-283: a run opened under another suite links to its own suite instead
 apps/console/test/component/ai-evals.test.tsx > REQ-283: AI evals page > REQ-283: a run shows its pass rate, cost, confusion matrix and cases
@@ -2605,7 +2605,7 @@ apps/console/test/component/ai-insights.test.tsx > REQ-599: spend insights on th
 apps/console/test/component/ai-insights.test.tsx > REQ-599: spend insights on the usage page > REQ-599: makes no insights call with the flag off
 apps/console/test/component/ai-insights.test.tsx > REQ-599: spend insights on the usage page > REQ-599: says when there are no suggestions and no digest yet
 apps/console/test/component/ai-insights.test.tsx > REQ-599: spend insights on the usage page > REQ-599: shows last week against the week before, the summary, and each suggestion with its own link
-apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: %s shows the log as off, with no nav link and no call
+apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: %s shows the log as off, with its nav link marked Off and no call
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: Load more follows next_cursor with the same window, and a failed page says so
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: a 500 from the api shows its message and code
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: a malformed run id is refused in the form and sends nothing
@@ -2620,7 +2620,7 @@ apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page 
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: filters go into the URL and the query, and Clear filters drops them all
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: the page passes axe with rows, filters and paging on
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: the trace link shows every call in the trace, keeping only the time range
-apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: until the flags are read there is no nav link and no log call
+apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: until the flags are read the nav link has no Off mark and there is no log call
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-419: with the gateway on, the table shows each call and links it to its run step
 apps/console/test/component/ai-requests.test.tsx > REQ-419: AI request log page > REQ-570: a call answered from the replay store shows replay in the Cache column
 apps/console/test/component/ai-routes.test.tsx > REQ-415: AI routes in Admin > REQ-415: a member reads routes without edit controls and never lists connections
@@ -2681,7 +2681,7 @@ apps/console/test/component/ai-setup.test.tsx > REQ-426: AI setup steps in Admin
 apps/console/test/component/ai-setup.test.tsx > REQ-426: AI setup steps in Admin > REQ-426: with no live connection or default route the first missing step is next and no test is offered
 apps/console/test/component/ai-setup.test.tsx > REQ-426: AI setup steps in Admin > calls
 apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-338: a live simulation's spend lists as a simulation, with no link to a run that never existed
-apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-418: %s shows the page as off, with no nav link and no call
+apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-418: %s shows the page as off, with its nav link marked Off and no call
 apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-418: Download CSV saves the totals, workflows and runs as one file named for the window
 apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-418: a 500 from the api shows its message and code
 apps/console/test/component/ai-usage.test.tsx > REQ-418: AI usage page > REQ-418: a cut list says the rows may not add up to the total
