@@ -168,6 +168,7 @@ export const queryKeys = {
   isOperator: () => ['operator', 'probe'] as const,
   operatorOrgs: (cursor: string | null) => ['operator', 'orgs', 'list', cursor] as const,
   operatorOrg: (orgId: string) => ['operator', 'orgs', orgId] as const,
+  operatorGrantHistory: (orgId: string) => ['operator', 'grants', orgId] as const,
   /** Apart from the org's own key, so a change to the org never re-reads (and re-audits) these. */
   supportWorkflows: (orgId: string) => ['operator', 'support', orgId, 'workflows'] as const,
   supportRuns: (orgId: string) => ['operator', 'support', orgId, 'runs'] as const,
