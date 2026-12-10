@@ -651,16 +651,6 @@ export function loadWorkerConfig(
     ...(multi && profile.ok && !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
       ? [{ path: 'RELAY_SSRF_GUARD', message: 'must be on with RELAY_TENANCY=multi' }]
       : []),
-    // Job transactions don't set relay.workspace_id yet, so tenant rows would land in
-    // ws_default; refuse until REQ-714 scopes them (D-2007).
-    ...(multi
-      ? [
-          {
-            path: 'RELAY_TENANCY',
-            message: 'multi needs worker tenant scoping (REQ-714), not built yet',
-          },
-        ]
-      : []),
     ...(multi && parsed.success && parsed.data.RELAY_EMAIL_TRANSPORT === 'none'
       ? [{ path: 'RELAY_EMAIL_TRANSPORT', message: 'must name a sender with RELAY_TENANCY=multi' }]
       : []),

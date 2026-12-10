@@ -421,6 +421,11 @@ export function createWorkflowService(deps: {
    */
   readonly defaultRedaction?: { readonly patterns: readonly string[] } | undefined;
   /**
+   * Multi mode only (REQ-705, D-2009): picks a new workflow's id, and the id the client sent is
+   * kept as its slug, unique in the workspace. Absent, the client's id is the workflow's id.
+   */
+  readonly newWorkflowId?: () => string;
+  /**
    * False under the graded profile: a `redaction` block is refused as the unknown key v1 saw it,
    * so the graded contract, codes included, stays v1's (REQ-085, REQ-571).
    */
@@ -898,17 +903,24 @@ export function createWorkflowService(deps: {
         if (refused !== undefined) return refused;
         const masked = redactionRefused(definition);
         if (masked !== undefined) return masked;
-        // A taken id is a 409 whatever the body holds.
-        if ((await repos.workflows.get(definition.id)) !== null) {
+        // A taken id is a 409 whatever the body holds. A server-picked id is new by construction;
+        // a taken slug comes back from the insert as a duplicate.
+        const slug = deps.newWorkflowId === undefined ? undefined : definition.id;
+        if (slug === undefined && (await repos.workflows.get(definition.id)) !== null) {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
         }
         const restored = restoreRedacted(definition, null);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
+        const named =
+          deps.newWorkflowId === undefined
+            ? restored.definition
+            : { ...restored.definition, id: deps.newWorkflowId() };
         const fresh = deps.defaultRedaction;
         const res = await repos.workflows.create(
-          fresh === undefined || restored.definition.redaction !== undefined
-            ? restored.definition
-            : { ...restored.definition, redaction: { patterns: [...fresh.patterns] } },
+          fresh === undefined || named.redaction !== undefined
+            ? named
+            : { ...named, redaction: { patterns: [...fresh.patterns] } },
+          slug,
         );
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
@@ -922,7 +934,7 @@ export function createWorkflowService(deps: {
           action: 'created',
           summary: { after: { name: res.workflow.name, status: res.workflow.status } },
         });
-        log.info({ workflow_id: definition.id }, 'workflow created');
+        log.info({ workflow_id: res.workflow.id }, 'workflow created');
         return ok(res.workflow);
       }),
 
@@ -1122,10 +1134,10 @@ export function createWorkflowService(deps: {
               : { ...next, redaction: { patterns: [...fresh.patterns] } },
           );
           if (res.kind === 'duplicate')
-            return fail(
-              'workflow_changed',
-              `Workflow ${id} was created meanwhile; preview it again`,
-            );
+            // No row by that id means another workflow here holds it as a slug (multi mode).
+            return (await repos.workflows.get(id)) === null
+              ? fail('workflow_already_exists', `Workflow ${id} already exists in this workspace`)
+              : fail('workflow_changed', `Workflow ${id} was created meanwhile; preview it again`);
           await recordAudit(repos.audit, source, {
             ...target(res.workflow),
             action: 'created',

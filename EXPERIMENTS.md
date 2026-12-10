@@ -492,6 +492,19 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** `->` on the nested map returns a copy of the workspace's whole inner object, so each walked job paid for every key in its workspace. The flat map looks a key up in place. What remains at N = 10,000 is building the map once per claim.
 - **Decision:** ship flat maps for both (D-1698). Ten thousand keys in use at once is far past the tenant and vendor counts this targets; if it becomes real, a map limited to full windows and full keys is the next step. Raw times are kept outside the repository with the other run output.
 
+## E-031 Cost of setting the workspace in the fence (REQ-714)
+- **Question:** what does returning `set_config('relay.workspace_id', j.workspace_id, true)` from the fenced `UPDATE` add to each checkpoint?
+- **Setup:** `feature/worker-tenancy`, a scratch integration test against the test Postgres 16 container on the cloud build host: one leased job, the fence statement alone in its own transaction, 6,000 runs alternating the old and the new statement on one connection, the first 500 of each dropped. Two runs.
+- **Result:**
+
+  | Statement | p50 ms | p95 ms | p99 ms |
+  |---|---|---|---|
+  | Fence, as in v2 | 0.247 to 0.257 | 0.472 to 0.618 | 1.55 to 1.98 |
+  | Fence returning `set_config` | 0.277 to 0.292 | 0.582 to 0.664 | 2.09 to 2.35 |
+
+- **What the numbers say:** about 0.03 ms at the median and 0.05 to 0.11 ms at p95 per fence. A step takes one or two fences, and step p95 in E-013 and E-024 is set by upstream calls of 200 ms, so the change is far inside the plan's 5% step-latency budget. The tails overlap between runs on a shared host.
+- **Decision:** ship it (D-2008). Re-measure step p95 with the scale benchmark when the worker's restrictive policies land (REQ-714 part two), since those add a policy check to every statement.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

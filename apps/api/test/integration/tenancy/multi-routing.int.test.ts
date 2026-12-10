@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { WORKSPACE_HEADER } from '@relay/contract';
 import {
   createApiKeyRepository,
@@ -71,6 +72,18 @@ const definition = (id: string) => ({
   nodes: [{ id: 'done', type: 'notify', params: { channel: 'chat', to: '#t', message: 'x' } }],
 });
 
+/** Creates a draft and returns the id the server picked for it (multi mode, REQ-705). */
+async function create(headers: Record<string, string>, body: unknown): Promise<string> {
+  const res = await h.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify(body),
+  });
+  expect(res.statusCode, res.body).toBe(201);
+  return z.object({ id: z.string() }).parse(JSON.parse(res.body)).id;
+}
+
 describe('multi mode tenant routing (REQ-710)', () => {
   beforeAll(async () => {
     setTenancyMode('multi');
@@ -94,20 +107,14 @@ describe('multi mode tenant routing (REQ-710)', () => {
   it("REQ-710: an API key acts in its own workspace and another tenant's workflow is a 404", async () => {
     const a = await key(DEFAULT_WORKSPACE_ID, ['workflows:read', 'workflows:write']);
     const b = await key(B, ['workflows:read', 'workflows:write']);
-    const created = await h.app.inject({
-      method: 'POST',
-      url: '/workflows',
-      headers: { ...b, 'content-type': 'application/json' },
-      payload: JSON.stringify(definition('wf_tenant_b_only')),
-    });
-    expect(created.statusCode, created.body).toBe(201);
-    const fromB = await h.app.inject({ url: '/workflows/wf_tenant_b_only', headers: b });
+    const id = await create(b, definition('wf_tenant_b_only'));
+    const fromB = await h.app.inject({ url: `/workflows/${id}`, headers: b });
     expect(fromB.statusCode).toBe(200);
-    const fromA = await h.app.inject({ url: '/workflows/wf_tenant_b_only', headers: a });
+    const fromA = await h.app.inject({ url: `/workflows/${id}`, headers: a });
     expect(fromA.statusCode).toBe(404);
     const listA = await h.app.inject({ url: '/workflows', headers: a });
     expect(listA.statusCode).toBe(200);
-    expect(listA.body).not.toContain('wf_tenant_b_only');
+    expect(listA.body).not.toContain(id);
   });
 
   it('REQ-710: password login works in multi mode before any workspace is named (D-2007)', async () => {
@@ -172,22 +179,16 @@ describe('multi mode tenant routing (REQ-710)', () => {
       ...definition('wf_tenant_b_hook'),
       trigger: { type: 'webhook', secret: 'b-hook-secret-0123456789' },
     };
-    const created = await h.app.inject({
-      method: 'POST',
-      url: '/workflows',
-      headers: { ...b, 'content-type': 'application/json' },
-      payload: JSON.stringify(hooked),
-    });
-    expect(created.statusCode, created.body).toBe(201);
+    const id = await create(b, hooked);
     const published = await h.app.inject({
       method: 'POST',
-      url: '/workflows/wf_tenant_b_hook/publish',
+      url: `/workflows/${id}/publish`,
       headers: b,
     });
     expect(published.statusCode, published.body).toBe(200);
     const fired = await h.app.inject({
       method: 'POST',
-      url: '/hooks/wf_tenant_b_hook',
+      url: `/hooks/${id}`,
       headers: { 'content-type': 'application/json', 'x-relay-secret': 'b-hook-secret-0123456789' },
       payload: '{}',
     });
@@ -195,7 +196,7 @@ describe('multi mode tenant routing (REQ-710)', () => {
     const runs = await h.db
       .selectFrom('runs')
       .select('workspace_id')
-      .where('workflow_id', '=', 'wf_tenant_b_hook')
+      .where('workflow_id', '=', id)
       .execute();
     expect(runs).toEqual([{ workspace_id: B }]);
     const unknown = await h.app.inject({
@@ -205,5 +206,38 @@ describe('multi mode tenant routing (REQ-710)', () => {
       payload: '{}',
     });
     expect(unknown.statusCode).toBe(404);
+  });
+
+  it('REQ-705: the server picks wf_<ulid> ids; the client id is a slug unique per workspace only', async () => {
+    const a = await key(DEFAULT_WORKSPACE_ID, ['workflows:read', 'workflows:write']);
+    const b = await key(B, ['workflows:read', 'workflows:write']);
+    const inA = await create(a, definition('invoice_flow'));
+    const inB = await create(b, definition('invoice_flow'));
+    expect(inA).toMatch(/^wf_[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(inB).toMatch(/^wf_[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(inA).not.toBe(inB);
+    const again = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: { ...b, 'content-type': 'application/json' },
+      payload: JSON.stringify(definition('invoice_flow')),
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.body).toContain('workflow_already_exists');
+    const rows = await h.db
+      .selectFrom('workflows')
+      .select(['id', 'slug', 'workspace_id'])
+      .where('slug', '=', 'invoice_flow')
+      .orderBy('workspace_id')
+      .execute();
+    expect(rows).toEqual([
+      { id: inA, slug: 'invoice_flow', workspace_id: DEFAULT_WORKSPACE_ID },
+      { id: inB, slug: 'invoice_flow', workspace_id: B },
+    ]);
+    const read = await h.app.inject({ url: `/workflows/${inB}`, headers: b });
+    expect(
+      z.object({ definition: z.object({ id: z.string() }) }).parse(JSON.parse(read.body)).definition
+        .id,
+    ).toBe(inB);
   });
 });

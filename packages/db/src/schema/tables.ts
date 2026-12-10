@@ -41,6 +41,8 @@ export interface WorkflowsTable {
   project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
+  /** The definition's own id, unique per workspace; equals `id` in single mode (REQ-705). */
+  slug: Defaulted<string>;
 }
 
 export interface RunsTable {

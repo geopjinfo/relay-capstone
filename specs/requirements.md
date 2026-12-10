@@ -5434,6 +5434,13 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - `ci:local` exports `RELAY_TENANCY=single`, so the suite, the graded gate (core compose, smoke, live kill -9 and two workers) and the production-profile tests run in single mode on every v3 change, whatever the developer's shell says.
 - A changed single-mode response fails the existing pins: the graded contract tests, `apps/api/openapi.json` byte for byte, the graded test-id set (REQ-204) and smoke.
 
+### REQ-705 Workflow identity in multi mode (v3 Must, T0, GR)
+Part one (D-2009): server ids and per-workspace slugs on create.
+- In multi mode `POST /workflows` gives the workflow a server-picked id, `wf_` and a ULID (time-ordered, 80 random bits), and keeps the id the client sent as its slug. The stored definition's `id` is the new id; the 201 body carries it.
+- A slug is unique inside its workspace and free across workspaces (migration 0140, `workflows (workspace_id, slug)`); a taken slug is a 409 `workflow_already_exists`.
+- Single mode keeps the client's id as the workflow id, and the slug equals it; a trigger fills the slug for every insert path that names none. Responses and the graded contract are unchanged.
+- Part two: sub-workflow references, templates, imports and promotions resolve by slug inside the workspace, and responses show the slug.
+
 ## v3 T1 tenant routing
 
 ### REQ-710 Tenant context resolver (v3 Must, T1)
@@ -5551,3 +5558,11 @@ Decision D-2104.
 - The landing page footer links the three pages and shows the abuse report address; each legal page's footer links the other two and the address, and the acceptable use page says how to report abuse there. The address is one constant, `ABUSE_ADDRESS`.
 - The pages name George Joseph, as an individual, as the operator; say there is no warranty, no service level and that the service may change or stop; ask that no production workloads or sensitive personal data be sent; and say only what the code does today. The privacy notice lists what the hosted trial keeps (account, work, audit events, request logs with the client IP, opt-in prompt capture), every `__Host-relay_*` cookie the api sets, the single sign-on providers in `OIDC_PRESETS`, that AI steps use the operator's model key unless a workspace adds its own, retention, and the site's optional page counting exactly as the analytics Caddyfile does it. Controls not built yet (export, account deletion, terms acceptance, support access, plan limits) are named as planned. Tests pin the cookie names, the providers, the client IP and the operator's model key against the code.
 - Each page passes axe's WCAG 2.2 AA rules in both themes at 1280 and 375 px, and every sentence passes the brand claims check (REQ-307).
+
+### REQ-714 Worker tenancy (v3 Must, T1, GR)
+Part one (D-2008): the lease sets the workspace.
+- The keyed claim's lease statement and the fence that opens every checkpoint, the heartbeat and the lease release set `relay.workspace_id` to the job's own workspace in their `RETURNING`, transaction-local, with no extra round trip.
+- A row the checkpoint writes without naming a workspace (a step, an approval, a job) lands in the job's workspace. A lost lease sets nothing and still throws `LeaseLostError`.
+- `claimNext` keeps its pinned graded statement and sets nothing (its transaction only marks the run running); the batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
+- The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
+- Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
