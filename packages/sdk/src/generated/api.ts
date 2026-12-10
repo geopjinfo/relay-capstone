@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 4f65173e95650225cad4e2ac64b610994e7aa130dc7195b7318e4658bdf04973, body 7e3c584ce307b68b34e994210c6eb8ffc19c48c10984e9498c2c59c5df38bd26.
+// Stamp: source 7957159f4e3622afef1cadf586f1c2492e6b7da36c2236b9985039cfbe6fa523, body 8765c5a71337f0d7559e1fa87b31902611aa2c74f4d5f846bd9409e5529c780f.
 
 export interface paths {
   '/admin/features': {
@@ -263566,8 +263566,8 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
-                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_DEMO_ACCOUNT'
+                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'
@@ -280965,8 +280965,8 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
-                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_DEMO_ACCOUNT'
+                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'
@@ -282494,8 +282494,8 @@ export interface paths {
                   | 'RELAY_GIT_WORKFLOWS'
                   | 'RELAY_SECRET_BINDINGS'
                   | 'RELAY_DRAFT_REVIEW'
-                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_DEMO_ACCOUNT'
+                  | 'RELAY_HOSTED_DEMO'
                   | 'RELAY_AI_NODE_MODELS'
                   | 'RELAY_SAMPLE_CAPTURE'
                   | 'RELAY_EVAL_SUITES'
