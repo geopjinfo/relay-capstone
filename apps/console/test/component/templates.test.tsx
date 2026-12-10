@@ -388,6 +388,35 @@ describe('REQ-342: template gallery', () => {
     );
   });
 
+  it('REQ-342: cards can lift, the preview sheet slides, and only a trigger or step pick cross-fades the grid', async () => {
+    const user = userEvent.setup();
+    await openGallery();
+    const grid = () => document.querySelector('[data-template-grid]');
+    const card = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(card).toHaveClass('card-lift');
+    expect(grid()).not.toHaveClass('grid-swap');
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'tri');
+    expect(grid()).not.toHaveClass('grid-swap');
+    await user.clear(screen.getByRole('searchbox', { name: 'Search' }));
+    const before = grid();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Starts' }), 'manual');
+    expect(grid()).toHaveClass('grid-swap');
+    expect(grid()).not.toBe(before);
+    const swapped = grid();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Uses step' }), 'condition');
+    expect(grid()).not.toBe(swapped);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Uses step' }), '');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Starts' }), '');
+    await user.click(
+      within(screen.getByRole('article', { name: TRIAGE.definition.name })).getByRole('button', {
+        name: `Preview ${TRIAGE.definition.name}`,
+      }),
+    );
+    expect(await screen.findByRole('dialog', { name: TRIAGE.definition.name })).toHaveClass(
+      'sheet-slide',
+    );
+  });
+
   it('REQ-342: the gallery has no axe violations', async () => {
     const { container } = await openGallery();
     expect(await axeViolations(container)).toEqual([]);
