@@ -13,6 +13,31 @@ export const ApprovalSlaQuery = z.strictObject({
 });
 export type ApprovalSlaQuery = z.infer<typeof ApprovalSlaQuery>;
 
+/** A named approver on a gate's pinned policy; email only while they are a member here. */
+export const SlaApprover = z.strictObject({
+  user_id: z.string(),
+  email: z
+    .string()
+    .nullable()
+    .describe('Null once the person is no longer a member of this workspace'),
+});
+
+/** Who can decide a gate and how many it takes, from the policy version it is pinned to. */
+export const SlaPolicy = z.strictObject({
+  version: z.int().min(1),
+  required_approvals: z.int().min(1),
+  approvals: z.int().min(0).describe('Approve votes counted so far'),
+  approvers: z
+    .array(SlaApprover)
+    .describe("The policy's named approvers in its order; empty means any approver may decide"),
+  assignee_input_path: z
+    .string()
+    .nullable()
+    .describe('The run input path whose email also names an approver; null for none'),
+  remind_every_seconds: z.int().nullable(),
+});
+export type SlaPolicy = z.infer<typeof SlaPolicy>;
+
 export const PendingApprovalSla = z.strictObject({
   approval_id: z.string(),
   run_id: z.string(),
@@ -33,6 +58,9 @@ export const PendingApprovalSla = z.strictObject({
   escalated_to: z
     .array(z.string())
     .describe('The backup approvers who may decide it now; empty until it escalates'),
+  policy: SlaPolicy.nullable().describe(
+    'The pinned policy version: newest created no later than the run. Null when there is none',
+  ),
 });
 export type PendingApprovalSla = z.infer<typeof PendingApprovalSla>;
 

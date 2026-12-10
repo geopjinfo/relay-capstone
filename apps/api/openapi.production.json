@@ -246939,6 +246939,72 @@
                             "type": "array",
                             "items": { "type": "string" },
                             "description": "The backup approvers who may decide it now; empty until it escalates"
+                          },
+                          "policy": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "required_approvals": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "approvals": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "description": "Approve votes counted so far"
+                                  },
+                                  "approvers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "user_id": { "type": "string" },
+                                        "email": {
+                                          "description": "Null once the person is no longer a member of this workspace",
+                                          "type": ["string", "null"]
+                                        }
+                                      },
+                                      "required": ["user_id", "email"],
+                                      "additionalProperties": false
+                                    },
+                                    "description": "The policy's named approvers in its order; empty means any approver may decide"
+                                  },
+                                  "assignee_input_path": {
+                                    "description": "The run input path whose email also names an approver; null for none",
+                                    "type": ["string", "null"]
+                                  },
+                                  "remind_every_seconds": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      { "type": "null" }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "required_approvals",
+                                  "approvals",
+                                  "approvers",
+                                  "assignee_input_path",
+                                  "remind_every_seconds"
+                                ],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The pinned policy version: newest created no later than the run. Null when there is none"
                           }
                         },
                         "required": [
@@ -246952,7 +247018,8 @@
                           "overdue",
                           "escalates_at",
                           "expires_at",
-                          "escalated_to"
+                          "escalated_to",
+                          "policy"
                         ],
                         "additionalProperties": false
                       }

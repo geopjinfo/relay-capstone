@@ -38,6 +38,20 @@ export function createApprovalSlaController(service: ApprovalSlaService): Approv
               escalates_at: iso(g.escalatesAt),
               expires_at: iso(g.expiresAt),
               escalated_to: [...g.escalatedTo],
+              policy:
+                g.policy === null
+                  ? null
+                  : {
+                      version: g.policy.version,
+                      required_approvals: g.policy.requiredApprovals,
+                      approvals: g.policy.approvals,
+                      approvers: g.policy.approvers.map((p) => ({
+                        user_id: p.userId,
+                        email: p.email,
+                      })),
+                      assignee_input_path: g.policy.assigneeInputPath,
+                      remind_every_seconds: g.policy.remindEverySeconds,
+                    },
             };
           }),
         },
