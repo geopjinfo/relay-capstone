@@ -26,6 +26,8 @@ describe('empty-state illustrations (REQ-306)', () => {
     ]);
     expect(container.querySelector('figcaption')).toBeNull();
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // The lines plot themselves once (ADR-0013, D-2157); global.css does the drawing.
+    expect(container.querySelector('svg')).toHaveClass('illustration-draw');
     // A figure with nothing readable in it would still be announced as an empty "figure".
     expect(screen.queryByRole('figure')).toBeNull();
   });
