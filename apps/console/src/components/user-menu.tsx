@@ -6,6 +6,34 @@ import { buttonClass } from './button.js';
 const ITEM =
   'block cursor-pointer rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
 
+/** Up to two initials from a display name or email, for the avatar. */
+export function initials(name: string): string {
+  const words = name
+    .replace(/@.*/, '')
+    .split(/[\s._-]+/)
+    .filter((w) => w !== '');
+  return words
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
+}
+
+/**
+ * The signed-in person's mark, as in the app preview (D-2287): mono initials on the accent.
+ * The button already says the name, so the square is hidden from screen readers.
+ */
+export function Avatar(props: { name: string }): JSX.Element {
+  return (
+    <span
+      data-avatar=""
+      aria-hidden="true"
+      className="grid size-6 shrink-0 place-items-center rounded-control bg-accent font-mono text-[11px] font-semibold text-on-primary"
+    >
+      {initials(props.name)}
+    </span>
+  );
+}
+
 export function UserMenu(props: {
   name: string;
   signingOut: boolean;
@@ -16,6 +44,7 @@ export function UserMenu(props: {
       <Menu.Trigger
         className={buttonClass('secondary', 'max-w-60 break-all text-left max-sm:max-w-28')}
       >
+        <Avatar name={props.name} />
         {/* On a phone a long name ends in "…"; the button's name stays whole. */}
         <span className="min-w-0 max-sm:truncate">{props.name}</span>
       </Menu.Trigger>

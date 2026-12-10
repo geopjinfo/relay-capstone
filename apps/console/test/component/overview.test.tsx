@@ -233,14 +233,50 @@ describe('overview (signed in, REQ-248)', () => {
     const attention = await screen.findByRole('heading', { level: 2, name: 'Needs attention' });
     const panel = attention.closest<HTMLElement>('[data-panel]');
     if (panel === null) throw new Error('no panel');
-    const failedRow = await waitFor(() => {
-      const link = within(panel).getByRole('link', { name: /Expense approval|wf_|Run/ });
-      return link.closest('[data-row]');
+    const row = (await within(panel).findByText('run_failed_1')).closest<HTMLElement>('[data-row]');
+    if (row === null) throw new Error('no row for the failed run');
+    const square = row.querySelector('span[aria-hidden="true"]');
+    expect(square).toHaveClass('bg-status-failed-bg', 'text-status-failed-fg');
+    expect(within(row).getByText('Failed')).toBeDefined();
+  });
+
+  it('REQ-248: failures from none in the window before read "from 0", the bad way (D-2285)', async () => {
+    const previous = `/stats?from=${enc('2026-11-29T13:00:00.000Z')}&to=${enc(FROM_24H)}&bucket=hour`;
+    renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${previous}`]: () =>
+          json(
+            200,
+            stats({
+              runs: {
+                total: 1000,
+                by_status: { ...zero, succeeded: 1000 },
+                by_trigger: { manual: 0, webhook: 1000 },
+              },
+            }),
+          ),
+      }),
     });
-    expect(failedRow).not.toBeNull();
-    const squares = panel.querySelectorAll('[data-row] > span[aria-hidden="true"]');
-    expect(squares.length).toBeGreaterThan(0);
-    expect([...squares].some((sq) => sq.classList.contains('bg-status-failed-bg'))).toBe(true);
+    const change = await waitFor(() => {
+      const found = tile('Failed').querySelector('[data-change]');
+      if (found === null) throw new Error('no change yet');
+      return found;
+    });
+    expect(change).toHaveAttribute('data-change', 'bad');
+    expect(change).toHaveTextContent(/up from 0/);
+  });
+
+  it("REQ-241: the user button leads with the person's initials on the accent (D-2287)", async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const avatar = await waitFor(() => {
+      const found = document.querySelector('[data-avatar]');
+      if (found === null) throw new Error('no avatar yet');
+      return found;
+    });
+    expect(avatar).toHaveAttribute('aria-hidden', 'true');
+    expect(avatar).toHaveClass('bg-accent', 'text-on-primary');
+    expect(avatar.textContent).toMatch(/^[A-Z]{1,2}$/);
   });
 
   it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
