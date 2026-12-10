@@ -5,9 +5,11 @@ import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { currentView, useView, type View } from '../app/view.js';
 import type { Decision } from '../api/endpoints.js';
+import { keyFacts } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { COMMENT_MAX } from '../components/decision-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Hand, ICON } from '../components/icons.js';
 import { IdCell } from '../components/id-cell.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { Skeleton } from '../components/skeleton.js';
@@ -24,9 +26,14 @@ import { outcomeText } from './approvals-page.js';
 
 type Step = 'idle' | Decision;
 
-const FACT = 'flex flex-wrap items-baseline gap-x-2';
+// The preview's fact rows: term on the left, value on the right, a hairline between (D-2461).
+const FACT =
+  'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border px-3 py-2.5 last:border-b-0';
 const TERM = 'text-sm text-fg-muted';
+const VALUE = 'min-w-0 text-right text-sm break-words';
+// Thumb-sized: 48 px, the REQ-363 floor (the preview draws 52).
 const BIG = 'min-h-12 flex-1 text-base';
+const REASONS = ['Not within policy', 'Need more information', 'Duplicate'] as const;
 
 const STEP_TEXT: Readonly<Record<Decision, (id: string) => string>> = {
   approve: (id) =>
@@ -45,16 +52,41 @@ function stepText(decision: Decision, id: string, view: View): string {
   return view === 'simple' ? SIMPLE_STEP_TEXT[decision] : STEP_TEXT[decision](id);
 }
 
-/** The run's status beside the facts; a failed read leaves the fact out, not the card. */
-function RunFact(props: { runId: string }): JSX.Element | null {
+/**
+ * The run's status and the trigger input's plain values beside the facts; a failed read leaves
+ * them out, not the card. The input is untrusted text, shown as text only.
+ */
+function RunFacts(props: { runId: string }): JSX.Element | null {
   const run = useRunSummary(props.runId);
-  if (run.isPending) return <Skeleton label="Loading the run..." rows={1} />;
+  if (run.isPending) {
+    return (
+      <li className={FACT}>
+        <Skeleton label="Loading the run..." rows={1} />
+      </li>
+    );
+  }
   if (run.isError) return null;
   return (
-    <li className={FACT}>
-      <span className={TERM}>Run</span>
-      <StatusChip status={run.data.status} labelled />
-    </li>
+    <>
+      <li className={FACT}>
+        <span className={TERM}>Run</span>
+        <StatusChip status={run.data.status} labelled />
+      </li>
+      {keyFacts(run.data.input).map((f) => (
+        <li key={f.term} className={FACT}>
+          <span className={TERM}>{f.term}</span>
+          <span className={`${VALUE} font-mono`}>{f.value}</span>
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** The workflow's name under the chip, once the run is in; its id until then. */
+function WorkflowName(props: { runId: string; workflowId: string }): JSX.Element {
+  const run = useRunSummary(props.runId);
+  return (
+    <span className="text-sm text-fg-muted">{run.data?.workflow_name ?? props.workflowId}</span>
   );
 }
 
@@ -123,14 +155,30 @@ function DecisionBar(props: {
     onConfirm('reject', trimmed);
   };
 
+  const pick = (text: string): void => {
+    setReason(text);
+    if (invalid) setInvalid(false);
+    reasonRef.current?.focus();
+  };
+
   return (
     <div
       role="group"
       aria-label="Decision"
-      className="mt-auto grid gap-2 border-t border-border-strong pt-3 pb-[env(safe-area-inset-bottom)]"
+      className="mt-auto grid gap-2.5 border-t border-border pt-3 pb-[env(safe-area-inset-bottom)]"
     >
       {step === 'idle' && (
-        <div className="flex gap-3">
+        <div className="grid gap-2.5">
+          <Button
+            ref={approveRef}
+            variant="success"
+            className={BIG}
+            onClick={() => {
+              open('approve');
+            }}
+          >
+            Approve
+          </Button>
           <Button
             ref={rejectRef}
             variant="destructive"
@@ -140,15 +188,6 @@ function DecisionBar(props: {
             }}
           >
             Reject
-          </Button>
-          <Button
-            ref={approveRef}
-            className={BIG}
-            onClick={() => {
-              open('approve');
-            }}
-          >
-            Approve
           </Button>
         </div>
       )}
@@ -161,6 +200,7 @@ function DecisionBar(props: {
             </Button>
             <Button
               ref={confirmRef}
+              variant="success"
               className={BIG}
               disabled={sending}
               onClick={() => {
@@ -173,38 +213,65 @@ function DecisionBar(props: {
         </>
       )}
       {step === 'reject' && (
-        <form noValidate onSubmit={submitReject} className="grid gap-2">
-          <p className="m-0 text-sm">Rejecting stops the run here, and it ends as cancelled.</p>
-          <label className="grid gap-1 text-sm">
-            Reason (required)
-            <textarea
-              ref={reasonRef}
-              value={reason}
-              rows={2}
-              maxLength={COMMENT_MAX}
-              aria-invalid={invalid ? 'true' : undefined}
-              aria-describedby={invalid ? 'reject-reason-error' : undefined}
-              disabled={sending}
-              onChange={(e) => {
-                setReason(e.currentTarget.value);
-                if (invalid) setInvalid(false);
-              }}
-            />
-          </label>
-          {invalid && (
-            <p id="reject-reason-error" className="m-0 text-sm text-danger-text">
-              Give a reason to reject.
-            </p>
-          )}
-          <div className="flex gap-3">
-            <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
-              Back
-            </Button>
-            <Button type="submit" variant="destructive" className={BIG} disabled={sending}>
-              {sending ? 'Sending...' : 'Confirm reject'}
-            </Button>
-          </div>
-        </form>
+        // The preview's bottom sheet, kept in the page flow so it never covers a focused
+        // control (D-390); it slides up once unless motion is cut.
+        <div
+          role="group"
+          aria-labelledby="reject-sheet-title"
+          className="sheet-up grid gap-3 rounded-control border border-border bg-surface p-4 shadow-popover"
+        >
+          <h2 id="reject-sheet-title" className="m-0 text-base">
+            Why are you rejecting it?
+          </h2>
+          <form noValidate onSubmit={submitReject} className="grid gap-3">
+            <p className="m-0 text-sm">Rejecting stops the run here, and it ends as cancelled.</p>
+            <div role="group" aria-label="Suggested reasons" className="flex flex-wrap gap-1.5">
+              {REASONS.map((text) => (
+                <Button
+                  key={text}
+                  variant="secondary"
+                  className="min-h-8 text-sm"
+                  disabled={sending}
+                  onClick={() => {
+                    pick(text);
+                  }}
+                >
+                  {text}
+                </Button>
+              ))}
+            </div>
+            <label className="grid gap-1 text-sm">
+              Reason (required)
+              <textarea
+                ref={reasonRef}
+                value={reason}
+                rows={2}
+                maxLength={COMMENT_MAX}
+                placeholder="Shown in the run trace"
+                aria-invalid={invalid ? 'true' : undefined}
+                aria-describedby={invalid ? 'reject-reason-error' : undefined}
+                disabled={sending}
+                onChange={(e) => {
+                  setReason(e.currentTarget.value);
+                  if (invalid) setInvalid(false);
+                }}
+              />
+            </label>
+            {invalid && (
+              <p id="reject-reason-error" className="m-0 text-sm text-danger-text">
+                Give a reason to reject.
+              </p>
+            )}
+            <div className="flex gap-3">
+              <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
+                Back
+              </Button>
+              <Button type="submit" variant="destructive" className={BIG} disabled={sending}>
+                {sending ? 'Sending...' : 'Confirm reject'}
+              </Button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );
@@ -217,6 +284,8 @@ function ApprovalCard(props: {
   failure: unknown;
   say: (text: string) => void;
   onConfirm: (approval: Approval, decision: Decision, comment: string | undefined) => void;
+  /** Where this approval sits in the pending list, oldest first; null when it isn't there. */
+  position: { index: number; total: number } | null;
 }): JSX.Element {
   const { approvalId } = props;
   const query = useApproval(approvalId);
@@ -251,19 +320,41 @@ function ApprovalCard(props: {
       aria-labelledby="approval-card-title"
       className="mx-auto flex min-h-[calc(100dvh-10rem)] max-w-xl flex-col gap-4"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <h1 id="approval-card-title" ref={heading} tabIndex={-1} className="m-0 text-xl">
+      <div className="flex items-baseline justify-between gap-3 border-b border-border pb-3">
+        <h1
+          id="approval-card-title"
+          ref={heading}
+          tabIndex={-1}
+          className="m-0 font-mono text-sm font-medium text-fg-muted"
+        >
           Approval {approval.id}
         </h1>
-        <a href={hrefFor({ name: 'approvals' })} className="text-sm">
-          Inbox
-        </a>
+        <span className="flex items-baseline gap-3 text-sm">
+          {props.position !== null && (
+            <span className="text-fg-subtle">
+              {props.position.index + 1} of {props.position.total} waiting
+            </span>
+          )}
+          <a href={hrefFor({ name: 'approvals' })}>Inbox</a>
+        </span>
       </div>
       {props.failure !== null && <ErrorBanner error={props.failure} />}
-      <figure className="m-0 grid gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-control bg-cat-approval-bg px-2 py-0.5 text-sm text-cat-approval-fg">
+          <Hand {...ICON} />
+          Approval
+        </span>
+        {pending && (
+          <span className="rounded-control bg-subtle px-1.5 font-mono text-xs leading-5 text-fg-muted">
+            waiting <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
+          </span>
+        )}
+      </div>
+      <figure className="m-0 grid gap-2">
+        <WorkflowName runId={approval.run_id} workflowId={approval.workflow_id} />
         <blockquote
           aria-describedby="approval-card-untrusted"
-          className="m-0 border-l-2 border-border-strong pl-3 text-lg break-words whitespace-pre-wrap"
+          className="m-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words whitespace-pre-wrap"
         >
           {approval.message}
         </blockquote>
@@ -272,17 +363,23 @@ function ApprovalCard(props: {
           decide.
         </figcaption>
       </figure>
-      <ul aria-label="Key facts" className="m-0 grid list-none gap-2 p-0">
+      <ul
+        aria-label="Key facts"
+        className="m-0 grid list-none rounded-control border border-border bg-surface p-0"
+      >
         <li className={FACT}>
           <span className={TERM}>Workflow</span>
-          <a href={hrefFor({ name: 'workflow', workflowId: approval.workflow_id })}>
+          <a
+            className={VALUE}
+            href={hrefFor({ name: 'workflow', workflowId: approval.workflow_id })}
+          >
             {approval.workflow_id}
           </a>
         </li>
-        <RunFact runId={approval.run_id} />
+        <RunFacts runId={approval.run_id} />
         <li className={FACT}>
           <span className={TERM}>Gate</span>
-          <span className="font-mono text-sm">
+          <span className={`${VALUE} font-mono`}>
             {approval.node_id}, step {approval.step_seq}
           </span>
         </li>
@@ -290,30 +387,34 @@ function ApprovalCard(props: {
           // What a decision from this card binds to (REQ-383): the api refuses it for any other.
           <li className={FACT}>
             <span className={TERM}>Context hash</span>
-            <span className="text-sm">
+            <span className={VALUE}>
               <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
             </span>
           </li>
         )}
         <li className={FACT}>
           <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
-          <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
+          <span className={VALUE}>
+            <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
+          </span>
         </li>
         {!pending && (
           <li className={FACT}>
             <span className={TERM}>Outcome</span>
-            <StatusChip status={approval.status} labelled />
-            {approval.status === 'closed' ? (
-              <span>with its run, undecided</span>
-            ) : (
-              <Time value={approval.decided_at} />
-            )}
+            <span className={`${VALUE} flex flex-wrap items-baseline justify-end gap-x-2`}>
+              <StatusChip status={approval.status} labelled />
+              {approval.status === 'closed' ? (
+                <span>with its run, undecided</span>
+              ) : (
+                <Time value={approval.decided_at} />
+              )}
+            </span>
           </li>
         )}
         {!pending && approval.comment !== undefined && (
           <li className={FACT}>
             <span className={TERM}>Comment</span>
-            <span className="break-words whitespace-pre-wrap">{approval.comment}</span>
+            <span className={`${VALUE} whitespace-pre-wrap`}>{approval.comment}</span>
           </li>
         )}
       </ul>
@@ -354,6 +455,18 @@ function CaughtUp(props: { listUnknown: boolean }): JSX.Element {
       <a href={hrefFor({ name: 'approvals' })}>Back to the approvals inbox</a>
     </section>
   );
+}
+
+/** Where an approval sits in the first pending page; null when the page isn't in or lacks it. */
+function positionOf(
+  rows: readonly Approval[],
+  id: string,
+  loaded: boolean,
+  more: boolean,
+): { index: number; total: number } | null {
+  const index = loaded ? rows.findIndex((a) => a.id === id) : -1;
+  // A total from the first page only would undercount; leave the count out then.
+  return index === -1 || more ? null : { index, total: rows.length };
 }
 
 /**
@@ -425,6 +538,7 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
           sending={sending}
           failure={failures.get(approvalId) ?? null}
           say={say}
+          position={positionOf(inbox.approvals, approvalId, inbox.isSuccess, inbox.hasMore)}
           onConfirm={(approval, decision, comment) => {
             if (decide.isPending) return;
             setFailures((m) => {
