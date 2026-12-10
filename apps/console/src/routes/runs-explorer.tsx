@@ -38,6 +38,8 @@ import { retryLabel, retryOf } from '../app/run-retry.js';
 import { useView } from '../app/view.js';
 import { explainRunError } from '../copy/errors.js';
 import { PageHeader } from '../components/page-header.js';
+import { FailureGroups } from '../components/failure-groups.js';
+import { useFailureRoutingOn } from '../hooks/use-failure-groups.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -124,6 +126,7 @@ export function RunsExplorer(props: {
   // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
+  const failureRouting = useFailureRoutingOn();
   const filter = production ? props.filter : { ...props.filter, retrying: false };
   // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
   const settled = !(props.filter.retrying && boot.isPending);
@@ -266,6 +269,10 @@ export function RunsExplorer(props: {
           />
         </aside>
         <div className="grid min-w-0 content-start gap-3">
+          {/* Failed runs only: their errors grouped above the list (D-2275). */}
+          {failureRouting && filter.status.length === 1 && filter.status[0] === 'failed' && (
+            <FailureGroups from={from} workflowId={filter.workflowId} />
+          )}
           <form
             role="search"
             aria-label="Find runs"

@@ -937,6 +937,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /stats/failures` is available with the flag on and requires `runs:read` in the caller's workspace.
 - The dead-letter view groups failed runs by `error_code` in a bounded time window, optionally for one workflow. Each group has `runs`, `last_failed_at`, `workflow_ids`, `recent_run_ids` ordered newest first, and `routed`, the number with a handler run.
 - `relay_failure_routes_total{outcome}` counts `routed`, `duplicate`, and `refused` after their batches commit.
+- The console's runs list, with Failed as its only status filter and the api serving `GET /stats/failures`, shows "Failed runs by error" above the list for the same window and workflow: one disclosure per error code, most runs first, with the plain error title, the run count, the newest failure, how many started the on-failure handler and how many are dead letters, the workflows, the newest runs and "Recover the newest", which opens that run where its Recover preview is. A failure that recorded no code reads "Failed with no error code recorded." With routing off, or any other filter, nothing is asked (D-2275).
 
 ### REQ-583 Undo actions compiled into the failure handler (v2 Should, G14, size M)
 
