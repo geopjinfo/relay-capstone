@@ -7960,3 +7960,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit asks for a Replay button that plays a run's waterfall again at 4x, so the story of a run can be shown in a demo.
 - **Decision:** a finished run's waterfall gets a ghost "Replay at 4x" button. Each press remounts the bars, which draw in with CSS from their own start: delay and length are the bar's place on the timeline times the run's length / 4, held between 0.6 s and 8 s so a sub-second run still reads and an hour-long one doesn't stall a demo. The timing is set with `style.setProperty` before paint (CSP allows CSSOM writes). No button while the run is going (its bars already draw in as they arrive) or when motion is reduced, since the replay is motion only.
 - **Trade-off:** the cap means a long run replays faster than 4x; the label stays "4x" because that is what a demo-length run gets.
+
+## D-2391 Budget alerts say what stops and link to the workflow
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks budget alerts to link to the route that is over and show its fallback. Relay's budgets are per workspace and per workflow, not per AI route, and a budget has no fallback model: the worker stops an AI step whose held cost doesn't fit (REQ-417 part two).
+- **Decision:** a budget that is reached or projected to be, on the usage page and the overview, gets a line saying that AI steps under it stop before calling the model with `ai_budget_exceeded` and their runs fail, and a workflow budget links to its workflow. Budgets within their limit get neither.
+- **Trade-off:** no "change budget" link: only owners and admins can change one, and a link the reader can't use would mislead; the Admin AI page stays one click away in the nav.
