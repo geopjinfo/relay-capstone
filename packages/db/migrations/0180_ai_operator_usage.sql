@@ -35,6 +35,13 @@ CREATE POLICY ai_operator_usage_api_workspace ON ai_operator_usage AS RESTRICTIV
   FOR ALL TO relay_api
   USING (workspace_id = current_setting('relay.workspace_id', true))
   WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
+-- The worker's rule from 0178: the workspace its transaction names, or '*' across workspaces.
+CREATE POLICY ai_operator_usage_worker_workspace ON ai_operator_usage AS RESTRICTIVE
+  FOR ALL TO relay_worker
+  USING (workspace_id = current_setting('relay.workspace_id', true)
+         OR current_setting('relay.workspace_id', true) = '*')
+  WITH CHECK (workspace_id = current_setting('relay.workspace_id', true)
+              OR current_setting('relay.workspace_id', true) = '*');
 
 DO $$
 BEGIN
