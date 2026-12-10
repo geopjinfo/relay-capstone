@@ -6670,3 +6670,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
 - **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
 - **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.
+
+## D-1989 Console motion moves from mechanical to expressive, behind the same switch
+- **Date:** 2026-12-10
+- **Decision:** ADR-0013. It adds a 420 ms reveal token and an entrance easing, allows springs for overlays only, staggered first-load lists (16 rows), in-view reveals, count-ups, drawn checks, and parallax on the landing and sign-in pages, and lets `src/motion/` import `spring`, `stagger`, `inView` and `scroll` from `motion` into mini `animate`. Everything stays behind REQ-348's setting and `prefers-reduced-motion`. ADR-0005 is left as written.
+- **Why:** George asked for more animation, motion and parallax with a reduce setting (2026-12-10), and the app preview's motion system shows the target. The named imports keep the bundle near the mini tier instead of the 27 KB hybrid build.
+- **Trade-off:** more effects to keep honest; each lands with a test that Reduced skips it, and each new import is measured against a 6 KB first-load budget.
