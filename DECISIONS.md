@@ -6811,3 +6811,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** item 3 of the app preview's motion audit: a running run looked frozen between polls. Drawing in only what is new, and only by transform, keeps the page calm and inside ADR-0005 rule 3 and ADR-0013.
 - **Trade-off:** a running step's bar is not tweened as `now` moves; its width still steps on each tick, because animating the width attribute would break rule 3. Opening a run mid-flight shows no draw-in for the steps already done.
 
+## D-2152 The overview's first numbers count up once per visit
+- **Date:** 2026-12-10
+- **Decision:** REQ-357. `src/motion/count-up.tsx` counts a tile's number from zero to its value over 420 ms (`--dur-slow`) with an ease-out cubic, on `requestAnimationFrame`, only for the visit's first chart reveal (the same moment the chart grows) and only for the whole-number tiles: runs, failed, approvals waiting and AI tokens. The counting digits are aria-hidden and the final value sits beside them for assistive tech. Polls, a range picked later and values back after a failed read never count. Reduced motion, the Reduced setting and a hidden tab show the value at once.
+- **Why:** item 5 of the app preview's motion audit, allowed by ADR-0013's count-ups. It sets the tone that the numbers are live without moving anything a person is reading later, so the rule that a poll's change only tints the tile stays.
+- **Trade-off:** a count changes text, not transform or opacity, so it sits outside ADR-0005 rule 3; ADR-0013 allows count-ups by name. The audit asked for 800 ms; ADR-0013's `--dur-slow` wins so every reveal shares one length. Success rate and durations stay still, since counting a percentage or a time reads as noise. The chart keeps REQ-357's four-step grow rather than the audit's left-to-right clip reveal; the two read the same and the grow is already tested.
+
