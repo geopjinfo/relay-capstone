@@ -1,4 +1,4 @@
-import type { OrgSso, OrgSsoWrite, SsoJoinRole, SsoMfa } from '@relay/contract';
+import type { BreakGlassOwner, OrgSso, OrgSsoWrite, SsoJoinRole, SsoMfa } from '@relay/contract';
 import { useId, useRef, useState, type JSX, type ReactNode, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
@@ -628,6 +628,58 @@ function DomainsPanel({
   );
 }
 
+function ownerName(owner: BreakGlassOwner): string {
+  return owner.display_name ?? owner.email;
+}
+
+/** What still keeps an owner from signing in without the provider (REQ-736 part four). */
+function ownerGap(owner: BreakGlassOwner): string {
+  const missing = [
+    ...(owner.has_password ? [] : ['a password']),
+    ...(owner.has_totp ? [] : ['an authenticator app']),
+  ];
+  if (missing.length > 0) return `Needs ${missing.join(' and ')}.`;
+  // Password and app are set, so the api's other checks failed: unverified email, a disabled
+  // account, or another org already enforcing SSO on this address.
+  return 'Needs a verified email on an active account that no other org holds to SSO.';
+}
+
+function BreakGlassOwners({ owners }: { owners: BreakGlassOwner[] }): JSX.Element {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="grid gap-2">
+      <h3 id={headingId} className="m-0 text-sm font-semibold">
+        Break-glass owners
+      </h3>
+      <p className="m-0 text-sm text-fg-muted">
+        If the provider fails, a ready owner can still sign in with a password and an authenticator
+        code. Owners set these up on <a href="#/settings/account">their Account page</a>.
+      </p>
+      <ul className="m-0 grid list-none gap-2 p-0">
+        {owners.map((owner) => (
+          <li
+            key={owner.user_id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border p-2"
+          >
+            <span className="grid">
+              <span>{ownerName(owner)}</span>
+              {owner.display_name !== null && (
+                <span className="text-sm text-fg-muted">{owner.email}</span>
+              )}
+              {!owner.ready && <span className="text-sm text-fg-muted">{ownerGap(owner)}</span>}
+            </span>
+            {owner.ready ? (
+              <Chip tone="success">Ready</Chip>
+            ) : (
+              <Chip tone="waiting">Not ready</Chip>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function EnforcePanel({
   sso,
   owner,
@@ -642,16 +694,20 @@ function EnforcePanel({
   const titleId = useId();
   const providerSet = sso.provider !== 'none';
   const verified = sso.domains.filter((domain) => domain.verified).map((domain) => domain.domain);
-  const canEnforce = providerSet && verified.length > 0;
+  const ready = sso.break_glass.filter((owner) => owner.ready);
+  const canEnforce = providerSet && verified.length > 0 && ready.length > 0;
   let disabledReason = '';
   if (!providerSet) disabledReason = 'Set a provider before enforcing SSO.';
   else if (verified.length === 0) disabledReason = 'Add and verify a domain before enforcing SSO.';
+  else if (ready.length === 0)
+    disabledReason =
+      'Before enforcing SSO, an owner needs a password, an authenticator app and a verified email.';
   const confirmOn = (): void => {
     const domains = verified.join(', ');
     onConfirm(
       {
         title: 'Enforce SSO?',
-        description: `People with an address in ${domains} must sign in through ${ssoProviderName(sso)}. Their passwords, password resets and Google or GitHub sign-in stop working for those addresses. Keep at least one owner whose address is outside these domains: that owner can still sign in with a password if the provider is down.`,
+        description: `People with an address in ${domains} must sign in through ${ssoProviderName(sso)}. Their passwords, password resets and Google or GitHub sign-in stop working for those addresses. If the provider fails, ${ready.map(ownerName).join(', ')} can still sign in with a password and an authenticator code.`,
         confirm: 'Enforce SSO',
       },
       { kind: 'set-enforced', enforced: true },
@@ -673,7 +729,16 @@ function EnforcePanel({
       <p className="m-0">
         Enforcement is <strong>{sso.enforced ? 'On' : 'Off'}</strong>.
       </p>
-      {disabledReason !== '' && <p className="m-0 text-sm text-fg-muted">{disabledReason}</p>}
+      {sso.enforced && ready.length === 0 && (
+        <p className="m-0 text-warning-text">
+          No owner is ready to sign in if the provider fails. Set up a password and an authenticator
+          app for an owner now.
+        </p>
+      )}
+      {sso.break_glass.length > 0 && <BreakGlassOwners owners={sso.break_glass} />}
+      {!sso.enforced && disabledReason !== '' && (
+        <p className="m-0 text-sm text-fg-muted">{disabledReason}</p>
+      )}
       {owner && (
         <div>
           {sso.enforced ? (

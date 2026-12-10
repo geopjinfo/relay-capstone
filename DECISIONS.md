@@ -3704,8 +3704,6 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Why:** a recording that can drift from the product would make the demo a claim nobody checks; re-recording in a test keeps it honest at no runtime cost, since the simulator never ships to the page (a build test checks the bundle). Starting on a press keeps the page still for anyone who doesn't ask, as the scroll clips do (REQ-394), and leaves the transcript readable without the script.
 - **Trade-off:** the restart is acted out from the recording rather than a second real run with a killed worker; the kill -9 drill in the graded gate is the proof that the behaviour is real, and the demo says it is a recording. `@relay/engine` and `@relay/sandbox` become dev dependencies of `apps/site` for the recorder.
 
-
-
 ## D-1498 Inbound email is a provider-specific path on the workflow's webhook, starting with Postmark
 - **Date:** 2026-12-07
 - **Decision:** REQ-468 part one adds `POST /hooks/{id}/email/postmark` behind `RELAY_INBOUND_EMAIL` (production, off by default). The trigger secret arrives as the Basic auth password from credentials in the hook URL, or as `X-Relay-Secret`. The post (up to 10 MiB) is parsed into one provider-neutral `trigger.body` with attachment content dropped, NULs removed and every string capped (body parts at 64 Ki characters, the rest at 1 Ki), and runs through the same trigger path as `/hooks/{id}`, with `email:postmark:{MessageID}` as the trigger key, which replays on the key alone. It answers 200, not 202. The post keeps no raw copy, since nothing signs it. No migration and no definition change: the workflow keeps a plain webhook trigger.
@@ -4457,7 +4455,6 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Why:** templates are checked-in files. Running 50-odd simulations per api process would add boot work without telling anyone more than CI already proved. A pasted header value would otherwise show in Review and sit unmasked on screen.
 - **Trade-off:** the badge says the samples pass on the simulator with the template's own flags. It doesn't say they pass on a server whose flags differ, which the card's availability line already covers.
 
-
 ## D-1575 The security page reads warnings on demand from data Relay already holds
 - **Date:** 2026-12-08
 - **Decision:** REQ-600's api part is one production-only read, `GET /security/posture`, behind `audit:read` (owners and admins, no API key). It computes warnings at request time: publish's approval-path check run again over each published workflow's serving version (high), `ai` steps that template run data with no `guards.ai_input` (medium), webhook triggers without `signing_secret` (medium), active owners and admins with no local credentials while SSO is on with `RELAY_OIDC_MFA=idp` and `require_totp_for_admins` is off (medium), keys unused for 90 days or over 365 days old with no expiry (low), secrets with a single version over 180 days old (low), and the demo token still accepted (high). Severities and thresholds are fixed constants in the contract. A guard or signing warning links to the Features page while the flag publish needs for its fix is off. It also returns refused sign-ins (7 days) and audit highlights (30 days, including `data`, where setting changes land), 20 each, from `audit_events`.
@@ -4693,7 +4690,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `/hooks/{id}` is graded and must stay byte-identical, and a run-starting route that sometimes doesn't start a run is easy to misread in logs and metrics. A path token lets any sender that can be pointed at a URL be captured without custom headers. A hash means a database read can't replay a live session; the conditional update makes the single use hold under concurrency without an explicit lock. Sharing `hook_ip` reuses the existing per-address limiter (REQ-260) rather than adding a scope to the platform package and its settings.
 - **Trade-off:** the capture is a JSON object only, so form-encoded senders and headers aren't captured; a sample of headers is a later change. A sender with the URL can write one sample of up to 256 KiB until it expires. With `RELAY_RATE_LIMITS` off, capture is limited only by the token. Expired sessions are swept a day later, on the workflow's next open, so a quiet workflow keeps a few dead rows until it is deleted. The capture's spend locks the session row before the sample insert takes a key-share lock on the workflow; a workflow deleted at that moment can deadlock with it, and Postgres aborts one side (the capture's token then stays unspent), as with any sample write. Migration 0090 adds the table.
 - **Review fixes:** the session's 201 is `no-store`; the production document marks `/capture/{token}` as needing no credential; the expiry index covers the per-workflow sweep.
-
 
 ## D-1626 SQL sign-off for sample capture sessions
 - **Date:** 2026-12-08
@@ -5118,7 +5114,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** D-ENV planned environments as workspaces of one org promoted inside one database, but the api serves one fixed workspace and v2 enables one workspace (D1). Serving a second workspace would change the wiring of the graded api in over a hundred places for a Should. A bundle between deployments gives the visible part (tags, diff, name mapping, an approver, a normal version) and matches the Git path (REQ-504, D-GIT), where the same file deploys to each environment.
 - **Trade-off:** other literals, such as a password in a request body, a code step's source or a prompt, can't be told from ordinary text, so they travel as the version history already shows them; the RUNBOOK says to keep them in secrets. The hash catches an altered or damaged bundle, not a forged one: anyone who can export can write a bundle, so the target's approver reading the diff is the control. A shared-database promotion with status visible in both workspaces needs multi-workspace serving first. Export is a POST because it writes an audit row, though it changes nothing else.
 
-
 ## D-1683 An acknowledgement is an audit row, and the runs list filters on it with a partial index
 - **Date:** 2026-12-08
 - **Decision:** REQ-372's api part, production only. `POST /runs/{id}/acknowledge` loads the run, refuses one that hasn't finished with the existing 409 `run_not_finished`, and otherwise appends one audit row (area `runs`, action `acknowledged`, target type `run`, summary `{status, workflow_id}`) unless one exists, answering the earliest row's time either way. A transaction-scoped advisory lock on the run serializes two acknowledgements at once, so one row is written. `GET /runs` takes `unacknowledged=true` through a production-only query schema (`ProductionRunListQuery`), and the run filter adds `NOT EXISTS` over those rows, so paging and the other filters combine with it as usual. Bulk actions' filter doesn't take it. Migration 0099 adds a partial index on `audit_events (workspace_id, target_id, occurred_at)` for exactly those rows. Acknowledging takes the grant cancel takes (`runs:cancel`): it changes what operators see, so read-only roles and `runs:read` keys can't.
@@ -5533,7 +5528,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** REQ-090's last item is `.github/dependabot.yml`: npm (the pnpm workspace from the root) and GitHub Actions, each on the monthly schedule, grouped into one PR per ecosystem, at most 2 open each, with a 7-day cooldown so only releases public for a week are offered. npm keeps exact versions (`versioning-strategy: increase` with `save-exact`). Nothing auto-merges: every update PR is reviewed and goes through the merge gate like any other. `test/unit/tooling/supply-chain-baseline.test.ts` pins this and the rest of REQ-090 (frozen installs, `save-exact`, the high-level production audit in CI, `onlyBuiltDependencies`). REQ-087, REQ-102 and REQ-103 rows move to `manual`: the first is measured by E-002 to E-004 and E-008, the other two were built as REQ-220 and REQ-234.
 - **Why:** the repo is public on GitHub now, so the "once a remote exists" condition holds. Grouping and a monthly schedule keep the bot to at most two PRs a month, which the gate can absorb; a per-package daily stream would crowd the lanes. The cooldown keeps a hijacked release, usually caught within days, out of the update.
 - **Trade-off:** a security fix in a dependency still waits for the next monthly run unless GitHub's security updates open it sooner. A grouped PR that breaks the build has to be split by hand.
-
 
 ## D-1735 The G14 segment's numbers are checked against EXPERIMENTS.md, and the ports get ADR-0007
 - **Date:** 2026-12-08
@@ -5971,7 +5965,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** #744. Setting a param and then clearing it leaves `params: {}` on a step that was stored without params. The engine runs both the same, but the comparison called it a change, so Save as a test case stayed closed until a publish.
 - **Trade-off:** publishing such a draft publishes the stored definition, without the `{}`; nothing reads the difference.
 
-
 ## D-1739 A failed flags read is not asked again when another page mounts
 - **Date:** 2026-12-08
 - **Decision:** the console's boot flags query (`useBootFlagsQuery`) sets `retryOnMount: false` beside its `retry: false`. A page that mounts after the read failed gets the cached failure. The pages that need the flags (New workflow, Describe it) already show it with a Try again that calls `refetch()`, which still reads again.
@@ -6002,7 +5995,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Date:** 2026-12-08
 - **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
 - **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
-
 
 ## D-1886 AI step drift judges closed days from a daily rollup per workflow and node
 
@@ -6218,7 +6210,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `ADD COLUMN timeline integer` with no default and `SET DEFAULT` as its own statement change only the catalog (ACCESS EXCLUSIVE for milliseconds, `lock_timeout` 5 s, no rewrite or scan); the volatile default applies to new rows only. `pg_walfile_name` and `pg_current_wal_lsn` are executable by PUBLIC, run in the owner's SECURITY DEFINER trigger, and use the server's current insertion timeline on a primary; neither can run on a standby, where the `runs` update is refused first. The text-bodied `SETOF run_events` functions re-parse `e.*`, so both read functions return the column, which the tests confirm. The per-status-change cost is one read of the WAL insert position.
 - **Trade-off:** round one found the Redis feed codec refused the new field (every event fell back to Postgres; fixed with a test), a restore that can't see a later restore's history file can reuse a timeline number (documented with the rollback steps), and a never-validated `NOT VALID` check (removed).
 
-
 ## D-1950 Run gpt-6-luna on OpenRouter without require_parameters
 - **Date:** 2026-12-09
 - **Decision:** the documented routing for the pinned model is `{"only":["openai"],"allow_fallbacks":false,"data_collection":"deny"}`, without `require_parameters`. DEMO.md said to add `"require_parameters": true`.
@@ -6230,7 +6221,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** REQ-338 part two books each answered live call in `ai_cost_ledger` with a new `origin` column set to `'simulation'` (migration 0129, checks validated in 0130), under a `run_sim_…` id per simulation, priced from `ai_prices` by the model that answered. The api gets INSERT on the ledger through a permissive policy that admits only simulation rows, under the existing restrictive workspace policy, and SELECT on `ai_budget_holds` in its own migration (0128). With `RELAY_AI_BUDGETS` on, before each call the api reads the covering budgets (workspace and workflow monthly spend plus live holds, and run caps over the simulation's own spend) and refuses unsent when one is at or over its limit.
 - **Why:** a live call is real money, so it belongs in the same books every budget, forecast and roll-up already sums; a separate table would mean adding it into each of them. Rows marked by origin keep the worker's append-only rule for run rows, and the api can't write a run row. The api doesn't know the model a route will pick before the call, so it can't price a hold the way the worker does (REQ-417); a read of what's spent and held needs no price.
 - **Trade-off:** without a hold, live simulations and running steps can each pass the check at once and overshoot a budget by their last calls: at most one call per live simulation in flight, which is 2 per api process, times the api replicas. The gateway's run-key budget still caps spend outright. The cost is the price table's, not the gateway's charge, which its route answer doesn't carry. A simulation's spend lists in the usage page's runs as "Simulation", so the run list still sums to its workflow. The spend anomaly sweep counts a simulation as one run of its workflow, so a day of heavy live testing can raise a flag; that is spend worth seeing. The ledger's checks tie `origin` to the id's shape both ways (`run_sim_` and 32 hex digits, which a real run id never matches), so neither kind of row can sit on the other's key, and the api's insert policy repeats the id check. A separate reviewer read 0128 to 0130 and the repository SQL and signed them off on George's behalf (delegation of 2026-12-03) after two fix rounds: the id checks were added, and the holds grant moved to its own migration, since a worker's transactions lock holds and the ledger in both orders and one migration locking both could deadlock with them.
-
 
 ## D-1938 The live simulation toggle is per page load and its results aren't test cases
 - **Date:** 2026-12-09
@@ -7829,6 +7819,24 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** REQ-744 test fix. In `claim-fair-depth.int.test.ts`, the capped claim test (200 due orgs on plans) dropped "at most 2 ms over the uncapped claim". Instead it checks, in each of its three `EXPLAIN ANALYZE` plans, that the plan holds exactly one call of `relay_org_running_caps` and that the call ran once (`Actual Loops` 1). The 10 ms claim budget and the check that the claim never scans `jobs` stay as they were. The test title says "reading the caps once".
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
+
+## D-2354 Lay the workflows list and page out as the app preview does
+- **Date:** 2026-12-10
+- **Context:** the list had text-link actions, project chips above a loose filter and table, and an "All projects" eyebrow; the workflow page showed its graph and nodes as bare sections with the description above the facts. The preview (wave6 app-preview, workflows and workflow pages) frames them as panels with a project tree beside the list.
+- **Decision:** reuse the Runs port's parts: a container query switches the project folders to a column at 64rem of page, and Panel holds the filter, table and Load more with an "N shown" count. The eyebrow counts loaded workflows and published ones, with "+" while pages remain. From a template links the templates page whatever its flag, since the nav rule (D-2350) gives an off feature a page that says how to turn it on. On the workflow page the graph and nodes move into Panels; v1's token page keeps its bare markup through a split NodesTable/NodesGrid.
+- **Trade-off:** the preview's per-workflow 24-hour bars, p95, owner avatars, version numbers and the Recent runs and Trigger panels need data the list and detail reads do not return, so they are left out. The count covers loaded pages only, which the "+" says.
+
+## D-2445 The org access policy stays with owners and admins, one org at a time
+- **Date:** 2026-12-10
+- **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
+- **Why:** cold review of #1128 (D-2441): a member saw the disabled form, the domains and the DNS challenges whenever the api answered 200; a draft could outlive an org change; and a legacy `anyone` left no radio checked and saved into a 400.
+- **Trade-off:** picking a workspace in the switcher already navigates home, so the key is a guard for other ways the shown org can change, not a fix seen today.
+
+## D-2442 The SSO page shows break-glass owners from the api
+- **Date:** 2026-12-10
+- **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
+- **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
+- **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
 
 ## D-2386 Setup wizard step strip and forward slide
 - **Date:** 2026-12-10
